@@ -30,10 +30,17 @@ type Guest struct {
 type Decision struct {
 	State      State
 	Detach     bool   // a different guest: end the record
+	Rule       string // with Detach: which identity rule fired (RuleTypeChanged, RuleUIDChanged)
 	AdoptUID   string // record the guest's uid, once
 	Reanchor   bool   // move guest_first_seen to the guest's created_at
 	MarkReview bool   // set review_needed_at
 }
+
+// The identity rules that detach a record, for the audit row.
+const (
+	RuleTypeChanged = "type_changed"
+	RuleUIDChanged  = "uid_changed"
+)
 
 // Decide checks that a record still names the guest on its VMID
 // (PORTAL-PLAN.md §7.1). g is nil when there is no vms row. The rules apply in
@@ -43,10 +50,10 @@ func Decide(rec Record, g *Guest) Decision {
 		return Decision{State: Unavailable}
 	}
 	if g.Type != rec.GuestType {
-		return Decision{Detach: true}
+		return Decision{Detach: true, Rule: RuleTypeChanged}
 	}
 	if rec.PveUID != "" && g.UID != "" && rec.PveUID != g.UID {
-		return Decision{Detach: true}
+		return Decision{Detach: true, Rule: RuleUIDChanged}
 	}
 	if rec.ReviewNeeded {
 		return Decision{State: ReviewNeeded}

@@ -83,6 +83,8 @@ func enforcementShape(p Permissions) string {
 		return "Deferred"
 	case p.Advisory != nil:
 		return "Advisory"
+	case p.Portal != "":
+		return "" // RequirePortalPermission is mounted, as for Check; TestGuard_EveryDeclaredGateIsMountedAsMiddleware holds the mount
 	default:
 		return ""
 	}
@@ -277,6 +279,14 @@ func TestSelfServiceReviewViolations_CatchesAnUnlistedRoute(t *testing.T) {
 		if got := registryEnforcementGaps(exempt.Endpoints(), &callGraph{}); len(got) != 0 {
 			t.Errorf("%s installs no middleware by design or is structural, yet gaps = %v", name, got)
 		}
+	}
+
+	// Portal mounts RequirePortalPermission, so it is exempt like Check; its path must be a portal one.
+	portalGate := NewRegistry()
+	portalGate.Register(registryProbeEndpoint("/api/v1/portal/machines/:machine_id", Permissions{Portal: "machine.read"},
+		noopParamsHandler, apischema.Properties{"machine_id": portalMachineIDParam}))
+	if got := registryEnforcementGaps(portalGate.Endpoints(), &callGraph{}); len(got) != 0 {
+		t.Errorf("portal mounts its own gate, yet gaps = %v", got)
 	}
 
 	if msg := documentedPermissionViolation("POST /api/v1/probe", "view:vm", "handlers.VMHandler.ConsoleToken",

@@ -86,6 +86,10 @@ func TestDocEndpoints_RendersEveryPermissionShape(t *testing.T) {
 			want:  "public",
 		},
 		{
+			name: "Portal", path: "/api/v1/portal/machines/:machine_id",
+			perms: Permissions{Portal: "machine.read"}, want: "portal machine.read",
+		},
+		{
 			name: "SelfService", path: "/api/v1/probe",
 			perms: Permissions{SelfService: "acts on the caller's own session only"},
 			want:  "self-service",
@@ -97,6 +101,9 @@ func TestDocEndpoints_RendersEveryPermissionShape(t *testing.T) {
 			params := apischema.Properties{}
 			if strings.Contains(tc.path, ":cluster_id") {
 				params["cluster_id"] = apischema.StdOption("cluster-id")
+			}
+			if strings.Contains(tc.path, ":machine_id") {
+				params["machine_id"] = portalMachineIDParam
 			}
 			reg := NewRegistry()
 			reg.Register(Endpoint{

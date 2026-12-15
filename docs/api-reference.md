@@ -852,7 +852,10 @@ the registry), never in its row; a guard test fails while a table is stale.
 Paths are relative to `/api/v1`. **Permission** is what an operator grants:
 `deferred` means the handler works it out from the request, which the description
 explains, `self-service` that the route acts on the caller's own account only,
-`public` that it needs no sign-in, and `(filtered)` that what the caller may not see
+`public` that it needs no sign-in, `portal <permission>` that the caller must own or
+have been added to the machine the path names, holding that portal permission (a
+caller who is not a member of it, or any machine when the portal is off, gets the same
+404), and `(filtered)` that what the caller may not see
 is left out of the answer rather than the request refused. **Parameters** names what
 a request sends outside the path, by where it goes, `?` marking an optional one; a
 route outside the registry parses its own input (`not declared`). The in-app catalog
@@ -3250,6 +3253,22 @@ A download too large to hold in memory is streamed. The feature's own route (a P
 | DELETE | `/favorites` | self-service | query: `favorite_cluster_id` `resource_type` `ref?` | Unstar one of the caller's own favorites. Idempotent — removing one that is not there succeeds, which is what a star toggle wants when two clicks race. The target is named by query parameters rather than by a path, so a node name never has to survive URL path segmentation. |
 
 <!-- END GENERATED ROUTES: Favorites -->
+
+### Portal
+
+The self-service portal's own routes, for an account that holds no staff permission.
+Every answer names only what a portal user may see: never a node, cluster, VMID,
+storage, pool, tag, HA state or task id.
+
+<!-- BEGIN GENERATED ROUTES: Portal -->
+
+| Method | Path | Permission | Parameters | Description |
+|--------|------|------------|------------|-------------|
+| GET | `/portal/machines` | self-service | — | The machines the caller owns or was added to, with their name, kind, state and the caller's permissions. 404 while the portal is off. Never names a node, cluster, VMID or storage. An interactive session only: an API key gets 403. |
+| GET | `/portal/machines/:machine_id` | portal machine.read | — | One machine the caller owns or was added to: its status, the caller's permissions, the snapshot limit, and its size and uptime while the machine is available. A caller with no part in the machine, a detached record and a portal that is off all answer the same 404. An interactive session only: an API key gets 403. |
+| GET | `/portal/me` | self-service | — | The caller's own portal status: whether the portal is on, whether the account holds any staff permission, and how many machines it owns or was added to (0 while the portal is off). Answers while the portal is off. An interactive session only: an API key gets 403. |
+
+<!-- END GENERATED ROUTES: Portal -->
 
 ### API Documentation
 

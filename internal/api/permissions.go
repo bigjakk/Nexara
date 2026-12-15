@@ -8,6 +8,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 
 	"github.com/bigjakk/nexara/internal/api/handlers"
+	"github.com/bigjakk/nexara/internal/portal"
 )
 
 // ScopeKind says what a permission is resolved against.
@@ -73,8 +74,9 @@ type AdvisoryCheck struct {
 //	Advisory     the handler FILTERS on it; there is no gate
 //	Public       no session at all
 //	SelfService  authenticated, acting solely on the caller's own identity
+//	Portal       a portal member's permission on the machine the path names
 //
-// Only Check, Alternatives and AllOf install middleware. The other four
+// Only Check, Alternatives, AllOf and Portal install middleware. The other four
 // install none, which is the point of making each of them say so out loud.
 type Permissions struct {
 	// Check is the declarative gate: the common case, and the one the
@@ -115,6 +117,11 @@ type Permissions struct {
 	// (acting on a subject named in the path) is exactly what would
 	// otherwise hide here.
 	SelfService string
+
+	// Portal is a self-service portal permission (internal/portal), resolved
+	// against the machine :machine_id names: the caller must be its owner or a
+	// member holding the permission. The RBAC engine is not consulted.
+	Portal string
 }
 
 // authenticated reports whether the route needs a session. Everything but
@@ -142,6 +149,8 @@ func (p Permissions) middleware() fiber.Handler {
 			refs = append(refs, c.ref())
 		}
 		return handlers.RequireAllPermissions(refs...)
+	case p.Portal != "":
+		return handlers.RequirePortalPermission(portal.Permission(p.Portal))
 	default:
 		return nil
 	}
@@ -174,6 +183,9 @@ func (p Permissions) Describe() string {
 		return "public"
 	case p.SelfService != "":
 		return "self-service"
+	case p.Portal != "":
+		// Never "x:y": the RBAC catalogue guards read that shape as a permission.
+		return "portal " + p.Portal
 	default:
 		return ""
 	}
@@ -192,7 +204,7 @@ func (p Permissions) validate(path string, pathParams []string) error {
 	case 1:
 	case 0:
 		return errors.New("declares no Permissions field; " +
-			"set exactly one of Check, Alternatives, AllOf, Deferred, Advisory, Public or SelfService")
+			"set exactly one of Check, Alternatives, AllOf, Deferred, Advisory, Public, SelfService or Portal")
 	default:
 		return fmt.Errorf("declares %d Permissions fields (%s); exactly one may be set",
 			len(set), strings.Join(set, ", "))
@@ -234,6 +246,42 @@ func (p Permissions) validate(path string, pathParams []string) error {
 		return requireReason("Public", p.Public)
 	case p.SelfService != "":
 		return requireReason("SelfService", p.SelfService)
+	case p.Portal != "":
+		return validatePortal(p.Portal, path, pathParams)
+	}
+	return nil
+}
+
+// portalMachinePrefix is where every Portal-kind route lives: the middleware
+// reads the machine from :machine_id and nothing else.
+const portalMachinePrefix = pathPrefix + "portal/machines/:machine_id"
+
+// validatePortal refuses a Portal declaration the middleware could not
+// authorize: a name outside the vocabulary, or a path whose first placeholder
+// is not the machine.
+func validatePortal(name, path string, pathParams []string) error {
+	const field = "Portal"
+	if !portal.Known(portal.Permission(name)) {
+		return fmt.Errorf("%s names %q, which is not a portal permission", field, name)
+	}
+	rest, ok := strings.CutPrefix(path, portalMachinePrefix)
+	if !ok || (rest != "" && rest[0] != '/') {
+		return fmt.Errorf("%s needs the path to start with %q, the machine the gate resolves", field, portalMachinePrefix)
+	}
+	if len(pathParams) == 0 || pathParams[0] != portalMachineParam {
+		return fmt.Errorf("%s needs :%s as the first path parameter", field, portalMachineParam)
+	}
+	for _, name := range pathParams[1:] {
+		if strings.EqualFold(name, portalMachineParam) {
+			return fmt.Errorf("%s names :%s twice; the gate would resolve the wrong one", field, portalMachineParam)
+		}
+	}
+	for _, name := range pathParams {
+		for _, g := range gateParamNames {
+			if strings.EqualFold(name, g) {
+				return fmt.Errorf("%s declares :%s, which the cluster gate reads; a portal route names no cluster", field, name)
+			}
+		}
 	}
 	return nil
 }
@@ -297,6 +345,9 @@ func (p Permissions) setFields() []string {
 	}
 	if p.SelfService != "" {
 		set = append(set, "SelfService")
+	}
+	if p.Portal != "" {
+		set = append(set, "Portal")
 	}
 	return set
 }

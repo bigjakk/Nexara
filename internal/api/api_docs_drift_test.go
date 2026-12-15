@@ -78,6 +78,7 @@ func newRouteStubServer(t *testing.T) *Server {
 		apiKeyHandler:          &handlers.APIKeyHandler{},
 		apiDocsHandler:         &handlers.APIDocsHandler{},
 		changelogHandler:       &handlers.ChangelogHandler{},
+		portalHandler:          &handlers.PortalHandler{},
 		// No Redis here: the ticket service answers 503, which is all a sweep needs of it.
 		downloadTickets: handlers.NewDownloadTickets(nil, nil, nil),
 		// mountRegistry refuses to mount a route naming a node without a

@@ -35,6 +35,7 @@ import (
 	nexapp "github.com/bigjakk/nexara/internal/app"
 	"github.com/bigjakk/nexara/internal/auth"
 	"github.com/bigjakk/nexara/internal/config"
+	"github.com/bigjakk/nexara/internal/portal/portaltest"
 )
 
 // The dynamic counterpart to TestGuard_RegistryHandlersOnlyReadDeclaredParams, which proves
@@ -290,18 +291,26 @@ func sweepDeclaredPermissionPairs(reg *Registry) []auth.ScopedPermission {
 // currently declares — see sweepDeclaredPermissionPairs.
 func sweepAuth(reg *Registry) fiber.Handler {
 	permissions := append(sweepDeclaredPermissionPairs(reg), sweepDeferredPermissionPairs...)
-	return sweepAuthAs(allowAllRBAC{permissions: permissions})
+	// The portal is on and the caller owns whatever machine id a request names, so a
+	// Portal route's handler runs; a "Machine not found" from one is a finding.
+	return sweepAuthWith(allowAllRBAC{permissions: permissions}, &portaltest.Directory{On: true, AdmitAny: true})
 }
 
 // sweepAuthAs is sweepAuth for a caller whose RBAC engine is engine: the no-role guard
-// passes one that grants nothing (noaccess_guard_test.go).
+// passes one that grants nothing (noaccess_guard_test.go). The portal is on and the
+// caller is a member of nothing, so a Portal route answers its 404 from the access decision.
 func sweepAuthAs(engine any) fiber.Handler {
+	return sweepAuthWith(engine, &portaltest.Directory{On: true})
+}
+
+func sweepAuthWith(engine any, portalLoader handlers.PortalLoader) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		if c.Get(sweepAuthHeader) == "" {
 			return fiber.NewError(fiber.StatusUnauthorized, "sweep: missing "+sweepAuthHeader)
 		}
 		c.Locals("user_id", uuid.MustParse(testUserID))
 		c.Locals("rbac_engine", engine)
+		c.Locals(handlers.LocalsPortalLoader, portalLoader)
 		// An interactive session, as authRequired records one: an InteractiveOnly
 		// route admits only that, and the sweep is about what handlers do with a
 		// request that reached them.
@@ -381,6 +390,9 @@ const (
 	sweepFindingAuthWiring
 	sweepFindingDispatchError
 	sweepFindingRoutingMiss
+	// sweepFindingPortalRefused: a Portal route answered its fixed 404 to a caller the sweep made a
+	// member, so its handler never ran.
+	sweepFindingPortalRefused
 	// sweepFindingOutbound is not an outcome: the request made a name lookup (sweepOutbound).
 	sweepFindingOutbound
 )
@@ -399,6 +411,8 @@ func (k sweepClassification) String() string {
 		return "app.Test itself failed (transport/timeout)"
 	case sweepFindingRoutingMiss:
 		return "synthesized request did not match any route (404 \"Not Found\")"
+	case sweepFindingPortalRefused:
+		return `a Portal route refused a member with "Machine not found", so its handler was not exercised`
 	case sweepFindingOutbound:
 		return "handler tried to reach a host off the box (name lookup)"
 	default:
@@ -1421,11 +1435,9 @@ var sweepVariants = []sweepVariant{
 }
 
 // sweepGated reports whether e is mounted behind Permissions.Check,
-// .Alternatives or .AllOf — the only shapes sweepAuth's grant actually sits
+// .Alternatives, .AllOf or .Portal (installsAGate) — the only shapes sweepAuth's grant actually sits
 // in front of. See case 4 of classifySweepOutcome.
-func sweepGated(e Endpoint) bool {
-	return e.Permissions.Check != nil || len(e.Permissions.Alternatives) > 0 || len(e.Permissions.AllOf) > 0
-}
+func sweepGated(e Endpoint) bool { return installsAGate(e.Permissions) }
 
 // TestGuard_EveryRegistryRouteDispatchesWithoutPanicking is the dynamic
 // counterpart described in this file's top comment. It exercises every
@@ -1512,6 +1524,9 @@ func TestGuard_EveryRegistryRouteDispatchesWithoutPanicking(t *testing.T) {
 			before := sweepOutbound.lookups.Load()
 			outcome := sweepDispatch(app, e.Method, req.target, req.body)
 			kind := sweepFindingClassification(outcome, gated)
+			if e.Permissions.Portal != "" && outcome.status == fiber.StatusNotFound && outcome.message == "Machine not found" {
+				kind = sweepFindingPortalRefused
+			}
 			if route == fingerprintRoute {
 				fingerprintPasses++
 				if outcome.status != fiber.StatusOK {

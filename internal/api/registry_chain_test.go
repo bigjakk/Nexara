@@ -125,6 +125,14 @@ func gatedEndpoint(cap *capture, perms Permissions) Endpoint {
 	}
 }
 
+// portalProbeEndpoint is gatedEndpoint on a path where the Portal kind is valid.
+func portalProbeEndpoint(cap *capture, perms Permissions) Endpoint {
+	e := gatedEndpoint(cap, perms)
+	e.Method, e.Path = fiber.MethodGet, "/api/v1/portal/machines/:machine_id/probe"
+	e.Parameters = apischema.Properties{"machine_id": portalMachineIDParam}
+	return e
+}
+
 // TestRegistryChainOrder pins the middleware order:
 //
 //	authRequired -> liveness gate -> rate limiter -> permission -> handler
@@ -165,10 +173,17 @@ func TestRegistryChainOrder(t *testing.T) {
 
 func TestRegistryChainForEachPermissionShape(t *testing.T) {
 	cases := []struct {
-		name  string
-		perms Permissions
-		want  []string
+		name   string
+		perms  Permissions
+		want   []string
+		portal bool // mounted on a portal path, the only place the kind is valid
 	}{
+		{
+			name:   "portal",
+			perms:  Permissions{Portal: "machine.read"},
+			want:   []string{"internal/api.stubAuth", "internal/api.liveCredentialGate", "internal/api/handlers.RequirePortalPermission", "internal/api.Endpoint.serve"},
+			portal: true,
+		},
 		{
 			name:  "global check",
 			perms: Permissions{Check: &Check{Action: "manage", Resource: "widget", Scope: ScopeGlobal}},
@@ -214,8 +229,12 @@ func TestRegistryChainForEachPermissionShape(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			cap := &capture{}
-			app := newRegistryApp(t, stubAuth(nil), gatedEndpoint(cap, tc.perms))
-			got := chainNames(t, app, fiber.MethodPost, "/api/v1/clusters/:cluster_id/widgets")
+			e := gatedEndpoint(cap, tc.perms)
+			if tc.portal {
+				e = portalProbeEndpoint(cap, tc.perms)
+			}
+			app := newRegistryApp(t, stubAuth(nil), e)
+			got := chainNames(t, app, e.Method, e.Path)
 			if len(got) != len(tc.want) {
 				t.Fatalf("chain = %v, want %v", got, tc.want)
 			}
@@ -535,7 +554,7 @@ func TestGuard_EveryDeclaredGateIsMountedAsMiddleware(t *testing.T) {
 				"middleware: %v", key, e.Permissions.Describe(), chain)
 		}
 
-		if e.Permissions.Check == nil && len(e.Permissions.Alternatives) == 0 && len(e.Permissions.AllOf) == 0 {
+		if !installsAGate(e.Permissions) {
 			// Deferred, Advisory, Public and SelfService install no gate by
 			// design; registryEnforcementGaps is what holds the first two
 			// to reaching a permission leaf inside the handler.
@@ -565,6 +584,14 @@ var permissionGateConstructors = []string{
 	"/handlers.RequireClusterPermission.",
 	"/handlers.RequireAnyPermission.",
 	"/handlers.RequireAllPermissions.",
+	"/handlers.RequirePortalPermission.",
+}
+
+// installsAGate reports whether the declaration's shape mounts one of the
+// permissionGateConstructors: Check, Alternatives, AllOf and Portal do, the
+// other four shapes are decided by their handler or by no one.
+func installsAGate(p Permissions) bool {
+	return p.Check != nil || len(p.Alternatives) > 0 || len(p.AllOf) > 0 || p.Portal != ""
 }
 
 // gateConstructorFor is the one of permissionGateConstructors the declaration's
@@ -579,8 +606,13 @@ func gateConstructorFor(p Permissions) string {
 		return permissionGateConstructors[1]
 	case len(p.Alternatives) > 0:
 		return permissionGateConstructors[2]
-	default:
+	case len(p.AllOf) > 0:
 		return permissionGateConstructors[3]
+	case p.Portal != "":
+		return permissionGateConstructors[4]
+	default:
+		// Not a gate shape: a caller of this function checked installsAGate first.
+		panic("api: gateConstructorFor called for a declaration that mounts no gate")
 	}
 }
 

@@ -103,6 +103,8 @@ type Server struct {
 	apiKeyHandler          *handlers.APIKeyHandler
 	apiDocsHandler         *handlers.APIDocsHandler
 	changelogHandler       *handlers.ChangelogHandler
+	portalHandler          *handlers.PortalHandler
+	portalDirectory        handlers.PortalDirectory
 	rbacEngine             *auth.RBACEngine
 	eventPub               *events.Publisher
 	proxmoxCache           *proxmox.ClientCache
@@ -510,6 +512,8 @@ func (s *Server) registerSettingsAndKeys(d *serverDeps) {
 	if d.hasDB() {
 		s.settingsHandler = handlers.NewSettingsHandler(d.queries, d.eventPub, d.cfg.DataDir)
 		s.apiKeyHandler = handlers.NewAPIKeyHandler(d.queries, d.eventPub)
+		s.portalDirectory = handlers.NewPortalDirectory(d.queries, d.eventPub)
+		s.portalHandler = handlers.NewPortalHandler(s.portalDirectory)
 	}
 	s.apiDocsHandler = handlers.NewAPIDocsHandler()
 

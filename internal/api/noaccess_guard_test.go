@@ -22,6 +22,7 @@ import (
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	"github.com/bigjakk/nexara/internal/api/handlers"
 	db "github.com/bigjakk/nexara/internal/db/generated"
+	"github.com/bigjakk/nexara/internal/portal"
 )
 
 // The guard for "an account with no permission at all gets nothing from the admin API"
@@ -50,6 +51,8 @@ var reachableWithNoRole = map[string]string{
 	"GET /healthz":                          "public (legacy): container health check",
 	// SelfService: the caller's own identity and sessions
 	"GET /api/v1/auth/me":                              "self: the caller's own profile",
+	"GET /api/v1/portal/me":                            "self: the caller's own portal status; a bool, a bool and a count, no backend field",
+	"GET /api/v1/portal/machines":                      "self: only the machines the caller owns or was added to, and an account with none gets an empty list",
 	"PUT /api/v1/auth/profile":                         "self: the caller's own profile",
 	"POST /api/v1/auth/change-password":                "self: the caller's own password",
 	"POST /api/v1/auth/logout-all":                     "self: the caller's own sessions",
@@ -91,7 +94,8 @@ func TestGuard_NoRoleStaticPartition(t *testing.T) {
 	for _, e := range s.registry.Endpoints() {
 		// Refused: its declaration is Check, Alternatives or AllOf, the gates tested below. Swept: the handler is the gate. Anything
 		// else, including a kind added later, must say why it is open.
-		if sweepGated(e) || e.Permissions.Deferred != "" || e.Permissions.Advisory != nil {
+		// Portal is a gate too: RequirePortalPermission answers one fixed 404 to anyone who is not a member.
+		if sweepGated(e) || e.Permissions.Portal != "" || e.Permissions.Deferred != "" || e.Permissions.Advisory != nil {
 			continue
 		}
 		actual[e.Method+" "+normalizeRoutePath(e.Path)] = true
@@ -115,6 +119,7 @@ func TestGuard_NoRoleStaticPartition(t *testing.T) {
 // TestGuard_GatesRefuseAnEmptyPermissionSet: the four gate constructors a Check,
 // Alternatives or AllOf declaration mounts answer 403 to a caller holding nothing, and
 // 200 to one holding what they ask for (so the 403 is the gate's and not a broken mount).
+// The portal gate holds no RBAC permission: to a caller who is no member it answers its one fixed 404.
 func TestGuard_GatesRefuseAnEmptyPermissionSet(t *testing.T) {
 	t.Parallel()
 	ref := func(action, resource string) handlers.PermissionRef {
@@ -142,6 +147,21 @@ func TestGuard_GatesRefuseAnEmptyPermissionSet(t *testing.T) {
 				t.Errorf("%s for %s answered %d, want %d", name, caller.who, got, caller.want)
 			}
 		}
+	}
+
+	// The portal gate: an account that is no member of the machine gets the fixed 404,
+	// whatever else it holds, and never reaches the handler.
+	app := fiber.New(fiber.Config{ErrorHandler: errorHandler})
+	app.Use(sweepAuthAs(&stubRBACEngine{grants: holding}))
+	reached := false
+	app.Get("/m/:machine_id", handlers.RequirePortalPermission(portal.MachineRead), func(c fiber.Ctx) error {
+		reached = true
+		return c.SendStatus(http.StatusOK)
+	})
+	req := httptest.NewRequest(http.MethodGet, "/m/"+testClusterID, nil)
+	req.Header.Set(sweepAuthHeader, "yes")
+	if got, _ := send(t, app, req); got != http.StatusNotFound || reached {
+		t.Errorf("RequirePortalPermission for a non-member answered %d (handler reached: %v), want 404 and no", got, reached)
 	}
 }
 
@@ -216,7 +236,9 @@ func TestGuard_NoRoleSweep(t *testing.T) {
 	var swept, skipped, decided, read int
 	matched := map[string]bool{}
 	for _, e := range reg.Endpoints() {
-		if e.Permissions.Deferred == "" && e.Permissions.Advisory == nil {
+		// Portal routes are swept too: the caller is a member of nothing, so the gate's
+		// access decision answers 404.
+		if e.Permissions.Deferred == "" && e.Permissions.Advisory == nil && e.Permissions.Portal == "" {
 			continue
 		}
 		route := e.Method + " " + normalizeRoutePath(e.Path)

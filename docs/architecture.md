@@ -262,6 +262,7 @@ The permission shapes:
 | `Advisory` | The handler filters its result by the permission; there is no gate. |
 | `Public` | No session; the declaration says why. |
 | `SelfService` | Authenticated, acting only on the caller's own identity. |
+| `Portal` | A self-service portal permission on the machine `:machine_id` names, for a member of that machine; no RBAC permission is consulted. Valid only under `/api/v1/portal/machines/:machine_id`, and every route that names a machine there is this kind. Interactive sessions only: an API key gets `403`. |
 
 `Register` panics at startup on a malformed declaration: no description or group, zero or two permission shapes, a cluster-scoped check on a path that names no cluster, a schema that does not compile, a duplicate route. A mistake in a declaration never reaches a request.
 

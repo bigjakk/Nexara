@@ -1,11 +1,17 @@
 package handlers
 
 import (
+	"context"
+	"errors"
+	"log/slog"
 	"slices"
 	"strings"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
+
+	"github.com/bigjakk/nexara/internal/api/apischema"
+	"github.com/bigjakk/nexara/internal/portal"
 )
 
 // This file exposes the RBAC gates as Fiber middleware, so that a route's
@@ -182,4 +188,125 @@ func refNames(refs []PermissionRef) []string {
 		names = append(names, ref.String())
 	}
 	return names
+}
+
+// LocalsPortalLoader and LocalsPortalAccess are the Fiber Locals keys the portal
+// gate reads (the loader, set where rbac_engine is) and writes (the caller's
+// resolved access, for the handler).
+const (
+	LocalsPortalLoader = "portal_loader"
+	LocalsPortalAccess = "portal_access"
+)
+
+// PortalLoader is what the portal gate and the portal handlers ask: whether the
+// portal is on, what a person may do with a machine, and the audit row a
+// detaching request writes.
+type PortalLoader interface {
+	Enabled(ctx context.Context) (bool, error)
+	Load(ctx context.Context, userID, machineID uuid.UUID) (portal.Access, error)
+	AuditDetached(c fiber.Ctx, requestedBy uuid.UUID, d *portal.DetachedError)
+}
+
+// portalSessionOnly refuses a request that is not an interactive session: the
+// first build has no portal API keys (PORTAL-PLAN section 2). Not an
+// InteractiveOnly route, which is the credential routes' set.
+func portalSessionOnly(c fiber.Ctx) error {
+	if !AuthenticatedWithSession(c) {
+		return fiber.NewError(fiber.StatusForbidden, "The portal requires an interactive login session")
+	}
+	return nil
+}
+
+// parsePortalMachineID reads a machine id with the same canonical rule the schema's
+// uuid format applies (apischema), so a braced, urn: or bare-hex spelling is no id.
+func parsePortalMachineID(raw string) (uuid.UUID, bool) {
+	format, ok := apischema.LookupFormat("uuid")
+	if !ok {
+		return uuid.Nil, false
+	}
+	canon, err := format(raw)
+	if err != nil {
+		return uuid.Nil, false
+	}
+	id, err := uuid.Parse(canon)
+	return id, err == nil
+}
+
+// portalNotFound is the one answer for every way a machine can be out of reach
+// to a caller: a portal that is off, an id that is not one, a machine the caller
+// has no part in, one that was detached. The four must look the same.
+func portalNotFound() error { return fiber.NewError(fiber.StatusNotFound, "Machine not found") }
+
+// auditPortalDetach writes the audit row when err is the detach this request made.
+func auditPortalDetach(c fiber.Ctx, loader PortalLoader, userID uuid.UUID, err error) {
+	var d *portal.DetachedError
+	if errors.As(err, &d) {
+		loader.AuditDetached(c, userID, d)
+	}
+}
+
+// portalConflict is a 409 that names its own envelope slug.
+func portalConflict(slug, message string) error {
+	return slugError{err: fiber.NewError(fiber.StatusConflict, message), slug: slug}
+}
+
+// RequirePortalPermission gates a route on a portal permission of the machine
+// :machine_id names. The RBAC engine is not consulted: a portal member holds no
+// staff role. Fails closed at every step; see PORTAL-PLAN.md section 3.
+//
+// Everything that is not "this caller may use this machine" is the same 404
+// until the caller is known to be a member, so the answer never says whether a
+// machine exists. A member who lacks the permission is told so (403), and a
+// suspended or unavailable machine is a 409 for anything that is not a read.
+func RequirePortalPermission(p portal.Permission) fiber.Handler {
+	return func(c fiber.Ctx) error {
+		userID, ok := c.Locals("user_id").(uuid.UUID)
+		if !ok {
+			return fiber.NewError(fiber.StatusUnauthorized, "Authentication required")
+		}
+		if err := portalSessionOnly(c); err != nil {
+			return err
+		}
+		loader, ok := c.Locals(LocalsPortalLoader).(PortalLoader)
+		if !ok || loader == nil {
+			slog.Error("portal gate: no loader in the request", "path", c.Path())
+			return fiber.NewError(fiber.StatusInternalServerError, "Portal not configured")
+		}
+		on, err := loader.Enabled(c.Context())
+		if err != nil {
+			slog.Error("portal gate: reading the portal switch failed", "error", err)
+			return fiber.NewError(fiber.StatusServiceUnavailable, "Portal check failed")
+		}
+		if !on {
+			return portalNotFound()
+		}
+		// Before Load, which has side effects: only a canonical id reaches it.
+		machineID, ok := parsePortalMachineID(c.Params("machine_id"))
+		if !ok {
+			return portalNotFound()
+		}
+		access, err := loader.Load(c.Context(), userID, machineID)
+		if err != nil {
+			if errors.Is(err, portal.ErrNoAccess) {
+				auditPortalDetach(c, loader, userID, err)
+				return portalNotFound()
+			}
+			slog.Error("portal gate: loading access failed", "machine_id", machineID, "error", err)
+			return fiber.NewError(fiber.StatusServiceUnavailable, "Portal check failed")
+		}
+		if err := access.Allow(p); err != nil {
+			switch {
+			case errors.Is(err, portal.ErrSuspended):
+				return portalConflict("machine_suspended", "This machine is suspended")
+			case errors.Is(err, portal.ErrUnavailable):
+				return portalConflict("machine_unavailable", "This machine is not available right now")
+			case errors.Is(err, portal.ErrForbidden):
+				return fiber.NewError(fiber.StatusForbidden, "You do not have permission to do this")
+			}
+			slog.Error("portal gate: unexpected answer from Allow", "error", err)
+			return fiber.NewError(fiber.StatusServiceUnavailable, "Portal check failed")
+		}
+		c.Locals(LocalsPortalAccess, access)
+		return c.Next()
+	}
 }

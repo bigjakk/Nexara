@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+
+	"github.com/google/uuid"
 )
 
 // Permission is one entry of the portal's own vocabulary (PORTAL-PLAN.md §5).
@@ -49,6 +51,10 @@ var checkbox = []Permission{
 // Checkbox returns the 14 permissions a person can be given, in the order of
 // the permissions table of PORTAL-PLAN.md §5.
 func Checkbox() []Permission { return slices.Clone(checkbox) }
+
+// Known reports whether p is in the vocabulary: machine.read or a checkbox
+// permission. The registry's Portal kind accepts nothing else.
+func Known(p Permission) bool { return p == MachineRead || slices.Contains(checkbox, p) }
 
 // IsRead reports whether p only reads: those stay available on a suspended or
 // unavailable machine.
@@ -147,6 +153,26 @@ var (
 	// answer 404 and never reveal which.
 	ErrNoAccess = errors.New("portal: no access")
 	// ErrDetached is ErrNoAccess for the one request whose update detached the
-	// record: that request writes the audit row.
+	// record: that request writes the audit row. Load returns a *DetachedError,
+	// which is both.
 	ErrDetached = fmt.Errorf("%w: detached", ErrNoAccess)
 )
+
+// DetachedError is what Load returns to the request that detached a record. It
+// carries what the audit row needs and a portal user must never see; Access
+// itself stays free of any of it.
+type DetachedError struct {
+	MachineID uuid.UUID
+	ClusterID uuid.UUID
+	Vmid      int32
+	Rule      string // RuleTypeChanged or RuleUIDChanged
+	OldUID    string
+	NewUID    string
+	OldType   string
+	NewType   string
+}
+
+func (e *DetachedError) Error() string { return ErrDetached.Error() }
+
+// Is makes the error satisfy errors.Is for ErrDetached and ErrNoAccess.
+func (e *DetachedError) Is(target error) bool { return target == ErrDetached || target == ErrNoAccess }

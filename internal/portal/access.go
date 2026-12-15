@@ -31,6 +31,9 @@ type Access struct {
 	Suspended   bool
 	State       State
 
+	SnapshotLimit   int  // the record's own limit
+	MemorySnapshots bool // whether the record allows snapshots with memory
+
 	vm     *db.Vm // set only while State is Available; read through Guest
 	loaded bool   // set only by Load: a zero Access holds nothing
 }
@@ -80,7 +83,10 @@ func Load(ctx context.Context, q Querier, userID, machineID uuid.UUID) (Access, 
 			return Access{}, fmt.Errorf("portal detach: %w", err)
 		}
 		if n == 1 {
-			return Access{}, ErrDetached
+			return Access{}, &DetachedError{
+				MachineID: row.ID, ClusterID: row.ClusterID, Vmid: row.Vmid, Rule: d.Rule,
+				OldUID: row.PveUid, NewUID: guest.UID, OldType: row.GuestType, NewType: guest.Type,
+			}
 		}
 		return Access{}, ErrNoAccess
 	case d.AdoptUID != "":
@@ -104,7 +110,10 @@ func Load(ctx context.Context, q Querier, userID, machineID uuid.UUID) (Access, 
 		Permissions: normalizeStored(row.MemberPermissions),
 		Suspended:   row.SuspendedAt.Valid,
 		State:       d.State,
-		loaded:      true,
+
+		SnapshotLimit:   int(row.SnapshotLimit),
+		MemorySnapshots: row.MemorySnapshots,
+		loaded:          true,
 	}
 	if d.State == Available {
 		a.vm = &vm

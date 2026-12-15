@@ -1307,6 +1307,7 @@ func (s *Server) authRequired() fiber.Handler {
 		if s.rbacEngine != nil {
 			c.Locals("rbac_engine", s.rbacEngine)
 		}
+		s.setPortalLoader(c)
 
 		return c.Next()
 	}
@@ -1430,6 +1431,7 @@ func (s *Server) authenticateAPIKey(c fiber.Ctx, token string) error {
 	if s.rbacEngine != nil {
 		c.Locals("rbac_engine", s.rbacEngine)
 	}
+	s.setPortalLoader(c)
 
 	// Update last_used asynchronously to avoid adding latency.
 	keyID := row.ID
@@ -1484,4 +1486,12 @@ func wirePathSuffix(original []byte, routed string) string {
 	}
 	b.WriteString(")")
 	return b.String()
+}
+
+// setPortalLoader hands the portal gate its loader, next to rbac_engine. With
+// none the gate answers 500 (RequirePortalPermission), never lets a caller by.
+func (s *Server) setPortalLoader(c fiber.Ctx) {
+	if s.portalDirectory != nil {
+		c.Locals(handlers.LocalsPortalLoader, s.portalDirectory)
+	}
 }

@@ -55,6 +55,17 @@ func TestNormalize(t *testing.T) {
 	}
 }
 
+func TestKnown(t *testing.T) {
+	t.Parallel()
+	for p, want := range map[Permission]bool{
+		MachineRead: true, ControlStart: true, ActivityRead: true, "machine.write": false, "": false, "control": false,
+	} {
+		if got := Known(p); got != want {
+			t.Errorf("Known(%q) = %v, want %v", p, got, want)
+		}
+	}
+}
+
 func TestGrantRules(t *testing.T) {
 	t.Parallel()
 	held := ps("control.start", "snapshot.read")
@@ -100,8 +111,8 @@ func TestDecide(t *testing.T) {
 		want Decision
 	}{
 		{"1 no vms row", Record{GuestType: "qemu"}, nil, Decision{State: Unavailable}},
-		{"2 type differs", Record{GuestType: "qemu"}, &Guest{Type: "lxc"}, Decision{Detach: true}},
-		{"3 uids differ", Record{PveUID: "a", GuestType: "qemu"}, &Guest{UID: "b", Type: "qemu"}, Decision{Detach: true}},
+		{"2 type differs", Record{GuestType: "qemu"}, &Guest{Type: "lxc"}, Decision{Detach: true, Rule: RuleTypeChanged}},
+		{"3 uids differ", Record{PveUID: "a", GuestType: "qemu"}, &Guest{UID: "b", Type: "qemu"}, Decision{Detach: true, Rule: RuleUIDChanged}},
 		{"4 review needed", Record{PveUID: "a", GuestType: "qemu", ReviewNeeded: true}, &Guest{UID: "a", Type: "qemu"}, Decision{State: ReviewNeeded}},
 		{"5 uids equal", Record{PveUID: "a", GuestFirstSeen: t0, GuestType: "qemu"}, &Guest{UID: "a", CreatedAt: t0, Type: "qemu"}, Decision{State: Available}},
 		{"5 uids equal, created_at moved", Record{PveUID: "a", GuestFirstSeen: t0, GuestType: "qemu"}, &Guest{UID: "a", CreatedAt: t1, Type: "qemu"}, Decision{State: Available, Reanchor: true}},
@@ -217,6 +228,7 @@ func TestLoad(t *testing.T) {
 			access: db.GetPortalAccessRow{
 				ID: uuid.New(), Vmid: 100, GuestType: "qemu", GuestFirstSeen: t0,
 				IsOwner: false, MemberPermissions: []string{"snapshot.delete", "bogus", "control.start"},
+				SnapshotLimit: 5, MemorySnapshots: true,
 			},
 			vm: db.Vm{Vmid: 100, Type: "qemu", CreatedAt: t0},
 		}
@@ -256,6 +268,11 @@ func TestLoad(t *testing.T) {
 				if tc.name == "already detached by another request" && errors.Is(err, ErrDetached) {
 					t.Fatal("only the request that detached gets ErrDetached")
 				}
+				var de *DetachedError
+				if tc.wantErr == ErrDetached && (!errors.As(err, &de) || de.Rule != RuleUIDChanged || de.OldUID != "u1" || de.NewUID != "u2" ||
+					de.ClusterID != f.access.ClusterID || de.Vmid != 100 || !errors.Is(err, ErrNoAccess)) {
+					t.Fatalf("detach error = %#v, want the uid rule, u1 to u2, the record's cluster and vmid", de)
+				}
 			} else if err != nil {
 				t.Fatal(err)
 			}
@@ -273,6 +290,9 @@ func TestLoad(t *testing.T) {
 			}
 			if got := fmt.Sprint(a.Permissions); got != "[control.start snapshot.read snapshot.delete]" {
 				t.Errorf("permissions = %s", got)
+			}
+			if a.SnapshotLimit != 5 || !a.MemorySnapshots {
+				t.Errorf("snapshot limit = %d, memory = %v, want the record's 5 and true", a.SnapshotLimit, a.MemorySnapshots)
 			}
 		})
 	}
@@ -293,6 +313,16 @@ func (f *fakeSettings) GetSetting(_ context.Context, a db.GetSettingParams) (db.
 		return db.Setting{}, pgx.ErrNoRows
 	}
 	return db.Setting{Value: f.val}, nil
+}
+
+// global reads the shared row whatever scope its caller built.
+func TestGlobalReadsTheSharedScopeOnly(t *testing.T) {
+	t.Parallel()
+	f := &fakeSettings{}
+	_, _, _ = global(context.Background(), f, db.GetSettingParams{Key: KeyEnabled, Scope: "user", ScopeID: pgtype.UUID{Bytes: uuid.New(), Valid: true}})
+	if f.got.Scope != "global" || f.got.ScopeID.Valid {
+		t.Errorf("read scope %q scope_id valid %v, want global and NULL", f.got.Scope, f.got.ScopeID.Valid)
+	}
 }
 
 func TestEnabled(t *testing.T) {

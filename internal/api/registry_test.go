@@ -375,6 +375,42 @@ func TestRegisterRejectsMalformedDeclarations(t *testing.T) {
 			},
 			want: "declares a single AllOf entry",
 		},
+		{
+			name: "a portal permission outside the vocabulary",
+			edit: func(e *Endpoint) {
+				e.Path, e.Parameters = "/api/v1/portal/machines/:machine_id", apischema.Properties{"machine_id": portalMachineIDParam}
+				e.Permissions = Permissions{Portal: "machine.delete"}
+			},
+			want: `Portal names "machine.delete", which is not a portal permission`,
+		},
+		{
+			name: "a portal gate off the portal machine path",
+			edit: func(e *Endpoint) {
+				e.Permissions = Permissions{Portal: "machine.read"}
+			},
+			want: "Portal needs the path to start with",
+		},
+		{
+			name: "a portal gate on a path with another first parameter",
+			edit: func(e *Endpoint) {
+				e.Path = "/api/v1/portal/machines/:machine_id/x/:id"
+				e.Parameters = apischema.Properties{"machine_id": portalMachineIDParam, "id": portalMachineIDParam}
+				e.Permissions = Permissions{Portal: "machine.read"}
+			},
+			want: "Portal declares :id, which the cluster gate reads",
+		},
+		{
+			// The gate reads :machine_id from the path; a body or query value of that
+			// name would let the handler act on another machine than the one authorized.
+			name: "machine_id re-sourced to the query",
+			edit: func(e *Endpoint) {
+				e.Path = "/api/v1/portal/machines"
+				e.Method = fiber.MethodPost
+				e.Parameters = apischema.Properties{"machine_id": {Type: apischema.String, Format: "uuid", Source: apischema.SourceQuery}}
+				e.Permissions = Permissions{SelfService: "synthetic"}
+			},
+			want: "the portal gate resolves the machine from the path parameter :machine_id",
+		},
 	}
 
 	for _, tc := range cases {
@@ -618,6 +654,7 @@ func TestPermissionsDescribe(t *testing.T) {
 		{"deferred", Permissions{Deferred: "resource depends on the upload's content type"}, "deferred"},
 		{"public", Permissions{Public: "issues the session"}, "public"},
 		{"self-service", Permissions{SelfService: "the caller's own profile"}, "self-service"},
+		{"portal", Permissions{Portal: "snapshot.create"}, "portal snapshot.create"},
 		{"undeclared", Permissions{}, ""},
 	}
 	for _, tc := range cases {

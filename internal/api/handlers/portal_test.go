@@ -1,0 +1,354 @@
+package handlers
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http/httptest"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/gofiber/fiber/v3"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/bigjakk/nexara/internal/portal"
+	"github.com/bigjakk/nexara/internal/portal/portaltest"
+)
+
+// portalErrorHandler renders what api.errorHandler does for the fields these tests read.
+func portalErrorHandler(c fiber.Ctx, err error) error {
+	code, message, slug := fiber.StatusInternalServerError, "Internal Server Error", ""
+	var fe *fiber.Error
+	if errors.As(err, &fe) {
+		code, message = fe.Code, fe.Message
+	}
+	var named interface{ ErrorSlug() string }
+	if errors.As(err, &named) {
+		slug = named.ErrorSlug()
+	}
+	return c.Status(code).JSON(fiber.Map{"slug": slug, "message": message})
+}
+
+// portalApp mounts the three portal routes the way the registry does: the loader and,
+// when staff is true, an RBAC engine granting something, in Locals.
+func portalApp(f *portaltest.Directory, withUser, withLoader, staff bool, gate portal.Permission) *fiber.App {
+	return portalAppAs(f, AuthMethodSession, withUser, withLoader, staff, gate)
+}
+
+// portalAppAs is portalApp for a request authenticated by method.
+func portalAppAs(f *portaltest.Directory, method string, withUser, withLoader, staff bool, gate portal.Permission) *fiber.App {
+	app := fiber.New(fiber.Config{ErrorHandler: portalErrorHandler})
+	app.Use(func(c fiber.Ctx) error {
+		c.Locals(LocalsAuthMethod, method)
+		if withUser {
+			c.Locals("user_id", uuid.New())
+			role := ""
+			if staff {
+				role = "admin"
+			}
+			c.Locals("rbac_engine", &stubEngine{role: role})
+		}
+		if withLoader {
+			c.Locals(LocalsPortalLoader, PortalDirectory(f))
+		}
+		return c.Next()
+	})
+	h := NewPortalHandler(f)
+	app.Get("/portal/me", func(c fiber.Ctx) error { return h.Me(c, nil) })
+	app.Get("/portal/machines", func(c fiber.Ctx) error { return h.ListMachines(c, nil) })
+	app.Get("/portal/machines/:machine_id", RequirePortalPermission(gate), func(c fiber.Ctx) error { return h.GetMachine(c, nil) })
+	return app
+}
+
+func portalGet(t *testing.T, app *fiber.App, target string) (int, map[string]any, string) {
+	t.Helper()
+	resp, err := app.Test(httptest.NewRequest("GET", target, nil))
+	if err != nil {
+		t.Fatalf("GET %s: %v", target, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, _ := io.ReadAll(resp.Body)
+	var body map[string]any
+	_ = json.Unmarshal(raw, &body)
+	return resp.StatusCode, body, string(raw)
+}
+
+const portalNotFoundBody = `{"message":"Machine not found","slug":""}`
+
+// The gate's outcomes in the order it decides them. Every refusal that does not tell a
+// member something about their own machine is the one fixed 404 body.
+func TestRequirePortalPermissionOutcomes(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		perm       portal.Permission
+		noUser     bool
+		noLoader   bool
+		setup      func(f *portaltest.Directory, m *portaltest.Machine)
+		path       string // "" is the machine's id
+		want       int
+		wantSlug   string
+		wantBody   string // the whole body, when it must be exact
+		wantAudits int
+	}{
+		{name: "member passes", perm: portal.MachineRead, want: 200},
+		{name: "no session", perm: portal.MachineRead, noUser: true, want: 401},
+		{name: "no loader fails closed", perm: portal.MachineRead, noLoader: true, want: 500},
+		{name: "portal off", perm: portal.MachineRead, want: 404, wantBody: portalNotFoundBody,
+			setup: func(f *portaltest.Directory, _ *portaltest.Machine) { f.On = false }},
+		{name: "settings unreadable", perm: portal.MachineRead, want: 503,
+			setup: func(f *portaltest.Directory, _ *portaltest.Machine) { f.EnabledErr = errors.New("db down") }},
+		{name: "not an id", perm: portal.MachineRead, path: "not-a-uuid", want: 404, wantBody: portalNotFoundBody},
+		{name: "a braced id is no id", perm: portal.MachineRead, path: "braced:", want: 404, wantBody: portalNotFoundBody},
+		{name: "a urn id is no id", perm: portal.MachineRead, path: "urn:uuid:", want: 404, wantBody: portalNotFoundBody},
+		{name: "unknown machine", perm: portal.MachineRead, path: uuid.NewString(), want: 404, wantBody: portalNotFoundBody},
+		{name: "detached by this request", perm: portal.MachineRead, want: 404, wantBody: portalNotFoundBody, wantAudits: 1,
+			setup: func(_ *portaltest.Directory, m *portaltest.Machine) { m.VM.Type = "lxc" }},
+		{name: "lookup fails", perm: portal.MachineRead, want: 503,
+			setup: func(_ *portaltest.Directory, m *portaltest.Machine) { m.Err = errors.New("db down") }},
+		{name: "member without the permission", perm: portal.ControlStart, want: 403,
+			setup: func(_ *portaltest.Directory, m *portaltest.Machine) { m.Row.IsOwner = false }},
+		{name: "suspended", perm: portal.ControlStart, want: 409, wantSlug: "machine_suspended",
+			setup: func(_ *portaltest.Directory, m *portaltest.Machine) {
+				m.Row.SuspendedAt = pgtype.Timestamptz{Time: portaltest.T0, Valid: true}
+			}},
+		{name: "unavailable", perm: portal.ControlStart, want: 409, wantSlug: "machine_unavailable",
+			setup: func(_ *portaltest.Directory, m *portaltest.Machine) { m.VM = nil }},
+		{name: "a read passes on a suspended machine", perm: portal.MachineRead, want: 200,
+			setup: func(_ *portaltest.Directory, m *portaltest.Machine) {
+				m.Row.SuspendedAt = pgtype.Timestamptz{Time: portaltest.T0, Valid: true}
+			}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := &portaltest.Directory{On: true}
+			id, m := f.Add()
+			if tc.setup != nil {
+				tc.setup(f, m)
+			}
+			app := fiber.New(fiber.Config{ErrorHandler: portalErrorHandler})
+			app.Use(func(c fiber.Ctx) error {
+				c.Locals(LocalsAuthMethod, AuthMethodSession)
+				if !tc.noUser {
+					c.Locals("user_id", uuid.New())
+				}
+				if !tc.noLoader {
+					c.Locals(LocalsPortalLoader, PortalDirectory(f))
+				}
+				return c.Next()
+			})
+			var held portal.Access
+			app.Get("/m/:machine_id", RequirePortalPermission(tc.perm), func(c fiber.Ctx) error {
+				held, _ = c.Locals(LocalsPortalAccess).(portal.Access)
+				return c.SendStatus(200)
+			})
+			// The member's own machine, spelled in a form uuid.Parse accepts and the schema does not.
+			target := tc.path
+			switch target {
+			case "":
+				target = id.String()
+			case "braced:":
+				target = "%7B" + id.String() + "%7D"
+			case "urn:uuid:":
+				target = "urn:uuid:" + id.String()
+			}
+			status, body, raw := portalGet(t, app, "/m/"+target)
+			if status != tc.want {
+				t.Fatalf("status = %d (%s), want %d", status, raw, tc.want)
+			}
+			if tc.wantSlug != "" && body["slug"] != tc.wantSlug {
+				t.Errorf("slug = %v, want %s", body["slug"], tc.wantSlug)
+			}
+			if tc.wantBody != "" && raw != tc.wantBody {
+				t.Errorf("body = %s, want %s", raw, tc.wantBody)
+			}
+			if len(f.Audits) != tc.wantAudits || (tc.wantAudits == 1 && f.Audits[0].MachineID != id) {
+				t.Errorf("audits = %v, want %d for the machine", f.Audits, tc.wantAudits)
+			}
+			if passed := held.MachineID == id; passed != (tc.want == 200) {
+				t.Errorf("the handler saw access for the machine: %v, want %v", passed, tc.want == 200)
+			}
+		})
+	}
+}
+
+// Both SelfService entry points and the gate refuse a request that is not an interactive
+// session, a member's API key included: the first build has no portal API keys.
+func TestPortalRefusesAnAPIKey(t *testing.T) {
+	t.Parallel()
+	f := &portaltest.Directory{On: true}
+	id, _ := f.Add()
+	app := portalAppAs(f, AuthMethodAPIKey, true, true, false, portal.MachineRead)
+	for _, path := range []string{"/portal/me", "/portal/machines", "/portal/machines/" + id.String()} {
+		if status, _, raw := portalGet(t, app, path); status != 403 {
+			t.Errorf("GET %s with an API key = %d (%s), want 403", path, status, raw)
+		}
+	}
+}
+
+func TestPortalMe(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		on    bool
+		staff bool
+		count int
+		want  string
+	}{
+		{"off", false, false, 2, `{"enabled":false,"staff":false,"machine_count":0}`},
+		{"on, a member", true, false, 2, `{"enabled":true,"staff":false,"machine_count":2}`},
+		{"on, staff with none", true, true, 0, `{"enabled":true,"staff":true,"machine_count":0}`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := &portaltest.Directory{On: tc.on}
+			for range tc.count {
+				f.Add()
+			}
+			_, _, raw := portalGet(t, portalApp(f, true, true, tc.staff, portal.MachineRead), "/portal/me")
+			if raw != tc.want {
+				t.Errorf("body = %s, want %s", raw, tc.want)
+			}
+		})
+	}
+}
+
+func TestPortalListMachines(t *testing.T) {
+	t.Parallel()
+	f := &portaltest.Directory{On: true}
+	okID, _ := f.Add()
+	_, other := f.Add()
+	other.Row.Vmid, other.VM.Vmid, other.Row.GuestType = portaltest.Vmid+1, portaltest.Vmid+1, "lxc"
+	other.VM.Type = "lxc"
+	_, gone := f.Add()
+	gone.Row.Vmid, gone.VM.Vmid, gone.VM.Type = portaltest.Vmid+2, portaltest.Vmid+2, "lxc" // a different guest: detached, so skipped
+	_, noVM := f.Add()
+	noVM.Row.Vmid, noVM.VM = portaltest.Vmid+3, nil
+
+	status, body, raw := portalGet(t, portalApp(f, true, true, false, portal.MachineRead), "/portal/machines")
+	if status != 200 {
+		t.Fatalf("status = %d (%s)", status, raw)
+	}
+	items, _ := body["items"].([]any)
+	if len(items) != 3 || body["total"] != float64(3) {
+		t.Fatalf("items = %d, total = %v, want the three that are not detached: %s", len(items), body["total"], raw)
+	}
+	first := items[0].(map[string]any)
+	if first["id"] != okID.String() || first["name"] != "linux01" || first["kind"] != "vm" || first["state"] != "running" || first["available"] != true {
+		t.Errorf("available machine = %v", first)
+	}
+	if last := items[2].(map[string]any); last["name"] != "" || last["state"] != "unavailable" || last["available"] != false {
+		t.Errorf("a machine with no guest = %v, want no name and state unavailable", last)
+	}
+	if kind := items[1].(map[string]any)["kind"]; kind != "container" {
+		t.Errorf("lxc kind = %v, want container", kind)
+	}
+	if len(f.Audits) != 1 {
+		t.Errorf("audits = %d, want one for the detached record", len(f.Audits))
+	}
+
+	off := &portaltest.Directory{}
+	if status, _, raw := portalGet(t, portalApp(off, true, true, false, portal.MachineRead), "/portal/machines"); status != 404 || raw != portalNotFoundBody {
+		t.Errorf("portal off: %d %s, want the fixed 404", status, raw)
+	}
+}
+
+func TestPortalGetMachine(t *testing.T) {
+	t.Parallel()
+	f := &portaltest.Directory{On: true}
+	id, m := f.Add()
+	app := portalApp(f, true, true, false, portal.MachineRead)
+
+	_, body, raw := portalGet(t, app, "/portal/machines/"+id.String())
+	if body["cpu_count"] != float64(2) || body["memory_bytes"] != float64(2<<30) || body["disk_bytes"] != float64(20<<30) ||
+		body["uptime_seconds"] != float64(99) || body["os"] != "l26" ||
+		body["snapshot_limit"] != float64(3) || body["memory_snapshots"] != true || body["suspended"] != false {
+		t.Errorf("available detail = %s", raw)
+	}
+
+	m.VM = nil
+	_, body, _ = portalGet(t, app, "/portal/machines/"+id.String())
+	for _, k := range []string{"cpu_count", "memory_bytes", "disk_bytes", "uptime_seconds", "os"} {
+		if _, ok := body[k]; ok {
+			t.Errorf("an unavailable machine's detail carries %q", k)
+		}
+	}
+	if body["state"] != "unavailable" || body["name"] != "" {
+		t.Errorf("unavailable detail = %v", body)
+	}
+}
+
+// The responses are allowlists: each shape's JSON keys, exactly, and none of the backend
+// values the fixtures hold (node, cluster, pool, tags, HA) anywhere in a body.
+func TestPortalResponseShapes(t *testing.T) {
+	t.Parallel()
+	item := []string{"available", "id", "is_owner", "kind", "name", "permissions", "state"}
+	detail := append(slices.Clone(item), "cpu_count", "disk_bytes", "memory_bytes", "memory_snapshots", "os", "snapshot_limit", "suspended", "uptime_seconds")
+	slices.Sort(detail)
+	tests := []struct {
+		name, path string
+		pick       func(map[string]any) map[string]any
+		want       []string
+	}{
+		{"me", "/portal/me", func(b map[string]any) map[string]any { return b }, []string{"enabled", "machine_count", "staff"}},
+		{"list item", "/portal/machines", func(b map[string]any) map[string]any { return b["items"].([]any)[0].(map[string]any) }, item},
+		{"detail", "/portal/machines/", func(b map[string]any) map[string]any { return b }, detail},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := &portaltest.Directory{On: true}
+			id, m := f.Add()
+			m.VM.Name = "VM " + strconv.Itoa(portaltest.Vmid) // Proxmox's default name shows the VMID
+			path := tc.path
+			if strings.HasSuffix(path, "/") {
+				path += id.String()
+			}
+			_, body, raw := portalGet(t, portalApp(f, true, true, false, portal.MachineRead), path)
+			var got []string
+			for k := range tc.pick(body) {
+				got = append(got, k)
+			}
+			slices.Sort(got)
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("keys = %v, want %v", got, tc.want)
+			}
+			for _, leak := range []string{portaltest.ClusterID.String(), portaltest.NodeID.String(), portaltest.Pool, portaltest.Tags, portaltest.HA, strconv.Itoa(portaltest.Vmid)} {
+				if strings.Contains(raw, leak) {
+					t.Errorf("the body carries %q: %s", leak, raw)
+				}
+			}
+		})
+	}
+}
+
+func TestPortalDisplayName(t *testing.T) {
+	t.Parallel()
+	for name, want := range map[string]string{"VM 100": "", "CT100": "", "VM100": "", "CT 7": "", "linux01": "linux01", "VM 1a": "VM 1a", "My VM 100": "My VM 100", "": ""} {
+		if got := portalDisplayName(name); got != want {
+			t.Errorf("portalDisplayName(%q) = %q, want %q", name, got, want)
+		}
+	}
+}
+
+// A detach's audit row says which guest replaced which, by which rule, and who asked.
+func TestPortalDetachDetails(t *testing.T) {
+	t.Parallel()
+	user := uuid.New()
+	got := portalDetachDetails(user, &portal.DetachedError{Vmid: 7, Rule: portal.RuleUIDChanged, OldUID: "a", NewUID: "b", OldType: "qemu", NewType: "qemu"})
+	want := map[string]any{"vmid": int32(7), "reason": "guest_changed", "rule": "uid_changed", "old_uid": "a", "new_uid": "b",
+		"old_type": "qemu", "new_type": "qemu", "requested_by": user.String(), "via": "portal"}
+	if len(got) != len(want) {
+		t.Fatalf("details = %v, want %v", got, want)
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("details[%s] = %v, want %v", k, got[k], v)
+		}
+	}
+}

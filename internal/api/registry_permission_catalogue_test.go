@@ -300,7 +300,8 @@ func TestPermissionCatalogueParsesTheKnownSeed(t *testing.T) {
 //
 // It covers all four declaration shapes that name a resource — Check,
 // Alternatives, AllOf and Advisory. Deferred, Public and SelfService name none,
-// and a Deferred handler's own check is out of reach of a static test;
+// and neither does Portal, whose names are the portal's own vocabulary
+// (TestGuard_PortalDeclarationsNameAPortalPermission); a Deferred handler's own check is out of reach of a static test;
 // rbac_route_guard_test.go carries that limitation already.
 func TestGuard_DeclaredPermissionsExistInTheCatalogue(t *testing.T) {
 	seeded := seededPermissions(t)

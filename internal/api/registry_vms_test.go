@@ -372,6 +372,7 @@ var routesOutsideTheClusterCheckShape = func() map[string]string {
 		rbacRoutesOutsideTheClusterCheckShape,
 		userRoutesOutsideTheClusterCheckShape,
 		apiKeyRoutesOutsideTheClusterCheckShape,
+		portalRoutesOutsideTheClusterCheckShape,
 		ldapRoutesOutsideTheClusterCheckShape,
 		oidcRoutesOutsideTheClusterCheckShape,
 		totpRoutesOutsideTheClusterCheckShape,
@@ -475,6 +476,7 @@ var registryDomainRouteCounts = map[string]int{
 	"registerRBACEndpoints":               rbacRouteCount,
 	"registerUserEndpoints":               userRouteCount,
 	"registerAPIKeyEndpoints":             apiKeyRouteCount,
+	"registerPortalEndpoints":             portalRouteCount,
 	"registerLDAPEndpoints":               ldapRouteCount,
 	"registerOIDCEndpoints":               oidcRouteCount,
 	"registerTOTPEndpoints":               totpRouteCount,
@@ -586,6 +588,7 @@ func TestRegistryDomainCountsAreIndividuallyRight(t *testing.T) {
 		"registerRBACEndpoints":               0,
 		"registerUserEndpoints":               0,
 		"registerAPIKeyEndpoints":             0,
+		"registerPortalEndpoints":             0,
 		"registerLDAPEndpoints":               0,
 		"registerOIDCEndpoints":               0,
 		"registerTOTPEndpoints":               0,
@@ -858,6 +861,10 @@ func TestRegistryDomainCountsAreIndividuallyRight(t *testing.T) {
 	before = reg.Len()
 	registerAPIKeyEndpoints(reg, s.apiKeyHandler)
 	declared["registerAPIKeyEndpoints"] = reg.Len() - before
+
+	before = reg.Len()
+	registerPortalEndpoints(reg, s.portalHandler)
+	declared["registerPortalEndpoints"] = reg.Len() - before
 
 	before = reg.Len()
 	registerLDAPEndpoints(reg, s.ldapHandler)

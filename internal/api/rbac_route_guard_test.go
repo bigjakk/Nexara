@@ -101,6 +101,8 @@ var instanceSharedRoutes = map[string]string{
 // (registry_api_keys.go) and both guards run on them again.
 var selfServiceRoutes = map[string]string{
 	"GET /api/v1/auth/me":                              "returns the caller's own profile",
+	"GET /api/v1/portal/me":                            "reports the caller's own portal status; the subject is the session's user and no parameter names another",
+	"GET /api/v1/portal/machines":                      "lists the machines the caller owns or was added to, keyed by the session's user id; no parameter names another user",
 	"PUT /api/v1/auth/profile":                         "updates the caller's own profile",
 	"POST /api/v1/auth/change-password":                "changes the caller's own password",
 	"POST /api/v1/auth/logout-all":                     "revokes the caller's own sessions",

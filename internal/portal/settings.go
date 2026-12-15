@@ -37,6 +37,8 @@ type Defaults struct {
 // that the key is a constant at the query call, which is how
 // TestGuard_GlobalSettingKeysClassified sees it.
 func global(ctx context.Context, q SettingsQuerier, p db.GetSettingParams) (value json.RawMessage, found bool, err error) {
+	// Whatever the caller built, this reads the shared row, never a user's.
+	p.Scope, p.ScopeID = "global", pgtype.UUID{}
 	s, err := q.GetSetting(ctx, p)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, false, nil

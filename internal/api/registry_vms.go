@@ -146,6 +146,9 @@ func (s *Server) buildRegistry() *Registry {
 	if s.userHandler != nil {
 		registerUserEndpoints(reg, s.userHandler)
 	}
+	if s.portalHandler != nil {
+		registerPortalEndpoints(reg, s.portalHandler)
+	}
 	if s.apiKeyHandler != nil {
 		registerAPIKeyEndpoints(reg, s.apiKeyHandler)
 	}

@@ -324,6 +324,9 @@ func (r *Registry) Len() int { return len(r.endpoints) }
 // resolves them from c.Params and nothing else.
 var gateParamNames = []string{"cluster_id", "id"}
 
+// portalMachineParam is the one path parameter the portal gate reads.
+const portalMachineParam = "machine_id"
+
 // checkPathParams enforces the path/schema agreement. Five shapes are
 // refused, and they fail in three different ways.
 //
@@ -427,6 +430,16 @@ func checkPathParams(e Endpoint) error {
 				"resolves the cluster from the path parameter of that name — the gate and the handler would "+
 				"act on different clusters; name it something else if it means a different cluster",
 				e.Method, e.Path, name, src)
+		}
+
+		// The portal gate reads :machine_id from the path alone, so the name (or an
+		// alias of it) may not mean something else from the query or body.
+		if (strings.EqualFold(name, portalMachineParam) || strings.EqualFold(prop.Alias, portalMachineParam)) &&
+			src != apischema.SourcePath {
+			return fmt.Errorf("endpoint %s %s declares %q (alias %q) as a %s parameter, but the portal gate "+
+				"resolves the machine from the path parameter :%s — the gate and the handler would act on "+
+				"different machines",
+				e.Method, e.Path, name, prop.Alias, src, portalMachineParam)
 		}
 
 		// The same divergence reached through an ALIAS. The loop above
