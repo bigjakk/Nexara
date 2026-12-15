@@ -346,6 +346,7 @@ func TestNoRoleCallerSeesNoPlantedRows(t *testing.T) {
 			"ListAllVMs":                 {db.ListAllVMsRow{ID: uuid.New(), ClusterID: otherCluster, Vmid: 101, Name: sentinel, Type: "qemu", ClusterName: sentinel}},
 			"ListPBSSnapshotsByBackupID": {db.PbsSnapshot{ID: uuid.New(), PbsServerID: attached.ID, BackupID: "101", Comment: sentinel}},
 			"ListPBSSnapshotsByServer":   {db.PbsSnapshot{ID: uuid.New(), PbsServerID: attached.ID, BackupID: "101", Comment: sentinel}},
+			"ListPortalAdminMachines":    {db.ListPortalAdminMachinesRow{ID: uuid.New(), ClusterID: otherCluster, ClusterName: sentinel, Vmid: 101, OwnerEmail: sentinel}},
 			// What the coverage computation reads besides, empty.
 			"ListPVEBackupListingsByCluster":        {},
 			"ListPVEBackupArchiveSummaryForCluster": {}, "ListGuestBackupRuns": {}, "ListGuestLifecycleEvents": {},
@@ -372,6 +373,8 @@ func TestNoRoleCallerSeesNoPlantedRows(t *testing.T) {
 			backup(func(h *handlers.BackupHandler) Handler { return h.GetBackupCoverage }), 0, nil},
 		{"search", http.MethodGet, pathPrefix + "search", "?q=planted",
 			func(q *db.Queries) Handler { return handlers.NewSearchHandler(q, backupRunEncKey, nil).GlobalSearch }, 0, nil},
+		{"portal machines", http.MethodGet, portalAdminScope + "/machines", "",
+			func(q *db.Queries) Handler { return handlers.NewPortalStaffHandler(nil, q, nil, nil).Machines }, 0, nil},
 		{"pbs host gate, cluster-bound", http.MethodGet, pbsBackupScope + "/permissions", "",
 			backup(func(h *handlers.BackupHandler) Handler { return h.GetPBSPermissions }), http.StatusForbidden, &attached},
 		{"pbs host gate, standalone", http.MethodGet, pbsBackupScope + "/permissions", "",

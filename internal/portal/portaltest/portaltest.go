@@ -51,6 +51,9 @@ type Directory struct {
 	Machines map[uuid.UUID]*Machine
 	Order    []uuid.UUID
 	Audits   []*portal.DetachedError
+	// Opened records MarkOpened's machines; OpenedErr is what it answers.
+	Opened    []uuid.UUID
+	OpenedErr error
 }
 
 // NewMachine is an available machine the caller owns.
@@ -84,6 +87,11 @@ func (d *Directory) Enabled(context.Context) (bool, error) { return d.On, d.Enab
 
 func (d *Directory) Load(ctx context.Context, userID, machineID uuid.UUID) (portal.Access, error) {
 	return portal.Load(ctx, querier{d}, userID, machineID)
+}
+
+func (d *Directory) MarkOpened(_ context.Context, machineID, _ uuid.UUID) error {
+	d.Opened = append(d.Opened, machineID)
+	return d.OpenedErr
 }
 
 func (d *Directory) AuditDetached(_ fiber.Ctx, _ uuid.UUID, e *portal.DetachedError) {
@@ -135,8 +143,10 @@ func (querier) ReanchorPortalMachineFirstSeen(context.Context, db.ReanchorPortal
 	return 1, nil
 }
 
-func (querier) DetachPortalMachine(context.Context, uuid.UUID) (int64, error) { return 1, nil }
+func (querier) DetachPortalMachine(context.Context, db.DetachPortalMachineParams) (int64, error) {
+	return 1, nil
+}
 
-func (querier) MarkPortalMachineReviewNeeded(context.Context, uuid.UUID) (int64, error) {
+func (querier) MarkPortalMachineReviewNeeded(context.Context, db.MarkPortalMachineReviewNeededParams) (int64, error) {
 	return 1, nil
 }

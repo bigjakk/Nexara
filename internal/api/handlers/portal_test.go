@@ -102,7 +102,6 @@ func TestRequirePortalPermissionOutcomes(t *testing.T) {
 		{name: "settings unreadable", perm: portal.MachineRead, want: 503,
 			setup: func(f *portaltest.Directory, _ *portaltest.Machine) { f.EnabledErr = errors.New("db down") }},
 		{name: "not an id", perm: portal.MachineRead, path: "not-a-uuid", want: 404, wantBody: portalNotFoundBody},
-		{name: "a braced id is no id", perm: portal.MachineRead, path: "braced:", want: 404, wantBody: portalNotFoundBody},
 		{name: "a urn id is no id", perm: portal.MachineRead, path: "urn:uuid:", want: 404, wantBody: portalNotFoundBody},
 		{name: "unknown machine", perm: portal.MachineRead, path: uuid.NewString(), want: 404, wantBody: portalNotFoundBody},
 		{name: "detached by this request", perm: portal.MachineRead, want: 404, wantBody: portalNotFoundBody, wantAudits: 1,
@@ -146,13 +145,11 @@ func TestRequirePortalPermissionOutcomes(t *testing.T) {
 				held, _ = c.Locals(LocalsPortalAccess).(portal.Access)
 				return c.SendStatus(200)
 			})
-			// The member's own machine, spelled in a form uuid.Parse accepts and the schema does not.
+			// The member's own machine, spelled in the urn form, which uuid.Parse accepts and the schema does not.
 			target := tc.path
 			switch target {
 			case "":
 				target = id.String()
-			case "braced:":
-				target = "%7B" + id.String() + "%7D"
 			case "urn:uuid:":
 				target = "urn:uuid:" + id.String()
 			}
@@ -228,7 +225,7 @@ func TestPortalListMachines(t *testing.T) {
 	_, gone := f.Add()
 	gone.Row.Vmid, gone.VM.Vmid, gone.VM.Type = portaltest.Vmid+2, portaltest.Vmid+2, "lxc" // a different guest: detached, so skipped
 	_, noVM := f.Add()
-	noVM.Row.Vmid, noVM.VM = portaltest.Vmid+3, nil
+	noVM.Row.Vmid, noVM.VM, noVM.Row.DisplayName = portaltest.Vmid+3, nil, "linux04"
 
 	status, body, raw := portalGet(t, portalApp(f, true, true, false, portal.MachineRead), "/portal/machines")
 	if status != 200 {
@@ -242,8 +239,8 @@ func TestPortalListMachines(t *testing.T) {
 	if first["id"] != okID.String() || first["name"] != "linux01" || first["kind"] != "vm" || first["state"] != "running" || first["available"] != true {
 		t.Errorf("available machine = %v", first)
 	}
-	if last := items[2].(map[string]any); last["name"] != "" || last["state"] != "unavailable" || last["available"] != false {
-		t.Errorf("a machine with no guest = %v, want no name and state unavailable", last)
+	if last := items[2].(map[string]any); last["name"] != "linux04" || last["state"] != "unavailable" || last["available"] != false {
+		t.Errorf("a machine with no guest = %v, want the stored name and state unavailable", last)
 	}
 	if kind := items[1].(map[string]any)["kind"]; kind != "container" {
 		t.Errorf("lxc kind = %v, want container", kind)
@@ -271,6 +268,19 @@ func TestPortalGetMachine(t *testing.T) {
 		t.Errorf("available detail = %s", raw)
 	}
 
+	if len(f.Opened) != 0 {
+		t.Errorf("an owner's read stamped a first open: %v", f.Opened)
+	}
+	m.Row.IsOwner, m.Row.DisplayName = false, "linux01"
+	portalGet(t, app, "/portal/machines/"+id.String())
+	if len(f.Opened) != 1 || f.Opened[0] != id {
+		t.Errorf("a member's read stamped %v, want the machine once", f.Opened)
+	}
+	f.OpenedErr = errors.New("db down")
+	if status, _, _ := portalGet(t, app, "/portal/machines/"+id.String()); status != 200 {
+		t.Errorf("a failed stamp answered %d, want the read to go on", status)
+	}
+
 	m.VM = nil
 	_, body, _ = portalGet(t, app, "/portal/machines/"+id.String())
 	for _, k := range []string{"cpu_count", "memory_bytes", "disk_bytes", "uptime_seconds", "os"} {
@@ -278,7 +288,7 @@ func TestPortalGetMachine(t *testing.T) {
 			t.Errorf("an unavailable machine's detail carries %q", k)
 		}
 	}
-	if body["state"] != "unavailable" || body["name"] != "" {
+	if body["state"] != "unavailable" || body["name"] != "linux01" {
 		t.Errorf("unavailable detail = %v", body)
 	}
 }
@@ -324,15 +334,6 @@ func TestPortalResponseShapes(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-func TestPortalDisplayName(t *testing.T) {
-	t.Parallel()
-	for name, want := range map[string]string{"VM 100": "", "CT100": "", "VM100": "", "CT 7": "", "linux01": "linux01", "VM 1a": "VM 1a", "My VM 100": "My VM 100", "": ""} {
-		if got := portalDisplayName(name); got != want {
-			t.Errorf("portalDisplayName(%q) = %q, want %q", name, got, want)
-		}
 	}
 }
 

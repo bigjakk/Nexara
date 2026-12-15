@@ -1,0 +1,856 @@
+package handlers
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"go/ast"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gofiber/fiber/v3"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/bigjakk/nexara/internal/api/apischema"
+	"github.com/bigjakk/nexara/internal/auth"
+	db "github.com/bigjakk/nexara/internal/db/generated"
+	"github.com/bigjakk/nexara/internal/portal"
+	"github.com/bigjakk/nexara/internal/portal/portaltest"
+)
+
+// staffWorld is the invite service's in-memory world (portaltest.InviteWorld) plus the guest's record
+// and the staff-only queries: begin keeps a copy of the state and restores it when the transaction
+// fails, as a rollback does, and record collects the audit rows the handler writes after a commit.
+type staffWorld struct {
+	*portaltest.InviteWorld
+	caller      uuid.UUID
+	vms         map[int32]db.Vm
+	machine     *db.PortalMachine
+	rows        []staffRecorded
+	machineRows []db.ListPortalAdminMachinesRow
+	scopeSeen   []uuid.UUID
+}
+
+type staffRecorded struct {
+	cluster, machine uuid.UUID
+	action           string
+	details          string
+}
+
+const staffVmid = int32(100)
+
+var staffT0 = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+
+func newStaffWorld() *staffWorld {
+	w := &staffWorld{InviteWorld: portaltest.NewInviteWorld(), caller: uuid.New()}
+	w.Cluster, w.Guest = uuid.New(), ""
+	w.vms = map[int32]db.Vm{staffVmid: {ClusterID: w.Cluster, Vmid: staffVmid, Name: "VM 100", Type: "qemu", Uid: "uid-1", CreatedAt: staffT0}}
+	return w
+}
+
+// handedOver puts an active record owned by owner@example.com on the guest.
+func (w *staffWorld) handedOver() uuid.UUID {
+	owner := w.AddUser("owner@example.com", false)
+	w.Owner, w.Machine = owner, uuid.New()
+	w.machine = &db.PortalMachine{
+		ID: w.Machine, ClusterID: w.Cluster, Vmid: staffVmid, GuestType: "qemu", PveUid: "uid-1", GuestFirstSeen: staffT0,
+		SnapshotLimit: 3, CreatedAt: staffT0,
+	}
+	return owner
+}
+
+func (w *staffWorld) handler() *PortalStaffHandler {
+	return &PortalStaffHandler{q: w, mailer: w, begin: func(_ context.Context, fn func(portalStaffTx) error) error {
+		restore := w.Snapshot()
+		var saved *db.PortalMachine
+		if w.machine != nil {
+			m := *w.machine
+			saved = &m
+		}
+		rows := w.rows
+		if err := fn(w); err != nil {
+			restore()
+			w.machine, w.rows = saved, rows
+			return err
+		}
+		return nil
+	}, record: func(_ fiber.Ctx, cluster, machine uuid.UUID, action string, details json.RawMessage) {
+		w.rows = append(w.rows, staffRecorded{cluster, machine, action, string(details)})
+	}}
+}
+
+func (w *staffWorld) GetVMByClusterAndVmid(_ context.Context, a db.GetVMByClusterAndVmidParams) (db.Vm, error) {
+	if vm, ok := w.vms[a.Vmid]; ok && a.ClusterID == w.Cluster {
+		return vm, nil
+	}
+	return db.Vm{}, pgx.ErrNoRows
+}
+
+// active is the guest's record, its owner the world's (the invite sets it there).
+func (w *staffWorld) active(c uuid.UUID, vmid int32) (db.PortalMachine, error) {
+	if w.machine == nil || w.machine.DetachedAt.Valid || w.machine.ClusterID != c || w.machine.Vmid != vmid {
+		return db.PortalMachine{}, pgx.ErrNoRows
+	}
+	m := *w.machine
+	m.OwnerID = pgtype.UUID{Bytes: w.Owner, Valid: true}
+	return m, nil
+}
+
+func (w *staffWorld) GetActivePortalMachineByGuest(_ context.Context, a db.GetActivePortalMachineByGuestParams) (db.PortalMachine, error) {
+	return w.active(a.ClusterID, a.Vmid)
+}
+
+func (w *staffWorld) LockActivePortalMachineByGuest(_ context.Context, a db.LockActivePortalMachineByGuestParams) (db.PortalMachine, error) {
+	return w.active(a.ClusterID, a.Vmid)
+}
+
+func (w *staffWorld) ListPortalMachineMembersForStaff(_ context.Context, _ uuid.UUID) ([]db.ListPortalMachineMembersForStaffRow, error) {
+	rows := make([]db.ListPortalMachineMembersForStaffRow, 0, len(w.Members))
+	for id, perms := range w.Members {
+		u, _ := w.GetUserByID(context.Background(), id)
+		rows = append(rows, db.ListPortalMachineMembersForStaffRow{UserID: id, Email: u.Email, DisplayName: u.DisplayName, Permissions: perms, Pending: u.PasswordHash == ""})
+	}
+	return rows, nil
+}
+
+func (w *staffWorld) ListPortalAdminMachines(_ context.Context, ids []uuid.UUID) ([]db.ListPortalAdminMachinesRow, error) {
+	w.scopeSeen = ids
+	return w.machineRows, nil
+}
+
+func (w *staffWorld) InsertPortalMachine(_ context.Context, a db.InsertPortalMachineParams) error {
+	w.machine = &db.PortalMachine{
+		ID: a.ID, ClusterID: a.ClusterID, Vmid: a.Vmid, GuestType: a.GuestType, PveUid: a.PveUid, GuestFirstSeen: a.GuestFirstSeen,
+		SnapshotLimit: a.SnapshotLimit, MemorySnapshots: a.MemorySnapshots, DisplayName: a.DisplayName, CreatedBy: a.CreatedBy,
+	}
+	w.Machine, w.Owner, w.Guest = a.ID, a.OwnerID.Bytes, a.DisplayName
+	return nil
+}
+
+func (w *staffWorld) UpdatePortalMachineLimits(_ context.Context, a db.UpdatePortalMachineLimitsParams) (int64, error) {
+	if a.SnapshotLimit.Valid {
+		w.machine.SnapshotLimit = a.SnapshotLimit.Int32
+	}
+	if a.MemorySnapshots.Valid {
+		w.machine.MemorySnapshots = a.MemorySnapshots.Bool
+	}
+	return 1, nil
+}
+
+func (w *staffWorld) RemoveAllPortalMachineMembers(context.Context, uuid.UUID) (int64, error) {
+	n := int64(len(w.Members))
+	w.Members = map[uuid.UUID][]string{}
+	return n, nil
+}
+
+func (w *staffWorld) RemovePortalMachineMember(_ context.Context, a db.RemovePortalMachineMemberParams) (int64, error) {
+	if _, ok := w.Members[a.UserID]; !ok {
+		return 0, nil
+	}
+	delete(w.Members, a.UserID)
+	return 1, nil
+}
+
+func (w *staffWorld) SuspendPortalMachine(context.Context, uuid.UUID) (int64, error) {
+	w.machine.SuspendedAt = pgtype.Timestamptz{Time: staffT0, Valid: true}
+	return 1, nil
+}
+
+func (w *staffWorld) ResumePortalMachine(context.Context, uuid.UUID) (int64, error) {
+	w.machine.SuspendedAt = pgtype.Timestamptz{}
+	return 1, nil
+}
+
+func (w *staffWorld) ConfirmPortalMachineIdentity(_ context.Context, a db.ConfirmPortalMachineIdentityParams) (int64, error) {
+	w.machine.PveUid, w.machine.GuestFirstSeen, w.machine.ReviewNeededAt = a.PveUid, a.GuestFirstSeen, pgtype.Timestamptz{}
+	return 1, nil
+}
+
+func (w *staffWorld) DetachPortalMachineByID(context.Context, uuid.UUID) (int64, error) {
+	w.machine.DetachedAt = pgtype.Timestamptz{Time: staffT0, Valid: true}
+	return 1, nil
+}
+
+func (w *staffWorld) actions() []string {
+	out := make([]string, 0, len(w.rows))
+	for _, r := range w.rows {
+		out = append(out, r.action)
+	}
+	return out
+}
+
+func (w *staffWorld) sentTo() []string {
+	out := make([]string, 0, len(w.Sent))
+	for _, m := range w.Sent {
+		out = append(out, m.To)
+	}
+	return out
+}
+
+// written reports whether anything reached an audit trail, in the transaction or after it.
+func (w *staffWorld) written() bool { return len(w.rows) != 0 || len(w.Audits) != 0 }
+
+func (w *staffWorld) ownerEmail() string {
+	u, _ := w.GetUserByID(context.Background(), w.Owner)
+	return u.Email
+}
+
+// staffApp mounts the staff routes behind a caller holding what perms names, with the schemas the registry declares.
+func staffApp(t *testing.T, w *staffWorld, perms ...auth.ScopedPermission) *fiber.App {
+	t.Helper()
+	h := w.handler()
+	app := fiber.New()
+	app.Use(func(c fiber.Ctx) error {
+		c.Locals("user_id", w.caller)
+		c.Locals("rbac_engine", &permsEngine{perms: perms})
+		return c.Next()
+	})
+	guest := apischema.Properties{
+		"cluster_id": {Type: apischema.String, Format: "uuid", Source: apischema.SourcePath},
+		"vmid":       {Type: apischema.Integer, Source: apischema.SourcePath},
+	}
+	user := apischema.Properties{"user_id": {Type: apischema.String, Format: "uuid", Source: apischema.SourcePath}}
+	with := func(a, b apischema.Properties) apischema.Properties {
+		out := apischema.Properties{}
+		for k, v := range a {
+			out[k] = v
+		}
+		for k, v := range b {
+			out[k] = v
+		}
+		return out
+	}
+	body := apischema.Properties{
+		"owner_email":      {Type: apischema.String, Optional: true},
+		"snapshot_limit":   {Type: apischema.Integer, Optional: true},
+		"memory_snapshots": {Type: apischema.Boolean, Optional: true},
+	}
+	gp, up := []string{"cluster_id", "vmid"}, []string{"cluster_id", "vmid", "user_id"}
+	const base = "/clusters/:cluster_id/guests/:vmid/portal"
+	app.Get(base, withRequestParams(t, guest, gp, h.Get))
+	app.Put(base, withRequestParams(t, with(guest, body), gp, h.Put))
+	app.Post(base+"/suspend", withRequestParams(t, guest, gp, h.Suspend))
+	app.Post(base+"/resume", withRequestParams(t, guest, gp, h.Resume))
+	confirm := with(guest, apischema.Properties{"expected_uid": {Type: apischema.String, Optional: true}, "expected_created_at": {Type: apischema.String}})
+	app.Post(base+"/confirm-identity", withRequestParams(t, confirm, gp, h.ConfirmIdentity))
+	app.Delete(base, withRequestParams(t, guest, gp, h.Detach))
+	app.Delete(base+"/users/:user_id", withRequestParams(t, with(guest, user), up, h.RemovePerson))
+	app.Post(base+"/users/:user_id/resend", withRequestParams(t, with(guest, user), up, h.Resend))
+	app.Get("/portal-admin/machines", withRequestParams(t, apischema.Properties{}, nil, h.Machines))
+	return app
+}
+
+// permsEngine answers LoadUserPermissions with a fixed set.
+type permsEngine struct {
+	perms []auth.ScopedPermission
+}
+
+func (e *permsEngine) HasGlobalPermission(_ context.Context, _ uuid.UUID, action, resource string) (bool, error) {
+	return slices.ContainsFunc(e.perms, func(p auth.ScopedPermission) bool {
+		return p.Action == action && p.Resource == resource && p.ScopeType == "global"
+	}), nil
+}
+
+func (e *permsEngine) HasPermission(_ context.Context, _ uuid.UUID, action, resource, scopeType string, scopeID uuid.UUID) (bool, error) {
+	return slices.ContainsFunc(e.perms, func(p auth.ScopedPermission) bool {
+		return p.Action == action && p.Resource == resource &&
+			(p.ScopeType == "global" || p.ScopeType == scopeType && p.ScopeID == scopeID.String())
+	}), nil
+}
+
+// staffGrants is what a staff caller holds: manage:portal and the five a handover needs on VMs,
+// all global, less the one action named in missing ("manage:portal" drops the first).
+func staffGrants(missing string) []auth.ScopedPermission {
+	var out []auth.ScopedPermission
+	for _, p := range []struct{ a, r string }{{"manage", "portal"}, {"view", "vm"}, {"execute", "vm"}, {"console", "vm"}, {"manage", "vm"}, {"delete", "vm"}} {
+		if p.a+":"+p.r != missing {
+			out = append(out, auth.ScopedPermission{Action: p.a, Resource: p.r, ScopeType: "global"})
+		}
+	}
+	return out
+}
+
+func (e *permsEngine) LoadUserPermissions(context.Context, uuid.UUID) (*auth.UserPermissions, error) {
+	return &auth.UserPermissions{Permissions: e.perms}, nil
+}
+
+func staffDo(t *testing.T, app *fiber.App, w *staffWorld, method, suffix, body string) (int, map[string]any) {
+	t.Helper()
+	req := httptest.NewRequest(method, "/clusters/"+w.Cluster.String()+"/guests/100/portal"+suffix, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := app.Test(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, _ := io.ReadAll(resp.Body)
+	var out map[string]any
+	_ = json.Unmarshal(raw, &out)
+	return resp.StatusCode, out
+}
+
+// The handover and every change to an owner or limits: one transaction with its invite, so a
+// refusal leaves nothing behind, and what is written is audited with the cluster.
+func TestPortalStaffPut(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		prep       func(w *staffWorld)
+		body       string
+		want       int
+		wantError  string
+		wantDetail string // a key of details
+		wantMail   string
+		wantAudit  []string
+		check      func(t *testing.T, w *staffWorld)
+	}{
+		{name: "first handover to a new address", body: `{"owner_email":"alice@example.com"}`, want: 200, wantMail: "sent",
+			wantAudit: []string{"portal_handover"}, check: func(t *testing.T, w *staffWorld) {
+				if w.machine == nil || w.ownerEmail() != "alice@example.com" || w.machine.DisplayName != "" || w.machine.SnapshotLimit != 3 ||
+					w.machine.PveUid != "uid-1" || !w.machine.GuestFirstSeen.Equal(staffT0) || w.machine.GuestType != "qemu" {
+					t.Errorf("record = %+v", w.machine)
+				}
+				if len(w.Tokens) != 1 || !slices.Equal(w.sentTo(), []string{"alice@example.com"}) {
+					t.Errorf("tokens %d, mail %v; want one link sent to the new owner", len(w.Tokens), w.sentTo())
+				}
+			}},
+		{name: "a named guest keeps its name and takes the sent limits", prep: func(w *staffWorld) {
+			vm := w.vms[staffVmid]
+			vm.Name = "linux01"
+			w.vms[staffVmid] = vm
+		}, body: `{"owner_email":"alice@example.com","snapshot_limit":7,"memory_snapshots":true}`, want: 200, wantMail: "sent",
+			check: func(t *testing.T, w *staffWorld) {
+				if w.machine.DisplayName != "linux01" || w.machine.SnapshotLimit != 7 || !w.machine.MemorySnapshots {
+					t.Errorf("record = %+v", w.machine)
+				}
+			}},
+		{name: "a new address with invites not set up writes nothing", prep: func(w *staffWorld) { delete(w.Settings, portal.KeyPublicURL) },
+			body: `{"owner_email":"alice@example.com"}`, want: 409, wantError: "invites_not_set_up", check: func(t *testing.T, w *staffWorld) {
+				if w.machine != nil || len(w.Users) != 0 || len(w.rows)+len(w.Audits) != 0 || len(w.Sent) != 0 {
+					t.Errorf("machine %v, users %d, audits %d, mail %d; want nothing written", w.machine, len(w.Users), len(w.rows)+len(w.Audits), len(w.Sent))
+				}
+			}},
+		{name: "a template", prep: func(w *staffWorld) {
+			vm := w.vms[staffVmid]
+			vm.Template = true
+			w.vms[staffVmid] = vm
+		}, body: `{"owner_email":"alice@example.com"}`, want: 409, wantError: "guest_is_template", check: func(t *testing.T, w *staffWorld) {
+			if w.machine != nil || len(w.rows)+len(w.Audits) != 0 {
+				t.Error("a template was handed over")
+			}
+		}},
+		{name: "a guest the cluster does not hold", prep: func(w *staffWorld) { delete(w.vms, staffVmid) },
+			body: `{"owner_email":"alice@example.com"}`, want: 404},
+		{name: "a first handover without an owner", body: `{"snapshot_limit":2}`, want: 422, wantError: "invalid_request", wantDetail: "owner_email"},
+		{name: "a limit out of range", body: `{"owner_email":"alice@example.com","snapshot_limit":101}`, want: 422, wantError: "invalid_request", wantDetail: "snapshot_limit"},
+		{name: "an address that is not one", body: `{"owner_email":"not an address"}`, want: 422, wantError: "invalid_request", wantDetail: "owner_email"},
+		{name: "a new owner removes the old owner's people", prep: func(w *staffWorld) {
+			w.handedOver()
+			w.Members[w.AddUser("bob@example.com", false)] = []string{"control.start"}
+		}, body: `{"owner_email":"alice@example.com"}`, want: 200, wantMail: "sent",
+			wantAudit: []string{"portal_owner_change"}, check: func(t *testing.T, w *staffWorld) {
+				if len(w.Members) != 0 || w.ownerEmail() != "alice@example.com" {
+					t.Errorf("members %d, owner %s; want none and the new owner", len(w.Members), w.ownerEmail())
+				}
+			}},
+		{name: "a new owner whose invite cannot go out keeps the people and the owner", prep: func(w *staffWorld) {
+			w.handedOver()
+			w.Members[w.AddUser("bob@example.com", false)] = []string{"control.start"}
+			delete(w.Settings, portal.KeyPublicURL)
+		}, body: `{"owner_email":"alice@example.com"}`, want: 409, wantError: "invites_not_set_up", check: func(t *testing.T, w *staffWorld) {
+			if len(w.Members) != 1 || w.ownerEmail() != "owner@example.com" || len(w.rows)+len(w.Audits) != 0 {
+				t.Errorf("members %d, owner %s, audits %d; want the machine as it was", len(w.Members), w.ownerEmail(), len(w.rows)+len(w.Audits))
+			}
+		}},
+		{name: "the same owner in another case only changes the limits", prep: func(w *staffWorld) {
+			w.handedOver()
+			w.Members[w.AddUser("bob@example.com", false)] = []string{"control.start"}
+		}, body: `{"owner_email":"Owner@Example.com","snapshot_limit":9}`, want: 200, wantMail: "none",
+			wantAudit: []string{"portal_limits_update"}, check: func(t *testing.T, w *staffWorld) {
+				if len(w.Members) != 1 || w.machine.SnapshotLimit != 9 || len(w.Sent) != 0 {
+					t.Errorf("members %d, limit %d, mail %d", len(w.Members), w.machine.SnapshotLimit, len(w.Sent))
+				}
+			}},
+		{name: "limits alone", prep: func(w *staffWorld) { w.handedOver() }, body: `{"memory_snapshots":true}`, want: 200, wantMail: "none",
+			wantAudit: []string{"portal_limits_update"}, check: func(t *testing.T, w *staffWorld) {
+				if !w.machine.MemorySnapshots || w.machine.SnapshotLimit != 3 {
+					t.Errorf("record = %+v", w.machine)
+				}
+			}},
+		{name: "a mail failure still hands the machine over", prep: func(w *staffWorld) { w.SendErr = errors.New("535 auth failed for mailer@mail.example.com") },
+			body: `{"owner_email":"alice@example.com"}`, want: 200, wantMail: "failed", check: func(t *testing.T, w *staffWorld) {
+				if w.machine == nil || w.ownerEmail() != "alice@example.com" {
+					t.Error("the handover was lost with the mail")
+				}
+			}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			w := newStaffWorld()
+			if tc.prep != nil {
+				tc.prep(w)
+			}
+			app := staffApp(t, w, staffGrants("")...)
+			status, out := staffDo(t, app, w, http.MethodPut, "", tc.body)
+			if status != tc.want {
+				t.Fatalf("status = %d %v, want %d", status, out, tc.want)
+			}
+			if tc.wantError != "" && out["error"] != tc.wantError {
+				t.Errorf("error = %v, want %s", out["error"], tc.wantError)
+			}
+			if d, _ := out["details"].(map[string]any); tc.wantDetail != "" && d[tc.wantDetail] == nil {
+				t.Errorf("details = %v, want one for %s", out["details"], tc.wantDetail)
+			}
+			if tc.wantMail != "" && out["mail"] != tc.wantMail {
+				t.Errorf("mail = %v, want %s", out["mail"], tc.wantMail)
+			}
+			if tc.wantAudit != nil && !slices.Equal(w.actions(), tc.wantAudit) {
+				t.Errorf("audit = %v, want %v", w.actions(), tc.wantAudit)
+			}
+			for _, a := range w.rows {
+				if a.cluster != w.Cluster {
+					t.Errorf("audit %s: cluster %v, want the path's", a.action, a.cluster)
+				}
+				for _, secret := range w.Tokens {
+					if strings.Contains(a.details, secret.TokenHash) || strings.Contains(a.details, "example.com") {
+						t.Errorf("audit %s names a token or an address: %s", a.action, a.details)
+					}
+				}
+			}
+			if tc.check != nil {
+				tc.check(t, w)
+			}
+		})
+	}
+}
+
+// Each staff action on a handed-over machine, and the refusals of its conditions; all audited with the cluster.
+func confirmBody(uid string) string {
+	return `{"expected_uid":"` + uid + `","expected_created_at":"2026-01-02T03:04:05Z"}`
+}
+
+// inReview marks the machine as the identity check left it: stored review time set, no uid and an older age.
+func inReview(w *staffWorld) string {
+	w.machine.PveUid, w.machine.GuestFirstSeen = "", staffT0.Add(-time.Hour)
+	w.machine.ReviewNeededAt = pgtype.Timestamptz{Time: staffT0, Valid: true}
+	return ""
+}
+
+func TestPortalStaffActions(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, method, suffix string
+		body                 string
+		prep                 func(w *staffWorld) (suffix string)
+		want                 int
+		wantError            string
+		wantAudit            string
+		check                func(t *testing.T, w *staffWorld)
+	}{
+		{name: "suspend", method: "POST", suffix: "/suspend", want: 204, wantAudit: "portal_suspend", check: func(t *testing.T, w *staffWorld) {
+			if !w.machine.SuspendedAt.Valid {
+				t.Error("not suspended")
+			}
+		}},
+		{name: "resume", method: "POST", suffix: "/resume", want: 204, wantAudit: "portal_resume"},
+		{name: "detach", method: "DELETE", want: 204, wantAudit: "portal_machine_detached", check: func(t *testing.T, w *staffWorld) {
+			if !w.machine.DetachedAt.Valid {
+				t.Error("not detached")
+			}
+		}},
+		{name: "confirm a machine in review", method: "POST", suffix: "/confirm-identity", body: confirmBody("uid-1"), prep: inReview,
+			want: 204, wantAudit: "portal_identity_confirmed", check: func(t *testing.T, w *staffWorld) {
+				if w.machine.ReviewNeededAt.Valid || w.machine.PveUid != "uid-1" || !w.machine.GuestFirstSeen.Equal(staffT0) {
+					t.Errorf("record = %+v, want re-anchored to the guest and out of review", w.machine)
+				}
+				if d := w.rows[0].details; !strings.Contains(d, `"uid":"uid-1"`) || !strings.Contains(d, `"created_at":"2026-01-02T03:04:05Z"`) {
+					t.Errorf("audit details %s lack the accepted uid and creation time", d)
+				}
+			}},
+		{name: "confirm a machine the check has not marked yet", method: "POST", suffix: "/confirm-identity", body: confirmBody("uid-1"),
+			prep: func(w *staffWorld) string {
+				w.machine.PveUid, w.machine.GuestFirstSeen = "", staffT0.Add(-time.Hour) // no uid, another age: decided as review
+				return ""
+			}, want: 204, wantAudit: "portal_identity_confirmed"},
+		{name: "confirm after the guest changed", method: "POST", suffix: "/confirm-identity", body: confirmBody("uid-2"), prep: inReview,
+			want: 409, wantError: "identity_changed"},
+		{name: "confirm a template", method: "POST", suffix: "/confirm-identity", body: confirmBody("uid-1"), prep: func(w *staffWorld) string {
+			inReview(w)
+			vm := w.vms[staffVmid]
+			vm.Template = true
+			w.vms[staffVmid] = vm
+			return ""
+		}, want: 409, wantError: "identity_changed"},
+		{name: "confirm a guest of another type", method: "POST", suffix: "/confirm-identity", body: confirmBody("uid-1"), prep: func(w *staffWorld) string {
+			inReview(w)
+			w.machine.GuestType = "lxc" // handed over as a container; a VM holds the VMID now
+			return ""
+		}, want: 409, wantError: "identity_changed"},
+		{name: "confirm a machine not in review", method: "POST", suffix: "/confirm-identity", body: confirmBody("uid-1"), want: 409, wantError: "not_in_review"},
+		{name: "remove a member", method: "DELETE", prep: func(w *staffWorld) string {
+			id := w.AddUser("bob@example.com", false)
+			w.Members[id] = []string{"control.start"}
+			return "/users/" + id.String()
+		}, want: 204, wantAudit: "portal_person_removed", check: func(t *testing.T, w *staffWorld) {
+			if len(w.Members) != 0 {
+				t.Error("member still there")
+			}
+		}},
+		{name: "remove the owner", method: "DELETE", prep: func(w *staffWorld) string { return "/users/" + w.Owner.String() },
+			want: 409, wantError: "is_owner"},
+		{name: "remove a stranger", method: "DELETE", prep: func(w *staffWorld) string { return "/users/" + uuid.NewString() }, want: 404},
+		{name: "resend to a person with no password yet", method: "POST", prep: func(w *staffWorld) string {
+			id := w.AddUser("bob@example.com", true)
+			w.Members[id] = []string{"control.start"}
+			return "/users/" + id.String() + "/resend"
+		}, want: 200, wantAudit: "portal_invite_resent", check: func(t *testing.T, w *staffWorld) {
+			if len(w.Tokens) != 1 || !slices.Equal(w.sentTo(), []string{"bob@example.com"}) || len(w.Members) != 1 {
+				t.Errorf("tokens %d, mail %v, members %d; want one fresh link to bob and no change of people", len(w.Tokens), w.sentTo(), len(w.Members))
+			}
+		}},
+		{name: "resend to a person who has a password", method: "POST", prep: func(w *staffWorld) string {
+			id := w.AddUser("bob@example.com", false)
+			w.Members[id] = []string{"control.start"}
+			return "/users/" + id.String() + "/resend"
+		}, want: 409, wantError: "not_invited", check: func(t *testing.T, w *staffWorld) {
+			if len(w.Tokens) != 0 || len(w.Sent) != 0 {
+				t.Error("a link went to an account that has a password")
+			}
+		}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			w := newStaffWorld()
+			w.handedOver()
+			suffix := tc.suffix
+			if tc.prep != nil {
+				suffix += tc.prep(w)
+			}
+			app := staffApp(t, w, staffGrants("")...)
+			status, out := staffDo(t, app, w, tc.method, suffix, tc.body)
+			if status != tc.want || (tc.wantError != "" && out["error"] != tc.wantError) {
+				t.Fatalf("status = %d %v, want %d %s", status, out, tc.want, tc.wantError)
+			}
+			wantAudit := []string{}
+			if tc.wantAudit != "" {
+				wantAudit = append(wantAudit, tc.wantAudit)
+			}
+			// A resend writes the invite's own row as well.
+			got := slices.DeleteFunc(w.actions(), func(a string) bool { return a == "portal_invite" })
+			if !slices.Equal(got, wantAudit) && (len(got) != 0 || len(wantAudit) != 0) {
+				t.Errorf("audit = %v, want %v", got, wantAudit)
+			}
+			for _, a := range w.rows {
+				if a.cluster != w.Cluster {
+					t.Errorf("audit %s has no cluster", a.action)
+				}
+			}
+			if tc.check != nil {
+				tc.check(t, w)
+			}
+		})
+	}
+
+	// A guest that is not handed over answers 404 to every action, and GET its defaults.
+	for _, a := range []struct{ method, suffix string }{
+		{"POST", "/suspend"}, {"POST", "/resume"}, {"DELETE", ""},
+		{"DELETE", "/users/" + uuid.NewString()}, {"POST", "/users/" + uuid.NewString() + "/resend"},
+	} {
+		w := newStaffWorld()
+		app := staffApp(t, w, staffGrants("")...)
+		if status, _ := staffDo(t, app, w, a.method, a.suffix, ""); status != http.StatusNotFound {
+			t.Errorf("%s %s on a guest not handed over = %d, want 404", a.method, a.suffix, status)
+		}
+	}
+	w := newStaffWorld()
+	app := staffApp(t, w, staffGrants("")...)
+	status, out := staffDo(t, app, w, "GET", "", "")
+	d, _ := out["defaults"].(map[string]any)
+	if status != 200 || out["handed_over"] != false || d["snapshot_limit"] != float64(3) || d["memory_snapshots"] != false {
+		t.Errorf("GET on a guest not handed over = %d %v", status, out)
+	}
+}
+
+// GET shows the machine, its owner and people with their real status and the guest's state.
+func TestPortalStaffGet(t *testing.T) {
+	t.Parallel()
+	w := newStaffWorld()
+	w.handedOver()
+	w.Members[w.AddUser("bob@example.com", true)] = []string{"control.start", "snapshot.read"}
+	app := staffApp(t, w, staffGrants("")...)
+	status, out := staffDo(t, app, w, "GET", "", "")
+	machine, _ := out["machine"].(map[string]any)
+	owner, _ := out["owner"].(map[string]any)
+	people, _ := out["people"].([]any)
+	if status != 200 || out["handed_over"] != true || machine["state"] != "available" || machine["name"] != "VM 100" ||
+		owner["email"] != "owner@example.com" || owner["status"] != "active" || len(people) != 1 {
+		t.Fatalf("GET = %d %v", status, out)
+	}
+	if p, _ := people[0].(map[string]any); p["status"] != "invited" || len(p["permissions"].([]any)) != 2 {
+		t.Errorf("person = %v, want invited with two permissions", people[0])
+	}
+}
+
+// The list answers only for the clusters where the caller holds manage:portal.
+func TestPortalStaffMachinesList(t *testing.T) {
+	t.Parallel()
+	w := newStaffWorld()
+	other := uuid.New()
+	w.machineRows = []db.ListPortalAdminMachinesRow{
+		{ID: uuid.New(), ClusterID: w.Cluster, ClusterName: "cluster01", Vmid: 100, GuestType: "qemu", PveUid: "uid-1", GuestFirstSeen: staffT0,
+			GuestName: "linux01", GuestUid: pgtype.Text{String: "uid-1", Valid: true}, GuestCreatedAt: pgtype.Timestamptz{Time: staffT0, Valid: true},
+			GuestRowType: pgtype.Text{String: "qemu", Valid: true}, OwnerEmail: "alice@example.com", OwnerPending: true, PeopleCount: 2},
+		{ID: uuid.New(), ClusterID: other, ClusterName: "cluster02", Vmid: 101, GuestType: "lxc", DisplayName: "linux02", OwnerEmail: "bob@example.com"},
+	}
+	for _, tc := range []struct {
+		name  string
+		perms []auth.ScopedPermission
+		want  []string // vmids' states
+		ids   []uuid.UUID
+	}{
+		{"global", []auth.ScopedPermission{{Action: "manage", Resource: "portal", ScopeType: "global"}}, []string{"available", "unavailable"}, nil},
+		{"one cluster", []auth.ScopedPermission{{Action: "manage", Resource: "portal", ScopeType: "cluster", ScopeID: w.Cluster.String()}}, []string{"available"}, []uuid.UUID{w.Cluster}},
+		{"none", nil, nil, nil},
+	} {
+		w.scopeSeen = nil
+		app := staffApp(t, w, tc.perms...)
+		req := httptest.NewRequest(http.MethodGet, "/portal-admin/machines", nil)
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var body struct {
+			Items []map[string]any `json:"items"`
+			Total int              `json:"total"`
+		}
+		raw, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if err := json.Unmarshal(raw, &body); err != nil || len(body.Items) != len(tc.want) || body.Total != len(tc.want) {
+			t.Fatalf("%s: %d %s", tc.name, resp.StatusCode, raw)
+		}
+		for i, st := range tc.want {
+			if body.Items[i]["state"] != st {
+				t.Errorf("%s: item %d state = %v, want %s", tc.name, i, body.Items[i]["state"], st)
+			}
+		}
+		if !slices.Equal(w.scopeSeen, tc.ids) {
+			t.Errorf("%s: the query was scoped to %v, want %v", tc.name, w.scopeSeen, tc.ids)
+		}
+		if tc.name == "global" && (body.Items[0]["owner_status"] != "invited" || body.Items[0]["guest_name"] != "linux01" || body.Items[1]["kind"] != "container" || body.Items[1]["guest_name"] != "linux02") {
+			t.Errorf("rows = %v", body.Items)
+		}
+	}
+}
+
+// destroyHookDBTX answers the destroy hook's one statement and records the audit row.
+type destroyHookDBTX struct {
+	id      uuid.UUID
+	noRow   bool
+	failure error
+	audits  [][]any
+}
+
+func (d *destroyHookDBTX) Exec(_ context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
+	if strings.Contains(sql, "-- name: InsertAuditLog ") {
+		d.audits = append(d.audits, args)
+		return pgconn.NewCommandTag("INSERT 1"), nil
+	}
+	return pgconn.CommandTag{}, errCaptured
+}
+
+func (*destroyHookDBTX) Query(context.Context, string, ...any) (pgx.Rows, error) {
+	return nil, errCaptured
+}
+
+func (d *destroyHookDBTX) QueryRow(_ context.Context, sql string, _ ...any) pgx.Row {
+	switch {
+	case !strings.Contains(sql, "-- name: DetachPortalMachineByGuest :one"):
+		return failRow{err: errCaptured}
+	case d.failure != nil:
+		return failRow{err: d.failure}
+	case d.noRow:
+		return failRow{err: pgx.ErrNoRows}
+	}
+	return replayRow{row: struct{ ID uuid.UUID }{d.id}}
+}
+
+// A destroyed guest's active record is detached and audited with the reason and the cluster; a guest
+// that was never handed over, or a failing detach, writes nothing and does not fail the destroy.
+func TestDetachPortalOnDestroy(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		dbtx *destroyHookDBTX
+		want int
+	}{
+		{"handed over", &destroyHookDBTX{id: uuid.New()}, 1},
+		{"not handed over", &destroyHookDBTX{noRow: true}, 0},
+		{"the detach fails", &destroyHookDBTX{failure: errors.New("db down")}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cluster := uuid.New()
+			app := fiber.New()
+			app.Get("/", func(c fiber.Ctx) error {
+				c.Locals("user_id", uuid.New())
+				detachPortalOnDestroy(c, db.New(tc.dbtx), nil, cluster, 100)
+				return c.SendStatus(204)
+			})
+			resp, err := app.Test(httptest.NewRequest("GET", "/", nil))
+			if err != nil || resp.StatusCode != 204 {
+				t.Fatalf("destroy answered %v, %v", resp, err)
+			}
+			if len(tc.dbtx.audits) != tc.want {
+				t.Fatalf("%d audit rows, want %d", len(tc.dbtx.audits), tc.want)
+			}
+			if tc.want == 1 {
+				row := fmt.Sprint(tc.dbtx.audits[0]...)
+				for _, part := range []string{"portal_machine_detached", tc.dbtx.id.String(), `"reason":"destroyed"`} {
+					if !strings.Contains(row, part) && !strings.Contains(string(tc.dbtx.audits[0][len(tc.dbtx.audits[0])-2].([]byte)), part) {
+						t.Errorf("the audit row lacks %s: %v", part, tc.dbtx.audits[0])
+					}
+				}
+			}
+		})
+	}
+}
+
+// Both destroy handlers call the hook: a destroyed guest's portal record must not outlive it.
+func TestDestroyHandlersDetachThePortalRecord(t *testing.T) {
+	t.Parallel()
+	_, files := parseGoFiles(t, ".")
+	found := map[string]bool{}
+	for _, file := range files {
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || (fn.Name.Name != "DestroyVM" && fn.Name.Name != "DestroyContainer") {
+				continue
+			}
+			ast.Inspect(fn, func(n ast.Node) bool {
+				if call, ok := n.(*ast.CallExpr); ok {
+					if id, ok := call.Fun.(*ast.Ident); ok && id.Name == "detachPortalOnDestroy" {
+						found[fn.Name.Name] = true
+					}
+				}
+				return true
+			})
+		}
+	}
+	if !found["DestroyVM"] || !found["DestroyContainer"] {
+		t.Errorf("detachPortalOnDestroy is called by %v, want DestroyVM and DestroyContainer", found)
+	}
+}
+
+// Nobody hands over, re-owns or re-confirms through the portal what they could not do themselves: a caller
+// with manage:portal but short of one of view, execute, console, manage and delete on the guest's kind is
+// refused, and nothing is written; GET needs view alone.
+func TestPortalStaffNeedsWhatItGrants(t *testing.T) {
+	t.Parallel()
+	routes := []struct {
+		name, method, suffix, body string
+		prep                       func(w *staffWorld)
+		needs                      []string
+	}{
+		{"a new handover", "PUT", "", `{"owner_email":"alice@example.com"}`, func(*staffWorld) {}, handoverNeeds},
+		{"a new owner", "PUT", "", `{"owner_email":"alice@example.com"}`, func(w *staffWorld) { w.handedOver() }, handoverNeeds},
+		{"a confirmation", "POST", "/confirm-identity", confirmBody("uid-1"), func(w *staffWorld) { w.handedOver(); inReview(w) }, handoverNeeds},
+		{"a read", "GET", "", "", func(w *staffWorld) { w.handedOver() }, []string{"view"}},
+	}
+	for _, rt := range routes {
+		for _, missing := range handoverNeeds {
+			t.Run(rt.name+" without "+missing, func(t *testing.T) {
+				t.Parallel()
+				w := newStaffWorld()
+				rt.prep(w)
+				before := w.machine
+				app := staffApp(t, w, staffGrants(missing+":vm")...)
+				status, out := staffDo(t, app, w, rt.method, rt.suffix, rt.body)
+				want := http.StatusOK
+				if slices.Contains(rt.needs, missing) {
+					want = http.StatusForbidden
+				}
+				if rt.name == "a confirmation" && want == http.StatusOK {
+					want = http.StatusNoContent
+				}
+				if status != want {
+					t.Fatalf("status = %d %v, want %d", status, out, want)
+				}
+				if want == http.StatusForbidden && (w.written() || len(w.Sent) != 0 || w.machine != before || (rt.method == "PUT" && before != nil && w.ownerEmail() != "owner@example.com")) {
+					t.Errorf("a refused request wrote: audits %v, mail %d", w.actions(), len(w.Sent))
+				}
+			})
+		}
+	}
+}
+
+// GET shows the identity check's two sides, and null for the guest side when none holds the VMID.
+func TestPortalStaffGetIdentity(t *testing.T) {
+	t.Parallel()
+	for _, gone := range []bool{false, true} {
+		w := newStaffWorld()
+		w.handedOver()
+		if gone {
+			delete(w.vms, staffVmid)
+		}
+		status, out := staffDo(t, staffApp(t, w, staffGrants("")...), w, "GET", "", "")
+		id, _ := out["identity"].(map[string]any)
+		stored, _ := id["stored"].(map[string]any)
+		current, has := id["current"].(map[string]any)
+		if status != 200 || stored["uid"] != "uid-1" || stored["type"] != "qemu" || stored["first_seen"] != "2026-01-02T03:04:05Z" {
+			t.Fatalf("identity = %v", out["identity"])
+		}
+		if gone == has || (!gone && (current["uid"] != "uid-1" || current["created_at"] != "2026-01-02T03:04:05Z" || current["name"] != "VM 100")) {
+			t.Errorf("gone=%v: current = %v", gone, id["current"])
+		}
+	}
+}
+
+// A database error inside Resend's transaction is a 500, not a conflict the person could act on.
+func TestPortalStaffResendDatabaseError(t *testing.T) {
+	t.Parallel()
+	w := newStaffWorld()
+	w.handedOver()
+	id := w.AddUser("bob@example.com", true)
+	w.Members[id] = []string{"control.start"}
+	h := w.handler()
+	h.q = &failingUserReads{staffWorld: w}
+	app := fiber.New()
+	app.Use(func(c fiber.Ctx) error { c.Locals("user_id", w.caller); return c.Next() })
+	props := apischema.Properties{
+		"cluster_id": {Type: apischema.String, Format: "uuid", Source: apischema.SourcePath},
+		"vmid":       {Type: apischema.Integer, Source: apischema.SourcePath},
+		"user_id":    {Type: apischema.String, Format: "uuid", Source: apischema.SourcePath},
+	}
+	app.Post("/clusters/:cluster_id/guests/:vmid/portal/users/:user_id/resend", withRequestParams(t, props, []string{"cluster_id", "vmid", "user_id"}, h.Resend))
+	h.begin = func(_ context.Context, fn func(portalStaffTx) error) error {
+		return fn(&failingUserReads{staffWorld: w, inTx: true})
+	}
+	status, out := staffDo(t, app, w, "POST", "/users/"+id.String()+"/resend", "")
+	if status != http.StatusInternalServerError || w.written() || len(w.Sent) != 0 {
+		t.Errorf("status = %d %v, audits %v, mail %d; want 500 and nothing written", status, out, w.actions(), len(w.Sent))
+	}
+}
+
+// failingUserReads answers the person's read inside the transaction with a database error.
+type failingUserReads struct {
+	*staffWorld
+	inTx bool
+}
+
+func (f *failingUserReads) GetUserByID(ctx context.Context, id uuid.UUID) (db.User, error) {
+	if f.inTx {
+		return db.User{}, errors.New("connection reset")
+	}
+	return f.staffWorld.GetUserByID(ctx, id)
+}

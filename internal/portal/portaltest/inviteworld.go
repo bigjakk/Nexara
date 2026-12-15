@@ -1,0 +1,182 @@
+package portaltest
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	db "github.com/bigjakk/nexara/internal/db/generated"
+	"github.com/bigjakk/nexara/internal/portal"
+)
+
+// SentMail is one email an InviteWorld was asked to send.
+type SentMail struct {
+	To  string
+	Msg portal.Message
+}
+
+// Fixed values of an InviteWorld's settings.
+const (
+	HostURL = "https://portal.example.com"
+	ChanID  = "00000000-0000-4000-8000-0000000000aa"
+)
+
+// InviteWorld is an in-memory portal.InviteTx, portal.ConfigQuerier and portal.Mailer: the invite
+// service's database and mail server, for the invite's own tests and for the staff routes that
+// run it inside their transaction. Test support only.
+type InviteWorld struct {
+	Settings   map[string]json.RawMessage
+	Channel    *db.NotificationChannel
+	Users      []db.User
+	Pending    map[uuid.UUID]bool
+	Owner      uuid.UUID
+	Members    map[uuid.UUID][]string
+	Tokens     []db.InsertAccountSetupTokenParams
+	Superseded []uuid.UUID
+	Audits     []db.InsertAuditLogParams
+	Invites    int64 // audit rows the inviter already has this hour
+	Sent       []SentMail
+	SendErr    error
+	Machine    uuid.UUID
+	Cluster    uuid.UUID
+	Guest      string // the machine's stored display name
+}
+
+// NewInviteWorld is a world with a public address, an enabled email channel and one machine.
+func NewInviteWorld() *InviteWorld {
+	return &InviteWorld{
+		Settings: map[string]json.RawMessage{
+			portal.KeyPublicURL:   json.RawMessage(`"` + HostURL + `"`),
+			portal.KeyMailChannel: json.RawMessage(`"` + ChanID + `"`),
+		},
+		Channel: &db.NotificationChannel{Enabled: true, ChannelType: "email"},
+		Pending: map[uuid.UUID]bool{}, Members: map[uuid.UUID][]string{},
+		Machine: uuid.New(), Owner: uuid.New(), Guest: "linux01",
+	}
+}
+
+// Deps wires portal.Invite to the world, one fixed clock, no real transaction.
+func (w *InviteWorld) Deps() portal.InviteDeps {
+	return portal.InviteDeps{
+		Config: w, Mailer: w, Now: func() time.Time { return time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC) },
+		Begin: func(_ context.Context, fn func(portal.InviteTx) error) error { return fn(w) },
+	}
+}
+
+// Snapshot returns what Restore puts back, as a failed transaction does.
+func (w *InviteWorld) Snapshot() func() {
+	saved := *w
+	members := make(map[uuid.UUID][]string, len(w.Members))
+	for k, v := range w.Members {
+		members[k] = v
+	}
+	pending := make(map[uuid.UUID]bool, len(w.Pending))
+	for k, v := range w.Pending {
+		pending[k] = v
+	}
+	return func() { *w = saved; w.Members, w.Pending = members, pending }
+}
+
+func (w *InviteWorld) GetSetting(_ context.Context, a db.GetSettingParams) (db.Setting, error) {
+	if v, ok := w.Settings[a.Key]; ok {
+		return db.Setting{Value: v}, nil
+	}
+	return db.Setting{}, pgx.ErrNoRows
+}
+
+func (w *InviteWorld) GetNotificationChannel(context.Context, uuid.UUID) (db.NotificationChannel, error) {
+	if w.Channel == nil {
+		return db.NotificationChannel{}, pgx.ErrNoRows
+	}
+	return *w.Channel, nil
+}
+
+func (w *InviteWorld) Send(_ context.Context, to string, m portal.Message) error {
+	if w.SendErr != nil {
+		return w.SendErr
+	}
+	w.Sent = append(w.Sent, SentMail{to, m})
+	return nil
+}
+
+// AddUser adds a local account, with no password yet when pending.
+func (w *InviteWorld) AddUser(email string, pending bool) uuid.UUID {
+	u := db.User{ID: uuid.New(), Email: email, DisplayName: email, AuthSource: "local", IsActive: true}
+	if !pending {
+		u.PasswordHash = "hash"
+	}
+	w.Users = append(w.Users, u)
+	w.Pending[u.ID] = pending
+	return u.ID
+}
+
+func (w *InviteWorld) InsertAuditLog(_ context.Context, p db.InsertAuditLogParams) error {
+	w.Audits = append(w.Audits, p)
+	return nil
+}
+func (w *InviteWorld) LockPortalInviter(context.Context, string) error { return nil }
+func (w *InviteWorld) CountPortalInvitesSince(context.Context, db.CountPortalInvitesSinceParams) (int64, error) {
+	return w.Invites + int64(len(w.Audits)), nil
+}
+func (w *InviteWorld) GetPortalMachineForInvite(_ context.Context, id uuid.UUID) (db.GetPortalMachineForInviteRow, error) {
+	if id != w.Machine {
+		return db.GetPortalMachineForInviteRow{}, pgx.ErrNoRows
+	}
+	r := db.GetPortalMachineForInviteRow{ID: id, ClusterID: w.Cluster, Vmid: 100, DisplayName: w.Guest}
+	r.OwnerID.Bytes, r.OwnerID.Valid = w.Owner, true
+	return r, nil
+}
+func (w *InviteWorld) CountPortalMachineMembers(context.Context, uuid.UUID) (int64, error) {
+	return int64(len(w.Members)), nil
+}
+
+// FindInviteeAccounts answers as the query does: the exactly spelled address first, then the
+// ones that differ only in case.
+func (w *InviteWorld) FindInviteeAccounts(_ context.Context, email string) ([]db.FindInviteeAccountsRow, error) {
+	var exact, other []db.FindInviteeAccountsRow
+	for _, u := range w.Users {
+		row := db.FindInviteeAccountsRow{ID: u.ID, Email: u.Email, AuthSource: u.AuthSource, IsActive: u.IsActive, Pending: w.Pending[u.ID]}
+		switch {
+		case u.Email == email:
+			exact = append(exact, row)
+		case strings.EqualFold(u.Email, email):
+			other = append(other, row)
+		}
+	}
+	return append(exact, other...), nil
+}
+func (w *InviteWorld) CreateUser(_ context.Context, a db.CreateUserParams) (db.User, error) {
+	id := w.AddUser(a.Email, a.PasswordHash == "")
+	return db.User{ID: id, Email: a.Email}, nil
+}
+func (w *InviteWorld) GetUserByID(_ context.Context, id uuid.UUID) (db.User, error) {
+	for _, u := range w.Users {
+		if u.ID == id {
+			return u, nil
+		}
+	}
+	return db.User{}, pgx.ErrNoRows
+}
+func (w *InviteWorld) SupersedePendingSetupTokens(_ context.Context, id uuid.UUID) error {
+	w.Superseded = append(w.Superseded, id)
+	return nil
+}
+func (w *InviteWorld) InsertAccountSetupToken(_ context.Context, a db.InsertAccountSetupTokenParams) error {
+	w.Tokens = append(w.Tokens, a)
+	return nil
+}
+func (w *InviteWorld) SetPortalMachineOwner(_ context.Context, a db.SetPortalMachineOwnerParams) (int64, error) {
+	w.Owner = a.OwnerID.Bytes
+	return 1, nil
+}
+func (w *InviteWorld) AddPortalMachineMember(_ context.Context, a db.AddPortalMachineMemberParams) (int64, error) {
+	if _, ok := w.Members[a.UserID]; ok {
+		return 0, nil
+	}
+	w.Members[a.UserID] = a.Permissions
+	return 1, nil
+}

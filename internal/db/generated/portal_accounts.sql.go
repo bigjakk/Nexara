@@ -194,24 +194,23 @@ func (q *Queries) FindInviteeAccounts(ctx context.Context, email string) ([]Find
 }
 
 const getPortalMachineForInvite = `-- name: GetPortalMachineForInvite :one
-SELECT m.id, m.cluster_id, m.vmid, m.owner_id, COALESCE(v.name, '')::text AS guest_name
+SELECT m.id, m.cluster_id, m.vmid, m.owner_id, m.display_name
 FROM portal_machines m
-LEFT JOIN vms v ON v.cluster_id = m.cluster_id AND v.vmid = m.vmid
 WHERE m.id = $1::uuid AND m.detached_at IS NULL
 FOR UPDATE OF m
 `
 
 type GetPortalMachineForInviteRow struct {
-	ID        uuid.UUID   `json:"id"`
-	ClusterID uuid.UUID   `json:"cluster_id"`
-	Vmid      int32       `json:"vmid"`
-	OwnerID   pgtype.UUID `json:"owner_id"`
-	GuestName string      `json:"guest_name"`
+	ID          uuid.UUID   `json:"id"`
+	ClusterID   uuid.UUID   `json:"cluster_id"`
+	Vmid        int32       `json:"vmid"`
+	OwnerID     pgtype.UUID `json:"owner_id"`
+	DisplayName string      `json:"display_name"`
 }
 
 // The machine an invite is for, locked for the transaction so the people cap
-// cannot be passed by two invites at once. name is the guest's Proxmox name
-// when its row exists; no row for a detached or unknown machine.
+// cannot be passed by two invites at once. display_name is the name stored at
+// handover (blank for a default Proxmox name); no row for a detached or unknown machine.
 func (q *Queries) GetPortalMachineForInvite(ctx context.Context, machineID uuid.UUID) (GetPortalMachineForInviteRow, error) {
 	row := q.db.QueryRow(ctx, getPortalMachineForInvite, machineID)
 	var i GetPortalMachineForInviteRow
@@ -220,7 +219,7 @@ func (q *Queries) GetPortalMachineForInvite(ctx context.Context, machineID uuid.
 		&i.ClusterID,
 		&i.Vmid,
 		&i.OwnerID,
-		&i.GuestName,
+		&i.DisplayName,
 	)
 	return i, err
 }

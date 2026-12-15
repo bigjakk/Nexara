@@ -70,6 +70,9 @@ type mockQueries struct {
 	pbsPrevFailed  bool // PreviousPBSJobRunFailed's answer
 	pbsShowFailed  []db.ShowFailedRoutinePBSTaskParams
 	reconcileCalls []db.ReconcileTaskHistoryParams
+	portalRecord   uuid.UUID // the handed-over record a destroy or restore finds; Nil: none
+	portalDetaches []db.DetachPortalMachineOfDestroyedGuestParams
+	portalReviews  []db.MarkPortalMachineRestoredParams
 	showFailed     []db.ShowFailedRoutineTaskParams
 	showFailedErr  error // when set, ShowFailedRoutineTask fails
 	classifyCalls  []db.ClassifyGuestStatusChangesParams
@@ -748,6 +751,22 @@ func (m *mockQueries) ShowFailedRoutinePBSTask(_ context.Context, arg db.ShowFai
 func (m *mockQueries) ReconcileTaskHistory(_ context.Context, arg db.ReconcileTaskHistoryParams) (int64, error) {
 	m.reconcileCalls = append(m.reconcileCalls, arg)
 	return 1, nil
+}
+
+func (m *mockQueries) DetachPortalMachineOfDestroyedGuest(_ context.Context, arg db.DetachPortalMachineOfDestroyedGuestParams) (uuid.UUID, error) {
+	m.portalDetaches = append(m.portalDetaches, arg)
+	if m.portalRecord == uuid.Nil {
+		return uuid.Nil, pgx.ErrNoRows
+	}
+	return m.portalRecord, nil
+}
+
+func (m *mockQueries) MarkPortalMachineRestored(_ context.Context, arg db.MarkPortalMachineRestoredParams) (uuid.UUID, error) {
+	m.portalReviews = append(m.portalReviews, arg)
+	if m.portalRecord == uuid.Nil {
+		return uuid.Nil, pgx.ErrNoRows
+	}
+	return m.portalRecord, nil
 }
 
 func (m *mockQueries) ShowFailedRoutineTask(_ context.Context, arg db.ShowFailedRoutineTaskParams) error {

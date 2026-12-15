@@ -237,7 +237,7 @@ func Invite(ctx context.Context, deps InviteDeps, req InviteRequest) (InviteResu
 			if err != nil {
 				return fmt.Errorf("read machine: %w", err)
 			}
-			guestName = m.GuestName
+			guestName = m.DisplayName
 
 			found, err := tx.FindInviteeAccounts(ctx, email)
 			if err != nil {

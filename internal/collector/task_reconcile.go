@@ -184,6 +184,7 @@ func (s *Syncer) finalizeTask(ctx context.Context, cluster db.Cluster, upid, sta
 	}
 	if n > 0 {
 		s.noteFinishedTask(upid)
+		s.portalGuestTaskFinished(ctx, cluster, upid, status, finishedAt)
 	}
 }
 

@@ -94,6 +94,9 @@ type userListResponse struct {
 	DirectoryLinked *bool  `json:"directory_linked,omitempty"`
 	CreatedAt       string `json:"created_at"`
 	UpdatedAt       string `json:"updated_at"`
+	// PortalMachines is how many active portal machines the account owns or belongs to: the list
+	// only, and only for a caller who holds manage:portal somewhere.
+	PortalMachines *int64 `json:"portal_machines,omitempty"`
 }
 
 // ssoLinkedFor is sso_linked as a caller may see it: whether an SSO account is bound
@@ -126,6 +129,22 @@ func (h *UserHandler) List(c fiber.Ctx, _ *apischema.Params) error {
 		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list users")
 	}
 	showLinks := callerManagesUsers(c)
+	// Which accounts hold portal machines is the staff's to know: a caller with manage:portal at any scope.
+	var portalMachines map[uuid.UUID]int64
+	if access, err := accessibleClusters(c, "manage", "portal"); err == nil && (access.HasGlobal || len(access.Allowed) > 0) {
+		ids := make([]uuid.UUID, len(users))
+		for i, u := range users {
+			ids[i] = u.ID
+		}
+		counts, err := h.queries.CountPortalMachinesByUser(c.Context(), ids)
+		if err != nil {
+			return fiber.NewError(fiber.StatusInternalServerError, "Failed to list users")
+		}
+		portalMachines = make(map[uuid.UUID]int64, len(counts))
+		for _, n := range counts {
+			portalMachines[n.UserID] = n.Machines
+		}
+	}
 
 	resp := make([]userListResponse, len(users))
 	for i, u := range users {
@@ -149,6 +168,10 @@ func (h *UserHandler) List(c fiber.Ctx, _ *apischema.Params) error {
 			DirectoryLinked: ssoLinkedFor(showLinks, u.DirectoryLinked),
 			CreatedAt:       u.CreatedAt.Format(time.RFC3339Nano),
 			UpdatedAt:       u.UpdatedAt.Format(time.RFC3339Nano),
+		}
+		if portalMachines != nil {
+			n := portalMachines[u.ID]
+			resp[i].PortalMachines = &n
 		}
 	}
 

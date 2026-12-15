@@ -39,9 +39,15 @@ UPDATE portal_machines SET guest_first_seen = sqlc.arg(guest_first_seen)
 WHERE id = sqlc.arg(id) AND pve_uid = sqlc.arg(expected_pve_uid) AND detached_at IS NULL;
 
 -- name: DetachPortalMachine :execrows
+-- The identity check's detach: only the record Load read, still holding the
+-- uid and first-seen time it compared, so a staff confirm-identity that
+-- re-anchored it in between is not undone by a stale request.
 UPDATE portal_machines SET detached_at = now()
-WHERE id = $1 AND detached_at IS NULL;
+WHERE id = sqlc.arg(id) AND detached_at IS NULL
+  AND pve_uid = sqlc.arg(expected_pve_uid) AND guest_first_seen = sqlc.arg(expected_first_seen);
 
 -- name: MarkPortalMachineReviewNeeded :execrows
+-- Conditional on what Load read, like DetachPortalMachine.
 UPDATE portal_machines SET review_needed_at = now()
-WHERE id = $1 AND review_needed_at IS NULL AND detached_at IS NULL;
+WHERE id = sqlc.arg(id) AND review_needed_at IS NULL AND detached_at IS NULL
+  AND pve_uid = sqlc.arg(expected_pve_uid) AND guest_first_seen = sqlc.arg(expected_first_seen);

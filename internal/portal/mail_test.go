@@ -27,6 +27,19 @@ func TestNormalizePublicURL(t *testing.T) {
 	}
 }
 
+// A default Proxmox name is blank for a portal user (it would show the VMID) and a placeholder in mail.
+func TestGuestDisplayName(t *testing.T) {
+	t.Parallel()
+	for name, want := range map[string]string{"VM 100": "", "CT100": "", "VM100": "", "CT 7": "", "linux01": "linux01", "VM 1a": "VM 1a", "My VM 100": "My VM 100", "": ""} {
+		if got := GuestDisplayName(name); got != want {
+			t.Errorf("GuestDisplayName(%q) = %q, want %q", name, got, want)
+		}
+		if got := DisplayName(name); (want == "") != (got == "your machine") {
+			t.Errorf("DisplayName(%q) = %q", name, got)
+		}
+	}
+}
+
 func TestBuildMessageHasDateIDAndBothParts(t *testing.T) {
 	t.Parallel()
 	raw, err := buildMessage("Nexara <nexara@mail.example.com>", "alice@example.com\r\nBcc: x@example.com", Message{Subject: "Hello\r\nBcc: y@example.com", Text: "plain é", HTML: "<p>html</p>"}, time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC))

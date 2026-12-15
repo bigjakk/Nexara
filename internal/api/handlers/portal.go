@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"regexp"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -22,6 +21,8 @@ type PortalDirectory interface {
 	PortalLoader
 	ListMachines(ctx context.Context, userID uuid.UUID) ([]db.ListPortalMachinesForUserRow, error)
 	CountMachines(ctx context.Context, userID uuid.UUID) (int64, error)
+	// MarkOpened records a member's first open of a machine; later calls change nothing.
+	MarkOpened(ctx context.Context, machineID, userID uuid.UUID) error
 }
 
 // portalStore is the part of *db.Queries the portal's reads use.
@@ -30,6 +31,7 @@ type portalStore interface {
 	portal.SettingsQuerier
 	ListPortalMachinesForUser(ctx context.Context, userID uuid.UUID) ([]db.ListPortalMachinesForUserRow, error)
 	CountPortalMachinesForUser(ctx context.Context, userID uuid.UUID) (int64, error)
+	MarkPortalMemberOpened(ctx context.Context, arg db.MarkPortalMemberOpenedParams) (int64, error)
 }
 
 type portalDirectory struct {
@@ -55,6 +57,11 @@ func (d *portalDirectory) ListMachines(ctx context.Context, userID uuid.UUID) ([
 
 func (d *portalDirectory) CountMachines(ctx context.Context, userID uuid.UUID) (int64, error) {
 	return d.q.CountPortalMachinesForUser(ctx, userID)
+}
+
+func (d *portalDirectory) MarkOpened(ctx context.Context, machineID, userID uuid.UUID) error {
+	_, err := d.q.MarkPortalMemberOpened(ctx, db.MarkPortalMemberOpenedParams{MachineID: machineID, UserID: userID})
+	return err
 }
 
 // AuditDetached records that this request ended a record because its VMID now
@@ -121,21 +128,10 @@ type portalMachineDetail struct {
 	OS            *string `json:"os,omitempty"`
 }
 
-// proxmoxDefaultName is the name Proxmox gives an unnamed guest, "VM <vmid>" or
-// "CT<vmid>". The collector stores it, and it would show a portal user the VMID.
-var proxmoxDefaultName = regexp.MustCompile(`^(VM ?|CT ?)\d+$`)
-
-// portalDisplayName is a guest's name for a portal user: "" for a default one.
-func portalDisplayName(name string) string {
-	if proxmoxDefaultName.MatchString(name) {
-		return ""
-	}
-	return name
-}
-
 func portalItem(a portal.Access) portalMachineItem {
 	item := portalMachineItem{
 		ID:          a.MachineID,
+		Name:        a.DisplayName, // the stored name, until the guest is confirmed and answers with its own
 		Kind:        "vm",
 		State:       "unavailable",
 		IsOwner:     a.IsOwner,
@@ -151,7 +147,7 @@ func portalItem(a portal.Access) portalMachineItem {
 		item.Permissions = append(item.Permissions, string(p))
 	}
 	if g, err := a.Guest(); err == nil {
-		item.Name, item.State, item.Available = portalDisplayName(g.Name), g.Status, true
+		item.Name, item.State, item.Available = portal.GuestDisplayName(g.Name), g.Status, true
 	}
 	return item
 }
@@ -168,6 +164,7 @@ func (h *PortalHandler) Me(c fiber.Ctx, _ *apischema.Params) error {
 	}
 	on, err := h.dir.Enabled(c.Context())
 	if err != nil {
+		slog.Error("portal me: reading the portal switch failed", "error", err)
 		return fiber.NewError(fiber.StatusServiceUnavailable, "Portal check failed")
 	}
 	staff, err := callerHoldsAnyPermission(c)
@@ -200,6 +197,7 @@ func (h *PortalHandler) ListMachines(c fiber.Ctx, _ *apischema.Params) error {
 	}
 	on, err := h.dir.Enabled(c.Context())
 	if err != nil {
+		slog.Error("portal machines: reading the portal switch failed", "error", err)
 		return fiber.NewError(fiber.StatusServiceUnavailable, "Portal check failed")
 	}
 	if !on {
@@ -207,6 +205,7 @@ func (h *PortalHandler) ListMachines(c fiber.Ctx, _ *apischema.Params) error {
 	}
 	rows, err := h.dir.ListMachines(c.Context(), userID)
 	if err != nil {
+		slog.Error("portal machines: listing failed", "error", err)
 		return fiber.NewError(fiber.StatusServiceUnavailable, "Portal check failed")
 	}
 	items := make([]portalMachineItem, 0, len(rows))
@@ -217,6 +216,7 @@ func (h *PortalHandler) ListMachines(c fiber.Ctx, _ *apischema.Params) error {
 				auditPortalDetach(c, h.dir, userID, err)
 				continue
 			}
+			slog.Error("portal machines: the access check failed", "machine_id", row.ID, "error", err)
 			return fiber.NewError(fiber.StatusServiceUnavailable, "Portal check failed")
 		}
 		items = append(items, portalItem(a))
@@ -229,7 +229,14 @@ func (h *PortalHandler) ListMachines(c fiber.Ctx, _ *apischema.Params) error {
 func (h *PortalHandler) GetMachine(c fiber.Ctx, _ *apischema.Params) error {
 	a, ok := c.Locals(LocalsPortalAccess).(portal.Access)
 	if !ok {
+		slog.Error("portal machine: the gate left no access in the request")
 		return fiber.NewError(fiber.StatusInternalServerError, "Portal access not resolved")
+	}
+	// A member's first open of the machine is recorded once; a failure only costs the stamp.
+	if userID, ok := c.Locals("user_id").(uuid.UUID); ok && !a.IsOwner {
+		if err := h.dir.MarkOpened(c.Context(), a.MachineID, userID); err != nil {
+			slog.Warn("portal machine: recording the first open failed", "machine_id", a.MachineID, "error", err)
+		}
 	}
 	detail := portalMachineDetail{
 		portalMachineItem: portalItem(a),

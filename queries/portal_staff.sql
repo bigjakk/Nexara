@@ -1,0 +1,116 @@
+-- Self-service portal: the staff side of a handed-over machine (migrations/000177, 000178).
+
+-- name: GetActivePortalMachineByGuest :one
+SELECT * FROM portal_machines
+WHERE cluster_id = $1 AND vmid = $2 AND detached_at IS NULL;
+
+-- name: LockActivePortalMachineByGuest :one
+-- The same row, locked for the transaction: two staff changing one machine queue.
+SELECT * FROM portal_machines
+WHERE cluster_id = $1 AND vmid = $2 AND detached_at IS NULL
+FOR UPDATE;
+
+-- name: InsertPortalMachine :exec
+INSERT INTO portal_machines (id, cluster_id, vmid, guest_type, pve_uid, guest_first_seen, owner_id,
+                             snapshot_limit, memory_snapshots, display_name, created_by)
+VALUES (sqlc.arg(id), sqlc.arg(cluster_id), sqlc.arg(vmid), sqlc.arg(guest_type), sqlc.arg(pve_uid),
+        sqlc.arg(guest_first_seen), sqlc.arg(owner_id), sqlc.arg(snapshot_limit), sqlc.arg(memory_snapshots),
+        sqlc.arg(display_name), sqlc.arg(created_by));
+
+-- name: UpdatePortalMachineLimits :execrows
+-- A NULL argument leaves that limit as it is.
+UPDATE portal_machines
+SET snapshot_limit = COALESCE(sqlc.narg(snapshot_limit)::int, snapshot_limit),
+    memory_snapshots = COALESCE(sqlc.narg(memory_snapshots)::boolean, memory_snapshots)
+WHERE id = sqlc.arg(id) AND detached_at IS NULL;
+
+-- name: RemoveAllPortalMachineMembers :execrows
+DELETE FROM portal_machine_users WHERE machine_id = $1;
+
+-- name: RemovePortalMachineMember :execrows
+DELETE FROM portal_machine_users WHERE machine_id = $1 AND user_id = $2;
+
+-- name: SuspendPortalMachine :execrows
+-- Keeps the first suspension time when it is already suspended.
+UPDATE portal_machines SET suspended_at = COALESCE(suspended_at, now())
+WHERE id = $1 AND detached_at IS NULL;
+
+-- name: ResumePortalMachine :execrows
+UPDATE portal_machines SET suspended_at = NULL
+WHERE id = $1 AND detached_at IS NULL;
+
+-- name: ConfirmPortalMachineIdentity :execrows
+-- Staff's "it is the same machine": the record takes the guest's uid and first-seen time
+-- now, and leaves review. Whether it is waiting for this is the caller's decision, made
+-- on the locked row from the identity check (the stored review time may not be set yet).
+UPDATE portal_machines
+SET pve_uid = sqlc.arg(pve_uid), guest_first_seen = sqlc.arg(guest_first_seen), review_needed_at = NULL
+WHERE id = sqlc.arg(id) AND detached_at IS NULL;
+
+-- name: DetachPortalMachineByID :execrows
+-- Staff's detach: access ends, the record and its history stay.
+UPDATE portal_machines SET detached_at = now()
+WHERE id = $1 AND detached_at IS NULL;
+
+-- name: DetachPortalMachineByGuest :one
+-- The destroy hook: the active record of a guest that was just destroyed. No row when
+-- the guest was not handed over.
+UPDATE portal_machines SET detached_at = now()
+WHERE cluster_id = $1 AND vmid = $2 AND detached_at IS NULL
+RETURNING id;
+
+-- name: ListPortalMachineMembersForStaff :many
+SELECT mu.user_id, u.email, u.display_name, mu.permissions,
+       (u.password_hash = '' AND u.auth_source = 'local')::boolean AS pending
+FROM portal_machine_users mu
+JOIN users u ON u.id = mu.user_id
+WHERE mu.machine_id = $1
+ORDER BY mu.created_at, mu.user_id;
+
+-- name: ListPortalAdminMachines :many
+-- Every active machine for the staff list, with what the identity check reads from the guest
+-- (the state is decided in Go by portal.Decide, which changes nothing). cluster_ids NULL: every
+-- cluster; otherwise only those.
+SELECT m.id, m.cluster_id, c.name AS cluster_name, m.vmid, m.guest_type, m.pve_uid, m.guest_first_seen,
+       m.review_needed_at, m.suspended_at, m.display_name,
+       COALESCE(v.name, '')::text AS guest_name, v.uid AS guest_uid, v.created_at AS guest_created_at,
+       v.type AS guest_row_type,
+       COALESCE(o.email, '')::text AS owner_email,
+       COALESCE(o.password_hash = '' AND o.auth_source = 'local', false)::boolean AS owner_pending,
+       (SELECT count(*) FROM portal_machine_users mu WHERE mu.machine_id = m.id)::bigint AS people_count
+FROM portal_machines m
+JOIN clusters c ON c.id = m.cluster_id
+LEFT JOIN vms v ON v.cluster_id = m.cluster_id AND v.vmid = m.vmid
+LEFT JOIN users o ON o.id = m.owner_id
+WHERE m.detached_at IS NULL
+  AND (sqlc.narg(cluster_ids)::uuid[] IS NULL OR m.cluster_id = ANY(sqlc.narg(cluster_ids)::uuid[]))
+ORDER BY c.name, m.vmid;
+
+-- name: CountPortalMachinesByUser :many
+-- For the users list: how many active machines each of the listed accounts owns or belongs to.
+SELECT u.id AS user_id,
+       (SELECT count(*) FROM portal_machines m
+        WHERE m.detached_at IS NULL
+          AND (m.owner_id = u.id OR EXISTS (SELECT 1 FROM portal_machine_users mu WHERE mu.machine_id = m.id AND mu.user_id = u.id)))::bigint AS machines
+FROM users u
+WHERE u.id = ANY(sqlc.arg(user_ids)::uuid[]);
+
+-- name: MarkPortalMemberOpened :execrows
+-- The first time a member opens a machine; later opens change nothing.
+UPDATE portal_machine_users SET first_opened_at = now()
+WHERE machine_id = $1 AND user_id = $2 AND first_opened_at IS NULL;
+
+-- name: DetachPortalMachineOfDestroyedGuest :one
+-- The collector's: a destroy task that finished at finished_at ended the guest, so the
+-- active record of that VMID, if it was handed over before then, ends too.
+UPDATE portal_machines SET detached_at = now()
+WHERE cluster_id = $1 AND vmid = $2 AND detached_at IS NULL AND created_at <= sqlc.arg(finished_at)::timestamptz
+RETURNING id;
+
+-- name: MarkPortalMachineRestored :one
+-- The collector's: a restore that finished at finished_at replaced what sat on the VMID, so
+-- the active record, if handed over before then, waits for staff to confirm it.
+UPDATE portal_machines SET review_needed_at = now()
+WHERE cluster_id = $1 AND vmid = $2 AND detached_at IS NULL AND review_needed_at IS NULL
+  AND created_at <= sqlc.arg(finished_at)::timestamptz
+RETURNING id;

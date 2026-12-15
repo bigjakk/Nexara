@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -98,6 +99,29 @@ func TestResetSSOLink_ClearsTheLinkAndEndsTheSessionsInOneTransaction(t *testing
 	}
 }
 
+// The users list carries each account's count of active portal machines, for the Portal badge.
+func TestUserList_CountsPortalMachines(t *testing.T) {
+	t.Parallel()
+	f := newDeactivationFixture(t, epochOptions{}, nil)
+	f.a.store.portal.machines = map[uuid.UUID]int64{f.target.ID: 2}
+	resp := f.a.send(t, http.MethodGet, "/users", "", map[string]string{"X-Test-Acting-User": f.admin.ID.String(), "X-Test-Acting-Role": "admin"}, 20*time.Second)
+	var body struct {
+		Items []struct {
+			ID             uuid.UUID `json:"id"`
+			PortalMachines int64     `json:"portal_machines"`
+		} `json:"items"`
+	}
+	raw, _ := io.ReadAll(resp.Body)
+	if err := json.Unmarshal(raw, &body); err != nil || len(body.Items) != 2 {
+		t.Fatalf("%d %s: %v", resp.StatusCode, raw, err)
+	}
+	for _, it := range body.Items {
+		if want := map[bool]int64{true: 2, false: 0}[it.ID == f.target.ID]; it.PortalMachines != want {
+			t.Errorf("portal_machines of %s = %d, want %d", it.ID, it.PortalMachines, want)
+		}
+	}
+}
+
 // TestUserList_SaysWhichAccountsAreLinkedOnlyToAUserManager: sso_linked names the
 // unclaimed SSO accounts, so a caller without manage:user (a Viewer) gets no such field.
 func TestUserList_SaysWhichAccountsAreLinkedOnlyToAUserManager(t *testing.T) {
@@ -107,8 +131,8 @@ func TestUserList_SaysWhichAccountsAreLinkedOnlyToAUserManager(t *testing.T) {
 		resp := f.a.send(t, http.MethodGet, "/users", "",
 			map[string]string{"X-Test-Acting-User": f.admin.ID.String(), "X-Test-Acting-Role": role}, 20*time.Second)
 		raw, _ := io.ReadAll(resp.Body)
-		if resp.StatusCode != http.StatusOK || strings.Contains(string(raw), `"sso_linked"`) != want {
-			t.Errorf("%s: %d %s; want sso_linked present %t", role, resp.StatusCode, raw, want)
+		if resp.StatusCode != http.StatusOK || strings.Contains(string(raw), `"sso_linked"`) != want || strings.Contains(string(raw), `"portal_machines"`) != want {
+			t.Errorf("%s: %d %s; want sso_linked and portal_machines present %t", role, resp.StatusCode, raw, want)
 		}
 	}
 }

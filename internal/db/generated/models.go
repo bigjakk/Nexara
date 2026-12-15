@@ -1033,6 +1033,7 @@ type PortalMachine struct {
 	CreatedBy       pgtype.UUID        `json:"created_by"`
 	CreatedAt       time.Time          `json:"created_at"`
 	UpdatedAt       time.Time          `json:"updated_at"`
+	DisplayName     string             `json:"display_name"`
 }
 
 type PortalMachineUser struct {

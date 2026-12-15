@@ -5,6 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -209,13 +215,13 @@ func (f *fakeQ) ReanchorPortalMachineFirstSeen(_ context.Context, a db.ReanchorP
 	return f.effect("reanchor:" + a.ExpectedPveUid)
 }
 
-func (f *fakeQ) DetachPortalMachine(context.Context, uuid.UUID) (int64, error) {
-	_, err := f.effect("detach")
+func (f *fakeQ) DetachPortalMachine(_ context.Context, a db.DetachPortalMachineParams) (int64, error) {
+	_, err := f.effect("detach:" + a.ExpectedPveUid + "@" + a.ExpectedFirstSeen.Format("15:04"))
 	return f.detachRows, err
 }
 
-func (f *fakeQ) MarkPortalMachineReviewNeeded(context.Context, uuid.UUID) (int64, error) {
-	return f.effect("review")
+func (f *fakeQ) MarkPortalMachineReviewNeeded(_ context.Context, a db.MarkPortalMachineReviewNeededParams) (int64, error) {
+	return f.effect("review:" + a.ExpectedPveUid + "@" + a.ExpectedFirstSeen.Format("15:04"))
 }
 
 func TestLoad(t *testing.T) {
@@ -242,9 +248,9 @@ func TestLoad(t *testing.T) {
 	}{
 		{"adopts the uid", func(f *fakeQ) { f.vm.Uid = "u1" }, nil, Available, "[adopt:u1@03:04]"},
 		{"reanchors", func(f *fakeQ) { f.access.PveUid, f.vm.Uid, f.vm.CreatedAt = "u1", "u1", t0.Add(time.Hour) }, nil, Available, "[reanchor:u1]"},
-		{"marks review", func(f *fakeQ) { f.vm.CreatedAt = t0.Add(time.Hour) }, nil, ReviewNeeded, "[review]"},
-		{"detaches on a different guest", func(f *fakeQ) { f.access.PveUid, f.vm.Uid = "u1", "u2" }, ErrDetached, "", "[detach]"},
-		{"already detached by another request", func(f *fakeQ) { f.access.PveUid, f.vm.Uid, f.detachRows = "u1", "u2", 0 }, ErrNoAccess, "", "[detach]"},
+		{"marks review", func(f *fakeQ) { f.vm.CreatedAt = t0.Add(time.Hour) }, nil, ReviewNeeded, "[review:@03:04]"},
+		{"detaches on a different guest", func(f *fakeQ) { f.access.PveUid, f.vm.Uid = "u1", "u2" }, ErrDetached, "", "[detach:u1@03:04]"},
+		{"already detached by another request", func(f *fakeQ) { f.access.PveUid, f.vm.Uid, f.detachRows = "u1", "u2", 0 }, ErrNoAccess, "", "[detach:u1@03:04]"},
 		{"row uid blanked", func(f *fakeQ) { f.access.PveUid = "u1" }, nil, Unavailable, "[]"},
 		{"no vms row", func(f *fakeQ) { f.vmErr = pgx.ErrNoRows }, nil, Unavailable, "[]"},
 		{"no access row", func(f *fakeQ) { f.accessErr = pgx.ErrNoRows }, ErrNoAccess, "", "[]"},
@@ -385,5 +391,41 @@ func TestLoadDefaults(t *testing.T) {
 	}
 	if _, err := LoadDefaults(context.Background(), &fakeSettings{err: errors.New("boom")}); err == nil {
 		t.Fatal("a query error must be returned")
+	}
+}
+
+// Only tests may import the portal's test directory: production code that did would ship its
+// fake, and with it the AdmitAny switch.
+func TestGuard_NoProductionImportOfPortaltest(t *testing.T) {
+	t.Parallel()
+	const target = `"github.com/bigjakk/nexara/internal/portal/portaltest"`
+	seen := 0
+	for _, dir := range []string{"cmd", "internal", "pkg"} {
+		err := filepath.WalkDir(filepath.Join("..", "..", dir), func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return err
+			}
+			seen++
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			f, err := parser.ParseFile(token.NewFileSet(), path, raw, parser.ImportsOnly)
+			if err != nil {
+				return err
+			}
+			for _, imp := range f.Imports {
+				if imp.Path.Value == target && !strings.Contains(filepath.ToSlash(path), "/internal/portal/portaltest/") {
+					t.Errorf("%s imports portaltest: only a _test.go file may", path)
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if seen < 200 {
+		t.Errorf("saw only %d production files: the guard is not looking at the tree", seen)
 	}
 }

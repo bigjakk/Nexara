@@ -18,14 +18,15 @@ type Querier interface {
 	GetVMByClusterAndVmid(ctx context.Context, arg db.GetVMByClusterAndVmidParams) (db.Vm, error)
 	AdoptPortalMachineUID(ctx context.Context, arg db.AdoptPortalMachineUIDParams) (int64, error)
 	ReanchorPortalMachineFirstSeen(ctx context.Context, arg db.ReanchorPortalMachineFirstSeenParams) (int64, error)
-	DetachPortalMachine(ctx context.Context, id uuid.UUID) (int64, error)
-	MarkPortalMachineReviewNeeded(ctx context.Context, id uuid.UUID) (int64, error)
+	DetachPortalMachine(ctx context.Context, arg db.DetachPortalMachineParams) (int64, error)
+	MarkPortalMachineReviewNeeded(ctx context.Context, arg db.MarkPortalMachineReviewNeededParams) (int64, error)
 }
 
 // Access is what one person may do with one machine right now.
 type Access struct {
 	MachineID   uuid.UUID
 	GuestType   string
+	DisplayName string // the name stored at handover, for a machine whose guest is not available
 	IsOwner     bool
 	Permissions []Permission // the member's stored set, normalized
 	Suspended   bool
@@ -78,7 +79,7 @@ func Load(ctx context.Context, q Querier, userID, machineID uuid.UUID) (Access, 
 
 	switch {
 	case d.Detach:
-		n, err := q.DetachPortalMachine(ctx, row.ID)
+		n, err := q.DetachPortalMachine(ctx, db.DetachPortalMachineParams{ID: row.ID, ExpectedPveUid: row.PveUid, ExpectedFirstSeen: row.GuestFirstSeen})
 		if err != nil {
 			return Access{}, fmt.Errorf("portal detach: %w", err)
 		}
@@ -98,7 +99,7 @@ func Load(ctx context.Context, q Querier, userID, machineID uuid.UUID) (Access, 
 			return Access{}, fmt.Errorf("portal reanchor: %w", err)
 		}
 	case d.MarkReview:
-		if _, err := q.MarkPortalMachineReviewNeeded(ctx, row.ID); err != nil {
+		if _, err := q.MarkPortalMachineReviewNeeded(ctx, db.MarkPortalMachineReviewNeededParams{ID: row.ID, ExpectedPveUid: row.PveUid, ExpectedFirstSeen: row.GuestFirstSeen}); err != nil {
 			return Access{}, fmt.Errorf("portal mark review: %w", err)
 		}
 	}
@@ -106,6 +107,7 @@ func Load(ctx context.Context, q Querier, userID, machineID uuid.UUID) (Access, 
 	a := Access{
 		MachineID:   row.ID,
 		GuestType:   row.GuestType,
+		DisplayName: row.DisplayName,
 		IsOwner:     row.IsOwner,
 		Permissions: normalizeStored(row.MemberPermissions),
 		Suspended:   row.SuspendedAt.Valid,

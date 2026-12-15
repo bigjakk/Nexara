@@ -61,13 +61,22 @@ type InviteMail struct {
 
 var proxmoxDefaultName = regexp.MustCompile(`^(VM ?|CT ?)\d+$`)
 
-// DisplayName is a guest's name as a person sees it: the generic placeholder
-// "your machine" when Proxmox's default name ("VM 100", "CT100") or nothing.
-func DisplayName(guestName string) string {
-	if guestName == "" || proxmoxDefaultName.MatchString(guestName) {
-		return "your machine"
+// GuestDisplayName is a guest's name for a portal user: "" for Proxmox's default
+// name ("VM 100", "CT100"), which would show the VMID.
+func GuestDisplayName(guestName string) string {
+	if proxmoxDefaultName.MatchString(guestName) {
+		return ""
 	}
 	return guestName
+}
+
+// DisplayName is a stored machine name as a person reads it in an email: the
+// generic placeholder "your machine" when there is none.
+func DisplayName(name string) string {
+	if name = GuestDisplayName(name); name == "" {
+		return "your machine"
+	}
+	return name
 }
 
 // clean keeps a value short and printable: one line, no control characters.

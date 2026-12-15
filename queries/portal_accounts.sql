@@ -14,11 +14,10 @@ WHERE user_id = sqlc.arg(user_id)::uuid AND action = 'portal_invite' AND created
 
 -- name: GetPortalMachineForInvite :one
 -- The machine an invite is for, locked for the transaction so the people cap
--- cannot be passed by two invites at once. name is the guest's Proxmox name
--- when its row exists; no row for a detached or unknown machine.
-SELECT m.id, m.cluster_id, m.vmid, m.owner_id, COALESCE(v.name, '')::text AS guest_name
+-- cannot be passed by two invites at once. display_name is the name stored at
+-- handover (blank for a default Proxmox name); no row for a detached or unknown machine.
+SELECT m.id, m.cluster_id, m.vmid, m.owner_id, m.display_name
 FROM portal_machines m
-LEFT JOIN vms v ON v.cluster_id = m.cluster_id AND v.vmid = m.vmid
 WHERE m.id = sqlc.arg(machine_id)::uuid AND m.detached_at IS NULL
 FOR UPDATE OF m;
 

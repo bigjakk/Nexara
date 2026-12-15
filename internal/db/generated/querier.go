@@ -420,6 +420,10 @@ type Querier interface {
 	// lands meanwhile must not be followed by a reboot. Zero rows means nothing is
 	// confirmed, and the caller sends nothing.
 	ConfirmNodeUpgrade(ctx context.Context, id uuid.UUID) (int64, error)
+	// Staff's "it is the same machine": the record takes the guest's uid and first-seen time
+	// now, and leaves review. Whether it is waiting for this is the caller's decision, made
+	// on the locked row from the identity check (the stored review time may not be set yet).
+	ConfirmPortalMachineIdentity(ctx context.Context, arg ConfirmPortalMachineIdentityParams) (int64, error)
 	// Uses up session_id's proof for purpose, if it is the user's, still valid by the
 	// database's clock, and bound to one of bindings (the records of the cookies the
 	// request carries): 1 row, the proof held and is gone; 0, there was none to use, and a
@@ -530,6 +534,8 @@ type Querier interface {
 	// invite writes (portal_invite): the count survives restarts and replicas.
 	CountPortalInvitesSince(ctx context.Context, arg CountPortalInvitesSinceParams) (int64, error)
 	CountPortalMachineMembers(ctx context.Context, machineID uuid.UUID) (int64, error)
+	// For the users list: how many active machines each of the listed accounts owns or belongs to.
+	CountPortalMachinesByUser(ctx context.Context, userIds []uuid.UUID) ([]CountPortalMachinesByUserRow, error)
 	CountPortalMachinesForUser(ctx context.Context, userID uuid.UUID) (int64, error)
 	CountRecoveryCodes(ctx context.Context, userID uuid.UUID) (int64, error)
 	// CountResolvableFavorites is the user-facing half of the per-user bound: the
@@ -996,7 +1002,18 @@ type Querier interface {
 	// collector is about to remove, for ReattachNodeMaintenanceWindows. A window
 	// whose node_id names no row covers nothing (isInMaintenanceWindow).
 	DetachNodeMaintenanceWindows(ctx context.Context, arg DetachNodeMaintenanceWindowsParams) (int64, error)
-	DetachPortalMachine(ctx context.Context, id uuid.UUID) (int64, error)
+	// The identity check's detach: only the record Load read, still holding the
+	// uid and first-seen time it compared, so a staff confirm-identity that
+	// re-anchored it in between is not undone by a stale request.
+	DetachPortalMachine(ctx context.Context, arg DetachPortalMachineParams) (int64, error)
+	// The destroy hook: the active record of a guest that was just destroyed. No row when
+	// the guest was not handed over.
+	DetachPortalMachineByGuest(ctx context.Context, arg DetachPortalMachineByGuestParams) (uuid.UUID, error)
+	// Staff's detach: access ends, the record and its history stay.
+	DetachPortalMachineByID(ctx context.Context, id uuid.UUID) (int64, error)
+	// The collector's: a destroy task that finished at finished_at ended the guest, so the
+	// active record of that VMID, if it was handed over before then, ends too.
+	DetachPortalMachineOfDestroyedGuest(ctx context.Context, arg DetachPortalMachineOfDestroyedGuestParams) (uuid.UUID, error)
 	// DisableScheduledTaskForBadSchedule parks a task whose cron can never fire.
 	//
 	// Leaving it enabled is the busy loop: this table's due predicate counts NULL
@@ -1085,6 +1102,8 @@ type Querier interface {
 	FollowLDAPEntryAddress(ctx context.Context, arg FollowLDAPEntryAddressParams) (User, error)
 	GetAPIKeyByHash(ctx context.Context, keyHash string) (GetAPIKeyByHashRow, error)
 	GetAPIKeyByID(ctx context.Context, id uuid.UUID) (ApiKey, error)
+	// Self-service portal: the staff side of a handed-over machine (migrations/000177, 000178).
+	GetActivePortalMachineByGuest(ctx context.Context, arg GetActivePortalMachineByGuestParams) (PortalMachine, error)
 	GetAlertHistory(ctx context.Context, id uuid.UUID) (AlertHistory, error)
 	GetAlertRule(ctx context.Context, id uuid.UUID) (AlertRule, error)
 	// GetAlertSummary takes ListAlertHistoryFiltered's hidden_metrics, so the
@@ -1405,8 +1424,8 @@ type Querier interface {
 	// user with no part in it, so the caller cannot tell the two apart.
 	GetPortalAccess(ctx context.Context, arg GetPortalAccessParams) (GetPortalAccessRow, error)
 	// The machine an invite is for, locked for the transaction so the people cap
-	// cannot be passed by two invites at once. name is the guest's Proxmox name
-	// when its row exists; no row for a detached or unknown machine.
+	// cannot be passed by two invites at once. display_name is the name stored at
+	// handover (blank for a default Proxmox name); no row for a detached or unknown machine.
 	GetPortalMachineForInvite(ctx context.Context, machineID uuid.UUID) (GetPortalMachineForInviteRow, error)
 	GetReportRun(ctx context.Context, id uuid.UUID) (ReportRun, error)
 	GetReportRunCSV(ctx context.Context, id uuid.UUID) (GetReportRunCSVRow, error)
@@ -1690,6 +1709,7 @@ type Querier interface {
 	// no VMID field a guest could own, so vmid stays NULL. ON CONFLICT: a second dispatch
 	// of the same UPID, or the collector, never replaces a row already on record.
 	InsertPBSTaskHistory(ctx context.Context, arg InsertPBSTaskHistoryParams) error
+	InsertPortalMachine(ctx context.Context, arg InsertPortalMachineParams) error
 	InsertRecoveryCode(ctx context.Context, arg InsertRecoveryCodeParams) error
 	// Report Runs
 	InsertReportRun(ctx context.Context, arg InsertReportRunParams) (ReportRun, error)
@@ -2659,6 +2679,11 @@ type Querier interface {
 	// The prune keep-set is built from this plus the newest release, so a pin held
 	// by one cluster protects that ISO on every cluster.
 	ListPinnedVirtioWinVersions(ctx context.Context) ([]string, error)
+	// Every active machine for the staff list, with what the identity check reads from the guest
+	// (the state is decided in Go by portal.Decide, which changes nothing). cluster_ids NULL: every
+	// cluster; otherwise only those.
+	ListPortalAdminMachines(ctx context.Context, clusterIds []uuid.UUID) ([]ListPortalAdminMachinesRow, error)
+	ListPortalMachineMembersForStaff(ctx context.Context, machineID uuid.UUID) ([]ListPortalMachineMembersForStaffRow, error)
 	ListPortalMachinesForUser(ctx context.Context, userID uuid.UUID) ([]ListPortalMachinesForUserRow, error)
 	// ListRealmSyncTasks is a cluster's realm syncs since a time, newest first,
 	// whose logs say what each removed, purged, added and overwrote
@@ -3141,6 +3166,8 @@ type Querier interface {
 	ListVirtioWinDownloadsByCluster(ctx context.Context, arg ListVirtioWinDownloadsByClusterParams) ([]VirtioWinDownload, error)
 	ListVirtioWinReleases(ctx context.Context) ([]VirtioWinRelease, error)
 	ListVulnsBySSVCInScan(ctx context.Context, arg ListVulnsBySSVCInScanParams) ([]ListVulnsBySSVCInScanRow, error)
+	// The same row, locked for the transaction: two staff changing one machine queue.
+	LockActivePortalMachineByGuest(ctx context.Context, arg LockActivePortalMachineByGuestParams) (PortalMachine, error)
 	// LockClusterFolders takes the cluster's folder lock until the transaction
 	// ends. Every move of a folder and filing of a guest takes it first, in a READ
 	// COMMITTED transaction, so the statements after it read the tree as the last
@@ -3179,7 +3206,13 @@ type Querier interface {
 	// on the PBS, and its window starts here. Only syncPBSServer calls it, after a
 	// listing whose every row was written.
 	MarkPBSJobBaseline(ctx context.Context, arg MarkPBSJobBaselineParams) error
-	MarkPortalMachineReviewNeeded(ctx context.Context, id uuid.UUID) (int64, error)
+	// The collector's: a restore that finished at finished_at replaced what sat on the VMID, so
+	// the active record, if handed over before then, waits for staff to confirm it.
+	MarkPortalMachineRestored(ctx context.Context, arg MarkPortalMachineRestoredParams) (uuid.UUID, error)
+	// Conditional on what Load read, like DetachPortalMachine.
+	MarkPortalMachineReviewNeeded(ctx context.Context, arg MarkPortalMachineReviewNeededParams) (int64, error)
+	// The first time a member opens a machine; later opens change nothing.
+	MarkPortalMemberOpened(ctx context.Context, arg MarkPortalMemberOpenedParams) (int64, error)
 	// A UPS's runs nothing watches any more: unfinished well past the longest a
 	// run is watched, so the process that watched it stopped, or could not record
 	// the outcome. By age, not by process: every Nexara instance serves the API.
@@ -3403,7 +3436,9 @@ type Querier interface {
 	RefreshVeeamServerInfo(ctx context.Context, arg RefreshVeeamServerInfoParams) (int64, error)
 	// Releases the lease this sync claimed, and only that one.
 	ReleaseLDAPSyncLease(ctx context.Context, arg ReleaseLDAPSyncLeaseParams) error
+	RemoveAllPortalMachineMembers(ctx context.Context, machineID uuid.UUID) (int64, error)
 	RemoveFavorite(ctx context.Context, arg RemoveFavoriteParams) error
+	RemovePortalMachineMember(ctx context.Context, arg RemovePortalMachineMemberParams) (int64, error)
 	RemoveRolePermission(ctx context.Context, arg RemoveRolePermissionParams) error
 	RenameVMFolder(ctx context.Context, arg RenameVMFolderParams) (VmFolder, error)
 	// Moves the lease's end on, for the sync that holds it; 0 rows: it no longer does.
@@ -3465,6 +3500,7 @@ type Querier interface {
 	// does not make that name ambiguous, and one guest appearing as several
 	// objects still links once.
 	ResolveVeeamTaskGuests(ctx context.Context, veeamServerID uuid.UUID) ([]ResolveVeeamTaskGuestsRow, error)
+	ResumePortalMachine(ctx context.Context, id uuid.UUID) (int64, error)
 	// resumed_at restarts the step timeouts of the nodes in flight; see stepElapsed.
 	ResumeRollingUpdateJob(ctx context.Context, id uuid.UUID) error
 	// Deletes a mapped placeholder nothing points at any more. Unlike a real row
@@ -3760,6 +3796,8 @@ type Querier interface {
 	StartVMImportJob(ctx context.Context, id uuid.UUID) error
 	// Spends every unused link of the account: a new link replaces them.
 	SupersedePendingSetupTokens(ctx context.Context, userID uuid.UUID) error
+	// Keeps the first suspension time when it is already suspended.
+	SuspendPortalMachine(ctx context.Context, id uuid.UUID) (int64, error)
 	// RecordTOTPStepUpProof's test of auth_time alone, to tell a refusal for a sign-in
 	// that was not recent from one for a session that ended.
 	TOTPStepUpAuthTimeIsFresh(ctx context.Context, arg TOTPStepUpAuthTimeIsFreshParams) (bool, error)
@@ -3848,6 +3886,8 @@ type Querier interface {
 	// check: a password set on it would outlive the deactivation. The caller treats
 	// 0 rows as "nothing was changed" and rolls back.
 	UpdatePassword(ctx context.Context, arg UpdatePasswordParams) (int64, error)
+	// A NULL argument leaves that limit as it is.
+	UpdatePortalMachineLimits(ctx context.Context, arg UpdatePortalMachineLimitsParams) (int64, error)
 	// time_range_hours becomes the window the report covered, which a type with a
 	// longest window (rightsizing) can make shorter than the one requested. A
 	// caller that passes no window (0) leaves the requested one in place.

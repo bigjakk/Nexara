@@ -345,7 +345,8 @@ func registerAlertEndpoints(reg *Registry, h *handlers.AlertHandler) {
 			"keep their stored value; sending config replaces it whole, because it is stored encrypted " +
 			"and cannot be merged, and checks its target as a create does, deciding allow_private_address " +
 			"again for it. An update without config keeps the stored confirmation, and a channel saved " +
-			"before v1.18.0 keeps its carrier-grade NAT one, unless channel_type changes.",
+			"before v1.18.0 keeps its carrier-grade NAT one, unless channel_type changes. The channel the portal " +
+			"sends invites through also needs manage:portal.",
 		Group:       "Notification Channels",
 		Permissions: globalCheck("manage", "notification_channel"),
 		Parameters:  updateChannelParams(),
@@ -355,7 +356,8 @@ func registerAlertEndpoints(reg *Registry, h *handlers.AlertHandler) {
 		Method: fiber.MethodDelete,
 		Path:   channelScope + "/:id",
 		Description: "Delete a notification channel. Rules that escalate through it keep the reference " +
-			"and stop delivering; nothing rewrites them.",
+			"and stop delivering; nothing rewrites them. The channel the portal sends invites through also " +
+			"needs manage:portal.",
 		Group:       "Notification Channels",
 		Permissions: globalCheck("manage", "notification_channel"),
 		Parameters:  apischema.Properties{"id": alertIDParam("Notification channel identifier.")},

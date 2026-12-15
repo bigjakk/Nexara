@@ -671,6 +671,7 @@ func (h *VMHandler) DestroyVM(c fiber.Ctx, p *apischema.Params) error {
 		Extra:        extra,
 	})
 	h.eventPub.ClusterEvent(c.Context(), cluster.ID.String(), events.KindInventoryChange, "vm", vm.ID.String(), "destroy")
+	detachPortalOnDestroy(c, h.queries, h.eventPub, cluster.ID, vm.Vmid)
 
 	return c.JSON(vmActionResponse{
 		UPID:   upid,

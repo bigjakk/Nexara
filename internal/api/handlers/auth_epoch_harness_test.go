@@ -714,6 +714,12 @@ func (s *epochStore) doQuery(name string, args []any) (pgx.Rows, error) {
 				DirectoryLinked: u.LdapConfigID.Valid})
 		}
 		return &authFakeRows{items: items}, nil
+	case "CountPortalMachinesByUser": // user_ids
+		var items []any
+		for _, id := range args[0].([]uuid.UUID) {
+			items = append(items, db.CountPortalMachinesByUserRow{UserID: id, Machines: s.portal.machines[id]})
+		}
+		return &authFakeRows{items: items}, nil
 	case "ListUserRoles":
 		var items []any
 		for _, r := range s.userRoles[args[0].(uuid.UUID)] {
