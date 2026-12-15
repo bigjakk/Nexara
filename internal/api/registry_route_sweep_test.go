@@ -26,6 +26,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"github.com/gofiber/fiber/v3/middleware/recover"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 
@@ -100,12 +101,24 @@ func (g *sweepOutboundGuard) arm(t *testing.T) {
 	t.Cleanup(func() { g.armed.Store(false) })
 }
 
-func newSweepPool(t *testing.T) *pgxpool.Pool {
+func newSweepPool(t *testing.T, connects *atomic.Int64) *pgxpool.Pool {
 	t.Helper()
-	pool, err := pgxpool.New(context.Background(),
-		"postgres://nobody:nobody@"+sweepUnreachableAddr+"/nexara_unreachable_test?sslmode=disable")
+	cfg, err := pgxpool.ParseConfig(
+		"postgres://nobody:nobody@" + sweepUnreachableAddr + "/nexara_unreachable_test?sslmode=disable")
 	if err != nil {
-		t.Fatalf("pgxpool.New: %v", err)
+		t.Fatalf("pgxpool.ParseConfig: %v", err)
+	}
+	if connects != nil {
+		// Every attempt to reach the database, counted and refused: the no-role guard reads it
+		// to tell a handler that decided before any read from one that read first.
+		cfg.BeforeConnect = func(context.Context, *pgx.ConnConfig) error {
+			connects.Add(1)
+			return errors.New("route sweep: database connection refused")
+		}
+	}
+	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
+	if err != nil {
+		t.Fatalf("pgxpool.NewWithConfig: %v", err)
 	}
 	t.Cleanup(pool.Close)
 	return pool
@@ -115,7 +128,10 @@ func newSweepPool(t *testing.T) *pgxpool.Pool {
 // does, over a disconnected Postgres pool and Redis client (see the file comment). Both are
 // supplied because AuthHandler needs a SessionManager, which needs Redis: without it every
 // /auth/* route would be silently absent from s.registry.
-func newSweepServer(t *testing.T) *Server {
+func newSweepServer(t *testing.T) *Server { return newSweepServerCounting(t, nil) }
+
+// newSweepServerCounting is newSweepServer whose pool adds every connection attempt to connects.
+func newSweepServerCounting(t *testing.T, connects *atomic.Int64) *Server {
 	t.Helper()
 
 	cfg := &config.Config{
@@ -138,7 +154,7 @@ func newSweepServer(t *testing.T) *Server {
 		ProxyHeader:         "X-Forwarded-For",
 	}
 
-	pool := newSweepPool(t)
+	pool := newSweepPool(t, connects)
 	// One dial, no retries: go-redis's defaults spend ~1.7 s on every command a
 	// handler sends the dead address (five dials, 100 ms apart, four times), which
 	// was 20 of this sweep's 23 s. The handler gets the same refusal either way.
@@ -274,12 +290,18 @@ func sweepDeclaredPermissionPairs(reg *Registry) []auth.ScopedPermission {
 // currently declares — see sweepDeclaredPermissionPairs.
 func sweepAuth(reg *Registry) fiber.Handler {
 	permissions := append(sweepDeclaredPermissionPairs(reg), sweepDeferredPermissionPairs...)
+	return sweepAuthAs(allowAllRBAC{permissions: permissions})
+}
+
+// sweepAuthAs is sweepAuth for a caller whose RBAC engine is engine: the no-role guard
+// passes one that grants nothing (noaccess_guard_test.go).
+func sweepAuthAs(engine any) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		if c.Get(sweepAuthHeader) == "" {
 			return fiber.NewError(fiber.StatusUnauthorized, "sweep: missing "+sweepAuthHeader)
 		}
 		c.Locals("user_id", uuid.MustParse(testUserID))
-		c.Locals("rbac_engine", allowAllRBAC{permissions: permissions})
+		c.Locals("rbac_engine", engine)
 		// An interactive session, as authRequired records one: an InteractiveOnly
 		// route admits only that, and the sweep is about what handlers do with a
 		// request that reached them.
@@ -309,7 +331,8 @@ func sweepPanicHandler(_ fiber.Ctx, r any) error {
 type sweepOutcome struct {
 	status      int
 	message     string
-	dispatchErr error // non-nil means app.Test itself failed (e.g. a timeout)
+	body        []byte // the raw answer, for the no-role guard's empty-envelope check
+	dispatchErr error  // non-nil means app.Test itself failed (e.g. a timeout)
 }
 
 // sweepDispatch sends one request through app and reports what came back.
@@ -342,7 +365,7 @@ func sweepDispatch(app *fiber.App, method, target string, body []byte) sweepOutc
 	}
 	var env ErrorResponse
 	_ = json.Unmarshal(raw, &env) // a 2xx (or a non-standard error) body is not this envelope; best-effort only
-	return sweepOutcome{status: resp.StatusCode, message: env.Message}
+	return sweepOutcome{status: resp.StatusCode, message: env.Message, body: raw}
 }
 
 // sweepClassification is what classifySweepOutcome decided about one

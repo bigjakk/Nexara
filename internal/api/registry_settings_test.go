@@ -93,7 +93,7 @@ func TestSettingsRoutesDeclareWhatTheyEnforced(t *testing.T) {
 
 // TestSettingsReadsAreStillLegacy records the decision this tranche's hardest domain produced, so the
 // six stay a decision and not a gap. SIX of SettingsHandler's nine routes are NOT declared, for THREE
-// reasons. (1) GET /settings and GET /settings/:key perform no permission check on any path:
+// reasons. (1) GET /settings and GET /settings/:key check no named permission (the shared scope answers a caller holding none as empty):
 // settingScopeID gates only when `write && adminOnly` and both pass write=false (the live instance
 // rbac_route_guard_test.go's LIMITATION note names). They are instanceSharedRoutes-shaped for ?scope=global
 // and self-service for ?scope=user, selected per request, and Permissions has no shape for either half;
