@@ -75,6 +75,12 @@ func (u *UserPermissions) Has(action, resource, scopeType string, scopeID uuid.U
 	return false
 }
 
+// Any reports whether the user holds at least one permission, at any scope:
+// the test for "has a staff role at all", whichever resource it is on.
+func (u *UserPermissions) Any() bool {
+	return u != nil && len(u.Permissions) > 0
+}
+
 // HasGlobalPermission is a convenience for checking a global-scoped permission.
 func (e *RBACEngine) HasGlobalPermission(ctx context.Context, userID uuid.UUID, action, resource string) (bool, error) {
 	return e.HasPermission(ctx, userID, action, resource, "global", uuid.Nil)

@@ -432,11 +432,11 @@ func TestSettingsHandlersKeyRowsOnCaller(t *testing.T) {
 		wantScopeID string // "" means SQL NULL
 	}{
 		// ListSettingsByScopeParams{Scope, ScopeID}
-		{"list global as viewer", http.MethodGet, "/settings?scope=global", "", "viewer", 0, "global", ""},
+		{"list global as admin", http.MethodGet, "/settings?scope=global", "", "admin", 0, "global", ""},
 		{"list user as viewer", http.MethodGet, "/settings?scope=user", "", "viewer", 0, "user", caller},
 		// GetSettingParams{Key, Scope, ScopeID}
 		{"get user as viewer", http.MethodGet, "/settings/k", "", "viewer", 1, "user", caller},
-		{"get global as viewer", http.MethodGet, "/settings/k?scope=global", "", "viewer", 1, "global", ""},
+		{"get global as admin", http.MethodGet, "/settings/k?scope=global", "", "admin", 1, "global", ""},
 		// UpsertSettingParams{Key, Value, Scope, ScopeID}
 		{"put user as viewer", http.MethodPut, "/settings/k", `{"value":1}`, "viewer", 2, "user", caller},
 		{"put global as admin", http.MethodPut, "/settings/k", `{"value":1,"scope":"global"}`, "admin", 2, "global", ""},
@@ -697,7 +697,7 @@ func TestSettingsHandlersRefuseReservedGlobalKeys(t *testing.T) {
 
 		// Unreserved global keys still work for the roles that could always
 		// reach them.
-		{"get unreserved global as viewer", http.MethodGet, "/settings/branding.app_title?scope=global", "", "viewer", false},
+		{"get unreserved global as admin", http.MethodGet, "/settings/branding.app_title?scope=global", "", "admin", false},
 		{"put unreserved global as admin", http.MethodPut, "/settings/branding.app_title", `{"value":"Nexara","scope":"global"}`, "admin", false},
 	}
 
@@ -768,7 +768,7 @@ func TestListSettingsExcludesReservedGlobalKeys(t *testing.T) {
 			app := newSettingsApp(t, db.New(capture))
 
 			req := httptest.NewRequest(http.MethodGet, "/settings?scope="+tt.scope, nil)
-			req.Header.Set("X-Test-Role", "viewer")
+			req.Header.Set("X-Test-Role", "admin")
 
 			resp, err := app.Test(req)
 			if err != nil {
@@ -1330,4 +1330,50 @@ func stringLiteral(expr ast.Expr) (string, bool) {
 	}
 	s, err := strconv.Unquote(lit.Value)
 	return s, err == nil
+}
+
+// TestGlobalSettingsReadsAnswerNothingToAnAccountWithNoPermission: the generic shared-scope
+// reads treat a caller holding no permission as if nothing were stored, without querying.
+// The stub's "viewer" holds nothing; the reserved-key refusal and user scope are unchanged.
+func TestGlobalSettingsReadsAnswerNothingToAnAccountWithNoPermission(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, url, role string
+		wantStatus      int
+		wantQuery       bool
+	}{
+		{"list global, no permission", "/settings?scope=global", "viewer", http.StatusOK, false},
+		{"get global, no permission", "/settings/branding.app_title?scope=global", "viewer", http.StatusNotFound, false},
+		{"get reserved global, no permission", "/settings/" + syslogSettingKey + "?scope=global", "viewer", http.StatusForbidden, false},
+		{"list user, no permission", "/settings?scope=user", "viewer", 0, true},
+		{"list global, with permission", "/settings?scope=global", "admin", 0, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			capture := &captureDBTX{}
+			app := newSettingsApp(t, db.New(capture))
+			req := httptest.NewRequest(http.MethodGet, tt.url, nil)
+			req.Header.Set("X-Test-Role", tt.role)
+			resp, err := app.Test(req)
+			if err != nil {
+				t.Fatalf("request failed: %v", err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+			body, _ := io.ReadAll(resp.Body)
+			// A query that fails (captureDBTX) is a 500 through the test error handler.
+			if tt.wantQuery {
+				if len(capture.calls) == 0 {
+					t.Fatalf("no query ran, want one (status %d, body %s)", resp.StatusCode, body)
+				}
+				return
+			}
+			if len(capture.calls) != 0 || resp.StatusCode != tt.wantStatus {
+				t.Errorf("status %d with %d queries, want %d with none: %s", resp.StatusCode, len(capture.calls), tt.wantStatus, body)
+			}
+			if tt.wantStatus == http.StatusOK && !strings.Contains(string(body), `"items":[]`) {
+				t.Errorf("body %s is not the empty list envelope", body)
+			}
+		})
+	}
 }

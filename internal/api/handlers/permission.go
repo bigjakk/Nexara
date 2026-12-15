@@ -106,6 +106,20 @@ func hasGlobalPerm(c fiber.Ctx, action, resource string) (bool, error) {
 	return allowed, nil
 }
 
+// callerHoldsAnyPermission reports whether the caller holds at least one permission at any
+// scope: false is an account with no staff role. An engine error is an error (503), never "no".
+func callerHoldsAnyPermission(c fiber.Ctx) (bool, error) {
+	eng, userID, ok := engineFromContext(c)
+	if !ok {
+		return false, fiber.NewError(fiber.StatusInternalServerError, "RBAC engine not configured")
+	}
+	perms, err := eng.LoadUserPermissions(c.Context(), userID)
+	if err != nil {
+		return false, fiber.NewError(fiber.StatusServiceUnavailable, "Permission check failed")
+	}
+	return perms.Any(), nil
+}
+
 // clusterAccess captures which clusters a user can act on for a given
 // action+resource pair. If HasGlobal is true, the user can act on every
 // cluster (and the Allowed map is empty/unused). Otherwise Allowed contains

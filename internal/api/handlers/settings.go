@@ -136,8 +136,9 @@ func (o settingOwner) String() string {
 // dedicated handler already gates them on a narrower permission.
 //
 // Without this, the generic endpoints are a way around the owner's gate in both
-// directions. Shared-scope reads here are deliberately ungated (the SPA fetches
-// branding for every signed-in user), so an owned key would be readable by any
+// directions. Shared-scope reads here need only some permission (an account with none
+// is answered as if nothing were stored; the branding routes serve every signed-in
+// user), so an owned key would be readable by any
 // authenticated account, Viewer included, via GET /settings/:key or dumped
 // wholesale by GET /settings?scope=global. Writes gate on manage:settings, so
 // holding that alone would be enough to overwrite a key whose own handler
@@ -215,6 +216,17 @@ func settingScopeID(c fiber.Ctx, key, scope string, write bool) (pgtype.UUID, er
 		return pgtype.UUID{}, fiber.NewError(fiber.StatusUnauthorized, "Not authenticated")
 	}
 	return pgtype.UUID{Bytes: userID, Valid: true}, nil
+}
+
+// globalReadIsEmptyForCaller reports whether a read of the shared scope must answer as if
+// nothing were stored: the caller holds no permission at all (an account with no staff
+// role). Per-user scopes are the caller's own rows and are never emptied.
+func globalReadIsEmptyForCaller(c fiber.Ctx, scope string) (bool, error) {
+	if settingScopes[scope].perUser {
+		return false, nil
+	}
+	held, err := callerHoldsAnyPermission(c)
+	return !held, err
 }
 
 // settingResourceType is the audit_log.resource_type these endpoints record
@@ -310,6 +322,12 @@ func (h *SettingsHandler) ListSettings(c fiber.Ctx) error {
 		return err
 	}
 
+	if empty, err := globalReadIsEmptyForCaller(c, scope); err != nil {
+		return err
+	} else if empty {
+		return RespondItems(c, []settingResponse{})
+	}
+
 	settings, err := h.queries.ListSettingsByScope(c.Context(), db.ListSettingsByScopeParams{
 		Scope:   scope,
 		ScopeID: scopeID,
@@ -344,6 +362,12 @@ func (h *SettingsHandler) GetSetting(c fiber.Ctx) error {
 	scopeID, err := settingScopeID(c, key, scope, false)
 	if err != nil {
 		return err
+	}
+
+	if empty, err := globalReadIsEmptyForCaller(c, scope); err != nil {
+		return err
+	} else if empty {
+		return fiber.NewError(fiber.StatusNotFound, "Setting not found")
 	}
 
 	setting, err := h.queries.GetSetting(c.Context(), db.GetSettingParams{
