@@ -16,6 +16,7 @@ import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { usePermissions } from "@/hooks/usePermissions";
 import { ApiClientError } from "@/lib/api-client";
 import { describeError } from "@/lib/api-error";
+import { formatDateTime } from "@/lib/format";
 import type {
   PortalAccountStatus,
   PortalPerson,
@@ -24,6 +25,7 @@ import type {
 import {
   useDetachGuestPortal,
   useGuestPortal,
+  useConfirmGuestIdentity,
   useGuestPortalAction,
   useRemovePortalPerson,
   useResendPortalInvite,
@@ -37,6 +39,8 @@ interface GuestPortalTabProps {
   vmid: number;
   /** The guest's name, for the confirmations that name it. */
   guestName: string;
+  /** The guest's kind: a handover needs these grants on it. */
+  kind: "vm" | "container";
 }
 
 /** The Portal tab of a guest: hand it over, or run what is handed over. */
@@ -44,8 +48,15 @@ export function GuestPortalTab({
   clusterId,
   vmid,
   guestName,
+  kind,
 }: GuestPortalTabProps) {
   const { t } = useTranslation("portal-admin");
+  const { hasPermission } = usePermissions();
+  // Nobody grants through the portal what they do not hold: the server asks
+  // for all five on the cluster, and so does this.
+  const canGrant = ["view", "execute", "console", "manage", "delete"].every(
+    (action) => hasPermission(action, kind),
+  );
   const query = useGuestPortal(clusterId, vmid);
   // What the last action's email did: the tab outlives the handover form.
   const [notice, setNotice] = useState<string | null>(null);
@@ -76,6 +87,8 @@ export function GuestPortalTab({
           clusterId={clusterId}
           vmid={vmid}
           guestName={guestName}
+          canGrant={canGrant}
+          kind={kind}
           portal={data}
           onNotice={setNotice}
         />
@@ -84,6 +97,8 @@ export function GuestPortalTab({
           clusterId={clusterId}
           vmid={vmid}
           guestName={guestName}
+          canGrant={canGrant}
+          kind={kind}
           defaults={data.defaults}
           onDone={(mail) => {
             setNotice(mailSentence(t, mail));
@@ -140,9 +155,13 @@ function HandoverForm({
   clusterId,
   vmid,
   guestName,
+  canGrant,
+  kind,
   defaults,
   onDone,
 }: {
+  canGrant: boolean;
+  kind: string;
   clusterId: string;
   vmid: number;
   guestName: string;
@@ -164,7 +183,10 @@ function HandoverForm({
   const memoryOn = memory ?? defaults?.memory_snapshots ?? false;
   const limitValue = Number.parseInt(limitText, 10);
   const valid =
-    email.trim() !== "" && Number.isInteger(limitValue) && limitValue >= 0;
+    canGrant &&
+    email.trim() !== "" &&
+    Number.isInteger(limitValue) &&
+    limitValue >= 0;
 
   const send = (ownerEmail: string) => {
     setError(null);
@@ -219,6 +241,11 @@ function HandoverForm({
           onMemory={setMemory}
           errors={fields}
         />
+        {!canGrant && (
+          <p className="text-sm text-muted-foreground">
+            {t("guest.needPermissions", { kind })}
+          </p>
+        )}
         {error !== null && <SaveError error={error} />}
         <Button type="submit" disabled={!valid || update.isPending}>
           {update.isPending ? (
@@ -327,9 +354,13 @@ function HandedOver({
   clusterId,
   vmid,
   guestName,
+  canGrant,
+  kind,
   portal,
   onNotice,
 }: {
+  canGrant: boolean;
+  kind: string;
   clusterId: string;
   vmid: number;
   guestName: string;
@@ -341,6 +372,7 @@ function HandedOver({
   const owner = portal.owner;
   const update = useUpdateGuestPortal(clusterId, vmid);
   const act = useGuestPortalAction(clusterId, vmid);
+  const confirmIdentity = useConfirmGuestIdentity(clusterId, vmid);
   const detach = useDetachGuestPortal(clusterId, vmid);
   const removePerson = useRemovePortalPerson(clusterId, vmid);
   const resend = useResendPortalInvite(clusterId, vmid);
@@ -390,18 +422,29 @@ function HandedOver({
       {machine.state === "review_needed" && (
         <WarningCallout>
           <p>{t("guest.reviewNeeded")}</p>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className="mt-1.5"
-            disabled={act.isPending}
-            onClick={() => {
-              setPendingConfirm(true);
-            }}
-          >
-            {t("guest.confirmIdentity")}
-          </Button>
+          {portal.identity !== undefined && (
+            <IdentityCompare identity={portal.identity} />
+          )}
+          {/* Without the current guest there is nothing to confirm against. */}
+          {portal.identity?.current != null && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="mt-1.5"
+              disabled={act.isPending || !canGrant}
+              onClick={() => {
+                setPendingConfirm(true);
+              }}
+            >
+              {t("guest.confirmIdentity")}
+            </Button>
+          )}
+          {!canGrant && (
+            <p className="mt-1.5 text-[13px]">
+              {t("guest.needPermissions", { kind })}
+            </p>
+          )}
         </WarningCallout>
       )}
       {machine.suspended && (
@@ -560,10 +603,15 @@ function HandedOver({
           <Button
             type="submit"
             variant="outline"
-            disabled={newOwner.trim() === "" || update.isPending}
+            disabled={!canGrant || newOwner.trim() === "" || update.isPending}
           >
             {t("guest.changeOwner")}
           </Button>
+          {!canGrant && (
+            <p className="w-full text-[13px] text-muted-foreground">
+              {t("guest.needPermissions", { kind })}
+            </p>
+          )}
         </form>
       </Panel>
 
@@ -591,11 +639,20 @@ function HandedOver({
           setPendingConfirm(null);
         }}
         onConfirm={() => {
-          act.mutate("confirm-identity");
+          const current = portal.identity?.current;
+          if (current == null) return;
+          confirmIdentity.mutate({
+            expected_uid: current.uid,
+            expected_created_at: current.created_at,
+          });
         }}
         title={() => t("guest.confirmIdentityTitle", { guest: guestName })}
         description={() =>
-          t("guest.confirmIdentityBody", { email: owner.email })
+          t("guest.confirmIdentityBody", {
+            email: owner.email,
+            stored: portal.identity?.stored.name ?? "",
+            current: portal.identity?.current?.name ?? "",
+          })
         }
         confirmLabel={t("guest.confirmIdentity")}
         destructive={false}
@@ -625,6 +682,51 @@ function HandedOver({
         confirmLabel={t("guest.detach")}
       />
     </>
+  );
+}
+
+/** The guest handed over and the one holding the VMID now, side by side. */
+function IdentityCompare({
+  identity,
+}: {
+  identity: NonNullable<StaffPortal["identity"]>;
+}) {
+  const { t } = useTranslation("portal-admin");
+  const { stored, current } = identity;
+  const column = (
+    heading: string,
+    name: string,
+    type: string,
+    when: string,
+    uid: string,
+  ) => (
+    <div className="min-w-0 flex-1 basis-40">
+      <div className="text-[12.5px] font-medium">{heading}</div>
+      <div className="break-all text-sm">{name}</div>
+      <div className="text-[12.5px]">
+        {type}, {when}
+      </div>
+      <div className="font-mono text-[12px]">{uid.slice(0, 8)}</div>
+    </div>
+  );
+  return (
+    <div className="mt-2 flex flex-wrap gap-4">
+      {column(
+        t("guest.handedOverAs"),
+        stored.name,
+        stored.type,
+        t("guest.firstSeen", { when: formatDateTime(stored.first_seen) }),
+        stored.uid,
+      )}
+      {current !== null &&
+        column(
+          t("guest.foundNow"),
+          current.name,
+          current.type,
+          t("guest.created", { when: formatDateTime(current.created_at) }),
+          current.uid,
+        )}
+    </div>
   );
 }
 

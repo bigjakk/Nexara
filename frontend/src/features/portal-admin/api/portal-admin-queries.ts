@@ -1,6 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api-client";
 import { apiPath } from "@/lib/api-path";
+import { toast } from "sonner";
+import i18n from "@/lib/i18n";
+import { ApiClientError } from "@/lib/api-client";
+import { describeError } from "@/lib/api-error";
 import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
 import { useRefreshInterval } from "@/lib/refresh-interval";
 import type {
@@ -49,7 +53,7 @@ export function useUpdateGuestPortal(clusterId: string, vmid: number) {
   });
 }
 
-type GuestAction = "suspend" | "resume" | "confirm-identity";
+type GuestAction = "suspend" | "resume";
 
 /** The row actions: a failure is the app's toast, which names the server's words. */
 export function useGuestPortalAction(clusterId: string, vmid: number) {
@@ -59,6 +63,36 @@ export function useGuestPortalAction(clusterId: string, vmid: number) {
       apiClient.post(
         apiPath`/api/v1/clusters/${clusterId}/guests/${vmid}/portal/${action}`,
       ),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: [GUEST_KEY, clusterId, vmid] });
+      void qc.invalidateQueries({ queryKey: MACHINES_KEY });
+    },
+  });
+}
+
+/** What the tab showed of the guest holding the VMID; the server checks it still does. */
+export interface ExpectedIdentity {
+  expected_uid: string;
+  expected_created_at: string;
+}
+
+export function useConfirmGuestIdentity(clusterId: string, vmid: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (expected: ExpectedIdentity) =>
+      apiClient.post(
+        apiPath`/api/v1/clusters/${clusterId}/guests/${vmid}/portal/confirm-identity`,
+        expected,
+      ),
+    // Its own report, so a changed guest reads in our words.
+    onError: (err) => {
+      toast.error(
+        err instanceof ApiClientError && err.body.error === "identity_changed"
+          ? i18n.t("portal-admin:identityChanged")
+          : describeError(err),
+      );
+    },
+    // Also after a failure: the tab shows the guest as it is now.
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: [GUEST_KEY, clusterId, vmid] });
       void qc.invalidateQueries({ queryKey: MACHINES_KEY });

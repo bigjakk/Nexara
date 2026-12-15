@@ -6,7 +6,29 @@ import { bodiesOf, stubApi } from "@/test/fetch-stub";
 import { grantPermissions } from "@/test/permissions";
 import { useAuthStore } from "@/stores/auth-store";
 import type { StaffPortal } from "@/types/api";
+import { toast } from "sonner";
 import { GuestPortalTab } from "./GuestPortalTab";
+
+vi.mock("sonner", async () => (await import("@/test/mocks")).sonnerMock());
+
+const GRANTS = ["view", "execute", "console", "manage", "delete"].map(
+  (a) => `${a}:vm`,
+);
+
+const identity = {
+  stored: {
+    name: "linux01",
+    uid: "aaaaaaaa-1111",
+    first_seen: "2026-12-01T00:00:00Z",
+    type: "qemu",
+  },
+  current: {
+    name: "linux02",
+    uid: "bbbbbbbb-2222",
+    created_at: "2026-12-10T00:00:00Z",
+    type: "qemu",
+  },
+};
 
 const PORTAL = "/api/v1/clusters/cluster-1/guests/100/portal";
 
@@ -57,12 +79,17 @@ async function confirmHandOver(user: ReturnType<typeof userEvent.setup>) {
 
 function renderTab() {
   return renderWithProviders(
-    <GuestPortalTab clusterId="cluster-1" vmid={100} guestName="linux01" />,
+    <GuestPortalTab
+      clusterId="cluster-1"
+      vmid={100}
+      guestName="linux01"
+      kind="vm"
+    />,
   );
 }
 
 beforeEach(() => {
-  grantPermissions("manage:portal");
+  grantPermissions("manage:portal", ...GRANTS);
 });
 
 afterEach(() => {
@@ -289,9 +316,14 @@ describe("GuestPortalTab - handed over", () => {
   });
 
   it("confirms the identity of a machine in review", async () => {
-    const api = stubApi({ [PORTAL]: handedOver({ state: "review_needed" }) });
+    const api = stubApi({
+      [PORTAL]: { ...handedOver({ state: "review_needed" }), identity },
+    });
     const user = userEvent.setup();
     renderTab();
+    // Both guests side by side, so staff can tell whether it is the same one.
+    expect(await screen.findByText("linux02")).toBeInTheDocument();
+    expect(screen.getAllByText("linux01").length).toBeGreaterThan(0);
     await user.click(
       await screen.findByRole("button", {
         name: "Confirm it's the same machine",
@@ -309,6 +341,13 @@ describe("GuestPortalTab - handed over", () => {
     await waitFor(() => {
       expect(api.writes()).toEqual([`POST ${PORTAL}/confirm-identity`]);
     });
+    // What staff saw is what the server is asked to check.
+    expect(bodiesOf("POST", `${PORTAL}/confirm-identity`)).toEqual([
+      {
+        expected_uid: "bbbbbbbb-2222",
+        expected_created_at: "2026-12-10T00:00:00Z",
+      },
+    ]);
   });
 
   it.each([
@@ -387,5 +426,69 @@ describe("GuestPortalTab - handed over", () => {
       ]);
     });
     expect(await screen.findByRole("status")).toHaveTextContent("Invite sent.");
+  });
+
+  it("says so, and refetches, when the guest changed since it was shown", async () => {
+    const api = stubApi(
+      {
+        [PORTAL]: { ...handedOver({ state: "review_needed" }), identity },
+      },
+      {
+        [`POST ${PORTAL}/confirm-identity`]: () =>
+          new Response(
+            JSON.stringify({ error: "identity_changed", message: "x" }),
+            {
+              status: 409,
+              headers: { "Content-Type": "application/json" },
+            },
+          ),
+      },
+    );
+    const user = userEvent.setup();
+    renderTab();
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Confirm it's the same machine",
+      }),
+    );
+    await user.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", {
+        name: "Confirm it's the same machine",
+      }),
+    );
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith(
+        "The guest under this VMID changed since you looked. Review it again.",
+      );
+    });
+    await waitFor(() => {
+      expect(api.sent.filter((x) => x === `GET ${PORTAL}`).length).toBe(2);
+    });
+  });
+
+  it("offers no Confirm when no guest holds the VMID now", async () => {
+    stubApi({
+      [PORTAL]: {
+        ...handedOver({ state: "review_needed" }),
+        identity: { ...identity, current: null },
+      },
+    });
+    renderTab();
+    await screen.findByText(/does not look like the machine/);
+    expect(
+      screen.queryByRole("button", { name: "Confirm it's the same machine" }),
+    ).toBeNull();
+  });
+
+  // Granting is held to what the staff member holds: all five on the kind.
+  it("holds the grant controls without view, execute, console, manage and delete", async () => {
+    grantPermissions("manage:portal", "view:vm");
+    stubApi({ [PORTAL]: handedOver() });
+    renderTab();
+    expect(await screen.findByLabelText("New owner's email")).toBeVisible();
+    expect(screen.getByText(/need view, execute, console/)).toBeInTheDocument();
+    expect(
+      screen.getAllByRole("button", { name: "Change owner" }).at(0),
+    ).toBeDisabled();
   });
 });

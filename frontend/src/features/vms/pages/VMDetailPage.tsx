@@ -758,6 +758,7 @@ export function VMDetailPage() {
               clusterId={clusterId}
               vmid={vm.vmid}
               guestName={vm.name}
+              kind={kind === "ct" ? "container" : "vm"}
             />
           </TabsContent>
         )}

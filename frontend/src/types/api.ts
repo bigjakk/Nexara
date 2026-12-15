@@ -1550,6 +1550,16 @@ export interface StaffPortal {
   };
   owner?: PortalPerson;
   people?: (PortalPerson & { permissions: string[] })[];
+  /** What the machine was handed over as, and the guest holding the VMID now. */
+  identity?: {
+    stored: { name: string; uid: string; first_seen: string; type: string };
+    current: {
+      name: string;
+      uid: string;
+      created_at: string;
+      type: string;
+    } | null;
+  };
   /** The install's defaults for a handover; sent while the guest is not handed over. */
   defaults?: { snapshot_limit: number; memory_snapshots: boolean };
   /** Only on the answer to a PUT. */
