@@ -18,6 +18,8 @@
     "resendFailed": "The email could not be sent. Try again later."
   },
   "notSetUp": "The portal address and a mail channel must be set before a new person can be invited.",
+  "tooManyInvites": "Too many invites in the last hour. Try again later.",
+  "conflict": "Someone changed this machine at the same time. Reload and try again.",
   "notSetUpLink": "Open the portal settings",
   "guest": {
     "subject": "this guest's portal state",
@@ -73,6 +75,9 @@
     "selectChannel": "Select a mail channel",
     "save": "Save",
     "saved": "Saved.",
+    "insecureTitle": "This address is not encrypted",
+    "insecureBody": "With http, the set-password links and the new passwords travel unencrypted. Use https if you can.",
+    "insecureConfirm": "Save anyway",
     "notReadyUrl": "The portal address is not set.",
     "notReadyMail": "No mail channel is set, so new people cannot be invited.",
     "testMail": "Send a test email",

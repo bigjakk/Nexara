@@ -41,7 +41,8 @@ export function useUpdateGuestPortal(clusterId: string, vmid: number) {
         apiPath`/api/v1/clusters/${clusterId}/guests/${vmid}/portal`,
         body,
       ),
-    onSuccess: () => {
+    // Also after a failure: a 409 conflict means the tab is out of date.
+    onSettled: () => {
       void qc.invalidateQueries({ queryKey: [GUEST_KEY, clusterId, vmid] });
       void qc.invalidateQueries({ queryKey: MACHINES_KEY });
     },

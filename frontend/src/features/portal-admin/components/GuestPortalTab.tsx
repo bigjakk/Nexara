@@ -30,6 +30,7 @@ import {
   useUpdateGuestPortal,
 } from "../api/portal-admin-queries";
 import { fieldErrorsOf, mailOutcomeKey } from "../lib/portal-mail";
+import { FieldError } from "./FieldError";
 
 interface GuestPortalTabProps {
   clusterId: string;
@@ -99,22 +100,20 @@ function mailSentence(t: (key: string) => string, mail: StaffPortal["mail"]) {
   return key === null ? null : t(key);
 }
 
-/** A refusal's words beside the field it names. */
-function FieldError({ message }: { message: string | undefined }) {
-  if (message === undefined) return null;
-  return (
-    <p role="alert" className="text-sm text-destructive">
-      {message}
-    </p>
-  );
-}
-
 /** What a refused handover or owner change says; the 409 points at the settings. */
 function SaveError({ error }: { error: unknown }) {
   const { t } = useTranslation("portal-admin");
   const { hasGlobalPermission } = usePermissions();
   // A 422 that names its fields shows them beside the fields instead.
   if (Object.keys(fieldErrorsOf(error)).length > 0) return null;
+  const code = error instanceof ApiClientError ? error.body.error : "";
+  if (code === "too_many_invites" || code === "conflict") {
+    return (
+      <p role="alert" className="text-sm text-destructive">
+        {t(code === "conflict" ? "conflict" : "tooManyInvites")}
+      </p>
+    );
+  }
   if (
     error instanceof ApiClientError &&
     error.body.error === "invites_not_set_up"

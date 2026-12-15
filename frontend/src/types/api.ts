@@ -1580,6 +1580,8 @@ export interface PortalSettings {
 export type UpdatePortalSettings = Partial<
   Pick<PortalSettings, "enabled" | "public_url" | "mail_channel_id"> & {
     defaults: Partial<PortalDefaults>;
+    /** Confirms a plain-http portal address. */
+    allow_insecure_url: boolean;
   }
 >;
 

@@ -165,6 +165,46 @@ describe("AdminPortalPage", () => {
     expect(await screen.findByText("At most 90.")).toBeInTheDocument();
   });
 
+  it("asks before saving a plain-http address, then resends with the flag", async () => {
+    let asked = 0;
+    stub({
+      [`PUT ${SETTINGS}`]: () =>
+        asked++ === 0
+          ? new Response(
+              JSON.stringify({
+                error: "insecure_url_confirmation_required",
+                message: "http",
+              }),
+              { status: 422, headers: { "Content-Type": "application/json" } },
+            )
+          : new Response(
+              JSON.stringify({ ...settings, public_url: "http://192.0.2.10" }),
+              { status: 200, headers: { "Content-Type": "application/json" } },
+            ),
+    });
+    const user = userEvent.setup();
+    renderWithProviders(<AdminPortalPage />);
+    await user.type(
+      await screen.findByLabelText("Portal address"),
+      "http://192.0.2.10",
+    );
+    await user.click(
+      screen.getAllByRole("button", { name: "Save" }).at(0) as HTMLElement,
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Save anyway" }),
+    );
+    await waitFor(() => {
+      expect(bodiesOf("PUT", SETTINGS).at(-1)).toMatchObject({
+        public_url: "http://192.0.2.10",
+        allow_insecure_url: true,
+      });
+    });
+    expect(bodiesOf("PUT", SETTINGS)[0]).not.toHaveProperty(
+      "allow_insecure_url",
+    );
+  });
+
   it("saves the defaults as a group", async () => {
     stub({ [`PUT ${SETTINGS}`]: settings });
     const user = userEvent.setup();

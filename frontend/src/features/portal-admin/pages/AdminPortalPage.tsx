@@ -37,6 +37,12 @@ import { ApiClientError } from "@/lib/api-client";
 import { describeError } from "@/lib/api-error";
 import type { PortalSettings } from "@/types/api";
 import { fieldErrorsOf } from "../lib/portal-mail";
+import { FieldError } from "../components/FieldError";
+import { ConfirmRequiredWarning } from "@/components/ConfirmRequiredWarning";
+import {
+  confirmRequiredFromError,
+  type ConfirmRequired,
+} from "@/lib/confirm-gate";
 import {
   usePortalMachines,
   usePortalSettings,
@@ -89,6 +95,7 @@ function AccessSection({ settings }: { settings: PortalSettings }) {
   );
   const [error, setError] = useState<unknown>(null);
   const [saved, setSaved] = useState(false);
+  const [insecure, setInsecure] = useState<ConfirmRequired | null>(null);
   const [testResult, setTestResult] = useState<string | null>(null);
 
   const dirty =
@@ -96,14 +103,17 @@ function AccessSection({ settings }: { settings: PortalSettings }) {
     url.trim() !== settings.public_url ||
     channel !== (settings.mail_channel_id ?? NO_CHANNEL);
 
-  const save = () => {
+  // `acknowledged` answers the plain-http prompt.
+  const save = (acknowledged = false) => {
     setError(null);
     setSaved(false);
+    setInsecure(null);
     settle(
       update.mutateAsync({
         enabled,
         public_url: url.trim(),
         mail_channel_id: channel === NO_CHANNEL ? null : channel,
+        ...(acknowledged ? { allow_insecure_url: true } : {}),
       }),
       {
         action: "Saving the portal settings",
@@ -114,7 +124,15 @@ function AccessSection({ settings }: { settings: PortalSettings }) {
           setChannel(data.mail_channel_id ?? NO_CHANNEL);
           setSaved(true);
         },
-        onError: setError,
+        onError: (e) => {
+          const gate = confirmRequiredFromError(
+            e,
+            ["insecure_url_confirmation_required"],
+            null,
+          );
+          if (gate === null) setError(e);
+          setInsecure(gate);
+        },
       },
     );
   };
@@ -173,9 +191,25 @@ function AccessSection({ settings }: { settings: PortalSettings }) {
           value={url}
           onChange={(e) => {
             setUrl(e.target.value);
+            // The acknowledgement was for the address that was asked about.
+            setInsecure(null);
           }}
         />
         <FieldError message={fields["public_url"]} />
+        {insecure !== null && (
+          <ConfirmRequiredWarning
+            title={t("page.insecureTitle")}
+            message={t("page.insecureBody")}
+            confirmLabel={t("page.insecureConfirm")}
+            pending={update.isPending}
+            onConfirm={() => {
+              save(true);
+            }}
+            onCancel={() => {
+              setInsecure(null);
+            }}
+          />
+        )}
       </SettingRow>
       <SettingRow
         label={t("page.mailChannel")}
@@ -221,7 +255,12 @@ function AccessSection({ settings }: { settings: PortalSettings }) {
         >
           {t("page.testMail")}
         </Button>
-        <Button onClick={save} disabled={!dirty || update.isPending}>
+        <Button
+          onClick={() => {
+            save();
+          }}
+          disabled={!dirty || update.isPending}
+        >
           {update.isPending ? (
             <Loader2 className="h-4 w-4 animate-spin" />
           ) : null}
@@ -345,15 +384,6 @@ function DefaultsSection({ settings }: { settings: PortalSettings }) {
         </Button>
       </SettingsFooter>
     </SettingsSection>
-  );
-}
-
-function FieldError({ message }: { message: string | undefined }) {
-  if (message === undefined) return null;
-  return (
-    <p role="alert" className="w-full text-sm text-destructive">
-      {message}
-    </p>
   );
 }
 

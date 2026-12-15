@@ -135,6 +135,39 @@ describe("GuestPortalTab - not handed over", () => {
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
+  // The staff PUT's refusals that are not about a field, in our words.
+  it.each([
+    [
+      429,
+      "too_many_invites",
+      "Too many invites in the last hour. Try again later.",
+    ],
+    [
+      409,
+      "conflict",
+      "Someone changed this machine at the same time. Reload and try again.",
+    ],
+  ])("says what a %i %s means", async (status, error, sentence) => {
+    stubApi(
+      { [PORTAL]: notHandedOver },
+      {
+        [`PUT ${PORTAL}`]: () =>
+          new Response(JSON.stringify({ error, message: "server words" }), {
+            status,
+            headers: { "Content-Type": "application/json" },
+          }),
+      },
+    );
+    const user = userEvent.setup();
+    renderTab();
+    await user.type(
+      await screen.findByLabelText("Owner's email"),
+      "alice@example.com",
+    );
+    await confirmHandOver(user);
+    expect(await screen.findByRole("alert")).toHaveTextContent(sentence);
+  });
+
   it("shows a 422's details beside the fields they name", async () => {
     stubApi(
       { [PORTAL]: notHandedOver },
