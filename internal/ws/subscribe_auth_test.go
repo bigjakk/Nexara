@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -95,27 +94,75 @@ func TestChannelClusterID(t *testing.T) {
 	}
 }
 
-// TestClientCanSubscribe_SystemEventsAlwaysAllowed verifies that the
-// non-cluster `system:events` channel doesn't go through the RBAC
-// check at all — it's a global channel that any authenticated session
-// can subscribe to.
-func TestClientCanSubscribe_SystemEventsAlwaysAllowed(t *testing.T) {
-	calls := atomic.Int32{}
-	checker := func(_ context.Context, _ uuid.UUID, _, _, _ string, _ uuid.UUID) (bool, error) {
-		calls.Add(1)
-		return false, nil // always deny — should never be called
+// TestClientCanSubscribe_NoPermissionSubscribesToNothing: an account holding no permission
+// at all (a portal user) may subscribe to no channel, system:events included; any one
+// permission, at any scope, opens system:events. A failing or missing loader fails closed.
+func TestClientCanSubscribe_NoPermissionSubscribesToNothing(t *testing.T) {
+	t.Parallel()
+	cluster := uuid.MustParse("550e8400-e29b-41d4-a716-446655440000")
+	scoped := &auth.UserPermissions{Permissions: []auth.ScopedPermission{
+		{Action: "view", Resource: "cluster", ScopeType: "cluster", ScopeID: cluster.String()},
+	}}
+	loadErr := errors.New("rbac unavailable")
+	cases := []struct {
+		name    string
+		perms   *auth.UserPermissions
+		loadErr error
+		noLoad  bool
+		channel string
+		want    bool
+	}{
+		{"none: system events", &auth.UserPermissions{}, nil, false, SystemEventsChannel, false},
+		{"none: system audit", &auth.UserPermissions{}, nil, false, SystemAuditChannel, false},
+		{"none: cluster metrics", &auth.UserPermissions{}, nil, false, "cluster:" + cluster.String() + ":metrics", false},
+		{"none: cluster audit", &auth.UserPermissions{}, nil, false, "cluster:" + cluster.String() + ":audit", false},
+		{"one scoped grant: system events", scoped, nil, false, SystemEventsChannel, true},
+		{"one scoped grant: system audit", scoped, nil, false, SystemAuditChannel, false},
+		{"load error: system events", nil, loadErr, false, SystemEventsChannel, false},
+		{"no loader: system events", nil, nil, true, SystemEventsChannel, false},
 	}
-	c := &Client{
-		id:              "test",
-		logger:          testLogger(),
-		userID:          uuid.New(),
-		checkPermission: checker,
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			c := &Client{id: "test", logger: testLogger(), userID: uuid.New()}
+			if tc.perms != nil || tc.loadErr != nil {
+				c.checkPermission = func(_ context.Context, _ uuid.UUID, a, r, st string, id uuid.UUID) (bool, error) {
+					return tc.perms.Has(a, r, st, id), nil
+				}
+			}
+			if !tc.noLoad {
+				c.loadPermissions = func(context.Context, uuid.UUID) (*auth.UserPermissions, error) {
+					return tc.perms, tc.loadErr
+				}
+			}
+			if got := c.canSubscribe(tc.channel); got != tc.want {
+				t.Errorf("canSubscribe(%s) = %v, want %v", tc.channel, got, tc.want)
+			}
+		})
 	}
-	if !c.canSubscribe("system:events") {
-		t.Errorf("system:events should always be allowed for authenticated users")
+}
+
+// TestRecheckSubscriptions_DropsSystemEventsWhenTheLastPermissionGoes: the 5 s re-check
+// applies the same any-permission rule as subscribe time.
+func TestRecheckSubscriptions_DropsSystemEventsWhenTheLastPermissionGoes(t *testing.T) {
+	t.Parallel()
+	c, out := newRecheckClient(t, func(context.Context, uuid.UUID) (*auth.UserPermissions, error) {
+		return &auth.UserPermissions{}, nil
+	})
+	c.subs[SystemEventsChannel] = 1
+	if _, err := c.recheckSubscriptions(context.Background()); err != nil {
+		t.Fatalf("recheckSubscriptions: %v", err)
 	}
-	if calls.Load() != 0 {
-		t.Errorf("permission checker was called %d times for system:events; expected 0", calls.Load())
+	if len(c.subs) != 0 {
+		t.Errorf("%d subscriptions kept, want system:events dropped", len(c.subs))
+	}
+	select {
+	case m := <-out:
+		if !strings.Contains(string(m), SystemEventsChannel) {
+			t.Errorf("message %s does not name %s", m, SystemEventsChannel)
+		}
+	case <-time.After(3 * time.Second):
+		t.Error("no forbidden message sent for the dropped channel")
 	}
 }
 

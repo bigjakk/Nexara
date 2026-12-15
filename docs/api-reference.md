@@ -3348,7 +3348,7 @@ Valid channels:
 | `cluster:<cluster_id>:alerts` | A `node_offline` notice when the health monitor marks a node offline. Alert firings and state changes arrive as `alert_fired` and `alert_state_change` on the `events` channels | `view:cluster` on that cluster |
 | `cluster:<cluster_id>:events` | Operational events for the cluster | `view:cluster` on that cluster |
 | `cluster:<cluster_id>:audit` | Audit entries for the cluster | `view:audit` on that cluster |
-| `system:events` | Non-cluster operational events (task updates, report completion, PBS changes) | Any authenticated session |
+| `system:events` | Non-cluster operational events (task updates, report completion, PBS changes) | Any permission, at any scope (an account with none gets nothing) |
 | `system:audit` | Non-cluster audit entries | Global `view:audit` |
 
 The server replies `{"type": "welcome"}` on connect, `{"type": "subscribed",

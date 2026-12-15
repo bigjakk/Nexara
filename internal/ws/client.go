@@ -284,10 +284,13 @@ func (c *Client) handleMessage(msg IncomingMessage) {
 type channelGrant struct {
 	action, resource, scopeType string
 	scopeID                     uuid.UUID
+	// anyPermission: the channel needs no particular permission, only that the
+	// user holds one at any scope (an account with no staff role gets nothing).
+	anyPermission bool
 }
 
 // grantFor says what a subscription to channel needs (security review H1): a
-// grant, nothing (open), or refusal outright (ok false).
+// grant, or refusal outright (ok false). No channel is open to everyone.
 //
 // Cluster-scoped channels (`cluster:<uuid>:metrics|alerts|events`) require
 // `view:cluster` on that specific cluster. Without this gate, any
@@ -301,35 +304,36 @@ type channelGrant struct {
 // non-cluster administrative actions, naming the user whose password changed,
 // the setting that was written, the role that was granted.
 //
-// `system:events` stays open to any authenticated session. It carries only
-// operational events with no such subject — task updates, report completion,
-// PBS changes — and gating it would cut the task feed for roles that
-// legitimately cannot read the audit log.
+// `system:events` needs only that the user holds some permission at any scope.
+// It carries operational events with no audit-style subject — task updates,
+// report completion, PBS changes — so a narrower grant would cut the task feed
+// for roles that legitimately cannot read the audit log; but an account with no
+// permission at all (a portal user) gets nothing of the backend.
 //
 // Non-cluster channels are an allow-list, never a default-allow: a channel added
 // to channelPattern later must be classified here deliberately. Defaulting to
 // allow is exactly how system:events came to be ungated in the first place.
-func grantFor(channel string) (g channelGrant, open, ok bool) {
+func grantFor(channel string) (g channelGrant, ok bool) {
 	clusterID, isCluster := ChannelClusterID(channel)
 	if !isCluster {
 		switch channel {
 		case SystemEventsChannel:
-			return channelGrant{}, true, true
+			return channelGrant{anyPermission: true}, true
 		case SystemAuditChannel:
-			return channelGrant{"view", "audit", "global", uuid.Nil}, false, true
+			return channelGrant{action: "view", resource: "audit", scopeType: "global", scopeID: uuid.Nil}, true
 		}
-		return channelGrant{}, false, false
+		return channelGrant{}, false
 	}
 	clusterUUID, err := uuid.Parse(clusterID)
 	if err != nil {
 		// Should be caught by ValidateChannel already, but be defensive.
-		return channelGrant{}, false, false
+		return channelGrant{}, false
 	}
 	resource := "cluster"
 	if ChannelKind(channel) == AuditChannelKind {
 		resource = "audit"
 	}
-	return channelGrant{"view", resource, "cluster", clusterUUID}, false, true
+	return channelGrant{action: "view", resource: resource, scopeType: "cluster", scopeID: clusterUUID}, true
 }
 
 // canSubscribe enforces the subscribe-time RBAC check (grantFor).
@@ -341,7 +345,7 @@ func grantFor(channel string) (g channelGrant, open, ok bool) {
 // surface loudly. An engine error fails closed too: a transient RBAC failure
 // must not open a stream.
 func (c *Client) canSubscribe(channel string) bool {
-	g, open, ok := grantFor(channel)
+	g, ok := grantFor(channel)
 	switch {
 	case !ok:
 		c.logger.Warn("ws subscribe: unclassified or invalid channel, denying",
@@ -349,8 +353,8 @@ func (c *Client) canSubscribe(channel string) bool {
 			"channel", channel,
 		)
 		return false
-	case open:
-		return true
+	case g.anyPermission:
+		return c.holdsAnyPermission(channel)
 	case c.checkPermission == nil:
 		c.logger.Warn("ws subscribe: no permission checker, denying channel",
 			"client", c.id,
@@ -383,12 +387,36 @@ func (c *Client) canSubscribe(channel string) bool {
 	return allowed
 }
 
+// holdsAnyPermission is the subscribe-time check of a channel that needs only some
+// permission: it fails closed with no loader and on a load error.
+func (c *Client) holdsAnyPermission(channel string) bool {
+	if c.loadPermissions == nil {
+		c.logger.Warn("ws subscribe: no permission loader, denying channel",
+			"client", c.id, "channel", channel)
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), subscribeAuthTimeout)
+	defer cancel()
+	perms, err := c.loadPermissions(ctx, c.userID)
+	if err != nil {
+		c.logger.Warn("ws subscribe: rbac load errored",
+			"client", c.id, "user_id", c.userID, "channel", channel, "error", err)
+		return false
+	}
+	if !perms.Any() {
+		c.logger.Info("ws subscribe: forbidden",
+			"client", c.id, "user_id", c.userID, "channel", channel, "required", "any permission")
+		return false
+	}
+	return true
+}
+
 // recheckSubscriptions asks again, for every channel this client is subscribed
 // to, whether it may still be, and drops each it may not, telling the client
 // with a "forbidden" error naming the channel. The hub's credential watcher calls
 // it on each tick (Server.handleWS), so a revoked grant stops the stream within
 // a tick of RBAC seeing it. The user's permissions are loaded once per tick,
-// whatever the number of subscriptions, and not at all when none is gated. A load
+// whatever the number of subscriptions, and not at all when there are none. A load
 // that fails drops nothing: it is returned, and the watcher counts it as it
 // counts a failed liveness check. It answers true when it could look, as the
 // watcher's permission check.
@@ -403,10 +431,7 @@ func (c *Client) recheckSubscriptions(ctx context.Context) (bool, error) {
 	var perms *auth.UserPermissions
 	var drop []string
 	for ch := range snapshot {
-		g, open, ok := grantFor(ch)
-		if open {
-			continue
-		}
+		g, ok := grantFor(ch)
 		if ok && perms == nil {
 			if c.loadPermissions == nil {
 				return false, errors.New("no permission loader configured")
@@ -416,7 +441,7 @@ func (c *Client) recheckSubscriptions(ctx context.Context) (bool, error) {
 				return false, fmt.Errorf("re-checking subscriptions: %w", err)
 			}
 		}
-		if !ok || !perms.Has(g.action, g.resource, g.scopeType, g.scopeID) {
+		if !ok || !grantHeld(perms, g) {
 			drop = append(drop, ch)
 		}
 	}
@@ -435,6 +460,14 @@ func (c *Client) recheckSubscriptions(ctx context.Context) (bool, error) {
 			"client", c.id, "user_id", c.userID, "channel", ch)
 	}
 	return true, nil
+}
+
+// grantHeld reports whether perms satisfy g.
+func grantHeld(perms *auth.UserPermissions, g channelGrant) bool {
+	if g.anyPermission {
+		return perms.Any()
+	}
+	return perms.Has(g.action, g.resource, g.scopeType, g.scopeID)
 }
 
 // trySend performs a non-blocking send to the client's send channel.
