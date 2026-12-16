@@ -29,10 +29,16 @@ const (
 	// MaxInvitesPerHourMachine bounds all non-staff invites on one machine, so a few dummy members
 	// cycling one slot cannot make the install mail an outsider without limit.
 	MaxInvitesPerHourMachine = 20
+	// The daily caps, for non-staff inviters only, on top of the hourly ones: a day's invites per
+	// inviter and per machine, and the mails one address is sent in a day install-wide (staff's
+	// included in the count), so nobody can use the install to mail an outsider repeatedly.
+	MaxInvitesPerDayMember  = 50
+	MaxInvitesPerDayMachine = 50
+	MaxInvitesPerDayAddress = 3
 )
 
 var (
-	// ErrInviteRateLimited: the inviter used up their hourly budget.
+	// ErrInviteRateLimited: an hourly or daily cap is used up. One answer for every cap.
 	ErrInviteRateLimited = errors.New("portal: too many invites in the last hour")
 	// ErrTooManyPeople: the machine already has the most people it can.
 	ErrTooManyPeople = errors.New("portal: the machine has the most people it can have")
@@ -90,6 +96,7 @@ type InviteTx interface {
 	LockPortalInviter(ctx context.Context, inviter string) error
 	CountPortalInvitesSince(ctx context.Context, arg db.CountPortalInvitesSinceParams) (int64, error)
 	CountPortalMachineInvitesSince(ctx context.Context, arg db.CountPortalMachineInvitesSinceParams) (int64, error)
+	CountPortalAddressInvitesSince(ctx context.Context, arg db.CountPortalAddressInvitesSinceParams) (int64, error)
 	GetPortalMachineForInvite(ctx context.Context, machineID uuid.UUID) (db.GetPortalMachineForInviteRow, error)
 	CountPortalMachineMembers(ctx context.Context, machineID uuid.UUID) (int64, error)
 	FindInviteeAccounts(ctx context.Context, email string) ([]db.FindInviteeAccountsRow, error)
@@ -235,6 +242,15 @@ func Invite(ctx context.Context, deps InviteDeps, req InviteRequest) (InviteResu
 			if used >= int64(limit) {
 				return ErrInviteRateLimited
 			}
+			if !req.InviterIsStaff {
+				day, err := tx.CountPortalInvitesSince(ctx, db.CountPortalInvitesSinceParams{UserID: req.InviterID, Since: now().Add(-24 * time.Hour)})
+				if err != nil {
+					return fmt.Errorf("count daily invites: %w", err)
+				}
+				if day >= MaxInvitesPerDayMember {
+					return ErrInviteRateLimited
+				}
+			}
 			m, err := tx.GetPortalMachineForInvite(ctx, req.MachineID)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return ErrNoAccess
@@ -249,6 +265,25 @@ func Invite(ctx context.Context, deps InviteDeps, req InviteRequest) (InviteResu
 					return fmt.Errorf("count machine invites: %w", err)
 				}
 				if onMachine >= MaxInvitesPerHourMachine {
+					return ErrInviteRateLimited
+				}
+				onMachineDay, err := tx.CountPortalMachineInvitesSince(ctx, db.CountPortalMachineInvitesSinceParams{MachineID: req.MachineID.String(), Since: now().Add(-24 * time.Hour)})
+				if err != nil {
+					return fmt.Errorf("count daily machine invites: %w", err)
+				}
+				if onMachineDay >= MaxInvitesPerDayMachine {
+					return ErrInviteRateLimited
+				}
+				// One lock per normalised address (after the inviter's, always in that order), so
+				// two invites of one address cannot both read the count below the cap.
+				if err := tx.LockPortalInviter(ctx, "address:"+strings.ToLower(email)); err != nil {
+					return fmt.Errorf("lock address: %w", err)
+				}
+				toAddress, err := tx.CountPortalAddressInvitesSince(ctx, db.CountPortalAddressInvitesSinceParams{Email: email, Since: now().Add(-24 * time.Hour)})
+				if err != nil {
+					return fmt.Errorf("count address invites: %w", err)
+				}
+				if toAddress >= MaxInvitesPerDayAddress {
 					return ErrInviteRateLimited
 				}
 			}
@@ -352,8 +387,8 @@ func Invite(ctx context.Context, deps InviteDeps, req InviteRequest) (InviteResu
 			needsMail = needsLink || ready.Invites()
 
 			// Never the address invited or the token: the row says only which
-			// machine and in what part.
-			details := map[string]any{"machine_id": req.MachineID.String(), "vmid": m.Vmid, "role": string(req.Role)}
+			// machine, in what part and the account's id (the per-address cap counts by it).
+			details := map[string]any{"machine_id": req.MachineID.String(), "vmid": m.Vmid, "role": string(req.Role), "invitee_id": res.UserID.String()}
 			if !req.InviterIsStaff {
 				details["via"] = "portal"
 			}
@@ -371,11 +406,13 @@ func Invite(ctx context.Context, deps InviteDeps, req InviteRequest) (InviteResu
 			return nil
 		})
 	}
-	// A concurrent invite of the same new address can lose the unique index:
-	// the second try finds the account the first made.
+	// The second try finds the account the first made.
 	err = run()
 	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+	// A concurrent invite of the same new address can lose the unique index (23505); two people
+	// inviting each other's addresses can deadlock (40P01), and Postgres aborts one. Both retry,
+	// the deadlock a bounded few times.
+	for tries := 0; errors.As(err, &pgErr) && (pgErr.Code == "23505" && tries == 0 || pgErr.Code == "40P01" && tries < 3); tries++ {
 		err = run()
 	}
 	if err != nil {

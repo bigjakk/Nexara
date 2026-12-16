@@ -530,6 +530,11 @@ type Querier interface {
 	CountGuestToolsInFlightForCluster(ctx context.Context, clusterID uuid.UUID) (int64, error)
 	CountNodeStatusesByCluster(ctx context.Context) ([]CountNodeStatusesByClusterRow, error)
 	CountNotificationDLQByState(ctx context.Context, hiddenMetrics []string) (CountNotificationDLQByStateRow, error)
+	// The invite mails the accounts an address names were sent since the cut-off, from the
+	// portal_invite rows each invite and resend writes (details.invitee_id), whoever sent them and on
+	// whatever machine: the per-address cap. The address matches ignoring case for any script (a cap may over-match, unlike the account rule); no row
+	// lock, the advisory lock on the address serialises the callers.
+	CountPortalAddressInvitesSince(ctx context.Context, arg CountPortalAddressInvitesSinceParams) (int64, error)
 	// The inviter's invites since the cut-off, read from the audit rows each
 	// invite writes (portal_invite): the count survives restarts and replicas.
 	CountPortalInvitesSince(ctx context.Context, arg CountPortalInvitesSinceParams) (int64, error)

@@ -139,7 +139,7 @@ func peopleError(c fiber.Ctx, err error) error {
 	case errors.Is(err, portal.ErrTooManyPeople):
 		return portalFail(c, fiber.StatusConflict, "too_many_people", "This machine already has the most people it can have.", nil)
 	case errors.Is(err, portal.ErrInviteRateLimited):
-		return portalFail(c, fiber.StatusTooManyRequests, "too_many_invites", "Too many invites in the last hour. Try again later.", nil)
+		return portalFail(c, fiber.StatusTooManyRequests, "too_many_invites", "Too many invites for now. Try again later.", nil)
 	case errors.Is(err, portal.ErrInvitesNotSetUp):
 		return portalFail(c, fiber.StatusConflict, "invites_not_ready", "Invites aren't set up yet: ask your provider", nil)
 	case errors.Is(err, portal.ErrInvalidInvite):

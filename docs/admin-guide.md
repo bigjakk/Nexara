@@ -1065,7 +1065,7 @@ The owner, and a member allowed to, invites people by email and chooses their pe
 Choosing a create, rollback, delete, update or user-delete permission also turns on its read permission. The rules:
 
 - Nobody grants a permission they do not hold, edits their own permissions, or edits someone who holds more than they do. Nobody edits the owner.
-- A machine holds at most as many people besides its owner as its people limit says (set by your provider; 5 by default). Lowering the limit keeps everyone already there and refuses new invites. Each inviter may send 20 invites an hour, and so may each machine together; staff have a higher hourly allowance.
+- A machine holds at most as many people besides its owner as its people limit says (set by your provider; 5 by default). Lowering the limit keeps everyone already there and refuses new invites. Each inviter may send 20 invites an hour and 50 a day, and so may each machine together; one address is mailed at most 3 invites a day across the whole install (mails staff send count toward those 3, but staff are not held to that cap); staff have a higher hourly allowance and no daily cap of their own. Past any limit the answer is the same "too many invites".
 - A person can **Leave this machine**.
 - The console permission on a container can be a **root shell with no login**: that is so when the container's console mode is `shell`; the default `tty` shows a login prompt. The dialog warns on every container, and an owner should grant it with that in mind.
 
@@ -1096,6 +1096,7 @@ Usage and activity start at the beginning of the **current owner's tenure**. A n
 
 ### Known Limits
 
+- A member refused at the address cap while their own and the machine's budgets are unused learns that the address had 3 or more invite mails in 24 hours from elsewhere; 3 invites from any customer block non-staff invites of that address for a day.
 - Inviting the address of an LDAP or OIDC user who has never signed in creates a local pending account for it, which blocks that person's first directory or SSO sign-in until you resolve it. Invite such people after they have signed in once.
 - Portal routes take interactive sign-in sessions only: an [API key](#api-keys) is refused, and a portal customer has no live event stream.
 - Portal customers hold no staff permission, so the admin side answers them with *forbidden* or empty lists.

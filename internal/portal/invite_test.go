@@ -92,6 +92,11 @@ func TestInviteCapsAndSetup(t *testing.T) {
 	}{
 		{"member over the hourly cap", func(w *inviteWorld) { w.Invites = MaxInvitesPerHourMember }, false, "a@example.com", ErrInviteRateLimited, ""},
 		{"member over the machine's hourly cap", func(w *inviteWorld) { w.MachineInvites = MaxInvitesPerHourMachine }, false, "a@example.com", ErrInviteRateLimited, ""},
+		{"member over the daily cap", func(w *inviteWorld) { w.InvitesDay = MaxInvitesPerDayMember }, false, "a@example.com", ErrInviteRateLimited, ""},
+		{"staff are not held to the daily cap", func(w *inviteWorld) { w.InvitesDay = MaxInvitesPerDayMember }, true, "a@example.com", nil, MailSent},
+		{"member over the machine's daily cap", func(w *inviteWorld) { w.MachineInvitesDay = MaxInvitesPerDayMachine }, false, "a@example.com", ErrInviteRateLimited, ""},
+		{"a 4th mail to one address in a day (a member)", func(w *inviteWorld) { w.AddressInvites = MaxInvitesPerDayAddress }, false, "a@example.com", ErrInviteRateLimited, ""},
+		{"a 4th mail to one address (staff)", func(w *inviteWorld) { w.AddressInvites = MaxInvitesPerDayAddress }, true, "a@example.com", nil, MailSent},
 		{"staff are not held to the machine cap", func(w *inviteWorld) { w.MachineInvites = MaxInvitesPerHourMachine }, true, "a@example.com", nil, MailSent},
 		{"staff under their cap", func(w *inviteWorld) { w.Invites = MaxInvitesPerHourMember }, true, "a@example.com", nil, MailSent},
 		{"staff over theirs", func(w *inviteWorld) { w.Invites = MaxInvitesPerHourStaff }, true, "a@example.com", ErrInviteRateLimited, ""},
@@ -130,6 +135,52 @@ func TestInviteCapsAndSetup(t *testing.T) {
 			}
 			if tc.want == nil && res.Mail != tc.mail {
 				t.Errorf("mail = %q, want %q", res.Mail, tc.mail)
+			}
+		})
+	}
+}
+
+// A member's repeated invites of one address run into the per-address cap through the
+// world's own audit rows, whatever the address's case.
+func TestInviteAddressCapCountsOwnMails(t *testing.T) {
+	t.Parallel()
+	w := newInviteWorld()
+	for i := range MaxInvitesPerDayAddress {
+		email := "a@example.com"
+		if i == 1 {
+			email = "A@Example.com"
+		}
+		if _, err := w.invite(email, i == 0); err != nil {
+			t.Fatalf("mail %d: %v", i+1, err)
+		}
+	}
+	if _, err := w.invite("a@example.com", false); !errors.Is(err, ErrInviteRateLimited) {
+		t.Fatalf("4th mail: err = %v, want ErrInviteRateLimited", err)
+	}
+}
+
+// A lost unique index (23505) is retried once, a deadlock (40P01) a few times; past that the
+// error comes back and no mail goes out.
+func TestInviteRetriesLostRaces(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		failures []string
+		wantErr  bool
+		mails    int
+	}{
+		{"a deadlock once", []string{"40P01"}, false, 1},
+		{"a deadlock four times", []string{"40P01", "40P01", "40P01", "40P01"}, true, 0},
+		{"the unique index twice", []string{"23505", "23505"}, true, 0},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			w := newInviteWorld()
+			w.BeginFailures = tc.failures
+			_, err := w.invite("a@example.com", true)
+			if (err != nil) != tc.wantErr || len(w.Sent) != tc.mails {
+				t.Errorf("err = %v, mails = %d; want error %v, mails %d", err, len(w.Sent), tc.wantErr, tc.mails)
 			}
 		})
 	}

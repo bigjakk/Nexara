@@ -12,6 +12,16 @@ SELECT pg_advisory_xact_lock(hashtextextended(sqlc.arg(inviter)::text, 0));
 SELECT count(*) FROM audit_log
 WHERE user_id = sqlc.arg(user_id)::uuid AND action = 'portal_invite' AND created_at > sqlc.arg(since)::timestamptz;
 
+-- name: CountPortalAddressInvitesSince :one
+-- The invite mails the accounts an address names were sent since the cut-off, from the
+-- portal_invite rows each invite and resend writes (details.invitee_id), whoever sent them and on
+-- whatever machine: the per-address cap. The address matches ignoring case for any script (a cap may over-match, unlike the account rule); no row
+-- lock, the advisory lock on the address serialises the callers.
+SELECT count(*) FROM audit_log a
+WHERE a.action = 'portal_invite' AND a.created_at > sqlc.arg(since)::timestamptz
+  AND a.details->>'invitee_id' IN (
+    SELECT u.id::text FROM users u WHERE lower(u.email) = lower(sqlc.arg(email)::text));
+
 -- name: GetPortalMachineForInvite :one
 -- The machine an invite is for, locked for the transaction so the people cap
 -- cannot be passed by two invites at once. display_name is the name stored at

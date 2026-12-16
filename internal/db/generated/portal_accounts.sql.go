@@ -58,6 +58,29 @@ func (q *Queries) CheckAccountSetupToken(ctx context.Context, tokenHash string) 
 	return email, err
 }
 
+const countPortalAddressInvitesSince = `-- name: CountPortalAddressInvitesSince :one
+SELECT count(*) FROM audit_log a
+WHERE a.action = 'portal_invite' AND a.created_at > $1::timestamptz
+  AND a.details->>'invitee_id' IN (
+    SELECT u.id::text FROM users u WHERE lower(u.email) = lower($2::text))
+`
+
+type CountPortalAddressInvitesSinceParams struct {
+	Since time.Time `json:"since"`
+	Email string    `json:"email"`
+}
+
+// The invite mails the accounts an address names were sent since the cut-off, from the
+// portal_invite rows each invite and resend writes (details.invitee_id), whoever sent them and on
+// whatever machine: the per-address cap. The address matches ignoring case for any script (a cap may over-match, unlike the account rule); no row
+// lock, the advisory lock on the address serialises the callers.
+func (q *Queries) CountPortalAddressInvitesSince(ctx context.Context, arg CountPortalAddressInvitesSinceParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countPortalAddressInvitesSince, arg.Since, arg.Email)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countPortalInvitesSince = `-- name: CountPortalInvitesSince :one
 SELECT count(*) FROM audit_log
 WHERE user_id = $1::uuid AND action = 'portal_invite' AND created_at > $2::timestamptz

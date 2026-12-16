@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/portal"
@@ -40,12 +41,16 @@ type InviteWorld struct {
 	Audits         []db.InsertAuditLogParams
 	Invites        int64 // audit rows the inviter already has this hour
 	MachineInvites int64 // audit rows the machine already has this hour
-	Sent           []SentMail
-	SendErr        error
-	Machine        uuid.UUID
-	Cluster        uuid.UUID
-	Guest          string // the machine's stored display name
-	PeopleLimit    int32  // the machine's own people limit
+	// Rows older than an hour but inside the day (the hourly ones count in the day too).
+	InvitesDay, MachineInvitesDay int64
+	AddressInvites                int64 // invite mails the address was sent in the last day, from any machine
+	Sent                          []SentMail
+	SendErr                       error
+	Machine                       uuid.UUID
+	Cluster                       uuid.UUID
+	Guest                         string   // the machine's stored display name
+	PeopleLimit                   int32    // the machine's own people limit
+	BeginFailures                 []string // Postgres codes the next transactions fail with, one each, before one runs
 }
 
 // NewInviteWorld is a world with a public address, an enabled email channel and one machine.
@@ -65,7 +70,14 @@ func NewInviteWorld() *InviteWorld {
 func (w *InviteWorld) Deps() portal.InviteDeps {
 	return portal.InviteDeps{
 		Config: w, Mailer: w, Now: func() time.Time { return time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC) },
-		Begin: func(_ context.Context, fn func(portal.InviteTx) error) error { return fn(w) },
+		Begin: func(_ context.Context, fn func(portal.InviteTx) error) error {
+			if len(w.BeginFailures) > 0 {
+				code := w.BeginFailures[0]
+				w.BeginFailures = w.BeginFailures[1:]
+				return &pgconn.PgError{Code: code}
+			}
+			return fn(w)
+		},
 	}
 }
 
@@ -121,13 +133,44 @@ func (w *InviteWorld) InsertAuditLog(_ context.Context, p db.InsertAuditLogParam
 	return nil
 }
 func (w *InviteWorld) LockPortalInviter(context.Context, string) error { return nil }
-func (w *InviteWorld) CountPortalInvitesSince(context.Context, db.CountPortalInvitesSinceParams) (int64, error) {
-	return w.Invites + int64(len(w.Audits)), nil
+func (w *InviteWorld) CountPortalInvitesSince(_ context.Context, a db.CountPortalInvitesSinceParams) (int64, error) {
+	n := w.Invites + int64(len(w.Audits))
+	if w.isDay(a.Since) {
+		n += w.InvitesDay
+	}
+	return n, nil
 }
 
-// CountPortalMachineInvitesSince counts the machine's invites this hour.
-func (w *InviteWorld) CountPortalMachineInvitesSince(context.Context, db.CountPortalMachineInvitesSinceParams) (int64, error) {
-	return w.MachineInvites + int64(len(w.Audits)), nil
+// CountPortalMachineInvitesSince counts the machine's invites this hour, or this day.
+func (w *InviteWorld) CountPortalMachineInvitesSince(_ context.Context, a db.CountPortalMachineInvitesSinceParams) (int64, error) {
+	n := w.MachineInvites + int64(len(w.Audits))
+	if w.isDay(a.Since) {
+		n += w.MachineInvitesDay
+	}
+	return n, nil
+}
+
+// CountPortalAddressInvitesSince counts the mails sent to the accounts the address names: the
+// earlier ones (AddressInvites) and this world's own audit rows that name one.
+func (w *InviteWorld) CountPortalAddressInvitesSince(_ context.Context, a db.CountPortalAddressInvitesSinceParams) (int64, error) {
+	n := w.AddressInvites
+	for _, au := range w.Audits {
+		for _, u := range w.Users {
+			var d struct {
+				InviteeID string `json:"invitee_id"`
+			}
+			_ = json.Unmarshal(au.Details, &d)
+			if d.InviteeID == u.ID.String() && strings.EqualFold(u.Email, a.Email) {
+				n++
+			}
+		}
+	}
+	return n, nil
+}
+
+// isDay: the cut-off is a day back, not an hour (the fixed clock of Deps).
+func (w *InviteWorld) isDay(since time.Time) bool {
+	return since.Before(w.Deps().Now().Add(-2 * time.Hour))
 }
 func (w *InviteWorld) GetPortalMachineForInvite(_ context.Context, id uuid.UUID) (db.GetPortalMachineForInviteRow, error) {
 	if id != w.Machine {
