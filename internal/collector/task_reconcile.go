@@ -173,11 +173,22 @@ func (s *Syncer) finalizeTaskAt(ctx context.Context, cluster db.Cluster, upid, s
 			return
 		}
 	}
-	n, err := s.queries.ReconcileTaskHistory(ctx, db.ReconcileTaskHistoryParams{
-		Upid:       upid,
-		Status:     status,
-		ExitStatus: exitStatus,
-		FinishedAt: pgtype.Timestamptz{Time: finishedAt, Valid: true},
+	// The portal hook follows the write in one transaction, so a failure between them
+	// undoes the write and the next pass sees the task again.
+	var n int64
+	announce := func() {}
+	err := s.inTx(ctx, func(q SyncQueries) (err error) {
+		n, err = q.ReconcileTaskHistory(ctx, db.ReconcileTaskHistoryParams{
+			Upid:       upid,
+			Status:     status,
+			ExitStatus: exitStatus,
+			FinishedAt: pgtype.Timestamptz{Time: finishedAt, Valid: true},
+		})
+		if err != nil || n == 0 {
+			return err
+		}
+		announce, err = s.portalGuestTaskFinished(ctx, q, cluster, upid, status, finishedAt, endKnown)
+		return err
 	})
 	if err != nil {
 		s.logger.Warn("task reconcile: failed to update task",
@@ -187,12 +198,12 @@ func (s *Syncer) finalizeTaskAt(ctx context.Context, cluster db.Cluster, upid, s
 		)
 		return
 	}
+	announce()
 	if n > 0 && s.eventPub != nil {
 		s.eventPub.ClusterEvent(ctx, cluster.ID.String(), events.KindTaskUpdate, "task", upid, status)
 	}
 	if n > 0 {
 		s.noteFinishedTask(upid)
-		s.portalGuestTaskFinished(ctx, cluster, upid, status, finishedAt, endKnown)
 	}
 }
 

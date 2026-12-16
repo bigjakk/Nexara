@@ -66,7 +66,20 @@ const (
 	// closeSessionEnded it says nothing of the sign-in, which stays.
 	closeAccessRemoved  = 3003
 	accessRemovedReason = "console access removed"
+	// slotLostReason ends a portal console whose open-console entry vanished while its
+	// access still stands (Redis restarted, or a refresh came over 30 s late): 1011, so
+	// the browser may reconnect.
+	slotLostReason = "console slot lost"
 )
+
+// endCheck is a check's error that ends the socket at once with its own close, where any
+// other error counts as one failed check.
+type endCheck struct {
+	code   int
+	reason string
+}
+
+func (e *endCheck) Error() string { return "ending the socket: " + e.reason }
 
 // consoleCredential is who a console is held to: the user its token names, and
 // the session or API key the token was minted under.
@@ -199,6 +212,11 @@ func watchCredential(ctx context.Context, ticks <-chan time.Time, live, allowed 
 		switch {
 		case err != nil && ctx.Err() != nil:
 			return false // the socket ended while it asked
+		case errors.As(err, new(*endCheck)):
+			var e *endCheck
+			errors.As(err, &e)
+			finish(e.code, e.reason)
+			return true
 		case err != nil:
 			failed++
 			logger.Warn("ws: could not check a socket's session or permission", "error", err, "failed_in_a_row", failed)

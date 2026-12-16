@@ -493,6 +493,9 @@ func runCollector(ctx context.Context, cfg *config.Config, application *app.App,
 	queries := application.Queries
 	syncer := collector.NewSyncer(queries, cfg.EncryptionKey, logger)
 	syncer.SetProxmoxCache(application.ProxmoxCache)
+	if application.Pool != nil {
+		syncer.SetTransactions(application.Pool, queries)
+	}
 	if application.AlertEngine != nil {
 		syncer.SetAlertResolveNotifier(application.AlertEngine)
 	}

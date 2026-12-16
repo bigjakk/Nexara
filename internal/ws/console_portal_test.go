@@ -176,6 +176,40 @@ func TestPortalConsole(t *testing.T) {
 		})
 	}
 
+	t.Run("a vanished slot entry closes 1011 and audits portal_console_slot_lost", func(t *testing.T) {
+		t.Parallel()
+		f, id, _ := newMachine()
+		mr := miniredis.RunT(t)
+		rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+		t.Cleanup(func() { _ = rdb.Close() })
+		audited := make(auditSignal, 16)
+		browser, _ := openWith(t, rdb, hold(t), f, id, func(h *VNCHandler) { h.auditPub = audited })
+		readConnected(t, browser)
+		mr.FlushAll() // a Redis restart: the access still stands, the entry is gone
+		_ = browser.SetReadDeadline(time.Now().Add(5 * time.Second))
+		var err error
+		for err == nil {
+			_, _, err = browser.ReadMessage()
+		}
+		if !gorillaws.IsCloseError(err, gorillaws.CloseInternalServerErr) {
+			t.Fatalf("closed with %v, want %d", err, gorillaws.CloseInternalServerErr)
+		}
+		timeout := time.After(5 * time.Second)
+		for {
+			select {
+			case action := <-audited:
+				if action == "portal_console_slot_lost" {
+					return
+				}
+				if action == "portal_console_access_removed" {
+					t.Fatal("a lost slot was audited as removed access")
+				}
+			case <-timeout:
+				t.Fatal("no portal_console_slot_lost audit")
+			}
+		}
+	})
+
 	// The password goes to the browser only after one more look at the access.
 	t.Run("access withdrawn while Proxmox sets it up never gets the password", func(t *testing.T) {
 		t.Parallel()
@@ -217,7 +251,13 @@ func TestPortalConsole(t *testing.T) {
 			c, _ := openWith(t, rdb, pve, f, id)
 			_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
 			_, msg, err := c.ReadMessage()
-			return err == nil && strings.Contains(string(msg), "connected")
+			if err == nil && strings.Contains(string(msg), "connected") {
+				return true
+			}
+			if !strings.Contains(string(msg), `"code":"too_many_consoles"`) {
+				t.Errorf("a refused console was sent %s, want the too_many_consoles code", msg)
+			}
+			return false
 		}
 		for i, tc := range []struct {
 			id   uuid.UUID

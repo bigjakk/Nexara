@@ -2,12 +2,14 @@ package collector
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
 	db "github.com/bigjakk/nexara/internal/db/generated"
+	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
 // A finished destroy ends a handed-over VMID's record and a finished restore sends it to review,
@@ -37,7 +39,7 @@ func TestPortalGuestTaskFinished(t *testing.T) {
 			}
 			cluster := db.Cluster{ID: uuid.New()}
 			upid := "UPID:pve-01:0000A1B2:00C3D4E5:6742A1B0:" + tc.task + ":107:alice@pve:"
-			newTestSyncer(q).portalGuestTaskFinished(context.Background(), cluster, upid, tc.status, end, true)
+			_, _ = newTestSyncer(q).portalGuestTaskFinished(context.Background(), q, cluster, upid, tc.status, end, true)
 			if len(q.portalDetaches) != tc.wantDetach || len(q.portalReviews) != tc.wantReview {
 				t.Fatalf("detaches %d, reviews %d; want %d and %d", len(q.portalDetaches), len(q.portalReviews), tc.wantDetach, tc.wantReview)
 			}
@@ -72,11 +74,11 @@ func TestPortalGuestTaskFinishedFailsClosed(t *testing.T) {
 	q.portalRecord = uuid.New()
 	s := newTestSyncer(q)
 	before := time.Now()
-	s.portalGuestTaskFinished(context.Background(), db.Cluster{ID: uuid.New()}, restore, "completed", time.Unix(1, 0), false)
+	_, _ = s.portalGuestTaskFinished(context.Background(), q, db.Cluster{ID: uuid.New()}, restore, "completed", time.Unix(1, 0), false)
 	if len(q.portalReviews) != 1 || q.portalReviews[0].FinishedAt.Before(before.Add(portalClockSkew)) {
 		t.Errorf("reviews %+v, want one ending now plus the margin", q.portalReviews)
 	}
-	s.portalGuestTaskFinished(context.Background(), db.Cluster{ID: uuid.New()}, noStart, "completed", time.Now(), true)
+	_, _ = s.portalGuestTaskFinished(context.Background(), q, db.Cluster{ID: uuid.New()}, noStart, "completed", time.Now(), true)
 	if len(q.portalDetaches) != 1 {
 		t.Errorf("detaches = %d, want 1 for a destroy with no start time", len(q.portalDetaches))
 	}
@@ -91,5 +93,176 @@ func TestFinalizeTaskDetachesTheDestroyedGuestsRecord(t *testing.T) {
 		"UPID:pve-01:0000A1B2:00C3D4E5:6742A1B0:qmdestroy:107:alice@pve:", "completed", "OK", time.Now(), true)
 	if len(q.portalDetaches) != 1 {
 		t.Errorf("detaches = %d, want 1", len(q.portalDetaches))
+	}
+}
+
+// failingDetach makes the hook's write fail, as a transient database error would.
+type failingDetach struct{ *mockQueries }
+
+func (failingDetach) DetachPortalMachineOfDestroyedGuest(context.Context, db.DetachPortalMachineOfDestroyedGuestParams) (uuid.UUID, error) {
+	return uuid.Nil, errors.New("connection reset")
+}
+
+// rollbackTx runs fn like a transaction on the mock: when fn fails, the task writes it made are undone.
+func rollbackTx(q *mockQueries, wrap SyncQueries) func(context.Context, func(SyncQueries) error) error {
+	return func(_ context.Context, fn func(SyncQueries) error) error {
+		reconciles, externals := len(q.reconcileCalls), len(q.externalTaskCalls)
+		err := fn(wrap)
+		if err != nil {
+			q.reconcileCalls, q.externalTaskCalls = q.reconcileCalls[:reconciles], q.externalTaskCalls[:externals]
+		}
+		return err
+	}
+}
+
+// The hook runs in the task_history write's transaction: when it fails, that write is undone, so a
+// task is never final with its detach lost; the write stays when the hook succeeds.
+func TestPortalHookSharesTheTaskWritesTransaction(t *testing.T) {
+	t.Parallel()
+	const destroy = "UPID:pve-01:0000A1B2:00C3D4E5:6742A1B0:qmdestroy:107:alice@pve:"
+	for _, tc := range []struct {
+		name          string
+		failHook      bool
+		wantReconcile int
+	}{{"hook fails", true, 0}, {"hook succeeds", false, 1}} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			q := newMockQueries()
+			q.portalRecord = uuid.New()
+			var wrap SyncQueries = q
+			if tc.failHook {
+				wrap = failingDetach{q}
+			}
+			s := newTestSyncer(q)
+			s.txRunner = rollbackTx(q, wrap)
+			s.finalizeTaskAt(context.Background(), db.Cluster{ID: uuid.New()}, destroy, "completed", "OK", time.Now(), true)
+			if len(q.reconcileCalls) != tc.wantReconcile {
+				t.Errorf("task_history writes kept = %d, want %d", len(q.reconcileCalls), tc.wantReconcile)
+			}
+		})
+	}
+}
+
+// A destroy already finished when first listed takes the same path: the insert is undone with the hook.
+func TestIngestPortalHookSharesTheInsertsTransaction(t *testing.T) {
+	t.Parallel()
+	q := newMockQueries()
+	q.portalRecord = uuid.New()
+	s := newTestSyncer(q)
+	s.txRunner = rollbackTx(q, failingDetach{q})
+	task := proxmox.NodeTask{
+		UPID: "UPID:pve-01:0000A1B2:00C3D4E5:6742A1B0:qmdestroy:107:alice@pve:", Type: "qmdestroy", ID: "107",
+		Status: "OK", StartTime: time.Now().Add(-time.Minute).Unix(), EndTime: time.Now().Unix(),
+	}
+	if _, err := s.ingestTask(context.Background(), db.Cluster{ID: uuid.New()}, "pve-01", task, nil, nil); err == nil {
+		t.Error("ingestTask returned no error for a failed hook")
+	}
+	if len(q.externalTaskCalls) != 0 {
+		t.Errorf("task_history inserts kept = %d, want 0", len(q.externalTaskCalls))
+	}
+}
+
+// failOnceDetach fails the hook's first write, as one transient error would.
+type failOnceDetach struct {
+	*mockQueries
+	failed bool
+}
+
+func (f *failOnceDetach) DetachPortalMachineOfDestroyedGuest(ctx context.Context, a db.DetachPortalMachineOfDestroyedGuestParams) (uuid.UUID, error) {
+	if !f.failed {
+		f.failed = true
+		return uuid.Nil, errors.New("connection reset")
+	}
+	return f.mockQueries.DetachPortalMachineOfDestroyedGuest(ctx, a)
+}
+
+// A destroy whose hook failed once is listed again: the watermark stays, and the next pass records it and detaches.
+func TestSyncTasksRetriesAFailedPortalHook(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	client := &ingestSyncFakeClient{
+		nodes: []proxmox.NodeListEntry{{Node: "pve-01", Status: "online"}},
+		tasks: map[string][]proxmox.NodeTask{"pve-01": {
+			{UPID: "UPID:pve-01:0000A1B2:00C3D4E5:6742A1B0:qmdestroy:107:alice@pve:", Type: "qmdestroy", ID: "107",
+				Status: "OK", StartTime: now.Add(-2 * time.Minute).Unix(), EndTime: now.Add(-time.Minute).Unix()},
+			{UPID: "UPID:pve-01:0000A1B3:00C3D4E6:6742A1B1:qmstart:108:alice@pve:", Type: "qmstart", ID: "108",
+				Status: "OK", StartTime: now.Add(-30 * time.Second).Unix(), EndTime: now.Unix()},
+		}},
+	}
+	q := newMockQueries()
+	q.portalRecord = uuid.New()
+	s := newTestSyncer(q)
+	s.txRunner = rollbackTx(q, &failOnceDetach{mockQueries: q})
+	cluster := db.Cluster{ID: uuid.New()}
+	s.syncTasks(context.Background(), client, cluster)
+	if len(q.upsertTaskSyncCalls) != 0 {
+		t.Fatalf("the watermark advanced past a task whose hook failed: %+v", q.upsertTaskSyncCalls)
+	}
+	s.syncTasks(context.Background(), client, cluster)
+	destroys := 0
+	for _, c := range q.externalTaskCalls {
+		if c.TaskType == "qmdestroy" {
+			destroys++
+		}
+	}
+	if destroys != 1 || len(q.upsertTaskSyncCalls) != 1 {
+		t.Errorf("after the retry: destroy rows %d, watermark upserts %d; want 1 and 1", destroys, len(q.upsertTaskSyncCalls))
+	}
+}
+
+type failingInsert struct{ *mockQueries }
+
+func (failingInsert) InsertExternalTaskHistory(context.Context, db.InsertExternalTaskHistoryParams) error {
+	return errors.New("db down")
+}
+
+// Any other ingest error keeps the old behaviour: logged, the watermark advances.
+func TestSyncTasksGenericIngestErrorAdvancesTheWatermark(t *testing.T) {
+	t.Parallel()
+	client := &ingestSyncFakeClient{
+		nodes: []proxmox.NodeListEntry{{Node: "pve-01", Status: "online"}},
+		tasks: map[string][]proxmox.NodeTask{"pve-01": {
+			{UPID: "UPID:pve-01:0000A1B3:00C3D4E6:6742A1B1:qmstart:108:alice@pve:", Type: "qmstart", ID: "108", StartTime: time.Now().Add(-time.Minute).Unix()},
+		}},
+	}
+	q := newMockQueries()
+	s := newTestSyncer(failingInsert{q})
+	s.syncTasks(context.Background(), client, db.Cluster{ID: uuid.New()})
+	if len(q.upsertTaskSyncCalls) != 1 {
+		t.Errorf("watermark upserts = %d, want 1", len(q.upsertTaskSyncCalls))
+	}
+}
+
+// A commit that fails once loses nothing: the destroy is listed again and detaches.
+func TestSyncTasksRetriesAFailedCommit(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	client := &ingestSyncFakeClient{
+		nodes: []proxmox.NodeListEntry{{Node: "pve-01", Status: "online"}},
+		tasks: map[string][]proxmox.NodeTask{"pve-01": {
+			{UPID: "UPID:pve-01:0000A1B2:00C3D4E5:6742A1B0:qmdestroy:107:alice@pve:", Type: "qmdestroy", ID: "107",
+				Status: "OK", StartTime: now.Add(-2 * time.Minute).Unix(), EndTime: now.Add(-time.Minute).Unix()},
+		}},
+	}
+	q := newMockQueries()
+	q.portalRecord = uuid.New()
+	s := newTestSyncer(q)
+	inner, failed := rollbackTx(q, q), false
+	s.txRunner = func(ctx context.Context, fn func(SyncQueries) error) error {
+		if err := inner(ctx, fn); err != nil || failed {
+			return err
+		}
+		failed = true
+		q.reconcileCalls, q.externalTaskCalls = nil, nil // the COMMIT failed: nothing was kept
+		return errors.New("commit: connection reset")
+	}
+	cluster := db.Cluster{ID: uuid.New()}
+	s.syncTasks(context.Background(), client, cluster)
+	if len(q.upsertTaskSyncCalls) != 0 {
+		t.Fatalf("the watermark advanced past a lost destroy: %+v", q.upsertTaskSyncCalls)
+	}
+	s.syncTasks(context.Background(), client, cluster)
+	if len(q.externalTaskCalls) != 1 || len(q.upsertTaskSyncCalls) != 1 {
+		t.Errorf("after the retry: rows %d, watermark upserts %d; want 1 and 1", len(q.externalTaskCalls), len(q.upsertTaskSyncCalls))
 	}
 }

@@ -367,6 +367,7 @@ func DefaultPBSClientFactory(apiURL, tokenID, tokenSecret, tlsFingerprint string
 // Syncer discovers and persists Proxmox inventory data.
 type Syncer struct {
 	queries              SyncQueries
+	txRunner             func(ctx context.Context, fn func(SyncQueries) error) error // nil: no transaction (tests); see inTx
 	encryptionKey        string
 	clientFactory        ClientFactory
 	pbsClientFactory     PBSClientFactory

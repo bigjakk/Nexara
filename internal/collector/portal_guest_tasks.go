@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -21,29 +22,37 @@ import (
 // it leans toward ending a handover after a destroy and toward review after a restore.
 const portalClockSkew = 2 * time.Minute
 
+// portalHookTypes are the worker types the hook acts on.
+var portalHookTypes = map[string]bool{"qmdestroy": true, "vzdestroy": true, "qmrestore": true, "vzrestore": true}
+
+// errPortalHook marks a failed hook, which ingest answers by holding its watermark back.
+var errPortalHook = errors.New("portal hook failed")
+
 // portalGuestTaskFinished keeps the portal's record of a guest true to what a finished task did
 // to it, whoever started the task (Nexara's own destroy, an import's cancel with delete_vm, a
 // force restore, or Proxmox's GUI): a completed destroy ends the handover of that VMID when it
 // started after the handover, and a completed restore puts a record handed over before it ended
 // in review until staff confirm it (an unknown end counts as now; a confirmation after the end
 // stands). Both fail closed: PVE 9.3 keeps the target's uid on an in-place restore, so this hook
-// is the only safeguard. A failure here is logged: the next pass cannot retry a task that is
-// already final, but the identity check detaches a changed guest on its next use anyway.
-func (s *Syncer) portalGuestTaskFinished(ctx context.Context, cluster db.Cluster, upid, status string, finishedAt time.Time, endKnown bool) {
+// is the only safeguard. It runs on q, the transaction of the task_history write it follows, so
+// the two commit or roll back together: an error returned here undoes the write; reconcile finds the
+// row still running and ingest holds its watermark back, so the next pass retries. The returned func announces the audit entry after the commit.
+func (s *Syncer) portalGuestTaskFinished(ctx context.Context, q SyncQueries, cluster db.Cluster, upid, status string, finishedAt time.Time, endKnown bool) (announce func(), err error) {
+	announce = func() {}
 	taskType, id, ok := upidTypeAndID(upid)
-	if !ok || (taskType != "qmdestroy" && taskType != "vzdestroy" && taskType != "qmrestore" && taskType != "vzrestore") {
-		return
+	if !ok || !portalHookTypes[taskType] {
+		return announce, nil
 	}
 	if status != "completed" {
 		s.logger.Debug("task: a portal-relevant task did not complete, the portal record is unchanged",
 			"cluster_id", cluster.ID, "upid", upid, "status", status)
-		return
+		return announce, nil
 	}
 	vmid, err := strconv.ParseInt(id, 10, 32)
 	if err != nil || vmid <= 0 {
 		s.logger.Warn("task: a finished destroy or restore names no usable VMID, the portal record is unchanged",
 			"cluster_id", cluster.ID, "upid", upid)
-		return
+		return announce, nil
 	}
 	if !endKnown {
 		finishedAt = time.Now()
@@ -60,31 +69,63 @@ func (s *Syncer) portalGuestTaskFinished(ctx context.Context, cluster db.Cluster
 		reason  string
 	)
 	if taskType == "qmdestroy" || taskType == "vzdestroy" {
-		machine, err = s.queries.DetachPortalMachineOfDestroyedGuest(ctx, db.DetachPortalMachineOfDestroyedGuestParams{
+		machine, err = q.DetachPortalMachineOfDestroyedGuest(ctx, db.DetachPortalMachineOfDestroyedGuestParams{
 			ClusterID: cluster.ID, Vmid: int32(vmid), StartedAt: startedAt.Add(portalClockSkew)}) //nolint:gosec // parsed as int32
 		action, reason = "portal_machine_detached", "destroyed"
 	} else {
-		machine, err = s.queries.MarkPortalMachineRestored(ctx, db.MarkPortalMachineRestoredParams{
+		machine, err = q.MarkPortalMachineRestored(ctx, db.MarkPortalMachineRestoredParams{
 			ClusterID: cluster.ID, Vmid: int32(vmid), FinishedAt: finishedAt.Add(portalClockSkew)}) //nolint:gosec // parsed as int32
 		action, reason = "portal_machine_review_needed", "restored"
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		s.logger.Debug("task: no portal record is affected by a finished destroy or restore",
 			"cluster_id", cluster.ID, "vmid", vmid, "task_type", taskType)
-		return
+		return announce, nil
 	}
 	if err != nil {
-		s.logger.Error("task: updating the portal record of a guest a finished task changed failed",
-			"cluster_id", cluster.ID, "vmid", vmid, "task_type", taskType, "error", err)
-		return
+		return announce, fmt.Errorf("%w: update the portal record of vmid %d after %s: %w", errPortalHook, vmid, taskType, err)
 	}
 	details, _ := json.Marshal(map[string]any{"vmid": vmid, "reason": reason, "task_type": taskType})
-	if err := audit.Write(ctx, s.queries, s.eventPub, db.InsertAuditLogParams{
+	announce, err = audit.WriteDeferred(ctx, q, s.eventPub, db.InsertAuditLogParams{
 		ClusterID: pgtype.UUID{Bytes: cluster.ID, Valid: true}, UserID: pgtype.UUID{Bytes: auth.SystemUserID, Valid: true},
 		ResourceType: "portal_machine", ResourceID: machine.String(), Action: action, Details: details,
-	}); err != nil {
-		s.logger.Error("task: auditing the portal record change failed", "cluster_id", cluster.ID, "vmid", vmid, "error", err)
+	})
+	if err != nil {
+		return func() {}, fmt.Errorf("%w: audit the portal record change of vmid %d: %w", errPortalHook, vmid, err)
 	}
+	return announce, nil
+}
+
+// txBeginner is the pool's Begin.
+type txBeginner interface {
+	Begin(ctx context.Context) (pgx.Tx, error)
+}
+
+// SetTransactions makes the collector's task writes that a portal hook follows run in a
+// transaction on pool, with q's statements. Unset, they run on the plain queries.
+func (s *Syncer) SetTransactions(pool txBeginner, q *db.Queries) {
+	s.txRunner = func(ctx context.Context, fn func(SyncQueries) error) error {
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			return fmt.Errorf("begin: %w", err)
+		}
+		defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }() // a no-op once committed
+		if err := fn(q.WithTx(tx)); err != nil {
+			return err
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return fmt.Errorf("commit: %w", err)
+		}
+		return nil
+	}
+}
+
+// inTx runs fn in one transaction (SetTransactions), or on the plain queries when none is set.
+func (s *Syncer) inTx(ctx context.Context, fn func(SyncQueries) error) error {
+	if s.txRunner == nil {
+		return fn(s.queries)
+	}
+	return s.txRunner(ctx, fn)
 }
 
 // upidStartTime is the start time a UPID carries (field 5, hex seconds).

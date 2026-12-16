@@ -3,6 +3,7 @@ package collector
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -34,9 +35,8 @@ import (
 // changes to and from "unknown" are decided, which no task explains: its
 // other changes — the shutdowns of a node going down for a reboot — wait for
 // the tasks it has not handed over yet. (An offline member still holds the
-// watermark back, as before.) A task that failed to ingest is logged and does
-// not hold its node back; a change only it explains then shows as one no task
-// explains, the side to err on.
+// watermark back, as before.) A task that failed to ingest holds the watermark
+// back too, so the next pass lists it again; its node's status changes are not held.
 func (s *Syncer) syncTasks(ctx context.Context, client ProxmoxClient, cluster db.Cluster) (listed, offline []string) {
 	// Load high-water mark (default: 24h ago on first run).
 	since, err := s.queries.GetTaskSyncState(ctx, cluster.ID)
@@ -57,6 +57,7 @@ func (s *Syncer) syncTasks(ctx context.Context, client ProxmoxClient, cluster db
 	var held []taskEvents
 	dedupFailed := false
 	fetchFailed := false
+	ingestFailed := false // a failed ingest (a rolled-back portal hook) must be listed again
 	listed = make([]string, 0, len(nodes))
 	for _, node := range nodes {
 		// Hold the cluster watermark back (below) for a node whose tasks are
@@ -111,6 +112,7 @@ func (s *Syncer) syncTasks(ctx context.Context, client ProxmoxClient, cluster db
 					"upid", task.UPID,
 					"error", err,
 				)
+				ingestFailed = ingestFailed || errors.Is(err, errPortalHook)
 			}
 			if ev != nil {
 				held = append(held, *ev)
@@ -127,12 +129,12 @@ func (s *Syncer) syncTasks(ctx context.Context, client ProxmoxClient, cluster db
 	// ones held for it.
 	s.linkRelatedTasks(ctx, cluster, linkSince(time.Now(), since), held)
 
-	// Advance the high-water mark only when every node was fetched AND deduped
-	// cleanly. If any node failed we processed a partial set, so leaving `since`
+	// Advance the high-water mark only when every node was fetched, deduped AND
+	// ingested cleanly. If any node failed we processed a partial set, so leaving `since`
 	// where it is forces a full retry next tick rather than silently skipping
 	// the tasks we could not list or ingest (re-listing is cheap and idempotent:
 	// seenTaskUPIDs + ON CONFLICT DO NOTHING absorb the replays).
-	if !dedupFailed && !fetchFailed && maxStartTime > since {
+	if !dedupFailed && !fetchFailed && !ingestFailed && maxStartTime > since {
 		if err := s.queries.UpsertTaskSyncState(ctx, db.UpsertTaskSyncStateParams{
 			ClusterID:    cluster.ID,
 			LastSyncedAt: maxStartTime,
@@ -332,25 +334,41 @@ func (s *Syncer) ingestTask(ctx context.Context, cluster db.Cluster, nodeName st
 		finishedAt = pgtype.Timestamptz{Time: time.Unix(task.EndTime, 0), Valid: true}
 	}
 	taskDescription := describeTask(mapping, resourceID, resourceName, task.ID)
-	if err := s.queries.InsertExternalTaskHistory(ctx, db.InsertExternalTaskHistoryParams{
-		ClusterID:   cluster.ID,
-		UserID:      auth.SystemUserID,
-		Upid:        task.UPID,
-		Description: taskDescription,
-		Status:      taskStatus,
-		ExitStatus:  taskExit,
-		Node:        nodeName,
-		TaskType:    task.Type,
-		StartedAt:   time.Unix(task.StartTime, 0),
-		FinishedAt:  finishedAt,
+	// A task already finished when first listed never reaches finalizeTask, so the
+	// portal hook runs here, in the transaction of the write it follows.
+	announcePortal := func() {}
+	if err := s.inTx(ctx, func(q SyncQueries) error {
+		if err := q.InsertExternalTaskHistory(ctx, db.InsertExternalTaskHistoryParams{
+			ClusterID:   cluster.ID,
+			UserID:      auth.SystemUserID,
+			Upid:        task.UPID,
+			Description: taskDescription,
+			Status:      taskStatus,
+			ExitStatus:  taskExit,
+			Node:        nodeName,
+			TaskType:    task.Type,
+			StartedAt:   time.Unix(task.StartTime, 0),
+			FinishedAt:  finishedAt,
+		}); err != nil {
+			return fmt.Errorf("insert external task_history: %w", err)
+		}
+		if task.EndTime > 0 {
+			var err error
+			announcePortal, err = s.portalGuestTaskFinished(ctx, q, cluster, task.UPID, taskStatus, finishedAt.Time, true)
+			return err
+		}
+		return nil
 	}); err != nil {
-		return nil, fmt.Errorf("insert external task_history: %w", err)
+		// A begin or commit that failed loses a destroy or restore the hook acts on just as a failed hook does.
+		if t, _, ok := upidTypeAndID(task.UPID); ok && task.EndTime > 0 && portalHookTypes[t] && !errors.Is(err, errPortalHook) {
+			err = fmt.Errorf("%w: %w", errPortalHook, err)
+		}
+		return nil, err
 	}
-	// A task already finished when first listed never reaches finalizeTask,
-	// so a backup, prune or volume delete asks for the archive pass here.
+	announcePortal()
+	// A backup, prune or volume delete finished when first listed asks for the archive pass here.
 	if task.EndTime > 0 {
 		s.noteFinishedTask(task.UPID)
-		s.portalGuestTaskFinished(ctx, cluster, task.UPID, taskStatus, finishedAt.Time, true)
 	}
 	// Audited already, by Nexara or an earlier ingest: the row was owed, the
 	// entry is not.

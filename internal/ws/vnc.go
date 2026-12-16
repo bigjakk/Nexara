@@ -210,7 +210,7 @@ func (h *VNCHandler) portalTarget(conn *fiberWs.Conn, scope *auth.ConsoleScope) 
 	case errors.Is(err, errPortalTooMany):
 		h.auditPortalRefusal(userID, machineID, scope.Type, pgtype.UUID{Bytes: g.ClusterID, Valid: true}, audit.ConsoleRefusedLimit)
 		credLogger.Info("console: refusing a portal console, as too many are open")
-		h.writeError(conn, "Too many consoles are open. Close one and try again.")
+		h.writeErrorCode(conn, "too_many_consoles", "Too many consoles are open. Close one and try again.")
 		return vncTarget{}, false
 	case err != nil:
 		credLogger.Warn("console: could not count a portal person's consoles; refusing it", "error", err)
@@ -226,7 +226,8 @@ func (h *VNCHandler) portalTarget(conn *fiberWs.Conn, scope *auth.ConsoleScope) 
 		}
 		switch err := slots.refresh(ctx); {
 		case errors.Is(err, errPortalEntryGone):
-			return false, nil // closed as access removed, never re-counted over a cap
+			// Never re-counted over a cap; access still stands, so not "removed".
+			return false, &endCheck{code: gorillaWs.CloseInternalServerErr, reason: slotLostReason}
 		default:
 			return err == nil, err
 		}
@@ -380,8 +381,11 @@ func (h *VNCHandler) relay(conn *fiberWs.Conn, t vncTarget) {
 
 	wg.Wait()
 	if t.portal {
-		if code, _ := watch.browserClose(); code == closeAccessRemoved {
+		switch code, reason := watch.browserClose(); {
+		case code == closeAccessRemoved:
 			h.auditPortal(t, "portal_console_access_removed")
+		case code == gorillaWs.CloseInternalServerErr && reason == slotLostReason:
+			h.auditPortal(t, "portal_console_slot_lost")
 		}
 	}
 	logger.Info("VNC session closed")
