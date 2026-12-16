@@ -78,3 +78,32 @@ export function everyKindOfToastMock() {
     }),
   };
 }
+
+/**
+ * noVNC's RFB, recording each display made: a test raises what noVNC itself
+ * would ("connect", "disconnect") with `fire`. Clear `FakeRfb.made` between
+ * tests.
+ *
+ *   vi.mock("@novnc/novnc", async () => (await import("@/test/mocks")).rfbMock());
+ */
+export class FakeRfb {
+  static made: FakeRfb[] = [];
+  scaleViewport = false;
+  resizeSession = true;
+  focusOnClick = false;
+  disconnect = vi.fn();
+  private listeners = new Map<string, () => void>();
+  constructor() {
+    FakeRfb.made.push(this);
+  }
+  addEventListener(type: string, fn: () => void) {
+    this.listeners.set(type, fn);
+  }
+  fire(type: string) {
+    this.listeners.get(type)?.();
+  }
+}
+
+export function rfbMock() {
+  return { default: FakeRfb };
+}

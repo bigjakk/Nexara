@@ -26,6 +26,8 @@ interface Request {
  */
 export function usePowerWatch(id: string) {
   const [request, setRequest] = useState<Request | null>(null);
+  // How many requests came to rest: the console dials again after one.
+  const [settled, setSettled] = useState(0);
   const requested = request !== null && !request.timedOut;
   const query = usePortalMachine(id, requested);
   const machine = query.data;
@@ -64,6 +66,7 @@ export function usePowerWatch(id: string) {
     if (request === null || machine === undefined) return;
     if (isSettled(request.action, request.before, machine, request.sawDown)) {
       setRequest(null);
+      setSettled((n) => n + 1);
     } else if (machine.state !== "running" && !request.sawDown) {
       setRequest({ ...request, sawDown: true });
     }
@@ -71,5 +74,5 @@ export function usePowerWatch(id: string) {
 
   const status: PowerStatus =
     request === null ? "idle" : request.timedOut ? "stillWaiting" : "requested";
-  return { query, status, start };
+  return { query, status, start, settled };
 }

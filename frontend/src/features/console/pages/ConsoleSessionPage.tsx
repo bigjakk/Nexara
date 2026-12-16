@@ -1,10 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
-} from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
   Loader2,
@@ -20,10 +14,12 @@ import { useClusterNodes } from "@/features/clusters/api/cluster-queries";
 import { useClusters } from "@/features/dashboard/api/dashboard-queries";
 import { useBranding } from "@/features/settings/api/settings-queries";
 import { useVM } from "@/features/vms/api/vm-queries";
+import { useDocumentFullscreen } from "@/hooks/useDocumentFullscreen";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useLiveUpdates } from "@/hooks/useLiveUpdates";
 import { useLoadBranding } from "@/hooks/useLoadBranding";
 import { usePermissions } from "@/hooks/usePermissions";
+import { useShownOnce } from "@/hooks/useShownOnce";
 import { ApiClientError } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth-store";
@@ -502,61 +498,6 @@ function ConsoleSessionScreen({ tab }: { tab: ConsoleTab }) {
       <AppToaster />
     </div>
   );
-}
-
-/**
- * Whether the page has been shown yet. A console opened behind this tab
- * (Ctrl/⌘-click) or restored with the browser dials when it is first looked
- * at, as a floating console's tab does: every dial mints an audited token and
- * holds a Proxmox console.
- */
-function useShownOnce(): boolean {
-  const [shown, setShown] = useState(
-    () => document.visibilityState === "visible",
-  );
-  useEffect(() => {
-    if (shown) return;
-    function onChange() {
-      if (document.visibilityState === "visible") setShown(true);
-    }
-    document.addEventListener("visibilitychange", onChange);
-    return () => {
-      document.removeEventListener("visibilitychange", onChange);
-    };
-  }, [shown]);
-  return shown;
-}
-
-/**
- * Fullscreen for the whole document, not the console alone: menus, dialogs and
- * toasts render into body, and would vanish behind a fullscreen element that
- * is not their ancestor. Unsupported (iPhone, Safari before 16.4): no button.
- */
-function useDocumentFullscreen() {
-  const [active, setActive] = useState(() =>
-    Boolean(document.fullscreenElement),
-  );
-  useEffect(() => {
-    function onChange() {
-      setActive(Boolean(document.fullscreenElement));
-    }
-    document.addEventListener("fullscreenchange", onChange);
-    return () => {
-      document.removeEventListener("fullscreenchange", onChange);
-    };
-  }, []);
-  const toggle = useCallback(() => {
-    const change = document.fullscreenElement
-      ? document.exitFullscreen()
-      : document.documentElement.requestFullscreen();
-    change.catch(() => {
-      // Refused (no user activation, or a permissions policy): nothing changed.
-    });
-  }, []);
-  // Absent, not false, where there is no unprefixed API.
-  const supported =
-    (document as { fullscreenEnabled?: boolean }).fullscreenEnabled === true;
-  return { supported, active, toggle };
 }
 
 function ConsoleSessionLoading() {

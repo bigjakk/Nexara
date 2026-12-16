@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Loader2, Monitor, X } from "lucide-react";
+import { ExternalLink, Loader2, Monitor, X } from "lucide-react";
 import RFB from "@novnc/novnc";
 
 import { Button } from "@/components/ui/button";
@@ -11,8 +11,10 @@ import {
   SESSION_ENDED_CLOSE,
 } from "@/features/console/lib/session-ended";
 import { useIsMobile } from "@/hooks/useIsMobile";
+import { useShownOnce } from "@/hooks/useShownOnce";
 import { cn } from "@/lib/utils";
 import { mintPortalConsoleToken } from "../api/portal-queries";
+import { portalConsoleHref } from "../lib/console-page";
 
 type Phase =
   | "idle"
@@ -22,6 +24,15 @@ type Phase =
   | "failed"
   | "tooMany"
   | "removed";
+
+/**
+ * Why a console is down on purpose: the person closed it, or moved it to a tab
+ * of its own. Either keeps it down until they open it here again.
+ */
+type Hold = "closed" | "elsewhere" | null;
+
+/** The phases a console that should be up dials again from by itself. */
+const REDIAL: readonly Phase[] = ["idle", "closed", "failed"];
 
 /** The server's refusal when the machine already has its consoles open: its code, else its text. */
 const TOO_MANY_CODE = "too_many_consoles";
@@ -38,21 +49,65 @@ interface PortalConsoleProps {
   machineId: string;
   /** Whether the machine is running: a console of a stopped one has nothing to show. */
   running: boolean;
+  /** "panel" sits on the machine's page; "page" fills a browser tab of its own. */
+  variant?: "panel" | "page";
+  /** Changes when a power request settles: a console that should be up dials again. */
+  wake?: number;
+  /** Whether the panel is on screen: it dials by itself only once it has been. */
+  active?: boolean;
 }
 
 /**
  * The machine's console, forked from VMConsolePreview and made interactive.
- * It mints its token through the portal route when asked, hands it to the one
- * socket in the subprotocol header, and keeps it nowhere else: not in the URL
- * beyond the server's ws_path, a log, a toast or the query cache.
+ * It mints its token through the portal route when it dials, hands it to the
+ * one socket in the subprotocol header, and keeps it nowhere else: not in the
+ * URL beyond the server's ws_path, a log, a toast or the query cache.
+ *
+ * It is up whenever it can be: it dials once shown with the machine running,
+ * and again when the machine starts or a power request settles, unless the
+ * person closed it, moved it to its own tab, or the server refused it. On a
+ * phone the machine's page waits for a tap, as the console opens full screen.
  */
-export function PortalConsole({ machineId, running }: PortalConsoleProps) {
+export function PortalConsole({
+  machineId,
+  running,
+  variant = "panel",
+  wake = 0,
+  active = true,
+}: PortalConsoleProps) {
   const { t } = useTranslation("portal");
   const isMobile = useIsMobile();
+  const shown = useShownOnce();
   const containerRef = useRef<HTMLDivElement>(null);
   const [phase, setPhase] = useState<Phase>("idle");
+  const [hold, setHold] = useState<Hold>(null);
   // 0 is "not asked for"; each open or reconnect takes the next number.
   const [attempt, setAttempt] = useState(0);
+  const page = variant === "page";
+  const auto = page || !isMobile;
+
+  // First looked at: the browser tab shown and the panel on screen. A link
+  // straight to another of the machine's tabs keeps it hidden until then.
+  const [seen, setSeen] = useState(false);
+  useEffect(() => {
+    if (shown && active) setSeen(true);
+  }, [shown, active]);
+
+  // Read by the redial below, so that a change of phase is not itself a
+  // reason to dial: a refused or failed dial must not dial again on its own.
+  const latest = useRef({ phase, hold });
+  useEffect(() => {
+    latest.current = { phase, hold };
+  });
+  useEffect(() => {
+    if (!auto || !seen || !running) return;
+    const now = latest.current;
+    if (now.hold !== null || !REDIAL.includes(now.phase)) return;
+    // "connecting" at once: a second trigger in the next render (a start's
+    // state, then its settled request) must see a dial under way, not idle.
+    setPhase("connecting");
+    setAttempt((n) => n + 1);
+  }, [auto, seen, running, wake]);
 
   useEffect(() => {
     if (attempt === 0) return;
@@ -154,8 +209,19 @@ export function PortalConsole({ machineId, running }: PortalConsoleProps) {
     };
   }, [machineId, attempt]);
 
+  const open = () => {
+    setHold(null);
+    setPhase("connecting");
+    setAttempt((n) => n + 1);
+  };
+  const stop = (why: Exclude<Hold, null>) => {
+    setHold(why);
+    setPhase("idle");
+    setAttempt(0);
+  };
+
   const live = phase === "connecting" || phase === "connected";
-  const fullScreen = live && isMobile;
+  const fullScreen = live && isMobile && !page;
   const failure =
     phase === "removed"
       ? t("console.removed")
@@ -166,12 +232,52 @@ export function PortalConsole({ machineId, running }: PortalConsoleProps) {
           : phase === "closed"
             ? t("console.disconnected")
             : null;
+  const notice =
+    !live && hold === "elsewhere" ? t("console.elsewhere") : failure;
+  const openLabel =
+    hold === "elsewhere"
+      ? t("console.openHere")
+      : phase === "idle"
+        ? t("console.open")
+        : t("console.reconnect");
+
+  if (page) {
+    const message = notice ?? (running ? null : t("console.notRunning"));
+    return (
+      <div className="relative h-full w-full">
+        {/* Mounted while live only, so a closed console leaves no stale canvas. */}
+        {live && <div ref={containerRef} className="absolute inset-0" />}
+        {phase === "connecting" && (
+          <div className="absolute inset-0 flex items-center justify-center gap-2 bg-black/60 text-sm text-white">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            {t("console.connecting")}
+          </div>
+        )}
+        {!live && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-4 text-center text-sm text-neutral-300">
+            {message !== null && <p role="status">{message}</p>}
+            {phase !== "removed" && (
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={!running}
+                onClick={open}
+              >
+                <Monitor className="h-4 w-4" />
+                {openLabel}
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-3">
-      {failure !== null && (
+      {notice !== null && (
         <p role="status" className="text-sm text-muted-foreground">
-          {failure}
+          {notice}
         </p>
       )}
       {/* Mounted while live only, so a closed console leaves no stale canvas. */}
@@ -191,8 +297,7 @@ export function PortalConsole({ machineId, running }: PortalConsoleProps) {
                 variant="ghost"
                 size="sm"
                 onClick={() => {
-                  setPhase("idle");
-                  setAttempt(0);
+                  stop("closed");
                 }}
               >
                 <X className="h-4 w-4" />
@@ -216,36 +321,51 @@ export function PortalConsole({ machineId, running }: PortalConsoleProps) {
         inert={fullScreen}
       >
         {live ? (
-          <>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setPhase("idle");
-                setAttempt(0);
-              }}
-            >
-              <X className="h-4 w-4" />
-              {t("console.close")}
-            </Button>
-            {phase === "connected" && !isMobile && (
-              <span className="text-xs text-muted-foreground">
-                {t("console.keyboardHint")}
-              </span>
-            )}
-          </>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              stop("closed");
+            }}
+          >
+            <X className="h-4 w-4" />
+            {t("console.close")}
+          </Button>
         ) : phase === "removed" ? null : (
           <Button
             variant="outline"
             size="sm"
             disabled={!running}
-            onClick={() => {
-              setAttempt((n) => n + 1);
-            }}
+            onClick={open}
           >
             <Monitor className="h-4 w-4" />
-            {phase === "idle" ? t("console.open") : t("console.reconnect")}
+            {openLabel}
           </Button>
+        )}
+        {/* A tab of its own takes the console over, so one person holds one. */}
+        {running && phase !== "removed" && !isMobile && (
+          <Button variant="outline" size="sm" asChild>
+            <a
+              href={portalConsoleHref(machineId)}
+              target="_blank"
+              rel="noopener"
+              onClick={() => {
+                stop("elsewhere");
+              }}
+              // A middle click opens the tab too.
+              onAuxClick={(e) => {
+                if (e.button === 1) stop("elsewhere");
+              }}
+            >
+              <ExternalLink className="h-4 w-4" />
+              {t("console.openInTab")}
+            </a>
+          </Button>
+        )}
+        {phase === "connected" && !isMobile && (
+          <span className="text-xs text-muted-foreground">
+            {t("console.keyboardHint")}
+          </span>
         )}
         {!running && !live && phase !== "removed" && (
           <span className="text-xs text-muted-foreground">

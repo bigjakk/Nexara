@@ -8,6 +8,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { LoadSavedPreferences } from "@/features/settings/components/LoadSavedPreferences";
 import { PageLoader } from "@/components/PageLoader";
 import { CONSOLE_SESSION_PATH } from "@/features/console/lib/console-session";
+import { PORTAL_CONSOLE_ROUTE } from "@/features/portal/lib/console-page";
 import { LoginPage } from "@/features/auth/pages/LoginPage";
 import { SetupPasswordPage } from "@/features/auth/pages/SetupPasswordPage";
 import { RegisterPage } from "@/features/auth/pages/RegisterPage";
@@ -204,6 +205,11 @@ const PortalHomePage = lazy(() =>
 const PortalMachinePage = lazy(() =>
   import("@/features/portal/pages/PortalMachinePage").then((m) => ({
     default: m.PortalMachinePage,
+  })),
+);
+const PortalConsolePage = lazy(() =>
+  import("@/features/portal/pages/PortalConsolePage").then((m) => ({
+    default: m.PortalConsolePage,
   })),
 );
 
@@ -600,6 +606,18 @@ const router = createBrowserRouter([
           { path: "account/profile", element: <ProfilePage /> },
           { path: "account/security", element: <SecurityPage /> },
         ],
+      },
+      {
+        // A portal machine's console in a browser tab of its own, outside the
+        // portal's frame as the staff console is outside the shell.
+        path: PORTAL_CONSOLE_ROUTE,
+        element: (
+          <ErrorBoundary>
+            <LazyPage>
+              <PortalConsolePage />
+            </LazyPage>
+          </ErrorBoundary>
+        ),
       },
       {
         // A console in a browser tab of its own: signed in, but outside the

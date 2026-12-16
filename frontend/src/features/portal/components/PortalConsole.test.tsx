@@ -7,6 +7,7 @@ import {
   installMockWebSocket,
   MockWebSocket,
 } from "@/features/console/console.mocks";
+import { FakeRfb } from "@/test/mocks";
 import { PortalConsole } from "./PortalConsole";
 
 const { sessionEndedSpy } = vi.hoisted(() => ({ sessionEndedSpy: vi.fn() }));
@@ -17,24 +18,17 @@ vi.mock("@/features/console/lib/session-ended", async (importOriginal) => ({
   consoleSessionEnded: sessionEndedSpy,
 }));
 
-const { rfbs } = vi.hoisted(() => ({
-  rfbs: [] as { disconnect: () => void }[],
-}));
-vi.mock("@novnc/novnc", () => ({
-  default: class {
-    scaleViewport = false;
-    resizeSession = true;
-    focusOnClick = false;
-    disconnect = vi.fn();
-    constructor() {
-      rfbs.push(this);
-    }
-    addEventListener() {}
-  },
-}));
+vi.mock("@novnc/novnc", async () => (await import("@/test/mocks")).rfbMock());
 
 let mobile = false;
 vi.mock("@/hooks/useIsMobile", () => ({ useIsMobile: () => mobile }));
+
+function setVisibility(value: string) {
+  Object.defineProperty(document, "visibilityState", {
+    value,
+    configurable: true,
+  });
+}
 
 const MINT = "/api/v1/portal/machines/m1/console-token";
 const TOKEN = "jwt-secret-value";
@@ -53,12 +47,15 @@ function stubMint(over: Record<string, unknown> = {}) {
   );
 }
 
+/** A desktop's console dials by itself; a phone's waits for the tap. */
 async function openConsole() {
   const user = userEvent.setup({ delay: null });
   const rendered = renderWithProviders(
     <PortalConsole machineId="m1" running />,
   );
-  await user.click(screen.getByRole("button", { name: "Open console" }));
+  if (mobile) {
+    await user.click(screen.getByRole("button", { name: "Open console" }));
+  }
   await waitFor(() => {
     expect(MockWebSocket.instances).toHaveLength(1);
   });
@@ -69,10 +66,11 @@ async function openConsole() {
 
 beforeEach(() => {
   installMockWebSocket();
-  rfbs.length = 0;
+  FakeRfb.made.length = 0;
 });
 afterEach(() => {
   mobile = false;
+  Reflect.deleteProperty(document, "visibilityState");
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
@@ -101,16 +99,14 @@ describe("PortalConsole", () => {
     act(() => {
       ws.deliverConnected();
     });
-    expect(rfbs).toHaveLength(1);
+    expect(FakeRfb.made).toHaveLength(1);
     // The display's box has a height, or autoscale fits the width only.
     expect(document.querySelector(".aspect-video > div")).toHaveClass("h-full");
   });
 
   it("refuses a socket path that is not the console's", async () => {
     stubMint({ ws_path: "//evil.example.com/ws/vnc?x=1" });
-    const user = userEvent.setup({ delay: null });
     renderWithProviders(<PortalConsole machineId="m1" running />);
-    await user.click(screen.getByRole("button", { name: "Open console" }));
     expect(
       await screen.findByText("The console could not be opened."),
     ).toBeInTheDocument();
@@ -195,5 +191,141 @@ describe("PortalConsole", () => {
       screen.getAllByRole("button", { name: "Close console" }),
     ).toHaveLength(1);
     expect(document.querySelectorAll("[inert]")).toHaveLength(0);
+  });
+  it.each([
+    ["on a phone, until the tap", () => (mobile = true), {}],
+    [
+      "in a tab not looked at yet",
+      () => {
+        setVisibility("hidden");
+      },
+      {},
+    ],
+    ["while its panel is off screen", () => undefined, { active: false }],
+  ])("does not dial by itself %s", async (_n, arrange, props) => {
+    arrange();
+    stubMint();
+    renderWithProviders(<PortalConsole machineId="m1" running {...props} />);
+    expect(
+      await screen.findByRole("button", { name: "Open console" }),
+    ).toBeEnabled();
+    expect(MockWebSocket.instances).toHaveLength(0);
+  });
+
+  it("dials when first looked at", async () => {
+    setVisibility("hidden");
+    stubMint();
+    renderWithProviders(<PortalConsole machineId="m1" running />);
+    setVisibility("visible");
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await waitFor(() => {
+      expect(MockWebSocket.instances).toHaveLength(1);
+    });
+  });
+
+  it.each([
+    [
+      "too many consoles",
+      "Too many consoles are open for this machine. Close one and try again.",
+      (ws: MockWebSocket) => {
+        ws.onmessage?.({
+          data: JSON.stringify({ type: "error", code: "too_many_consoles" }),
+        } as MessageEvent);
+      },
+    ],
+    [
+      "its access removed",
+      "Your access to this console was removed.",
+      (ws: MockWebSocket) => {
+        ws.deliverClose(3003);
+      },
+    ],
+  ])(
+    "stays down after %s, through a start and a settled request",
+    async (_n, text, refuse) => {
+      stubMint();
+      const { ws, rerender } = await openConsole();
+      act(() => {
+        refuse(ws);
+      });
+      expect(await screen.findByText(text)).toBeInTheDocument();
+
+      rerender(<PortalConsole machineId="m1" running wake={1} />);
+      rerender(<PortalConsole machineId="m1" running={false} wake={1} />);
+      rerender(<PortalConsole machineId="m1" running wake={1} />);
+      // A dial would show "Connecting…" at once, before any socket.
+      expect(screen.queryByText("Connecting…")).toBeNull();
+      expect(screen.getByText(text)).toBeInTheDocument();
+      expect(MockWebSocket.instances).toHaveLength(1);
+    },
+  );
+
+  it("dials again when the machine starts and when a power request settles, until closed", async () => {
+    stubMint();
+    const user = userEvent.setup({ delay: null });
+    const { rerender } = renderWithProviders(
+      <PortalConsole machineId="m1" running={false} />,
+    );
+    expect(MockWebSocket.instances).toHaveLength(0);
+
+    rerender(<PortalConsole machineId="m1" running />);
+    await waitFor(() => {
+      expect(MockWebSocket.instances).toHaveLength(1);
+    });
+    // A container's restart drops its console without the machine being seen stopped.
+    act(() => {
+      MockWebSocket.instances[0]?.deliverConnected();
+      FakeRfb.made[0]?.fire("connect");
+      FakeRfb.made[0]?.fire("disconnect");
+    });
+    expect(await screen.findByText("The console closed.")).toBeInTheDocument();
+    rerender(<PortalConsole machineId="m1" running wake={1} />);
+    await waitFor(() => {
+      expect(MockWebSocket.instances).toHaveLength(2);
+    });
+
+    await user.click(screen.getByRole("button", { name: "Close console" }));
+    rerender(<PortalConsole machineId="m1" running wake={2} />);
+    rerender(<PortalConsole machineId="m1" running={false} wake={2} />);
+    rerender(<PortalConsole machineId="m1" running wake={2} />);
+    expect(screen.getByRole("button", { name: "Open console" })).toBeEnabled();
+    expect(MockWebSocket.instances).toHaveLength(2);
+  });
+
+  it("moves the console to a tab of its own, and back on Open here", async () => {
+    stubMint();
+    const { ws, user } = await openConsole();
+    const link = screen.getByRole("link", { name: "Open in new tab" });
+    expect(link).toHaveAttribute("href", "/portal/machines/m1/console");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener");
+    // jsdom cannot open the tab; the page's own handler still runs.
+    link.addEventListener("click", (e) => {
+      e.preventDefault();
+    });
+
+    await user.click(link);
+    expect(ws.close).toHaveBeenCalled();
+    expect(
+      screen.getByText("The console is open in another tab."),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Open here" }));
+    await waitFor(() => {
+      expect(MockWebSocket.instances).toHaveLength(2);
+    });
+    // A middle click opens the tab as well.
+    act(() => {
+      screen
+        .getByRole("link", { name: "Open in new tab" })
+        .dispatchEvent(
+          new MouseEvent("auxclick", { bubbles: true, button: 1 }),
+        );
+    });
+    expect(
+      screen.getByText("The console is open in another tab."),
+    ).toBeInTheDocument();
   });
 });

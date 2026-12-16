@@ -100,7 +100,14 @@
     "removed": "Your access to this console was removed.",
     "notRunning": "Start the machine to use its console.",
     "keyboardHint": "Click the screen to type.",
-    "tooMany": "Too many consoles are open for this machine. Close one and try again."
+    "tooMany": "Too many consoles are open for this machine. Close one and try again.",
+    "openInTab": "Open in new tab",
+    "elsewhere": "The console is open in another tab.",
+    "openHere": "Open here",
+    "pageTitle": "Console: {{name}}",
+    "notAllowed": "You can't use this machine's console.",
+    "fullscreen": "Full screen",
+    "exitFullscreen": "Exit full screen"
   },
   "refreshFailed": "Could not refresh. Showing what was last loaded.",
   "os": {

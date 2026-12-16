@@ -1030,7 +1030,7 @@ A handover names the guest by its cluster and VMID, and Nexara also remembers th
 
 - **Usage** — usage now (CPU, memory, disk and network rates) and CPU over the last hour, the machine's size and uptime, and its **Addresses**. A VM's addresses come from the guest agent; without it the page says to install it. A container's come from the container.
 - **Power** — **Start** (a paused machine resumes), **Shut down**, **Force off**, **Restart** and **Reset** (VMs only). Each asks for a confirmation except Start. Shut down and Restart ask the guest to act cleanly; Force off and Reset are like pulling the plug. Force off overrules a shutdown that is still pending where the node's Proxmox allows it. On a guest managed by [high availability](#high-availability) it does not, and is refused as *busy* until the shutdown ends. A paused machine answers only Start and Force off.
-- **Console** — a graphical console in the browser (noVNC) for VMs and containers. On a phone it opens full screen. See [The Portal Console](#the-portal-console).
+- **Console** — a graphical console in the browser (noVNC) for VMs and containers, at the top of the overview. On a computer it connects by itself while the machine runs, stays connected while the person looks at the other tabs, and reconnects after the machine starts. **Open in new tab** moves it to a browser tab of its own. On a phone it waits for a tap and opens full screen. See [The Portal Console](#the-portal-console).
 
 - **Leave this machine** — a person who was added can leave; the owner cannot.
 
@@ -1074,6 +1074,7 @@ The console opens through a single-use token that expires after 60 seconds and n
 
 - Access is re-checked every 5 seconds. Removing a person, suspending the machine, switching the portal off, detaching the machine, or ending the person's sign-in closes the console within about 5 seconds.
 - A person may have 2 consoles open on a machine and 4 in all. A machine may have 4 open at once, for all its people, and takes 30 opens a minute. Past a cap the page says *too many consoles are open*.
+- Each connection counts as one console open, the automatic ones included: in Activity, in the guest's History and against these caps. A console that moves to a tab of its own closes on the machine's page first, so it holds one place, not two.
 - Each open is audited.
 
 ### Activity and What a New Owner Sees

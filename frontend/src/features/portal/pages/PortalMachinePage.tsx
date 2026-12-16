@@ -105,7 +105,7 @@ export function PortalMachinePage({ tab = "overview" }: { tab?: MachineTab }) {
   const { t } = useTranslation("portal");
   const { machineId = "" } = useParams();
   const navigate = useNavigate();
-  const { query, status, start } = usePowerWatch(machineId);
+  const { query, status, start, settled } = usePowerWatch(machineId);
 
   if (query.isPending) return <Skeleton className="h-40 w-full" />;
   // A failed background poll keeps the last answer (and an open console).
@@ -176,39 +176,55 @@ export function PortalMachinePage({ tab = "overview" }: { tab?: MachineTab }) {
             ))}
           </TabsList>
         )}
-        <TabsContent value="overview" className="space-y-5">
-          {m.available && (
-            <Panel title={t("usage.title")}>
-              <div className="space-y-4">
-                <UsageBars usage={m.usage} />
-                <CpuHistory history={m.history} />
-                {m.usage !== null && <UsageRates usage={m.usage} />}
-              </div>
-            </Panel>
-          )}
-          <Details machine={m} />
-          {(status !== "idle" ||
-            offeredActions(m, reason !== null).length > 0) && (
-            <Panel title={t("power.title")}>
-              <PowerControls
-                machine={m}
-                readOnly={reason !== null}
-                status={status}
-                onRequested={start}
+        {/* Mounted on every tab, hidden off the overview, so the console
+            stays connected while the person looks at another tab. */}
+        <TabsContent
+          value="overview"
+          forceMount
+          hidden={tab !== "overview"}
+          className="space-y-5"
+        >
+          {mayUseConsole && (
+            <Panel title={t("console.title")}>
+              <PortalConsole
+                machineId={m.id}
+                running={running}
+                wake={settled}
+                active={tab === "overview"}
               />
             </Panel>
           )}
-          {m.available && running && (
-            <Panel title={t("addresses.title")}>
-              <Addresses machineId={m.id} kind={m.kind} />
-            </Panel>
+          {tab === "overview" && (
+            <>
+              {(status !== "idle" ||
+                offeredActions(m, reason !== null).length > 0) && (
+                <Panel title={t("power.title")}>
+                  <PowerControls
+                    machine={m}
+                    readOnly={reason !== null}
+                    status={status}
+                    onRequested={start}
+                  />
+                </Panel>
+              )}
+              {m.available && (
+                <Panel title={t("usage.title")}>
+                  <div className="space-y-4">
+                    <UsageBars usage={m.usage} />
+                    <CpuHistory history={m.history} />
+                    {m.usage !== null && <UsageRates usage={m.usage} />}
+                  </div>
+                </Panel>
+              )}
+              <Details machine={m} />
+              {m.available && running && (
+                <Panel title={t("addresses.title")}>
+                  <Addresses machineId={m.id} kind={m.kind} />
+                </Panel>
+              )}
+              {!m.is_owner && <LeaveMachine machineId={m.id} />}
+            </>
           )}
-          {mayUseConsole && (
-            <Panel title={t("console.title")}>
-              <PortalConsole machineId={m.id} running={running} />
-            </Panel>
-          )}
-          {!m.is_owner && <LeaveMachine machineId={m.id} />}
         </TabsContent>
         <TabsContent value="snapshots">
           <SnapshotsTab machine={m} />

@@ -10,9 +10,12 @@ import { ALL_PERMISSIONS, detail, snapshots } from "../portal.fixtures";
 import { PortalMachinePage } from "./PortalMachinePage";
 
 vi.mock("sonner", async () => (await import("@/test/mocks")).sonnerMock());
-// The console has its own tests; here only whether the page offers it.
+// The console has its own tests (and the page's console, PortalMachinePage.console.test.tsx);
+// here only whether the page offers it, and what it hands it.
 vi.mock("../components/PortalConsole", () => ({
-  PortalConsole: () => <p>console panel</p>,
+  PortalConsole: ({ wake }: { wake?: number }) => (
+    <p data-wake={wake ?? 0}>console panel</p>
+  ),
 }));
 
 const M = "/api/v1/portal/machines/m1";
@@ -187,15 +190,25 @@ describe("PortalMachinePage", () => {
     expect(bodiesOf("POST", `${M}/power/stop`)).toEqual([{ force: false }]);
   });
 
-  it("starts a stopped machine without asking", async () => {
+  it("starts a stopped machine without asking, and wakes the console once it runs", async () => {
     const user = userEvent.setup({ delay: null });
     stub(detail({ state: "stopped" }), {
       [`POST ${M}/power/start`]: { status: "requested" },
     });
-    renderPage();
+    const { queryClient } = renderPage();
     await user.click(await screen.findByRole("button", { name: "Start" }));
     await waitFor(() => {
       expect(screen.getByText("Requested…")).toBeInTheDocument();
+    });
+    expect(screen.getByText("console panel")).toHaveAttribute("data-wake", "0");
+
+    stub(detail({ state: "running" }));
+    await queryClient.refetchQueries({ queryKey: ["portal", "machine", "m1"] });
+    await waitFor(() => {
+      expect(screen.getByText("console panel")).toHaveAttribute(
+        "data-wake",
+        "1",
+      );
     });
   });
 

@@ -30,6 +30,15 @@ import { useBrandingStore } from "@/stores/branding-store";
 import { holdsNoPermission } from "../lib/landing";
 
 /**
+ * The key that resets a crashed page when the address changes. A machine's
+ * tabs are one page, so they share it: a key per tab would remount the page on
+ * every tab switch, and its console with it.
+ */
+function boundaryKey(pathname: string): string {
+  return /^\/portal\/machines\/[^/]+/.exec(pathname)?.[0] ?? pathname;
+}
+
+/**
  * The portal's frame, outside the admin shell like a console tab: the
  * provider's name and logo, an account menu, its own toasts and main. It opens
  * no event socket: the portal polls.
@@ -138,7 +147,7 @@ export function PortalLayout() {
         // The account pages carry a "?" to /docs, which a portal user cannot open.
         className="mx-auto w-full max-w-5xl flex-1 p-4 outline-none sm:p-6 [&_a[href^='/docs']]:hidden"
       >
-        <ErrorBoundary key={location.pathname}>
+        <ErrorBoundary key={boundaryKey(location.pathname)}>
           <Suspense fallback={<PageLoader />}>
             <Outlet />
           </Suspense>
