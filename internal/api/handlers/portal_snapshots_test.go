@@ -659,3 +659,63 @@ func TestPortalSnapshotPrefixIsReserved(t *testing.T) {
 		t.Error("a schedule prefix of portal is allowed")
 	}
 }
+
+// A snapshot from before the owner's tenure (or with no time) is the provider's: it never counts,
+// and cannot be rolled back to or deleted; one from the tenure works as before.
+func TestPortalSnapshotTenure(t *testing.T) {
+	t.Parallel()
+	w := newSnapWorld(t)
+	w.m.Row.TenureStartedAt = snapNow.Add(-90 * time.Minute)
+	w.back.listed = []proxmox.Snapshot{
+		portalSnapAt("portal-old", 2*time.Hour, 1),
+		portalSnapAt("staff-old", 3*time.Hour, 0),
+		{Name: "no-time"},
+		portalSnapAt("portal-new", time.Hour, 0),
+		{Name: "current", Parent: "portal-new"},
+	}
+	w.store.rows = []db.ListPortalSnapshotsRow{
+		portalSnapRow("portal-old", "present", 3*time.Hour, w.caller, "me@example.com"),
+		portalSnapRow("no-time", "present", 3*time.Hour, w.caller, "me@example.com"),
+		portalSnapRow("portal-new", "present", time.Hour, w.caller, "me@example.com"),
+	}
+	status, body, raw := w.do(t, "GET", "/snapshots", "")
+	if status != 200 || body["used"] != float64(1) {
+		t.Fatalf("status %d, want used 1 (this tenure's only): %s", status, raw)
+	}
+	type item struct {
+		source, by string
+		del, roll  bool
+	}
+	got := map[string]item{}
+	for _, it := range body["items"].([]any) {
+		m := it.(map[string]any)
+		by, _ := m["taken_by"].(string)
+		got[m["name"].(string)] = item{m["source"].(string), by, m["can_delete"] == true, m["can_rollback"] == true}
+	}
+	want := map[string]item{
+		"portal-old": {"provider", "", false, false}, "staff-old": {"provider", "", false, false},
+		"no-time": {"provider", "", false, false}, "portal-new": {"portal", "you", true, true},
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("items = %+v\nwant   %+v", got, want)
+	}
+	for _, tc := range []struct {
+		method, path string
+		status       int
+		slug         string
+	}{
+		{"POST", "/snapshots/portal-old/rollback", 403, "previous_tenure"},
+		{"POST", "/snapshots/staff-old/rollback", 403, "previous_tenure"},
+		{"DELETE", "/snapshots/portal-old", 403, "previous_tenure"},
+		{"POST", "/snapshots/portal-new/rollback", 202, ""},
+		{"DELETE", "/snapshots/portal-new", 202, ""},
+	} {
+		status, _, raw := w.do(t, tc.method, tc.path, "")
+		if status != tc.status || !strings.Contains(raw, `"slug":"`+tc.slug+`"`) && tc.slug != "" {
+			t.Errorf("%s %s = %d %s, want %d %q", tc.method, tc.path, status, raw, tc.status, tc.slug)
+		}
+	}
+	if !slices.Equal(w.back.rolled, []string{"portal-new"}) || !slices.Equal(w.back.deleted, []string{"portal-new"}) {
+		t.Errorf("sent rollbacks %v deletes %v, want only the tenure's snapshot", w.back.rolled, w.back.deleted)
+	}
+}

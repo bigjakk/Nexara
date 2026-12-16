@@ -14,9 +14,12 @@ import (
 )
 
 const countPortalSnapshots = `-- name: CountPortalSnapshots :one
-SELECT count(*) FROM portal_snapshots WHERE machine_id = $1::uuid
+SELECT count(*) FROM portal_snapshots s
+JOIN portal_machines m ON m.id = s.machine_id
+WHERE s.machine_id = $1::uuid AND s.created_at >= m.tenure_started_at
 `
 
+// Only this tenure's rows count: a record from before the owner changed is the previous tenant's.
 func (q *Queries) CountPortalSnapshots(ctx context.Context, machineID uuid.UUID) (int64, error) {
 	row := q.db.QueryRow(ctx, countPortalSnapshots, machineID)
 	var count int64

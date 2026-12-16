@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -163,7 +162,7 @@ func portalActivityEventOf(r db.ListPortalActivityRow, caller uuid.UUID) (portal
 	case r.ViaPortal:
 		ev.Actor = "member"
 		if r.ActorEmail != "" {
-			e := portalAddress(r.ActorEmail)
+			e := portal.DisplayAddress(r.ActorEmail)
 			ev.ActorEmail = &e
 		}
 	default:
@@ -174,22 +173,12 @@ func portalActivityEventOf(r db.ListPortalActivityRow, caller uuid.UUID) (portal
 	case "snapshot.create", "snapshot.rollback", "snapshot.delete":
 		subject = portalName(r.SnapName)
 	case "person.add", "person.update", "person.remove":
-		subject = portalAddress(r.TargetEmail)
+		subject = portal.DisplayAddress(r.TargetEmail)
 	}
 	if subject != "" {
 		ev.Subject = &subject
 	}
 	return ev, true
-}
-
-// portalAddress is an address as the people lane shows it: lowercased when it is all ASCII.
-func portalAddress(email string) string {
-	for i := 0; i < len(email); i++ {
-		if email[i] >= utf8.RuneSelf {
-			return email
-		}
-	}
-	return strings.ToLower(email)
 }
 
 // portalCursor is the page cursor: the last item's time and id, "<time>|<id>". A bare time

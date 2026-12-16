@@ -719,16 +719,18 @@ type portalSnapshot struct {
 	TakenBy     *string `json:"taken_by"`
 	Pending     bool    `json:"pending"`
 	CanDelete   bool    `json:"can_delete"`
+	CanRollback bool    `json:"can_rollback"`
 
 	at time.Time // zero when Proxmox gave no time
 }
 
 type portalSnapshotView struct {
-	items  []portalSnapshot
-	rows   []db.ListPortalSnapshotsRow // what stays after the reconcile
-	live   map[string]bool             // the listing's names
-	owned  map[string]bool             // the names that are the portal's own snapshots
-	newest string                      // the snapshot the current state descends from
+	items   []portalSnapshot
+	rows    []db.ListPortalSnapshotsRow // what stays after the reconcile
+	live    map[string]bool             // the listing's names
+	owned   map[string]bool             // the names that are the portal's own snapshots of this tenure
+	current map[string]bool             // the names taken during the owner's tenure
+	newest  string                      // the snapshot the current state descends from
 }
 
 // view reads the machine's rows, then the live listing, reconciles the rows against it and
@@ -764,31 +766,42 @@ func (h *PortalSnapshotHandler) view(c fiber.Ctx, a portal.Access, guest db.Vm) 
 			slog.Warn("portal snapshots: dropping a record failed", "machine_id", a.MachineID, "error", err)
 		}
 	}
-	v.rows, v.owned = keep, owned
-	caller, _ := c.Locals("user_id").(uuid.UUID)
-	canDelete := a.Holds(portal.SnapshotDelete)
-	byName := map[string]db.ListPortalSnapshotsRow{}
-	for _, r := range keep {
-		byName[r.Name] = r
+	// A snapshot from before the owner's tenure began, or with no time, was the previous tenant's:
+	// it is the provider's here, and neither it nor a record from then counts or can be acted on.
+	tenure := a.HandedOverAt
+	v.current = map[string]bool{}
+	for _, s := range listed {
+		if s.Name != "current" && s.SnapTime > 0 && !time.Unix(s.SnapTime, 0).Before(tenure) {
+			v.current[s.Name] = true
+		}
 	}
+	v.rows = slices.DeleteFunc(slices.Clone(keep), func(r db.ListPortalSnapshotsRow) bool { return r.CreatedAt.Before(tenure) })
+	byName := map[string]db.ListPortalSnapshotsRow{}
+	v.owned = map[string]bool{}
+	for _, r := range v.rows {
+		byName[r.Name] = r
+		v.owned[r.Name] = owned[r.Name] && v.current[r.Name]
+	}
+	caller, _ := c.Locals("user_id").(uuid.UUID)
+	canDelete, canRollback := a.Holds(portal.SnapshotDelete), a.Holds(portal.SnapshotRollback)
 	for _, s := range listed {
 		if s.Name == "current" {
 			continue
 		}
 		// A provider's description is its own: only the portal's snapshots carry theirs.
-		item := portalSnapshot{Name: s.Name, Memory: s.VMState != 0, Source: "provider"}
+		item := portalSnapshot{Name: s.Name, Memory: s.VMState != 0, Source: "provider", CanRollback: v.current[s.Name] && canRollback}
 		if s.SnapTime > 0 {
 			item.at = time.Unix(s.SnapTime, 0).UTC()
 			t := item.at.Format(time.RFC3339)
 			item.CreatedAt = &t
 		}
-		if owned[s.Name] {
+		if v.owned[s.Name] {
 			item.Description, item.Source, item.CanDelete = s.Description, "portal", canDelete
 			item.TakenBy = takenBy(byName[s.Name], caller)
 		}
 		v.items = append(v.items, item)
 	}
-	for _, r := range keep {
+	for _, r := range v.rows {
 		if _, listed := v.live[r.Name]; listed {
 			continue
 		}
@@ -1005,6 +1018,9 @@ func (h *PortalSnapshotHandler) existing(c fiber.Ctx, p *apischema.Params, perm 
 	}
 	if _, listed := v.live[name]; !listed {
 		return a, guest, name, v, slugError{err: fiber.NewError(fiber.StatusNotFound, "That snapshot doesn't exist"), slug: "snapshot_not_found"}
+	}
+	if !v.current[name] {
+		return a, guest, name, v, slugError{err: fiber.NewError(fiber.StatusForbidden, "Snapshots from before this machine was yours can't be rolled back or deleted here."), slug: "previous_tenure"}
 	}
 	return a, guest, name, v, nil
 }

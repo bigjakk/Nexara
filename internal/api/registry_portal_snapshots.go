@@ -39,7 +39,8 @@ func registerPortalSnapshotEndpoints(reg *Registry, h *handlers.PortalSnapshotHa
 		Description: "The machine's snapshots, newest first, read live: supported, the limit, how many of it the " +
 			"portal's snapshots use (those present plus pending ones), whether a snapshot with memory is allowed, and " +
 			"each snapshot's name, description, time, memory, source (portal or provider), who took it (you, an " +
-			"address, or null), whether it is still pending and whether the caller may delete it. A machine that " +
+			"address, or null), whether it is still pending and whether the caller may delete it or roll back to it. A snapshot " +
+			"from before the owner's tenure began (or with no time) is shown as the provider's, cannot be acted on and does not count toward used. A machine that " +
 			"cannot snapshot answers supported false and no items. Limited per user (its own bucket)." + closing,
 		Group:       "Portal",
 		Permissions: Permissions{Portal: "snapshot.read"},
@@ -67,7 +68,7 @@ func registerPortalSnapshotEndpoints(reg *Registry, h *handlers.PortalSnapshotHa
 		Method: fiber.MethodPost,
 		Path:   pathPrefix + "portal/machines/:machine_id/snapshots/:name/rollback",
 		Description: "Roll the machine back to a snapshot, whoever took it. 404 snapshot_not_found when the live list " +
-			"has no such name; 409 not_newest where the storage can roll back to the newest snapshot only; 409 config_changed when the snapshot is from before the provider changed the machine's settings. Also " +
+			"has no such name; 403 previous_tenure for a snapshot from before the owner's tenure (also on delete); 409 not_newest where the storage can roll back to the newest snapshot only; 409 config_changed when the snapshot is from before the provider changed the machine's settings. Also " +
 			refusals + closing,
 		Group:       "Portal",
 		Permissions: Permissions{Portal: "snapshot.rollback"},

@@ -546,6 +546,7 @@ type Querier interface {
 	// Proxmox is asked, so a failure or a crash is counted too; the audit rows are the
 	// count, so it survives a restart and holds across replicas.
 	CountPortalPasswordResets(ctx context.Context, arg CountPortalPasswordResetsParams) (int64, error)
+	// Only this tenure's rows count: a record from before the owner changed is the previous tenant's.
 	CountPortalSnapshots(ctx context.Context, machineID uuid.UUID) (int64, error)
 	CountRecoveryCodes(ctx context.Context, userID uuid.UUID) (int64, error)
 	// CountResolvableFavorites is the user-facing half of the per-user bound: the

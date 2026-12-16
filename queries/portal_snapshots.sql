@@ -8,7 +8,10 @@ WHERE id = sqlc.arg(machine_id)::uuid AND detached_at IS NULL
 FOR UPDATE;
 
 -- name: CountPortalSnapshots :one
-SELECT count(*) FROM portal_snapshots WHERE machine_id = sqlc.arg(machine_id)::uuid;
+-- Only this tenure's rows count: a record from before the owner changed is the previous tenant's.
+SELECT count(*) FROM portal_snapshots s
+JOIN portal_machines m ON m.id = s.machine_id
+WHERE s.machine_id = sqlc.arg(machine_id)::uuid AND s.created_at >= m.tenure_started_at;
 
 -- name: InsertPendingPortalSnapshot :execrows
 -- Zero rows: a snapshot of that name is already recorded.
