@@ -172,6 +172,16 @@ type DetachedError struct {
 	NewType   string
 }
 
+// AuditDetails is the detach audit row's details: what changed, which rule fired
+// and who asked. The one shape both the API and the console watcher write.
+func (e *DetachedError) AuditDetails(requestedBy uuid.UUID) map[string]any {
+	return map[string]any{
+		"vmid": e.Vmid, "reason": "guest_changed", "rule": e.Rule,
+		"old_uid": e.OldUID, "new_uid": e.NewUID, "old_type": e.OldType, "new_type": e.NewType,
+		"requested_by": requestedBy.String(), "via": "portal",
+	}
+}
+
 func (e *DetachedError) Error() string { return ErrDetached.Error() }
 
 // Is makes the error satisfy errors.Is for ErrDetached and ErrNoAccess.

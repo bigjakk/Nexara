@@ -2,6 +2,7 @@ package ws
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -14,9 +15,12 @@ import (
 	gorillaWs "github.com/gorilla/websocket"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/redis/go-redis/v9"
 
+	"github.com/bigjakk/nexara/internal/audit"
 	"github.com/bigjakk/nexara/internal/auth"
 	db "github.com/bigjakk/nexara/internal/db/generated"
+	"github.com/bigjakk/nexara/internal/portal"
 )
 
 // A console is held to the sign-in it was opened under — the session, or the API
@@ -148,6 +152,16 @@ func writeSessionEnded(conn *fiberWs.Conn) {
 		[]byte(`{"type":"error","code":"session_ended","message":`+strconv.Quote(sessionEndedReason)+`}`))
 	_ = conn.WriteMessage(fiberWs.CloseMessage,
 		fiberWs.FormatCloseMessage(closeSessionEnded, sessionEndedReason))
+}
+
+// writeAccessRemoved tells a console whose user no longer holds the access it was
+// opened with, with the code the browser stops on without signing out or
+// reconnecting.
+func writeAccessRemoved(conn *fiberWs.Conn) {
+	_ = conn.WriteMessage(fiberWs.TextMessage,
+		[]byte(`{"type":"error","code":"access_removed","message":`+strconv.Quote(accessRemovedReason)+`}`))
+	_ = conn.WriteMessage(fiberWs.CloseMessage,
+		fiberWs.FormatCloseMessage(closeAccessRemoved, accessRemovedReason))
 }
 
 // watchCredential asks live, then allowed (when it is not nil), at every tick until
@@ -315,4 +329,270 @@ func (w *relayWatch) browserClose() (code int, reason string) {
 func (w *relayWatch) stop() {
 	w.cancel()
 	<-w.done
+}
+
+// portalResolveTimeout bounds a portal console's resolution at open: the switch,
+// the access check and the node's name.
+const portalResolveTimeout = 10 * time.Second
+
+// portalCheckTimeout bounds the watcher's portal check, which is a few queries and
+// a possible detach write: more than credentialCheckTimeout, which a loaded database
+// would otherwise turn into a stream of failed checks.
+const portalCheckTimeout = 5 * time.Second
+
+// portalAuditTimeout bounds a portal audit row's write, made on a context of its own.
+const portalAuditTimeout = 5 * time.Second
+
+// portalAccess is what a portal console asks: whether the portal is on, what the
+// user may do with the machine (portal.Load, the one place that settles the
+// guest's identity), and the name of the guest's node.
+type portalAccess interface {
+	Enabled(ctx context.Context) (bool, error)
+	Load(ctx context.Context, userID, machineID uuid.UUID) (portal.Access, error)
+	NodeName(ctx context.Context, nodeID uuid.UUID) (string, error)
+}
+
+// dbPortal is portalAccess over the database. A Load that detaches the record
+// writes the audit row the API's gate writes for the same event.
+type dbPortal struct {
+	q   *db.Queries
+	pub audit.Publisher
+}
+
+func (p dbPortal) Enabled(ctx context.Context) (bool, error) { return portal.Enabled(ctx, p.q) }
+
+func (p dbPortal) Load(ctx context.Context, userID, machineID uuid.UUID) (portal.Access, error) {
+	a, err := portal.Load(ctx, p.q, userID, machineID)
+	var d *portal.DetachedError
+	if errors.As(err, &d) {
+		details, _ := json.Marshal(d.AuditDetails(userID))
+		// Not on ctx: a closed socket, or the check's budget, must not lose the row.
+		wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), portalAuditTimeout)
+		defer cancel()
+		if werr := audit.Write(wctx, p.q, p.pub, db.InsertAuditLogParams{
+			ClusterID:    pgtype.UUID{Bytes: d.ClusterID, Valid: true},
+			ResourceType: "portal_machine",
+			ResourceID:   d.MachineID.String(),
+			Action:       "portal_machine_detached",
+			Details:      details,
+		}); werr != nil {
+			slog.Error("portal console: auditing a detach failed", "machine_id", d.MachineID, "error", werr)
+		}
+	}
+	return a, err
+}
+
+func (p dbPortal) NodeName(ctx context.Context, nodeID uuid.UUID) (string, error) {
+	n, err := p.q.GetNode(ctx, nodeID)
+	if err != nil {
+		return "", fmt.Errorf("look up the node: %w", err)
+	}
+	return n.Name, nil
+}
+
+// errPortalRefused says the user no longer holds the console of a portal machine:
+// the portal is off, they have no part in the machine, it is detached, suspended
+// or unavailable, they lack control.console, or the guest is another kind. It is
+// the only error that means "removed"; a failed lookup is a different error.
+var errPortalRefused = errors.New("portal console access refused")
+
+// portalScopeType is the console type a guest of that kind opens.
+func portalScopeType(guestType string) string {
+	switch guestType {
+	case "qemu":
+		return "vm_vnc"
+	case "lxc":
+		return "ct_vnc"
+	}
+	return ""
+}
+
+// portalGuest resolves the guest a portal console of scopeType opens for userID,
+// only through portal.Load and Guest (available only), and only while the portal
+// is on and the user holds control.console on a machine that is not suspended. It
+// returns errPortalRefused when that no longer holds, and any other error when it
+// could not look.
+func portalGuest(ctx context.Context, p portalAccess, userID, machineID uuid.UUID, scopeType string) (*db.Vm, error) {
+	on, err := p.Enabled(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read the portal switch: %w", err)
+	}
+	if !on {
+		return nil, errPortalRefused
+	}
+	a, err := p.Load(ctx, userID, machineID)
+	if errors.Is(err, portal.ErrNoAccess) {
+		return nil, errPortalRefused
+	}
+	if err != nil {
+		return nil, fmt.Errorf("load the portal machine: %w", err)
+	}
+	if a.Allow(portal.ControlConsole) != nil {
+		return nil, errPortalRefused
+	}
+	g, err := a.Guest()
+	if err != nil || portalScopeType(g.Type) != scopeType {
+		return nil, errPortalRefused
+	}
+	return g, nil
+}
+
+// portalConsoleAllowed is consoleAllowed for a portal console: asked on every
+// tick of the one watcher, it answers no only when portalGuest says the access is
+// gone, and an error, never a no, when the lookup failed.
+func portalConsoleAllowed(p portalAccess, userID, machineID uuid.UUID, scopeType string) liveCheck {
+	return func(ctx context.Context) (bool, error) {
+		if p == nil {
+			return false, errors.New("no portal access configured")
+		}
+		// The watcher's 2 s budget is for the credential; this check has its own.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), portalCheckTimeout)
+		defer cancel()
+		_, err := portalGuest(ctx, p, userID, machineID, scopeType)
+		switch {
+		case errors.Is(err, errPortalRefused):
+			return false, nil
+		case err != nil:
+			return false, err
+		}
+		return true, nil
+	}
+}
+
+// portalAccess is the handler's source of portal answers.
+func (h *VNCHandler) portalAccess() portalAccess {
+	if h.portal != nil {
+		return h.portal
+	}
+	return dbPortal{q: h.queries, pub: h.auditPub}
+}
+
+// How many portal consoles may be open: each is a vncproxy process on a node, and a
+// portal token is cheap to mint.
+const (
+	portalConsolesPerMachine = 2 // one person, one machine
+	portalConsolesPerUser    = 4
+	portalConsolesPerNode    = 4  // one machine, all its people
+	portalOpensPerMinute     = 30 // one machine
+	// portalSlotLife is how long an open socket's entry counts without being refreshed:
+	// the 5 s watcher tick refreshes it, so an entry whose process died ends by itself.
+	portalSlotLife = 30 * time.Second
+	// portalSlotKeyTTL removes a set nobody has touched, so Redis keeps no dead keys. Every
+	// refresh renews it, so a set outlives its open consoles by a little.
+	portalSlotKeyTTL = 2 * time.Minute
+)
+
+// errPortalTooMany says a portal console would pass one of the caps.
+var errPortalTooMany = errors.New("too many portal consoles open")
+
+// portalSlots is one open portal console's entries in Redis: a member of three sorted
+// sets (the person's consoles on the machine, the person's, the machine's), scored with
+// the time it stops counting. Entries are pruned by score, never trusted to be released.
+type portalSlots struct {
+	rdb    *redis.Client
+	keys   []string
+	member string
+	once   sync.Once
+}
+
+// acquirePortalSlots adds an entry for a console of userID on machineID and refuses it
+// past the caps (and past portalOpensPerMinute opens of the machine). It fails closed
+// when Redis is missing or does not answer.
+func acquirePortalSlots(ctx context.Context, rdb *redis.Client, userID, machineID uuid.UUID) (*portalSlots, error) {
+	if rdb == nil {
+		return nil, errors.New("no Redis to count portal consoles")
+	}
+	ctx, cancel := context.WithTimeout(ctx, credentialCheckTimeout)
+	defer cancel()
+	now := time.Now()
+
+	opens := "portal-console:opens:machine:" + machineID.String() + ":" + strconv.FormatInt(now.Unix()/60, 10)
+	n, err := rdb.Incr(ctx, opens).Result()
+	if err != nil {
+		return nil, fmt.Errorf("count the machine's opens: %w", err)
+	}
+	rdb.Expire(ctx, opens, 2*time.Minute)
+	if n > portalOpensPerMinute {
+		return nil, errPortalTooMany
+	}
+
+	s := &portalSlots{rdb: rdb, member: uuid.NewString(), keys: []string{
+		"portal-console:open:um:" + userID.String() + ":" + machineID.String(),
+		"portal-console:open:user:" + userID.String(),
+		"portal-console:open:machine:" + machineID.String(),
+	}}
+	caps := []int64{portalConsolesPerMachine, portalConsolesPerUser, portalConsolesPerNode}
+	pipe := rdb.Pipeline()
+	for _, k := range s.keys {
+		pipe.ZRemRangeByScore(ctx, k, "-inf", strconv.FormatInt(now.Unix(), 10))
+		pipe.ZAdd(ctx, k, redis.Z{Score: float64(now.Add(portalSlotLife).Unix()), Member: s.member})
+	}
+	counts := make([]*redis.IntCmd, len(s.keys))
+	for i, k := range s.keys {
+		counts[i] = pipe.ZCard(ctx, k)
+	}
+	if _, err := pipe.Exec(ctx); err != nil {
+		s.release()
+		return nil, fmt.Errorf("count the consoles: %w", err)
+	}
+	for i, c := range counts {
+		if c.Val() > caps[i] {
+			s.release()
+			return nil, errPortalTooMany
+		}
+	}
+	// Only an admitted open touches the TTL: a refused one must not keep a set alive.
+	ttl := rdb.Pipeline()
+	for _, k := range s.keys {
+		ttl.Expire(ctx, k, portalSlotKeyTTL)
+	}
+	if _, err := ttl.Exec(ctx); err != nil {
+		s.release()
+		return nil, fmt.Errorf("set the consoles' expiry: %w", err)
+	}
+	return s, nil
+}
+
+// errPortalEntryGone says the console's entry is no longer in a set (pruned or expired):
+// it is not put back, which would let it pass a cap, and the console is closed.
+var errPortalEntryGone = errors.New("the portal console's entry is gone")
+
+// refresh moves the entry's score on and renews the sets' expiry, so it keeps counting
+// while its socket is open. It only updates an entry that is there (ZADD XX); one that is
+// gone is errPortalEntryGone. On a context of its own, whatever the check before it used.
+func (s *portalSlots) refresh(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), credentialCheckTimeout)
+	defer cancel()
+	pipe := s.rdb.Pipeline()
+	score := float64(time.Now().Add(portalSlotLife).Unix())
+	scores := make([]*redis.FloatCmd, len(s.keys))
+	for i, k := range s.keys {
+		pipe.ZAddXX(ctx, k, redis.Z{Score: score, Member: s.member})
+		scores[i] = pipe.ZScore(ctx, k, s.member)
+		pipe.Expire(ctx, k, portalSlotKeyTTL)
+	}
+	if _, err := pipe.Exec(ctx); err != nil && !errors.Is(err, redis.Nil) {
+		return fmt.Errorf("refresh the console's entry: %w", err)
+	}
+	for _, c := range scores {
+		if errors.Is(c.Err(), redis.Nil) {
+			return errPortalEntryGone
+		}
+		if c.Err() != nil {
+			return fmt.Errorf("refresh the console's entry: %w", c.Err())
+		}
+	}
+	return nil
+}
+
+// release removes the entry. Once, and on a context of its own; if it fails, the entry
+// ends by itself within portalSlotLife.
+func (s *portalSlots) release() {
+	s.once.Do(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), credentialCheckTimeout)
+		defer cancel()
+		for _, k := range s.keys {
+			_ = s.rdb.ZRem(ctx, k, s.member).Err()
+		}
+	})
 }

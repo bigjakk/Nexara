@@ -158,6 +158,9 @@ func (s *Server) buildRegistry() *Registry {
 	if s.portalStaffHandler != nil {
 		registerPortalStaffEndpoints(reg, s.portalStaffHandler)
 	}
+	if s.portalConsoleHandler != nil {
+		registerPortalConsoleEndpoints(reg, s.portalConsoleHandler, s.portalConsoleLimiter())
+	}
 	if s.passwordSetupHandler != nil {
 		registerPasswordSetupEndpoints(reg, s.passwordSetupHandler)
 	}

@@ -5,8 +5,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alicebob/miniredis/v2"
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
+	"github.com/redis/go-redis/v9"
 
 	"github.com/bigjakk/nexara/internal/auth"
 )
@@ -22,7 +24,10 @@ func TestAuthMiddleware_ConsolePathScopeEnforcement(t *testing.T) {
 	// We only need a Server with the JWT service and logger wired up; the
 	// Fiber app and Hub aren't exercised. Construct directly to avoid the
 	// "no RBAC engine" startup warning that NewServer would log.
-	server := &Server{jwt: jwtSvc, logger: logger}
+	mr := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { _ = rdb.Close() })
+	server := &Server{jwt: jwtSvc, logger: logger, redis: rdb}
 
 	// Sentinel handler that records reaching past the middleware. Using a
 	// regular HTTP handler (not websocket.New) sidesteps the WS hijack
@@ -81,6 +86,21 @@ func TestAuthMiddleware_ConsolePathScopeEnforcement(t *testing.T) {
 	if err != nil {
 		t.Fatalf("generate vm vnc console token: %v", err)
 	}
+
+	// Portal console tokens: the machine and a graphical type, and nothing else. The
+	// forged ones carry a node shell type or a cluster, which the portal never mints.
+	const portalMachine = "7c0a5f3e-0d0e-4a39-8d6a-5a4f4e1b0c01"
+	portalToken := func(scope auth.ConsoleScope) string {
+		tok, _, err := jwtSvc.GenerateConsoleToken(userID, "user@example.com", "admin",
+			auth.ConsoleCredential{SessionID: uuid.New()}, scope, 60*time.Second)
+		if err != nil {
+			t.Fatalf("generate portal token: %v", err)
+		}
+		return tok
+	}
+	portalVNC := portalToken(auth.ConsoleScope{PortalMachineID: portalMachine, Type: "vm_vnc"})
+	portalShell := portalToken(auth.ConsoleScope{PortalMachineID: portalMachine, Type: "node_shell"})
+	portalWithCluster := portalToken(auth.ConsoleScope{PortalMachineID: portalMachine, ClusterID: targetCluster, Node: "pve1", VMID: 100, Type: "vm_vnc"})
 
 	// Expired tokens — minted with a negative TTL so `exp` is already in the
 	// past at validation time. Closes the A5 coverage gap: until 3.10, no
@@ -345,6 +365,20 @@ func TestAuthMiddleware_ConsolePathScopeEnforcement(t *testing.T) {
 			wantStatus: fiber.StatusBadRequest,
 			wantReach:  false,
 		},
+		{"portal token on /ws/vnc with its machine", "/ws/vnc", portalVNC, "&portal_machine_id=" + portalMachine, false, fiber.StatusOK, true},
+		// Single-use: the row above claimed the token.
+		{"the same portal token again", "/ws/vnc", portalVNC, "&portal_machine_id=" + portalMachine, false, fiber.StatusForbidden, false},
+		{"staff token with a portal_machine_id", "/ws/vnc", vmVNCToken,
+			"&cluster_id=" + targetCluster + "&node=pve1&vmid=100&portal_machine_id=" + portalMachine, false, fiber.StatusForbidden, false},
+		{"staff token with a pbs_server_id", "/ws/console", consoleToken,
+			"&cluster_id=" + targetCluster + "&node=pve1&type=node_shell&pbs_server_id=" + portalMachine, false, fiber.StatusForbidden, false},
+		{"portal token naming another machine", "/ws/vnc", portalVNC, "&portal_machine_id=11111111-2222-3333-4444-555555555555", false, fiber.StatusForbidden, false},
+		{"portal token that also names a cluster, node and vmid", "/ws/vnc", portalVNC,
+			"&portal_machine_id=" + portalMachine + "&cluster_id=" + targetCluster + "&node=pve1&vmid=100", false, fiber.StatusForbidden, false},
+		{"portal token on /ws/console", "/ws/console", portalVNC, "&portal_machine_id=" + portalMachine, false, fiber.StatusForbidden, false},
+		{"portal token with a node shell type", "/ws/console", portalShell, "&portal_machine_id=" + portalMachine + "&type=node_shell", false, fiber.StatusForbidden, false},
+		{"portal token carrying a cluster", "/ws/vnc", portalWithCluster, "&portal_machine_id=" + portalMachine, false, fiber.StatusForbidden, false},
+		{"duplicate portal_machine_id", "/ws/vnc", portalVNC, "&portal_machine_id=" + portalMachine + "&portal_machine_id=" + portalMachine, false, fiber.StatusBadRequest, false},
 		// Case-insensitive routing: Fiber's default CaseSensitive=false routes
 		// /WS/Console to the /ws/console handler. The gate once chose its token
 		// shape by comparing c.Path(), which is why it had to compare

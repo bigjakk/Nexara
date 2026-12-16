@@ -26,6 +26,9 @@ const ConsoleRefusalResource = "auth"
 const (
 	ConsoleRefusedPermission = "permission" // no console:<resource> on the cluster
 	ConsoleRefusedScope      = "scope"      // the token was minted for another console
+	ConsoleRefusedAccess     = "access"     // a portal console's access was gone when it opened
+	ConsoleRefusedLimit      = "limit"      // a portal console would pass the open-console caps
+	ConsoleRefusedReplay     = "replay"     // a single-use portal token was presented again, or could not be claimed
 )
 
 // consoleRefusalEvery is how often one user's refusals for one cluster and
@@ -69,4 +72,25 @@ func ConsoleOpenRefusal(ctx context.Context, clusters ClusterGetter, rdb *redis.
 		return rdb.SetNX(ctx, key, "1", consoleRefusalEvery).Result()
 	})
 	return cluster, details, err != nil || first
+}
+
+// PortalConsoleRefusal is ConsoleOpenRefusal for a portal console token: the same
+// row, with the portal machine and via "portal" in its details (a UUID the token
+// carried, signed, and the console type: nothing a caller typed). It has no
+// cluster, which only the portal's own access check resolves; the dedupe is per
+// user, machine and reason.
+func PortalConsoleRefusal(ctx context.Context, rdb *redis.Client, userID uuid.UUID, machineID, reason, consoleType string) (json.RawMessage, bool) {
+	ctx, cancel := context.WithTimeout(ctx, consoleRefusalWait)
+	defer cancel()
+	details, _ := json.Marshal(map[string]string{
+		"reason": reason, "type": consoleType, "via": "portal", "portal_machine_id": machineID,
+	})
+	if rdb == nil {
+		return details, true
+	}
+	key := "console:refused-audit:" + userID.String() + ":portal:" + machineID + ":" + reason
+	first, err := redisutil.BoundedByContext(ctx, func(ctx context.Context) (bool, error) {
+		return rdb.SetNX(ctx, key, "1", consoleRefusalEvery).Result()
+	})
+	return details, err != nil || first
 }

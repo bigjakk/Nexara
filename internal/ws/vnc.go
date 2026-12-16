@@ -2,6 +2,7 @@ package ws
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"strconv"
@@ -10,7 +11,10 @@ import (
 
 	gorillaWs "github.com/gorilla/websocket"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/redis/go-redis/v9"
 
+	"github.com/bigjakk/nexara/internal/audit"
 	"github.com/bigjakk/nexara/internal/auth"
 	"github.com/bigjakk/nexara/internal/crypto"
 	db "github.com/bigjakk/nexara/internal/db/generated"
@@ -33,6 +37,13 @@ type VNCHandler struct {
 	// checkPermission re-checks, on the same tick, that the user still holds the
 	// console permission (consoleAllowed). NewServer sets it; nil fails closed.
 	checkPermission PermissionChecker
+	// portal answers a portal console's access (portalAccess); nil reads the database,
+	// whose Load writes its detach audit row through auditPub (NewServer sets it).
+	portal   portalAccess
+	auditPub audit.Publisher
+	// rdb holds the portal consoles' open-socket counters; NewServer sets it. nil refuses
+	// every portal console (portalSlots).
+	rdb *redis.Client
 }
 
 // NewVNCHandler creates a new VNCHandler.
@@ -50,6 +61,23 @@ func NewVNCHandler(queries *db.Queries, encryptionKey string, jwt *auth.JWTServi
 // cmd/nexara/main.go after construction.
 func (h *VNCHandler) SetProxmoxCache(cache *proxmox.ClientCache) {
 	h.cache = cache
+}
+
+// vncTarget is the guest a VNC console opens and what holds it open: resolved
+// from the scope's own fields, or, for a portal scope, at open from the portal.
+type vncTarget struct {
+	clusterID  uuid.UUID
+	node       string
+	vmid       int
+	guestType  string // "qemu" or "lxc"
+	live       liveCheck
+	allowed    liveCheck
+	portal     bool // allowed is the portal re-check, asked once more before the console is announced
+	userID     uuid.UUID
+	machineID  uuid.UUID
+	slots      *portalSlots // the portal console's entries in the open-console sets
+	logger     *slog.Logger
+	credLogger *slog.Logger
 }
 
 // HandleVNC proxies a browser noVNC session to Proxmox via the vncwebsocket endpoint.
@@ -72,6 +100,25 @@ func (h *VNCHandler) HandleVNC(conn *fiberWs.Conn) {
 		h.writeError(conn, "console scope missing")
 		return
 	}
+	var t vncTarget
+	var ok bool
+	if scope.PortalMachineID != "" {
+		t, ok = h.portalTarget(conn, scope)
+	} else {
+		t, ok = h.scopeTarget(conn, scope)
+	}
+	if !ok {
+		return
+	}
+	if t.slots != nil {
+		defer t.slots.release()
+	}
+	h.relay(conn, t)
+}
+
+// scopeTarget is the target a staff console token names: the cluster, node and
+// VMID of its scope.
+func (h *VNCHandler) scopeTarget(conn *fiberWs.Conn, scope *auth.ConsoleScope) (vncTarget, bool) {
 	clusterIDStr := scope.ClusterID
 	node := scope.Node
 	vmidStr := strconv.Itoa(scope.VMID)
@@ -85,18 +132,18 @@ func (h *VNCHandler) HandleVNC(conn *fiberWs.Conn) {
 	clusterID, err := uuid.Parse(clusterIDStr)
 	if err != nil {
 		h.writeError(conn, "invalid cluster_id")
-		return
+		return vncTarget{}, false
 	}
 
 	if node == "" {
 		h.writeError(conn, "node is required")
-		return
+		return vncTarget{}, false
 	}
 
 	vmid, err := strconv.Atoi(vmidStr)
 	if err != nil {
 		h.writeError(conn, "invalid vmid")
-		return
+		return vncTarget{}, false
 	}
 
 	// The guest kind is the scope's, and only the two VNC types name one. Any
@@ -110,13 +157,92 @@ func (h *VNCHandler) HandleVNC(conn *fiberWs.Conn) {
 		guestType = "lxc"
 	default:
 		h.writeError(conn, "invalid console type")
-		return
+		return vncTarget{}, false
 	}
 
 	userID, live, credLogger, admitted := admitCredential(conn, h.queries, logger)
 	if !admitted {
-		return
+		return vncTarget{}, false
 	}
+	return vncTarget{
+		clusterID: clusterID, node: node, vmid: vmid, guestType: guestType, live: live,
+		allowed: consoleAllowed(h.checkPermission, h.queries, userID, scope), logger: logger, credLogger: credLogger,
+	}, true
+}
+
+// portalTarget resolves a portal console's guest at open, only through the
+// portal's access check (portal.Load, then Guest: available only): the token
+// names the machine and nothing else. Access that is gone closes with 3003.
+func (h *VNCHandler) portalTarget(conn *fiberWs.Conn, scope *auth.ConsoleScope) (vncTarget, bool) {
+	logger := h.logger.With("portal_machine_id", scope.PortalMachineID)
+	machineID, err := uuid.Parse(scope.PortalMachineID)
+	if err != nil {
+		h.writeError(conn, "invalid portal machine")
+		return vncTarget{}, false
+	}
+	userID, live, credLogger, admitted := admitCredential(conn, h.queries, logger)
+	if !admitted {
+		return vncTarget{}, false
+	}
+	p := h.portalAccess()
+	ctx, cancel := context.WithTimeout(context.Background(), portalResolveTimeout)
+	defer cancel()
+	g, err := portalGuest(ctx, p, userID, machineID, scope.Type)
+	switch {
+	case errors.Is(err, errPortalRefused):
+		credLogger.Info("console: refusing a portal console, as the access is gone")
+		h.auditPortalRefusal(userID, machineID, scope.Type, pgtype.UUID{}, audit.ConsoleRefusedAccess)
+		writeAccessRemoved(conn)
+		return vncTarget{}, false
+	case err != nil:
+		credLogger.Warn("console: could not check a portal console's access; refusing it", "error", err)
+		writeRefusal(conn, checkFailedReason)
+		return vncTarget{}, false
+	}
+	node, err := p.NodeName(ctx, g.NodeID)
+	if err != nil || node == "" {
+		credLogger.Warn("console: could not look up a portal console's node", "error", err)
+		h.writeError(conn, "failed to look up the machine")
+		return vncTarget{}, false
+	}
+	slots, err := acquirePortalSlots(ctx, h.rdb, userID, machineID)
+	switch {
+	case errors.Is(err, errPortalTooMany):
+		h.auditPortalRefusal(userID, machineID, scope.Type, pgtype.UUID{Bytes: g.ClusterID, Valid: true}, audit.ConsoleRefusedLimit)
+		credLogger.Info("console: refusing a portal console, as too many are open")
+		h.writeError(conn, "Too many consoles are open. Close one and try again.")
+		return vncTarget{}, false
+	case err != nil:
+		credLogger.Warn("console: could not count a portal person's consoles; refusing it", "error", err)
+		writeRefusal(conn, checkFailedReason)
+		return vncTarget{}, false
+	}
+	logger = logger.With("cluster_id", g.ClusterID, "node", node, "vmid", g.Vmid)
+	allowed := portalConsoleAllowed(p, userID, machineID, scope.Type)
+	// The watcher's tick that finds the access held also keeps the entry counting.
+	counted := func(ctx context.Context) (bool, error) {
+		if ok, err := allowed(ctx); err != nil || !ok {
+			return ok, err
+		}
+		switch err := slots.refresh(ctx); {
+		case errors.Is(err, errPortalEntryGone):
+			return false, nil // closed as access removed, never re-counted over a cap
+		default:
+			return err == nil, err
+		}
+	}
+	return vncTarget{userID: userID, machineID: machineID, slots: slots,
+		clusterID: g.ClusterID, node: node, vmid: int(g.Vmid), guestType: g.Type, live: live,
+		allowed: counted, portal: true,
+		logger: logger, credLogger: credLogger.With("cluster_id", g.ClusterID, "vmid", g.Vmid),
+	}, true
+}
+
+// relay opens the target's vncproxy and relays it to the browser until either
+// side ends or the console's credential or access does.
+func (h *VNCHandler) relay(conn *fiberWs.Conn, t vncTarget) {
+	clusterID, node, vmid, guestType := t.clusterID, t.node, t.vmid, t.guestType
+	logger, live, credLogger := t.logger, t.live, t.credLogger
 
 	ctx := context.Background()
 
@@ -124,16 +250,16 @@ func (h *VNCHandler) HandleVNC(conn *fiberWs.Conn) {
 	cluster, err := h.queries.GetCluster(ctx, clusterID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			h.writeError(conn, "cluster not found")
+			h.relayError(conn, t, "cluster not found")
 		} else {
-			h.writeError(conn, "failed to look up cluster")
+			h.relayError(conn, t, "failed to look up cluster")
 		}
 		return
 	}
 
 	pxClient, err := h.proxmoxClientFor(ctx, clusterID, cluster)
 	if err != nil {
-		h.writeError(conn, err.Error())
+		h.relayError(conn, t, err.Error())
 		return
 	}
 
@@ -158,7 +284,7 @@ func (h *VNCHandler) HandleVNC(conn *fiberWs.Conn) {
 			// console instead of reconnect-looping against a dead guest.
 			h.writeErrorCode(conn, "guest_not_running", "guest is not running")
 		} else {
-			h.writeError(conn, "failed to create VNC session")
+			h.relayError(conn, t, "failed to create VNC session")
 		}
 		return
 	}
@@ -167,7 +293,7 @@ func (h *VNCHandler) HandleVNC(conn *fiberWs.Conn) {
 	pxConn, err := pxClient.DialVNCWebSocket(ctx, node, vncResp.Ticket, int(vncResp.Port), vncPath)
 	if err != nil {
 		logger.Error("dial VNC websocket failed", "error", err)
-		h.writeError(conn, "failed to connect to VNC")
+		h.relayError(conn, t, "failed to connect to VNC")
 		return
 	}
 	defer pxConn.Close()
@@ -192,10 +318,27 @@ func (h *VNCHandler) HandleVNC(conn *fiberWs.Conn) {
 	if !stillLive(conn, live, credLogger) {
 		return
 	}
+	if t.portal {
+		// The password goes to the browser next: ask once more, not after the first tick.
+		held, err := askBounded(ctx, t.allowed)
+		switch {
+		case err != nil:
+			credLogger.Warn("console: could not check a portal console's access; refusing it", "error", err)
+			writeRefusal(conn, checkFailedReason)
+			return
+		case !held:
+			h.auditPortalRefusal(t.userID, t.machineID, portalScopeType(t.guestType), pgtype.UUID{Bytes: t.clusterID, Valid: true}, audit.ConsoleRefusedAccess)
+			writeAccessRemoved(conn)
+			return
+		}
+	}
+	if t.portal {
+		h.auditPortal(t, "portal_console_opened")
+	}
 	connectedMsg := `{"type":"connected","password":` + strconv.Quote(password) + `}`
 	_ = conn.WriteMessage(fiberWs.TextMessage, []byte(connectedMsg))
 
-	watch := watchRelay(live, consoleAllowed(h.checkPermission, h.queries, userID, scope), h.checkEvery, conn, pxConn, credLogger)
+	watch := watchRelay(live, t.allowed, h.checkEvery, conn, pxConn, credLogger)
 	defer watch.stop()
 
 	// Bidirectional proxy: browser WebSocket ↔ Proxmox WebSocket.
@@ -236,7 +379,67 @@ func (h *VNCHandler) HandleVNC(conn *fiberWs.Conn) {
 	}()
 
 	wg.Wait()
+	if t.portal {
+		if code, _ := watch.browserClose(); code == closeAccessRemoved {
+			h.auditPortal(t, "portal_console_access_removed")
+		}
+	}
 	logger.Info("VNC session closed")
+}
+
+// portalConsoleFailure is the one message a portal browser gets for a failure on the
+// backend's side: no cluster, credential or client detail reaches a customer.
+const portalConsoleFailure = "The console is not available right now."
+
+// relayError is writeError for the relay's failures; a portal console's are one fixed message.
+func (h *VNCHandler) relayError(conn *fiberWs.Conn, t vncTarget, msg string) {
+	if t.portal {
+		msg = portalConsoleFailure
+	}
+	h.writeError(conn, msg)
+}
+
+// auditPortal records a portal console's open or its close for lost access, on the guest's
+// cluster and VMID so its History shows it. Written on its own bounded context: the
+// socket having closed, or the tick's budget having run out, must not lose the row.
+func (h *VNCHandler) auditPortal(t vncTarget, action string) {
+	details, _ := json.Marshal(map[string]any{
+		"vmid": t.vmid, "type": portalScopeType(t.guestType), "via": "portal", "portal_machine_id": t.machineID.String(),
+	})
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(context.Background()), portalAuditTimeout)
+	defer cancel()
+	if err := audit.Write(ctx, h.queries, h.auditPub, db.InsertAuditLogParams{
+		ClusterID:    pgtype.UUID{Bytes: t.clusterID, Valid: true},
+		UserID:       pgtype.UUID{Bytes: t.userID, Valid: t.userID != uuid.Nil},
+		ResourceType: "portal_machine",
+		ResourceID:   t.machineID.String(),
+		Action:       action,
+		Details:      details,
+	}); err != nil {
+		h.logger.Error("portal console: auditing failed", "action", action, "machine_id", t.machineID, "error", err)
+	}
+}
+
+// auditPortalRefusal files a portal console the handler refused (its access gone at open or
+// before the password, or the caps), as the gate files its own: reason, type, via "portal"
+// and the machine, once a minute per user, machine and reason.
+func (h *VNCHandler) auditPortalRefusal(userID, machineID uuid.UUID, consoleType string, cluster pgtype.UUID, reason string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(context.Background()), portalAuditTimeout)
+	defer cancel()
+	details, write := audit.PortalConsoleRefusal(ctx, h.rdb, userID, machineID.String(), reason, consoleType)
+	if !write {
+		return
+	}
+	if err := audit.Write(ctx, h.queries, h.auditPub, db.InsertAuditLogParams{
+		ClusterID:    cluster,
+		UserID:       pgtype.UUID{Bytes: userID, Valid: userID != uuid.Nil},
+		ResourceType: audit.ConsoleRefusalResource,
+		ResourceID:   userID.String(),
+		Action:       audit.ConsoleOpenRefused,
+		Details:      details,
+	}); err != nil {
+		h.logger.Error("portal console: auditing a refusal failed", "machine_id", machineID, "error", err)
+	}
 }
 
 // writeError sends a JSON error message to the browser, then a Close frame.

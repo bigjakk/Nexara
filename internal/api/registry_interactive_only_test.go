@@ -135,6 +135,11 @@ var interactiveOnlyRoutes = []struct {
 		why: "type into a PBS server's shell",
 	},
 	{
+		method: fiber.MethodPost, path: "/api/v1/portal/machines/:machine_id/console-token", handler: "PortalConsoleHandler.MintToken",
+		target: "/api/v1/portal/machines/3f2504e0-4f89-11d3-9a0c-0305e82c3301/console-token", body: `{}`,
+		why: "type into a customer machine's console",
+	},
+	{
 		method: fiber.MethodPost, path: "/api/v1/clusters/:cluster_id/vms/:vm_id/monitor", handler: "VMHandler.RunMonitorCommand",
 		target: "/api/v1/clusters/3f2504e0-4f89-11d3-9a0c-0305e82c3301/vms/3f2504e0-4f89-11d3-9a0c-0305e82c3302/monitor",
 		body:   `{"command":"info version"}`,
@@ -363,10 +368,10 @@ func TestGuard_InteractiveOnlyRoutesAreExactlyTheCredentialRoutes(t *testing.T) 
 	for _, r := range interactiveOnlyRoutes {
 		want[r.method+" "+r.path] = r.why
 	}
-	if len(want) != 18 {
-		t.Fatalf("interactiveOnlyRoutes lists %d routes, want the 18 this guard was written for: change-password, the five TOTP "+
+	if len(want) != 19 {
+		t.Fatalf("interactiveOnlyRoutes lists %d routes, want the 19 this guard was written for: change-password, the five TOTP "+
 			"credential routes, logout-all, the revoking of one session, the creation of an API key, and the account's own "+
-			"sessions list, profile, hub token, identity, 2FA status, console token, PBS shell token, and a guest's monitor and key sender", len(want))
+			"sessions list, profile, hub token, identity, 2FA status, console token, PBS shell token, a portal machine's console token, and a guest's monitor and key sender", len(want))
 	}
 
 	for key, why := range want {
@@ -646,6 +651,15 @@ func TestInteractiveOnly_AnAPIKeyIsRefusedOnEveryDeclaredRoute(t *testing.T) {
 			for _, r := range interactiveOnlyRoutes {
 				key := r.method + " " + r.path
 				resp, env := h.request(t, r.method, r.target, r.body, bearer)
+				// A portal route keeps refusing a key by its path once the flag is gone
+				// (portalSessionGate); the session control shows its request is valid.
+				if c.bearerOf == "key" && isPortalPath(r.path) {
+					if resp.StatusCode != http.StatusForbidden || env.Message != "The portal requires an interactive login session" || h.reachedCount(key) != 0 {
+						t.Errorf("%s: status = %d (%q), handler reached %d times; want the portal path gate's 403",
+							key, resp.StatusCode, env.Message, h.reachedCount(key))
+					}
+					continue
+				}
 				if resp.StatusCode != http.StatusNoContent || h.reachedCount(key) != 1 {
 					t.Errorf("%s: status = %d (%q), handler reached %d times, want 204 and once: %s",
 						key, resp.StatusCode, env.Message, h.reachedCount(key), c.why)

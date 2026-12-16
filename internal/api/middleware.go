@@ -338,6 +338,11 @@ func (s *Server) setupMiddleware() {
 		Max:        60,
 		Expiration: 1 * time.Minute,
 		KeyGenerator: func(c fiber.Ctx) string {
+			// A portal mint has its own bucket: a customer must not be able to
+			// spend the budget staff open consoles with.
+			if strings.HasPrefix(limiterPath(c), "/api/v1/portal/") {
+				return c.IP() + ":portal-console-token"
+			}
 			return c.IP() + ":console-token"
 		},
 		Next: func(c fiber.Ctx) bool {
@@ -1107,6 +1112,22 @@ func portalUserLimiter(name string) fiber.Handler {
 	})
 }
 
+// portalConsoleLimiter caps a person's portal console mints at 20 a minute, per
+// user, after authentication: the per-address bucket alone is shared by everyone
+// behind one proxy, and each console costs a vncproxy process on a node.
+func (s *Server) portalConsoleLimiter() fiber.Handler {
+	return limiter.New(limiter.Config{
+		Max:        20,
+		Expiration: 1 * time.Minute,
+		KeyGenerator: func(c fiber.Ctx) string {
+			if uid, ok := c.Locals("user_id").(uuid.UUID); ok {
+				return "user:" + uid.String() + ":portal-console"
+			}
+			return c.IP() + ":portal-console"
+		},
+	})
+}
+
 // backupArchiveRefreshLimiter caps the backup archive Refresh at 10 a minute
 // per user: each one lists every backup storage of the cluster, a share that
 // stops answering costing its 30 s bound. Per user, as upsCommandLimiter is, so
@@ -1256,14 +1277,19 @@ const (
 )
 
 // isConsoleTokenMint reports whether path (already folded, see limiterPath) mints
-// a console token: the auth route, or a PBS server's shell
-// (/api/v1/pbs-servers/{id}/console-token).
+// a console token: the auth route, a PBS server's shell
+// (/api/v1/pbs-servers/{id}/console-token) or a portal machine's console
+// (/api/v1/portal/machines/{id}/console-token).
 func isConsoleTokenMint(path string) bool {
 	if path == consoleTokenLimitedPath {
 		return true
 	}
-	rest, ok := strings.CutPrefix(path, "/api/v1/pbs-servers/")
-	return ok && strings.HasSuffix(rest, "/console-token") && strings.Count(rest, "/") == 1
+	for _, prefix := range []string{"/api/v1/pbs-servers/", "/api/v1/portal/machines/"} {
+		if rest, ok := strings.CutPrefix(path, prefix); ok {
+			return strings.HasSuffix(rest, "/console-token") && strings.Count(rest, "/") == 1
+		}
+	}
+	return false
 }
 
 // routerFold lower-cases path the way Fiber's router does for its detection path

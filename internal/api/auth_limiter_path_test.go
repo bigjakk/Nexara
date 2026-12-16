@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/google/uuid"
 )
 
 // TestAuthLimiterCannotBeSpelledAround is a regression test for a live authentication brute-force
@@ -136,4 +137,86 @@ func TestConsoleTokenMintsAreCapped(t *testing.T) {
 	if got[59] == fiber.StatusTooManyRequests || got[60] != fiber.StatusTooManyRequests {
 		t.Errorf("the 60th and 61st mints answered %d and %d; want the 61st alone refused 429", got[59], got[60])
 	}
+}
+
+// A portal machine's mint has a bucket of its own: a customer spending theirs must
+// not refuse staff a console, nor staff's budget refuse a customer.
+func TestPortalConsoleMintHasItsOwnBucket(t *testing.T) {
+	t.Parallel()
+	s := newTestServer(t)
+	send := func(target string) int {
+		req := httptest.NewRequest(http.MethodPost, "/", nil)
+		req.URL = &url.URL{Opaque: target}
+		resp, err := s.app.Test(req)
+		if err != nil {
+			t.Fatalf("Test: %v", err)
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+	const portalMint = "/api/v1/portal/machines/3f2504e0-4f89-11d3-9a0c-0305e82c3301/console-token"
+	for range 61 {
+		send("/api/v1/auth/console-token")
+	}
+	if got := send("/api/v1/auth/console-token"); got != fiber.StatusTooManyRequests {
+		t.Fatalf("the staff bucket is not spent (%d), so this checked nothing", got)
+	}
+	if got := send(portalMint); got == fiber.StatusTooManyRequests {
+		t.Errorf("a portal mint was refused by the staff bucket")
+	}
+}
+
+// The portal mint's two limiters: 60 a minute per address (its own bucket, before
+// authentication) and 20 a minute per person (after it). Each is exercised alone, and the
+// declaration is held to carry the second.
+func TestPortalConsoleMintLimiters(t *testing.T) {
+	t.Parallel()
+	t.Run("per address", func(t *testing.T) {
+		t.Parallel()
+		s := newTestServer(t)
+		var last int
+		for range 61 {
+			req := httptest.NewRequest(http.MethodPost, "/", nil)
+			req.URL = &url.URL{Opaque: "/api/v1/portal/machines/3f2504e0-4f89-11d3-9a0c-0305e82c3301/console-token"}
+			resp, err := s.app.Test(req)
+			if err != nil {
+				t.Fatalf("Test: %v", err)
+			}
+			last = resp.StatusCode
+			_ = resp.Body.Close()
+		}
+		if last != fiber.StatusTooManyRequests {
+			t.Errorf("the 61st portal mint from one address answered %d, want 429", last)
+		}
+	})
+	t.Run("per person", func(t *testing.T) {
+		t.Parallel()
+		s := newTestServer(t)
+		if sharedEndpoints(t)["POST /api/v1/portal/machines/:machine_id/console-token"].RateLimiter == nil {
+			t.Fatal("the portal console route declares no per-person RateLimiter")
+		}
+		app := fiber.New()
+		var user uuid.UUID
+		app.Use(func(c fiber.Ctx) error { c.Locals("user_id", user); return c.Next() })
+		app.Post("/mint", s.portalConsoleLimiter(), func(c fiber.Ctx) error { return c.SendStatus(fiber.StatusOK) })
+		send := func(id uuid.UUID) int {
+			user = id
+			resp, err := app.Test(httptest.NewRequest(http.MethodPost, "/mint", nil))
+			if err != nil {
+				t.Fatalf("Test: %v", err)
+			}
+			_ = resp.Body.Close()
+			return resp.StatusCode
+		}
+		alice, bob := uuid.New(), uuid.New()
+		for range 20 {
+			send(alice)
+		}
+		if got := send(alice); got != fiber.StatusTooManyRequests {
+			t.Errorf("a person's 21st mint answered %d, want 429", got)
+		}
+		if got := send(bob); got != fiber.StatusOK {
+			t.Errorf("another person's mint answered %d, want 200", got)
+		}
+	})
 }

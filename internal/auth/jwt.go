@@ -68,6 +68,13 @@ type ConsoleScope struct {
 	// (ClusterID is empty then, and Node is "localhost"); empty for every
 	// other type.
 	PBSServerID string `json:"pbs_server_id,omitempty"`
+	// PortalMachineID is the portal machine a portal console token opens
+	// (POST /api/v1/portal/machines/:machine_id/console-token). Type is then
+	// vm_vnc or ct_vnc and ClusterID, Node and VMID are empty: the server
+	// resolves the guest at open, through the portal's own access check, so a
+	// portal user's token never names a cluster, node or VMID. Empty for every
+	// other token.
+	PortalMachineID string `json:"portal_machine_id,omitempty"`
 }
 
 // WSScopeHub is the only value currently accepted in Claims.WSScope.

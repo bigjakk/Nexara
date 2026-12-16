@@ -101,6 +101,12 @@ func (h *ConsoleHandler) HandleConsole(conn *fiberWs.Conn) {
 		h.writeError(conn, "console scope missing")
 		return
 	}
+	if scope.PortalMachineID != "" {
+		// A portal token opens a portal machine's graphical console on /ws/vnc and
+		// nothing here; the gate refuses it, and so does this.
+		h.writeError(conn, "invalid console type")
+		return
+	}
 	if scope.Type == "pbs_shell" {
 		h.handlePBSShell(conn, scope)
 		return

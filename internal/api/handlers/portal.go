@@ -90,11 +90,7 @@ func (d *portalDirectory) History(ctx context.Context, vmID uuid.UUID, since, no
 // names a different guest. The request that made the change writes the row, once.
 // portalDetachDetails is the audit row's details: what changed, which rule fired and who asked.
 func portalDetachDetails(requestedBy uuid.UUID, e *portal.DetachedError) map[string]any {
-	return map[string]any{
-		"vmid": e.Vmid, "reason": "guest_changed", "rule": e.Rule,
-		"old_uid": e.OldUID, "new_uid": e.NewUID, "old_type": e.OldType, "new_type": e.NewType,
-		"requested_by": requestedBy.String(), "via": "portal",
-	}
+	return e.AuditDetails(requestedBy)
 }
 
 // The actor is the system: the caller did nothing but ask. The row carries the

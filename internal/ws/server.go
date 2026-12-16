@@ -2,6 +2,7 @@ package ws
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -131,6 +132,12 @@ func NewServer(hub *Hub, jwtSvc *auth.JWTService, logger *slog.Logger, pingInter
 	}
 	if s.vncHandler != nil {
 		s.vncHandler.checkPermission = s.permissionChecker()
+		if s.eventPub != nil {
+			s.vncHandler.auditPub = s.eventPub
+		}
+		if s.redis != nil {
+			s.vncHandler.rdb = s.redis
+		}
 	}
 
 	if s.rbacEngine == nil && s.testPermissionChecker == nil {
@@ -294,7 +301,7 @@ const consoleScopeLocal = "consoleScope"
 
 // consoleScopeQueryKeys are the query parameters a console scope is checked
 // against. Each may appear once; see authenticate.
-var consoleScopeQueryKeys = []string{"cluster_id", "pbs_server_id", "node", "vmid", "type"}
+var consoleScopeQueryKeys = []string{"cluster_id", "pbs_server_id", "portal_machine_id", "node", "vmid", "type"}
 
 // consoleAuthMiddleware gates /ws/console and /ws/vnc: a console-scoped token
 // whose scope matches the upgrade.
@@ -408,8 +415,19 @@ func (s *Server) authenticate(c fiber.Ctx, consoleRoute bool) error {
 			}
 		}
 		if err := validateConsoleScope(c, claims.ConsoleScope); err != nil {
-			s.auditScopeRefusal(c, claims.UserID, claims.ConsoleScope)
+			s.auditScopeRefusal(c, claims.UserID, claims.ConsoleScope, audit.ConsoleRefusedScope)
 			return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": err.Error()})
+		}
+		if claims.ConsoleScope.PortalMachineID != "" {
+			// One socket per portal token: each costs a vncproxy process on a node.
+			if err := s.claimPortalToken(c.Context(), claims); err != nil {
+				s.logger.Warn("ws auth: a portal console token was refused", "user_id", claims.UserID, "error", err)
+				s.auditScopeRefusal(c, claims.UserID, claims.ConsoleScope, audit.ConsoleRefusedReplay)
+				if errors.Is(err, errPortalTokenUsed) {
+					return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "console token already used"})
+				}
+				return c.Status(fiber.StatusServiceUnavailable).JSON(fiber.Map{"error": "could not check the console token"})
+			}
 		}
 		c.Locals(consoleScopeLocal, claims.ConsoleScope)
 		// The sign-in the token was minted under, which the console is held to while
@@ -457,13 +475,20 @@ func (s *Server) authenticate(c fiber.Ctx, consoleRoute bool) error {
 // (audit.ConsoleOpenRefusal, at most one row a minute per user, cluster and
 // reason). The cluster and type are the signed token's, never the query's. A
 // failed write is logged; the refusal stands either way.
-func (s *Server) auditScopeRefusal(c fiber.Ctx, userID uuid.UUID, scope *auth.ConsoleScope) {
+func (s *Server) auditScopeRefusal(c fiber.Ctx, userID uuid.UUID, scope *auth.ConsoleScope, why string) {
 	if s.queries == nil { // NewServer refuses that; a test's bare Server has none
 		s.logger.Warn("ws auth: no database to audit a console token refused for another console", "user_id", userID)
 		return
 	}
-	cluster, details, write := audit.ConsoleOpenRefusal(c.Context(), s.queries, s.redis, userID, scope.ClusterID,
-		audit.ConsoleRefusedScope, scope.Type)
+	var cluster pgtype.UUID
+	var details json.RawMessage
+	var write bool
+	if scope.PortalMachineID != "" {
+		details, write = audit.PortalConsoleRefusal(c.Context(), s.redis, userID, scope.PortalMachineID, why, scope.Type)
+	} else {
+		cluster, details, write = audit.ConsoleOpenRefusal(c.Context(), s.queries, s.redis, userID, scope.ClusterID,
+			why, scope.Type)
+	}
 	if !write {
 		return
 	}
@@ -563,6 +588,17 @@ func isValidJWTSegment(s string) bool {
 // not c.Path(): a vm_vnc token belongs on /ws/vnc however the client spelled
 // the path Fiber matched to it.
 func validateConsoleScope(c fiber.Ctx, scope *auth.ConsoleScope) error {
+	// A parameter that is another kind of console's is refused, not ignored.
+	if scope.PortalMachineID == "" && c.Query("portal_machine_id") != "" {
+		return fmt.Errorf("portal_machine_id not allowed for this scope")
+	}
+	if scope.Type != "pbs_shell" && scope.PortalMachineID == "" && c.Query("pbs_server_id") != "" {
+		return fmt.Errorf("pbs_server_id not allowed for this scope")
+	}
+	if scope.PortalMachineID != "" {
+		return validatePortalScopeFields(c.Route().Path, c.Query("portal_machine_id"), c.Query("pbs_server_id"),
+			c.Query("cluster_id"), c.Query("node"), c.Query("vmid"), c.Query("type"), scope)
+	}
 	if scope.Type == "pbs_shell" {
 		return validatePBSShellScopeFields(c.Route().Path, c.Query("pbs_server_id"), c.Query("cluster_id"),
 			c.Query("node"), c.Query("vmid"), c.Query("type"), scope)
@@ -615,11 +651,34 @@ func sameUUID(a, b string) bool {
 	return errA == nil && errB == nil && ua == ub
 }
 
+// validatePortalScopeFields is validateConsoleScopeFields for a portal console,
+// which names a portal machine and nothing else: only /ws/vnc, only the machine
+// the token names, only a graphical type, and none of the cluster, node, guest or
+// PBS parameters (the server resolves those at open). A scope that carries any of
+// them is not one the portal mints and is refused.
+func validatePortalScopeFields(path, machineID, pbsServerID, clusterID, node, vmidStr, typeStr string, scope *auth.ConsoleScope) error {
+	switch {
+	case path != "/ws/vnc":
+		return fmt.Errorf("portal console token requires /ws/vnc")
+	case scope.Type != "vm_vnc" && scope.Type != "ct_vnc":
+		return fmt.Errorf("invalid console scope type %q", scope.Type)
+	case scope.ClusterID != "" || scope.Node != "" || scope.VMID != 0 || scope.PBSServerID != "":
+		return fmt.Errorf("invalid portal console scope")
+	case !sameUUID(machineID, scope.PortalMachineID):
+		return fmt.Errorf("portal_machine_id mismatch")
+	case clusterID != "" || node != "" || vmidStr != "" || typeStr != "" || pbsServerID != "":
+		return fmt.Errorf("only portal_machine_id is allowed for this scope")
+	}
+	return nil
+}
+
 // validatePBSShellScopeFields is validateConsoleScopeFields for a PBS shell,
 // which names a PBS server instead of a cluster: only /ws/console, only the
 // server the token names, and none of the cluster or guest parameters.
 func validatePBSShellScopeFields(path, pbsServerID, clusterID, node, vmidStr, typeStr string, scope *auth.ConsoleScope) error {
 	switch {
+	case scope.PortalMachineID != "":
+		return fmt.Errorf("invalid console scope")
 	case path != "/ws/console":
 		return fmt.Errorf("console token scope type %q requires /ws/console", scope.Type)
 	case scope.ClusterID != "" || scope.VMID != 0 || !sameUUID(pbsServerID, scope.PBSServerID):
@@ -637,6 +696,9 @@ func validatePBSShellScopeFields(path, pbsServerID, clusterID, node, vmidStr, ty
 // validateConsoleScopeFields is the pure validation core used by
 // validateConsoleScope. Exposed for testing.
 func validateConsoleScopeFields(path, clusterID, node, vmidStr, typeStr string, scope *auth.ConsoleScope) error {
+	if scope.PortalMachineID != "" {
+		return fmt.Errorf("invalid console scope") // a portal scope has its own validator
+	}
 	// VNC types must upgrade via /ws/vnc; terminal types via /ws/console.
 	switch scope.Type {
 	case "vm_vnc", "ct_vnc":
@@ -751,4 +813,28 @@ func (s *Server) handleWS(conn *websocket.Conn) {
 	// Wait for writePump to finish before returning, so Fiber's
 	// releaseConn doesn't reset the conn while writePump still uses it.
 	<-client.done
+}
+
+// errPortalTokenUsed says a portal console token was already presented.
+var errPortalTokenUsed = errors.New("portal console token already used")
+
+// claimPortalToken makes a portal console token single-use: its jti is claimed in
+// Redis until the token expires, and a second presentation is refused. It fails
+// closed: with no Redis, no jti or no expiry, or when Redis does not answer, the
+// token is refused too.
+func (s *Server) claimPortalToken(ctx context.Context, claims *auth.Claims) error {
+	if s.redis == nil || claims.ID == "" || claims.ExpiresAt == nil {
+		return errors.New("a portal console token cannot be claimed")
+	}
+	ttl := time.Until(claims.ExpiresAt.Time) + time.Minute // a replica's clock may lag
+	ctx, cancel := context.WithTimeout(ctx, credentialCheckTimeout)
+	defer cancel()
+	first, err := s.redis.SetNX(ctx, "portal-console:jti:"+claims.ID, "1", ttl).Result()
+	if err != nil {
+		return fmt.Errorf("claim the token: %w", err)
+	}
+	if !first {
+		return errPortalTokenUsed
+	}
+	return nil
 }

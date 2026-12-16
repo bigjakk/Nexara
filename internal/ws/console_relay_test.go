@@ -210,8 +210,8 @@ func newSessionDB(t *testing.T, scope auth.ConsoleScope, apiURL string) *session
 }
 
 // openSessionWith is openSessionAt over the given database, re-checking the
-// console's credential every checkEvery.
-func openSessionWith(t *testing.T, kind string, scope auth.ConsoleScope, sdb *sessionDB, checkEvery time.Duration, query string, logger *slog.Logger) *gorillaws.Conn {
+// console's credential every checkEvery; tweak adjusts the VNC handler before it is served.
+func openSessionWith(t *testing.T, kind string, scope auth.ConsoleScope, sdb *sessionDB, checkEvery time.Duration, query string, logger *slog.Logger, tweak ...func(*VNCHandler)) *gorillaws.Conn {
 	t.Helper()
 	queries := db.New(sdb)
 	jwtSvc := auth.NewJWTService("test-secret-key-for-testing-only", 15*time.Minute, 168*time.Hour)
@@ -221,6 +221,9 @@ func openSessionWith(t *testing.T, kind string, scope auth.ConsoleScope, sdb *se
 	consoleHandler.checkEvery = checkEvery
 	vncHandler := NewVNCHandler(queries, sessionKey, jwtSvc, logger)
 	vncHandler.checkEvery = checkEvery
+	for _, f := range tweak {
+		f(vncHandler)
+	}
 	// Through NewServer, which is what hands the handlers their permission checker.
 	newTestServer(t, NewHub(logger, 0), jwtSvc, logger, ServerConfig{
 		ConsoleHandler: consoleHandler, VNCHandler: vncHandler,
