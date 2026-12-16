@@ -1299,6 +1299,9 @@ const (
 // snapshotNameError is what the two create handlers call: it validates the
 // name and returns the HTTP error to hand back, or nil.
 func snapshotNameError(kind snapshotGuestKind, name string) error {
+	if err := reservedSnapshotNameError(name); err != nil {
+		return err
+	}
 	return snapshotRuleError(kind, proxmox.ValidateSnapshotName(kind, name))
 }
 

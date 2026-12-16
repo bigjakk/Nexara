@@ -155,6 +155,9 @@ func (s *Server) buildRegistry() *Registry {
 	if s.portalActivityHandler != nil || s.portalPasswordHandler != nil {
 		registerPortalActivityEndpoints(reg, s.portalActivityHandler, s.portalPasswordHandler, portalUserLimiter("portal-password"))
 	}
+	if s.portalSnapshotHandler != nil {
+		registerPortalSnapshotEndpoints(reg, s.portalSnapshotHandler, s.portalSnapshotLimiter(), s.portalSnapshotActionLimiter())
+	}
 	if s.portalAdminHandler != nil {
 		registerPortalAdminEndpoints(reg, s.portalAdminHandler)
 	}

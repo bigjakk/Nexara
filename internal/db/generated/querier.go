@@ -546,6 +546,7 @@ type Querier interface {
 	// Proxmox is asked, so a failure or a crash is counted too; the audit rows are the
 	// count, so it survives a restart and holds across replicas.
 	CountPortalPasswordResets(ctx context.Context, arg CountPortalPasswordResetsParams) (int64, error)
+	CountPortalSnapshots(ctx context.Context, machineID uuid.UUID) (int64, error)
 	CountRecoveryCodes(ctx context.Context, userID uuid.UUID) (int64, error)
 	// CountResolvableFavorites is the user-facing half of the per-user bound: the
 	// number the "limit reached" message is about. The half that actually bounds the
@@ -839,6 +840,7 @@ type Querier interface {
 	// it only after the cluster's storage configuration was read.
 	DeletePVEBackupArchivesOutsidePlan(ctx context.Context, arg DeletePVEBackupArchivesOutsidePlanParams) (int64, error)
 	DeletePVEBackupListingsOutsidePlan(ctx context.Context, arg DeletePVEBackupListingsOutsidePlanParams) (int64, error)
+	DeletePortalSnapshot(ctx context.Context, arg DeletePortalSnapshotParams) error
 	// The row count is the spend: two requests that matched the same code both send this,
 	// and only the one that deletes the row has used it (consumeRecoveryCode).
 	DeleteRecoveryCode(ctx context.Context, id uuid.UUID) (int64, error)
@@ -1731,6 +1733,8 @@ type Querier interface {
 	// no VMID field a guest could own, so vmid stays NULL. ON CONFLICT: a second dispatch
 	// of the same UPID, or the collector, never replaces a row already on record.
 	InsertPBSTaskHistory(ctx context.Context, arg InsertPBSTaskHistoryParams) error
+	// Zero rows: a snapshot of that name is already recorded.
+	InsertPendingPortalSnapshot(ctx context.Context, arg InsertPendingPortalSnapshotParams) (int64, error)
 	InsertPortalMachine(ctx context.Context, arg InsertPortalMachineParams) error
 	InsertRecoveryCode(ctx context.Context, arg InsertRecoveryCodeParams) error
 	// Report Runs
@@ -2721,6 +2725,11 @@ type Querier interface {
 	ListPortalMachinesForUser(ctx context.Context, userID uuid.UUID) ([]ListPortalMachinesForUserRow, error)
 	// The members of a machine by address. first_opened_at says whether they have opened it yet.
 	ListPortalPeople(ctx context.Context, machineID uuid.UUID) ([]ListPortalPeopleRow, error)
+	// The machine's portal snapshots. created_by_email is the address of the account that took one
+	// only while that account is the machine's owner or one of its people; otherwise ''. settling is
+	// whether the row changed state within the last minute, by the database's clock: such a row is not
+	// dropped on the word of a listing another replica may have kept from before.
+	ListPortalSnapshots(ctx context.Context, machineID uuid.UUID) ([]ListPortalSnapshotsRow, error)
 	// The 12 newest vm_metrics samples of each named guest at or after @since and at or
 	// after that guest's own not_before (the record's handover: a guest that reused a
 	// VMID inside one sync tick never shows the previous guest's samples). The latest is
@@ -3226,6 +3235,10 @@ type Querier interface {
 	// Serialises one inviter's invites for the transaction, so the hourly cap that
 	// follows counts every invite already committed.
 	LockPortalInviter(ctx context.Context, inviter string) error
+	// Snapshots taken through the self-service portal (migrations/000177, portal_snapshots).
+	// A row is the provenance of one snapshot and holds a slot of the machine's limit.
+	// The row lock that serializes the limit check and the insert of two requests for one machine.
+	LockPortalMachineForSnapshot(ctx context.Context, machineID uuid.UUID) (uuid.UUID, error)
 	// Serialises one machine's reset reservations across replicas until the transaction ends:
 	// the count that follows and the attempt row written after it are one step.
 	LockPortalPasswordResets(ctx context.Context, machineID uuid.UUID) error
@@ -3260,6 +3273,7 @@ type Querier interface {
 	MarkPortalMachineReviewNeeded(ctx context.Context, arg MarkPortalMachineReviewNeededParams) (int64, error)
 	// The first time a member opens a machine; later opens change nothing.
 	MarkPortalMemberOpened(ctx context.Context, arg MarkPortalMemberOpenedParams) (int64, error)
+	MarkPortalSnapshotPresent(ctx context.Context, arg MarkPortalSnapshotPresentParams) error
 	// A UPS's runs nothing watches any more: unfinished well past the longest a
 	// run is watched, so the process that watched it stopped, or could not record
 	// the outcome. By age, not by process: every Nexara instance serves the API.

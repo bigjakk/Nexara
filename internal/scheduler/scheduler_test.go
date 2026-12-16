@@ -592,6 +592,8 @@ func TestScheduledSnapshotName(t *testing.T) {
 		why    string
 	}{
 		{"empty", "", "auto-20260926-020000", "the default prefix"},
+		{"the portal's reserved prefix", "portal", "auto-20260926-020000", "a schedule saved before the API refused it"},
+		{"a longer reserved prefix", "Portal-x", "auto-20260926-020000", "compared without case"},
 		{"a typed prefix", "nightly", "nightly-20260926-020000", "the stored value is a prefix"},
 		{"a one-letter prefix", "a", "a-20260926-020000",
 			"Proxmox refuses a one-letter NAME, not a one-letter prefix of a longer one"},

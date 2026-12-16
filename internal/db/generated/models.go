@@ -1049,11 +1049,12 @@ type PortalMachineUser struct {
 }
 
 type PortalSnapshot struct {
-	MachineID uuid.UUID   `json:"machine_id"`
-	Name      string      `json:"name"`
-	CreatedBy pgtype.UUID `json:"created_by"`
-	CreatedAt time.Time   `json:"created_at"`
-	State     string      `json:"state"`
+	MachineID      uuid.UUID   `json:"machine_id"`
+	Name           string      `json:"name"`
+	CreatedBy      pgtype.UUID `json:"created_by"`
+	CreatedAt      time.Time   `json:"created_at"`
+	State          string      `json:"state"`
+	StateChangedAt time.Time   `json:"state_changed_at"`
 }
 
 type ProxmoxTaskSyncState struct {

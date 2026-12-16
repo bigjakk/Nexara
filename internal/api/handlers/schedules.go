@@ -235,6 +235,10 @@ func validateSnapshotScheduleParams(action, resourceType string, params json.Raw
 		// the prefix "auto" instead, which always makes a legal name.
 		return nil
 	}
+	// A run's name is the prefix, "-" and a timestamp.
+	if err := reservedSnapshotNameError(sp.SnapName + "-"); err != nil {
+		return err
+	}
 	return snapshotRuleError(kind, proxmox.ValidateSnapshotNamePrefix(kind, sp.SnapName))
 }
 

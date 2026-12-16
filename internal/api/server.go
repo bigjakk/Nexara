@@ -110,6 +110,7 @@ type Server struct {
 	portalPowerHandler     *handlers.PortalPowerHandler
 	portalActivityHandler  *handlers.PortalActivityHandler
 	portalPasswordHandler  *handlers.PortalPasswordHandler
+	portalSnapshotHandler  *handlers.PortalSnapshotHandler
 	portalConsoleHandler   *handlers.PortalConsoleHandler
 	portalPeopleHandler    *handlers.PortalPeopleHandler
 	passwordSetupHandler   *handlers.PasswordSetupHandler
@@ -530,6 +531,7 @@ func (s *Server) registerSettingsAndKeys(d *serverDeps) {
 		if d.hasCrypto() {
 			s.portalPowerHandler = handlers.NewPortalPowerHandler(d.queries, d.encryptionKey, d.eventPub)
 			s.portalPasswordHandler = handlers.NewPortalPasswordHandler(d.pool, d.queries, d.encryptionKey, d.eventPub)
+			s.portalSnapshotHandler = handlers.NewPortalSnapshotHandler(d.pool, d.queries, d.encryptionKey, d.eventPub)
 		}
 		// The test email needs the channel's decryption key; without one it answers 409.
 		var mailer portal.Mailer

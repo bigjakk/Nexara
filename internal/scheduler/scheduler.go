@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -1163,6 +1164,11 @@ const autoSnapshotPrefix = "auto"
 func scheduledSnapshotName(stored string, now time.Time) string {
 	prefix := stored
 	if prefix == "" {
+		prefix = autoSnapshotPrefix
+	}
+	// The portal tells its own snapshots by this prefix: a schedule saved before the API refused
+	// it takes the default one.
+	if strings.HasPrefix(strings.ToLower(prefix+"-"), "portal-") {
 		prefix = autoSnapshotPrefix
 	}
 	if len(prefix) > proxmox.SnapshotNamePrefixMaxLen {
