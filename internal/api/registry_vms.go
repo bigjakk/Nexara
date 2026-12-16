@@ -149,6 +149,9 @@ func (s *Server) buildRegistry() *Registry {
 	if s.portalHandler != nil {
 		registerPortalEndpoints(reg, s.portalHandler)
 	}
+	if s.portalPowerHandler != nil {
+		registerPortalPowerEndpoints(reg, s.portalPowerHandler, s.portalPowerLimiter(), s.portalAddressLimiter())
+	}
 	if s.portalAdminHandler != nil {
 		registerPortalAdminEndpoints(reg, s.portalAdminHandler)
 	}

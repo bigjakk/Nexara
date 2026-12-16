@@ -1086,6 +1086,27 @@ func (s *Server) upsCommandLimiter() fiber.Handler {
 	})
 }
 
+// portalPowerLimiter caps a portal user's power requests at 30 a minute: each starts a
+// Proxmox task. Per user, as upsCommandLimiter is, so one customer cannot spend another's.
+func (s *Server) portalPowerLimiter() fiber.Handler { return portalUserLimiter("portal-power") }
+
+// portalAddressLimiter caps a portal user's address reads at 30 a minute, in a bucket of
+// their own: each can dial a guest agent, and polling them must never refuse a power request.
+func (s *Server) portalAddressLimiter() fiber.Handler { return portalUserLimiter("portal-addresses") }
+
+func portalUserLimiter(name string) fiber.Handler {
+	return limiter.New(limiter.Config{
+		Max:        30,
+		Expiration: 1 * time.Minute,
+		KeyGenerator: func(c fiber.Ctx) string {
+			if uid, ok := c.Locals("user_id").(uuid.UUID); ok {
+				return "user:" + uid.String() + ":" + name
+			}
+			return c.IP() + ":" + name
+		},
+	})
+}
+
 // backupArchiveRefreshLimiter caps the backup archive Refresh at 10 a minute
 // per user: each one lists every backup storage of the cluster, a share that
 // stops answering costing its 30 s bound. Per user, as upsCommandLimiter is, so

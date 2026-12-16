@@ -112,12 +112,14 @@ func TestWSToken_RefusesASessionThatHasEnded(t *testing.T) {
 		revoked bool
 		caller  string // the header that says how the caller authenticated
 		session string // what it names, when not the session the store holds
+		role    string // the account's role; the stub engine grants nothing to any but admin
 		status  int
 	}{
-		{"a live session", false, "X-Test-Session", "", http.StatusOK},
-		{"a session that has ended", true, "X-Test-Session", "", http.StatusUnauthorized},
-		{"an access token that names no session", false, "X-Test-Session", "none", http.StatusUnauthorized},
-		{"an API key", true, "X-Test-API-Key", "", http.StatusOK},
+		{"a live session", false, "X-Test-Session", "", "", http.StatusOK},
+		{"an account holding no permission", false, "X-Test-Session", "", "customer", http.StatusForbidden},
+		{"a session that has ended", true, "X-Test-Session", "", "", http.StatusUnauthorized},
+		{"an access token that names no session", false, "X-Test-Session", "none", "", http.StatusUnauthorized},
+		{"an API key", true, "X-Test-API-Key", "", "", http.StatusOK},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -131,8 +133,11 @@ func TestWSToken_RefusesASessionThatHasEnded(t *testing.T) {
 			if tt.session != "" {
 				named = tt.session
 			}
-			resp := a.send(t, http.MethodPost, "/auth/ws-token", "{}",
-				map[string]string{"X-Test-Acting-User": user.ID.String(), tt.caller: named}, 5*time.Second)
+			headers := map[string]string{"X-Test-Acting-User": user.ID.String(), tt.caller: named}
+			if tt.role != "" {
+				headers["X-Test-Acting-Role"] = tt.role
+			}
+			resp := a.send(t, http.MethodPost, "/auth/ws-token", "{}", headers, 5*time.Second)
 			if resp.StatusCode != tt.status {
 				t.Fatalf("status %d, want %d", resp.StatusCode, tt.status)
 			}

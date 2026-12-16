@@ -5,15 +5,18 @@ import (
 	"errors"
 	"io"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/portal"
 	"github.com/bigjakk/nexara/internal/portal/portaltest"
 )
@@ -222,6 +225,7 @@ func TestPortalListMachines(t *testing.T) {
 	_, other := f.Add()
 	other.Row.Vmid, other.VM.Vmid, other.Row.GuestType = portaltest.Vmid+1, portaltest.Vmid+1, "lxc"
 	other.VM.Type = "lxc"
+	other.Row.SuspendedAt = pgtype.Timestamptz{Time: portaltest.T0, Valid: true}
 	_, gone := f.Add()
 	gone.Row.Vmid, gone.VM.Vmid, gone.VM.Type = portaltest.Vmid+2, portaltest.Vmid+2, "lxc" // a different guest: detached, so skipped
 	_, noVM := f.Add()
@@ -241,6 +245,9 @@ func TestPortalListMachines(t *testing.T) {
 	}
 	if last := items[2].(map[string]any); last["name"] != "linux04" || last["state"] != "unavailable" || last["available"] != false {
 		t.Errorf("a machine with no guest = %v, want the stored name and state unavailable", last)
+	}
+	if items[1].(map[string]any)["suspended"] != true || first["suspended"] != false {
+		t.Errorf("suspended = %v and %v, want true for the held machine and false for the other", items[1].(map[string]any)["suspended"], first["suspended"])
 	}
 	if kind := items[1].(map[string]any)["kind"]; kind != "container" {
 		t.Errorf("lxc kind = %v, want container", kind)
@@ -297,8 +304,8 @@ func TestPortalGetMachine(t *testing.T) {
 // values the fixtures hold (node, cluster, pool, tags, HA) anywhere in a body.
 func TestPortalResponseShapes(t *testing.T) {
 	t.Parallel()
-	item := []string{"available", "id", "is_owner", "kind", "name", "permissions", "state"}
-	detail := append(slices.Clone(item), "cpu_count", "disk_bytes", "memory_bytes", "memory_snapshots", "os", "snapshot_limit", "suspended", "uptime_seconds")
+	item := []string{"available", "id", "is_owner", "kind", "name", "permissions", "state", "suspended", "usage"}
+	detail := append(slices.Clone(item), "cpu_count", "disk_bytes", "history", "memory_bytes", "memory_snapshots", "os", "snapshot_limit", "uptime_seconds")
 	slices.Sort(detail)
 	tests := []struct {
 		name, path string
@@ -334,6 +341,102 @@ func TestPortalResponseShapes(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The usage rides on the list and the detail: rates from the two newest samples, null when the
+// newest is stale or there is none, history oldest first and bounded, and the usage keys exactly.
+func TestPortalUsageAndHistory(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	sample := func(ago time.Duration, cpu float64, disk, net int64) db.ListPortalVMLatestSamplesRow {
+		return db.ListPortalVMLatestSamplesRow{SampleTime: now.Add(-ago), CpuUsage: cpu, MemUsed: 1 << 30, MemTotal: 2 << 30,
+			DiskRead: disk, DiskWrite: disk / 2, NetIn: net, NetOut: net * 2}
+	}
+	carried := func(r db.ListPortalVMLatestSamplesRow) db.ListPortalVMLatestSamplesRow {
+		r.DiskUnreported = true
+		return r
+	}
+	tests := []struct {
+		name    string
+		samples []db.ListPortalVMLatestSamplesRow
+		want    string // the usage object, or null
+	}{
+		{"rates between the two newest samples", []db.ListPortalVMLatestSamplesRow{sample(10*time.Second, 0.12, 5000, 300), sample(20*time.Second, 0.5, 4000, 100)},
+			`{"cpu":0.12,"memory_used":1073741824,"memory_total":2147483648,"disk_read_bps":100,"disk_write_bps":50,"net_in_bps":20,"net_out_bps":40}`},
+		{"a counter that went back reads as zero", []db.ListPortalVMLatestSamplesRow{sample(10*time.Second, 0.1, 100, 50), sample(20*time.Second, 0.1, 9000, 90)},
+			`{"cpu":0.1,"memory_used":1073741824,"memory_total":2147483648,"disk_read_bps":0,"disk_write_bps":0,"net_in_bps":0,"net_out_bps":0}`},
+		{"one sample has no rates", []db.ListPortalVMLatestSamplesRow{sample(10*time.Second, 0.2, 9000, 90)},
+			`{"cpu":0.2,"memory_used":1073741824,"memory_total":2147483648,"disk_read_bps":0,"disk_write_bps":0,"net_in_bps":0,"net_out_bps":0}`},
+		{"a carried-forward newest sample is skipped for the disk rates", []db.ListPortalVMLatestSamplesRow{
+			carried(sample(10*time.Second, 0.1, 4000, 300)), sample(20*time.Second, 0.1, 4000, 100), sample(30*time.Second, 0.1, 3000, 0)},
+			`{"cpu":0.1,"memory_used":1073741824,"memory_total":2147483648,"disk_read_bps":100,"disk_write_bps":50,"net_in_bps":20,"net_out_bps":40}`},
+		{"a zero counter on a running guest is no reading", []db.ListPortalVMLatestSamplesRow{
+			sample(10*time.Second, 0.1, 0, 300), sample(20*time.Second, 0.1, 4000, 100), sample(30*time.Second, 0.1, 3000, 0)},
+			`{"cpu":0.1,"memory_used":1073741824,"memory_total":2147483648,"disk_read_bps":100,"disk_write_bps":50,"net_in_bps":20,"net_out_bps":40}`},
+		{"a stale newest sample", []db.ListPortalVMLatestSamplesRow{sample(6*time.Minute, 0.2, 1, 1)}, `null`},
+		{"no samples", nil, `null`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := &portaltest.Directory{On: true}
+			id, m := f.Add()
+			m.Row.CreatedAt = portaltest.T0
+			for i := range tc.samples {
+				tc.samples[i].VmID = m.VM.ID
+			}
+			f.SampleRows = map[uuid.UUID][]db.ListPortalVMLatestSamplesRow{m.VM.ID: tc.samples}
+			app := portalApp(f, true, true, false, portal.MachineRead)
+			for _, path := range []string{"/portal/machines/" + id.String(), "/portal/machines"} {
+				_, body, raw := portalGet(t, app, path)
+				if path == "/portal/machines" {
+					body = body["items"].([]any)[0].(map[string]any)
+				}
+				if len(f.Windows) != 1 || f.Windows[0].VMID != m.VM.ID || !f.Windows[0].NotBefore.Equal(portaltest.T0) {
+					t.Errorf("samples were asked for %v, want the guest bounded by the handover", f.Windows)
+				}
+				var want any
+				_ = json.Unmarshal([]byte(tc.want), &want)
+				if !reflect.DeepEqual(body["usage"], want) {
+					t.Errorf("GET %s usage = %v, want %s (%s)", path, body["usage"], tc.want, raw)
+				}
+			}
+		})
+	}
+}
+
+func TestPortalHistory(t *testing.T) {
+	t.Parallel()
+	f := &portaltest.Directory{On: true}
+	id, m := f.Add()
+	t1 := portaltest.T0
+	f.HistoryRows = map[uuid.UUID][]db.GetPortalVMHistoryRow{m.VM.ID: { // the query's order: newest first
+		{BucketTime: t1.Add(30 * time.Second), Cpu: 0.2, MemUsed: 2e9},
+		{BucketTime: t1, Cpu: 0.1, MemUsed: 1e9},
+	}}
+	m.Row.CreatedAt = t1
+	app := portalApp(f, true, true, false, portal.MachineRead)
+	_, _, raw := portalGet(t, app, "/portal/machines/"+id.String())
+	if !f.HistoryNotBefore.Equal(t1) {
+		t.Errorf("history was bounded by %v, want the handover %v", f.HistoryNotBefore, t1)
+	}
+	var got struct{ History []map[string]any }
+	if err := json.Unmarshal([]byte(strings.ReplaceAll(raw, `"history"`, `"History"`)), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.History) != 2 || got.History[0]["t"] != "2026-01-02T03:04:05Z" || got.History[1]["cpu"] != 0.2 || got.History[1]["memory_used"] != 2e9 {
+		t.Errorf("history = %v, want the two points oldest first", got.History)
+	}
+	if len(got.History[0]) != 3 {
+		t.Errorf("a history point has keys %v, want t, cpu, memory_used", got.History[0])
+	}
+
+	// A failed read leaves the answer: no usage, an empty history, never an error.
+	f.UsageErr = errors.New("db down")
+	status, body, raw := portalGet(t, app, "/portal/machines/"+id.String())
+	if status != 200 || body["usage"] != nil || !strings.Contains(raw, `"history":[]`) {
+		t.Errorf("failed read: %d %s, want 200 with usage null and history []", status, raw)
 	}
 }
 

@@ -559,6 +559,9 @@ type Querier interface {
 	// signal would permanently unstar guests for migrating.
 	// Same MATERIALIZED fence, and for the same reason, as ListFavoriteVMs.
 	CountResolvableFavorites(ctx context.Context, userID uuid.UUID) (int32, error)
+	// Power tasks of one guest still running since @since: a portal power request is
+	// refused while one is, so repeats do not each start a Proxmox task and a watcher.
+	CountRunningGuestPowerTasks(ctx context.Context, arg CountRunningGuestPowerTasksParams) (int64, error)
 	// CountTaskHistoryByStatusInWindow feeds the cluster digest: how many tasks
 	// ended in the period, by terminal status. Same window rule as the listing
 	// above.
@@ -1431,6 +1434,10 @@ type Querier interface {
 	// cannot be passed by two invites at once. display_name is the name stored at
 	// handover (blank for a default Proxmox name); no row for a detached or unknown machine.
 	GetPortalMachineForInvite(ctx context.Context, machineID uuid.UUID) (GetPortalMachineForInviteRow, error)
+	// One guest's CPU and memory since @since, and not before @not_before (the record's
+	// handover), in 30 second averages, newest first and at most 120 (an hour). The
+	// caller reverses them.
+	GetPortalVMHistory(ctx context.Context, arg GetPortalVMHistoryParams) ([]GetPortalVMHistoryRow, error)
 	GetReportRun(ctx context.Context, id uuid.UUID) (ReportRun, error)
 	GetReportRunCSV(ctx context.Context, id uuid.UUID) (GetReportRunCSVRow, error)
 	// GetReportRunForEmail is what "email this run" reads: both renderings and
@@ -2689,6 +2696,13 @@ type Querier interface {
 	ListPortalAdminMachines(ctx context.Context, clusterIds []uuid.UUID) ([]ListPortalAdminMachinesRow, error)
 	ListPortalMachineMembersForStaff(ctx context.Context, machineID uuid.UUID) ([]ListPortalMachineMembersForStaffRow, error)
 	ListPortalMachinesForUser(ctx context.Context, userID uuid.UUID) ([]ListPortalMachinesForUserRow, error)
+	// The 12 newest vm_metrics samples of each named guest at or after @since and at or
+	// after that guest's own not_before (the record's handover: a guest that reused a
+	// VMID inside one sync tick never shows the previous guest's samples). The latest is
+	// the usage; the rest let the caller rate the counters (disk and network) from the
+	// newest two samples that were really read. Keyed on vms.id, which the collector may
+	// re-create; a guest with no sample in the window has no row.
+	ListPortalVMLatestSamples(ctx context.Context, arg ListPortalVMLatestSamplesParams) ([]ListPortalVMLatestSamplesRow, error)
 	// ListRealmSyncTasks is a cluster's realm syncs since a time, newest first,
 	// whose logs say what each removed, purged, added and overwrote
 	// (readRealmSyncs). Only one an audit row carries — the task ingest's, or

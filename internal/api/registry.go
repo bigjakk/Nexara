@@ -712,6 +712,27 @@ func liveCredentialGate(live handlers.CredentialLiveness) fiber.Handler {
 	}
 }
 
+// portalPathPrefix is the one prefix whose routes are for an interactive session only.
+const portalPathPrefix = pathPrefix + "portal/"
+
+// isPortalPath is whether a declared path is the portal's: the bare /api/v1/portal and
+// everything under it, spelled in any case (the router folds case, so the gate must too).
+func isPortalPath(path string) bool {
+	p := routerFold(strings.TrimRight(path, "/"))
+	return p == strings.TrimSuffix(portalPathPrefix, "/") || strings.HasPrefix(p, portalPathPrefix)
+}
+
+// portalSessionGate refuses a request that did not authenticate with an interactive
+// session: the first build has no portal API keys (PORTAL-PLAN section 2).
+func portalSessionGate() fiber.Handler {
+	return func(c fiber.Ctx) error {
+		if !handlers.AuthenticatedWithSession(c) {
+			return fiber.NewError(fiber.StatusForbidden, "The portal requires an interactive login session")
+		}
+		return c.Next()
+	}
+}
+
 // liveIfAuthenticated is liveCredentialGate for a route mounted with
 // authOptional (POST /auth/register): a caller authOptional authenticated is held
 // to a live credential, and a request that names none goes through as the
@@ -785,6 +806,7 @@ func mountRegistry(router fiber.Router, reg *Registry, auth fiber.Handler, nodes
 	}
 	liveOnly, endedAdmitted := interactiveOnlyGate(sessions, false), interactiveOnlyGate(sessions, true)
 	live := liveCredentialGate(sessions)
+	portalOnly := portalSessionGate()
 	for _, e := range reg.endpoints {
 		// []any rather than []fiber.Handler because that is what Fiber
 		// v3's Add takes; the elements are all fiber.Handler.
@@ -803,6 +825,16 @@ func mountRegistry(router fiber.Router, reg *Registry, auth fiber.Handler, nodes
 			chain = append(chain, liveOnly)
 		case e.Permissions.authenticated():
 			chain = append(chain, live)
+		}
+		// Every route under /api/v1/portal/ is for an interactive session, decided here
+		// by path so a route declared tomorrow cannot forget it. Ahead of the limiter,
+		// as the InteractiveOnly gate is: a refused key spends no bucket.
+		if isPortalPath(e.Path) {
+			if !e.Permissions.authenticated() {
+				panic(fmt.Sprintf("api: mountRegistry: %s %s is under %s but public: a portal route needs a session",
+					e.Method, e.Path, portalPathPrefix))
+			}
+			chain = append(chain, portalOnly)
 		}
 		if e.RateLimiter != nil {
 			chain = append(chain, e.RateLimiter)

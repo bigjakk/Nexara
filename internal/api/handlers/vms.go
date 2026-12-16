@@ -329,31 +329,12 @@ func (h *VMHandler) PerformAction(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 
-	route := action
-	if action == "hibernate" {
-		route = "suspend" // with todisk
-	}
-	upid, err := pxClient.VMPowerAction(c.Context(), node.Name, int(vm.Vmid), route, power)
+	upid, err := performGuestPower(c, h.queries, h.eventPub, guestPowerCall{
+		Client: pxClient, Guest: vm, Node: node, Cluster: cluster, Action: action, Power: power,
+	})
 	if err != nil {
 		return mapProxmoxError(err)
 	}
-
-	TrackTask(c, h.queries, h.eventPub, TrackTaskParams{
-		ClusterID:    cluster.ID,
-		Node:         node.Name,
-		ResourceType: "vm",
-		ResourceID:   vm.ID.String(),
-		ResourceName: vm.Name,
-		Action:       action,
-		UPID:         upid,
-		Description:  guestActionDesc(action, vm),
-		Extra:        map[string]any{"vmid": vm.Vmid},
-	})
-
-	// Watch the task in the background and update the DB when it completes.
-	// The watcher publishes a vm_state_change event only after the DB is updated
-	// with the real status, avoiding premature refetches of stale data.
-	watchTaskAndUpdateStatus(h.queries, h.eventPub, pxClient, node.Name, upid, vm.ID, cluster.ID, action, "vm")
 
 	return c.JSON(vmActionResponse{
 		UPID:   upid,

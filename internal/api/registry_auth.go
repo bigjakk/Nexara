@@ -274,7 +274,8 @@ func registerAuthEndpoints(reg *Registry, h *handlers.AuthHandler, logoutAllLimi
 		Description: "Mint a 60-second token whose only valid use is upgrading the /ws hub. It exists so " +
 			"the long-lived access token never travels in a WebSocket URL; per-cluster authorization is " +
 			"applied at subscribe time, not here. Only an interactive session may mint one, and a session " +
-			"that has ended gets 401, as on every other route.",
+			"that has ended gets 401, as on every other route. An account holding no permission at all " +
+			"(a portal customer) gets 403: the portal does not use the event stream.",
 		Group:       "Authentication",
 		Permissions: Permissions{SelfService: "mints a hub token for the caller; per-cluster authorization is enforced at subscribe time in internal/ws"},
 		Parameters:  apischema.Properties{},

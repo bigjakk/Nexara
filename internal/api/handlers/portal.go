@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"math"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -23,6 +25,12 @@ type PortalDirectory interface {
 	CountMachines(ctx context.Context, userID uuid.UUID) (int64, error)
 	// MarkOpened records a member's first open of a machine; later calls change nothing.
 	MarkOpened(ctx context.Context, machineID, userID uuid.UUID) error
+	// LatestSamples is the newest metric samples of each named guest row (vms.id), newest
+	// first within a guest, at or after since and at or after the guest's own not-before.
+	LatestSamples(ctx context.Context, guests []portal.GuestWindow, since time.Time) ([]db.ListPortalVMLatestSamplesRow, error)
+	// History is one guest's CPU and memory in 30 second averages, newest first, at most 120,
+	// at or after since and notBefore.
+	History(ctx context.Context, vmID uuid.UUID, since, notBefore time.Time) ([]db.GetPortalVMHistoryRow, error)
 }
 
 // portalStore is the part of *db.Queries the portal's reads use.
@@ -32,6 +40,8 @@ type portalStore interface {
 	ListPortalMachinesForUser(ctx context.Context, userID uuid.UUID) ([]db.ListPortalMachinesForUserRow, error)
 	CountPortalMachinesForUser(ctx context.Context, userID uuid.UUID) (int64, error)
 	MarkPortalMemberOpened(ctx context.Context, arg db.MarkPortalMemberOpenedParams) (int64, error)
+	ListPortalVMLatestSamples(ctx context.Context, arg db.ListPortalVMLatestSamplesParams) ([]db.ListPortalVMLatestSamplesRow, error)
+	GetPortalVMHistory(ctx context.Context, arg db.GetPortalVMHistoryParams) ([]db.GetPortalVMHistoryRow, error)
 }
 
 type portalDirectory struct {
@@ -64,6 +74,18 @@ func (d *portalDirectory) MarkOpened(ctx context.Context, machineID, userID uuid
 	return err
 }
 
+func (d *portalDirectory) LatestSamples(ctx context.Context, guests []portal.GuestWindow, since time.Time) ([]db.ListPortalVMLatestSamplesRow, error) {
+	ids, notBefore := make([]uuid.UUID, len(guests)), make([]time.Time, len(guests))
+	for i, g := range guests {
+		ids[i], notBefore[i] = g.VMID, g.NotBefore
+	}
+	return d.q.ListPortalVMLatestSamples(ctx, db.ListPortalVMLatestSamplesParams{VmIds: ids, Since: since, NotBefore: notBefore})
+}
+
+func (d *portalDirectory) History(ctx context.Context, vmID uuid.UUID, since, notBefore time.Time) ([]db.GetPortalVMHistoryRow, error) {
+	return d.q.GetPortalVMHistory(ctx, db.GetPortalVMHistoryParams{VmID: vmID, Since: since, NotBefore: notBefore})
+}
+
 // AuditDetached records that this request ended a record because its VMID now
 // names a different guest. The request that made the change writes the row, once.
 // portalDetachDetails is the audit row's details: what changed, which rule fired and who asked.
@@ -93,10 +115,116 @@ func (d *portalDirectory) AuditDetached(c fiber.Ctx, requestedBy uuid.UUID, e *p
 // pool, tags, HA, a UPID) has no place in these structs.
 type PortalHandler struct {
 	dir PortalDirectory
+	now func() time.Time
 }
 
 // NewPortalHandler creates the portal handler.
-func NewPortalHandler(dir PortalDirectory) *PortalHandler { return &PortalHandler{dir: dir} }
+func NewPortalHandler(dir PortalDirectory) *PortalHandler {
+	return &PortalHandler{dir: dir, now: time.Now}
+}
+
+const (
+	// portalUsageFreshness is how old the newest sample may be and still be "now".
+	portalUsageFreshness = 5 * time.Minute
+	// portalHistoryWindow is the span the detail's history covers.
+	portalHistoryWindow = time.Hour
+)
+
+// portalUsage is a guest's latest reading. The disk and network figures are
+// rates between the two newest samples, whose columns are counters.
+type portalUsage struct {
+	CPU          float64 `json:"cpu"`
+	MemoryUsed   int64   `json:"memory_used"`
+	MemoryTotal  int64   `json:"memory_total"`
+	DiskReadBps  int64   `json:"disk_read_bps"`
+	DiskWriteBps int64   `json:"disk_write_bps"`
+	NetInBps     int64   `json:"net_in_bps"`
+	NetOutBps    int64   `json:"net_out_bps"`
+}
+
+type portalHistoryPoint struct {
+	T          time.Time `json:"t"`
+	CPU        float64   `json:"cpu"`
+	MemoryUsed int64     `json:"memory_used"`
+}
+
+// usageFromSamples turns one guest's samples (newest first) into its usage, or nil
+// when it has none or the newest is older than the freshness window. The network
+// rates come from the two newest samples; each disk rate from the two newest whose
+// counter was really read: a sample flagged disk_unreported carries a counter
+// forward, and a zero on a guest showing CPU or memory is a counter PVE never
+// reported (the alert engine and the metric series read them the same way).
+func usageFromSamples(rows []db.ListPortalVMLatestSamplesRow, now time.Time) *portalUsage {
+	if len(rows) == 0 || now.Sub(rows[0].SampleTime) > portalUsageFreshness {
+		return nil
+	}
+	latest := rows[0]
+	u := &portalUsage{CPU: latest.CpuUsage, MemoryUsed: latest.MemUsed, MemoryTotal: latest.MemTotal}
+	rate := func(a, b db.ListPortalVMLatestSamplesRow, counter func(db.ListPortalVMLatestSamplesRow) int64) int64 {
+		secs := a.SampleTime.Sub(b.SampleTime).Seconds()
+		if secs <= 0 {
+			return 0
+		}
+		return int64(math.Round(math.Max(0, float64(counter(a)-counter(b))/secs)))
+	}
+	if len(rows) >= 2 {
+		u.NetInBps = rate(latest, rows[1], func(r db.ListPortalVMLatestSamplesRow) int64 { return r.NetIn })
+		u.NetOutBps = rate(latest, rows[1], func(r db.ListPortalVMLatestSamplesRow) int64 { return r.NetOut })
+	}
+	disk := func(counter func(db.ListPortalVMLatestSamplesRow) int64) int64 {
+		var read []db.ListPortalVMLatestSamplesRow
+		for _, r := range rows {
+			if !r.DiskUnreported && (counter(r) != 0 || (r.CpuUsage == 0 && r.MemUsed == 0)) {
+				read = append(read, r)
+				if len(read) == 2 {
+					return rate(read[0], read[1], counter)
+				}
+			}
+		}
+		return 0
+	}
+	u.DiskReadBps = disk(func(r db.ListPortalVMLatestSamplesRow) int64 { return r.DiskRead })
+	u.DiskWriteBps = disk(func(r db.ListPortalVMLatestSamplesRow) int64 { return r.DiskWrite })
+	return u
+}
+
+// usageFor reads the latest usage of each guest row. A failed read is logged and
+// leaves every usage empty: it decorates the answer, it is not the answer.
+func (h *PortalHandler) usageFor(c fiber.Ctx, guests []portal.GuestWindow) map[uuid.UUID]*portalUsage {
+	out := map[uuid.UUID]*portalUsage{}
+	if len(guests) == 0 {
+		return out
+	}
+	now := h.now()
+	rows, err := h.dir.LatestSamples(c.Context(), guests, now.Add(-portalUsageFreshness))
+	if err != nil {
+		slog.Warn("portal usage: reading the samples failed", "error", err)
+		return out
+	}
+	byGuest := map[uuid.UUID][]db.ListPortalVMLatestSamplesRow{}
+	for _, r := range rows {
+		byGuest[r.VmID] = append(byGuest[r.VmID], r)
+	}
+	for id, samples := range byGuest {
+		out[id] = usageFromSamples(samples, now)
+	}
+	return out
+}
+
+// historyFor is the last hour of a guest's CPU and memory, oldest first, at most 120
+// points; empty (never nil) when there are none or the read failed.
+func (h *PortalHandler) historyFor(c fiber.Ctx, g portal.GuestWindow) []portalHistoryPoint {
+	points := []portalHistoryPoint{}
+	rows, err := h.dir.History(c.Context(), g.VMID, h.now().Add(-portalHistoryWindow), g.NotBefore)
+	if err != nil {
+		slog.Warn("portal history: reading the samples failed", "error", err)
+		return points
+	}
+	for i := len(rows) - 1; i >= 0 && len(points) < 120; i-- { // the query is newest first
+		points = append(points, portalHistoryPoint{T: rows[i].BucketTime.UTC(), CPU: rows[i].Cpu, MemoryUsed: int64(math.Round(rows[i].MemUsed))})
+	}
+	return points
+}
 
 type portalMeResponse struct {
 	Enabled      bool `json:"enabled"`
@@ -112,13 +240,18 @@ type portalMachineItem struct {
 	Available   bool      `json:"available"`
 	IsOwner     bool      `json:"is_owner"`
 	Permissions []string  `json:"permissions"`
+	// Suspended is staff's hold: the machine reads but takes no action.
+	Suspended bool `json:"suspended"`
+	// Usage is the guest's latest reading; null when it is not available or has none.
+	Usage *portalUsage `json:"usage"`
 }
 
 type portalMachineDetail struct {
 	portalMachineItem
-	Suspended       bool `json:"suspended"`
 	SnapshotLimit   int  `json:"snapshot_limit"`
 	MemorySnapshots bool `json:"memory_snapshots"`
+	// History is the last hour, oldest first; empty when the machine is not available.
+	History []portalHistoryPoint `json:"history"`
 
 	// Only while the machine is available.
 	CPUCount      *int32  `json:"cpu_count,omitempty"`
@@ -136,6 +269,7 @@ func portalItem(a portal.Access) portalMachineItem {
 		State:       "unavailable",
 		IsOwner:     a.IsOwner,
 		Permissions: []string{},
+		Suspended:   a.Suspended,
 	}
 	if a.GuestType == "lxc" {
 		item.Kind = "container"
@@ -209,6 +343,8 @@ func (h *PortalHandler) ListMachines(c fiber.Ctx, _ *apischema.Params) error {
 		return fiber.NewError(fiber.StatusServiceUnavailable, "Portal check failed")
 	}
 	items := make([]portalMachineItem, 0, len(rows))
+	var guestIDs []portal.GuestWindow
+	guestOf := map[uuid.UUID]uuid.UUID{} // machine id -> its guest row
 	for _, row := range rows {
 		a, err := h.dir.Load(c.Context(), userID, row.ID)
 		if err != nil {
@@ -220,6 +356,16 @@ func (h *PortalHandler) ListMachines(c fiber.Ctx, _ *apischema.Params) error {
 			return fiber.NewError(fiber.StatusServiceUnavailable, "Portal check failed")
 		}
 		items = append(items, portalItem(a))
+		if g, err := a.Guest(); err == nil {
+			guestIDs = append(guestIDs, portal.GuestWindow{VMID: g.ID, NotBefore: a.HandedOverAt})
+			guestOf[a.MachineID] = g.ID
+		}
+	}
+	usage := h.usageFor(c, guestIDs)
+	for i := range items {
+		if id, ok := guestOf[items[i].ID]; ok {
+			items[i].Usage = usage[id]
+		}
 	}
 	return RespondItems(c, items)
 }
@@ -240,11 +386,14 @@ func (h *PortalHandler) GetMachine(c fiber.Ctx, _ *apischema.Params) error {
 	}
 	detail := portalMachineDetail{
 		portalMachineItem: portalItem(a),
-		Suspended:         a.Suspended,
 		SnapshotLimit:     a.SnapshotLimit,
 		MemorySnapshots:   a.MemorySnapshots,
+		History:           []portalHistoryPoint{},
 	}
 	if g, err := a.Guest(); err == nil {
+		window := portal.GuestWindow{VMID: g.ID, NotBefore: a.HandedOverAt}
+		detail.Usage = h.usageFor(c, []portal.GuestWindow{window})[g.ID]
+		detail.History = h.historyFor(c, window)
 		os := g.Ostype
 		if os == "" {
 			os = g.ConfigOstype

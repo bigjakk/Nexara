@@ -54,6 +54,14 @@ type Directory struct {
 	// Opened records MarkOpened's machines; OpenedErr is what it answers.
 	Opened    []uuid.UUID
 	OpenedErr error
+	// SampleRows and HistoryRows are the metric rows by guest row id (Machine.VM.ID),
+	// newest first; UsageErr is what both reads answer when set.
+	SampleRows  map[uuid.UUID][]db.ListPortalVMLatestSamplesRow
+	HistoryRows map[uuid.UUID][]db.GetPortalVMHistoryRow
+	UsageErr    error
+	// Windows and HistoryNotBefore are what the last reads were bounded by.
+	Windows          []portal.GuestWindow
+	HistoryNotBefore time.Time
 }
 
 // NewMachine is an available machine the caller owns.
@@ -64,7 +72,7 @@ func NewMachine(id uuid.UUID) *Machine {
 			GuestFirstSeen: T0, IsOwner: true, SnapshotLimit: 3, MemorySnapshots: true,
 		},
 		VM: &db.Vm{
-			ClusterID: ClusterID, NodeID: NodeID, Vmid: Vmid, Name: "linux01", Type: "qemu", Status: "running",
+			ID: uuid.New(), ClusterID: ClusterID, NodeID: NodeID, Vmid: Vmid, Name: "linux01", Type: "qemu", Status: "running",
 			Uid: "uid-1", CreatedAt: T0, CpuCount: 2, MemTotal: 2 << 30, DiskTotal: 20 << 30, Uptime: 99,
 			Ostype: "l26", Pool: Pool, Tags: Tags, HaState: HA,
 		},
@@ -108,6 +116,20 @@ func (d *Directory) ListMachines(context.Context, uuid.UUID) ([]db.ListPortalMac
 
 func (d *Directory) CountMachines(context.Context, uuid.UUID) (int64, error) {
 	return int64(len(d.Order)), nil
+}
+
+func (d *Directory) LatestSamples(_ context.Context, guests []portal.GuestWindow, _ time.Time) ([]db.ListPortalVMLatestSamplesRow, error) {
+	var rows []db.ListPortalVMLatestSamplesRow
+	d.Windows = guests
+	for _, g := range guests {
+		rows = append(rows, d.SampleRows[g.VMID]...)
+	}
+	return rows, d.UsageErr
+}
+
+func (d *Directory) History(_ context.Context, id uuid.UUID, _, notBefore time.Time) ([]db.GetPortalVMHistoryRow, error) {
+	d.HistoryNotBefore = notBefore
+	return d.HistoryRows[id], d.UsageErr
 }
 
 type querier struct{ d *Directory }

@@ -181,7 +181,7 @@ func TestRegistryChainForEachPermissionShape(t *testing.T) {
 		{
 			name:   "portal",
 			perms:  Permissions{Portal: "machine.read"},
-			want:   []string{"internal/api.stubAuth", "internal/api.liveCredentialGate", "internal/api/handlers.RequirePortalPermission", "internal/api.Endpoint.serve"},
+			want:   []string{"internal/api.stubAuth", "internal/api.liveCredentialGate", "internal/api.portalSessionGate", "internal/api/handlers.RequirePortalPermission", "internal/api.Endpoint.serve"},
 			portal: true,
 		},
 		{

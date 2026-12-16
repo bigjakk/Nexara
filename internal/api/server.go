@@ -107,6 +107,7 @@ type Server struct {
 	portalHandler          *handlers.PortalHandler
 	portalAdminHandler     *handlers.PortalAdminHandler
 	portalStaffHandler     *handlers.PortalStaffHandler
+	portalPowerHandler     *handlers.PortalPowerHandler
 	passwordSetupHandler   *handlers.PasswordSetupHandler
 	portalDirectory        handlers.PortalDirectory
 	rbacEngine             *auth.RBACEngine
@@ -521,6 +522,9 @@ func (s *Server) registerSettingsAndKeys(d *serverDeps) {
 		s.apiKeyHandler = handlers.NewAPIKeyHandler(d.queries, d.eventPub)
 		s.portalDirectory = handlers.NewPortalDirectory(d.queries, d.eventPub)
 		s.portalHandler = handlers.NewPortalHandler(s.portalDirectory)
+		if d.hasCrypto() {
+			s.portalPowerHandler = handlers.NewPortalPowerHandler(d.queries, d.encryptionKey, d.eventPub)
+		}
 		// The test email needs the channel's decryption key; without one it answers 409.
 		var mailer portal.Mailer
 		if d.hasCrypto() {

@@ -192,6 +192,28 @@ func (a *apiClient) doQuery(ctx context.Context, path string, query url.Values, 
 	return unmarshalData(body, dst)
 }
 
+// doCapped is do for a read whose answer may not exceed maxBytes: a guest agent's
+// interface list is whatever the guest says, so a caller that cannot trust it asks
+// for a bound.
+func (a *apiClient) doCapped(ctx context.Context, path string, maxBytes int64, dst interface{}) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.baseURL+"/api2/json"+path, nil)
+	if err != nil {
+		return fmt.Errorf("build request: %w", err)
+	}
+	a.applyAuth(req)
+	resp, err := a.httpClient.Do(req)
+	if err != nil {
+		return a.connectionFailed(err, nil)
+	}
+	defer resp.Body.Close()
+	body, err := a.readBodyLimit(resp, nil, maxBytes)
+	if err != nil {
+		return err
+	}
+	_, err = unmarshalEnvelope(body, dst)
+	return err
+}
+
 // doEnvelope is do that also hands back the envelope, for the few answers
 // that carry an attribute beside "data" (the node network index's "changes").
 func (a *apiClient) doEnvelope(ctx context.Context, path string, dst interface{}) (response, error) {
@@ -597,16 +619,30 @@ const (
 // cleaned of what the request carried: the client's credentials and the
 // values of sent's secret-bearing parameters (requestSecrets).
 func (a *apiClient) readBody(resp *http.Response, sent url.Values) ([]byte, error) {
-	limit := int64(maxResponseSize)
+	return a.readBodyLimit(resp, sent, maxResponseSize)
+}
+
+// readBodyLimit is readBody for a success answer that may not exceed limit bytes:
+// a longer one is ErrInvalidResponse, not a truncated read.
+func (a *apiClient) readBodyLimit(resp *http.Response, sent url.Values, limit int64) ([]byte, error) {
 	if resp.StatusCode >= 400 {
 		limit = maxErrorBodyRead
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, limit))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
 		return nil, fmt.Errorf("read response body: %w", err)
 	}
 	if resp.StatusCode >= 400 {
+		if int64(len(body)) > limit {
+			body = body[:limit]
+		}
 		return nil, checkStatus(resp.StatusCode, body, a.requestSecrets(sent))
+	}
+	if int64(len(body)) > limit {
+		if limit == maxResponseSize { // the general bound has always truncated
+			return body[:limit], nil
+		}
+		return nil, fmt.Errorf("%w: the answer is longer than %d bytes", ErrInvalidResponse, limit)
 	}
 	return body, nil
 }

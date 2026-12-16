@@ -1624,6 +1624,16 @@ func (c *Client) GetGuestAgentHostName(ctx context.Context, node string, vmid in
 	return wrapper.Result.HostName, nil
 }
 func (c *Client) GetGuestAgentNetworkInterfaces(ctx context.Context, node string, vmid int) ([]GuestNetworkInterface, error) {
+	return c.guestAgentNetworkInterfaces(ctx, node, vmid, 0)
+}
+
+// GetGuestAgentNetworkInterfacesBounded is GetGuestAgentNetworkInterfaces for a caller that
+// does not trust the guest: an answer longer than maxBytes is ErrInvalidResponse.
+func (c *Client) GetGuestAgentNetworkInterfacesBounded(ctx context.Context, node string, vmid int, maxBytes int64) ([]GuestNetworkInterface, error) {
+	return c.guestAgentNetworkInterfaces(ctx, node, vmid, maxBytes)
+}
+
+func (c *Client) guestAgentNetworkInterfaces(ctx context.Context, node string, vmid int, maxBytes int64) ([]GuestNetworkInterface, error) {
 	if err := validateNodeName(node); err != nil {
 		return nil, err
 	}
@@ -1634,7 +1644,13 @@ func (c *Client) GetGuestAgentNetworkInterfaces(ctx context.Context, node string
 	var wrapper struct {
 		Result json.RawMessage `json:"result"`
 	}
-	if err := c.do(ctx, path, &wrapper); err != nil {
+	var err error
+	if maxBytes > 0 {
+		err = c.doCapped(ctx, path, maxBytes, &wrapper)
+	} else {
+		err = c.do(ctx, path, &wrapper)
+	}
+	if err != nil {
 		if isAgentNotRunning(err) {
 			return nil, nil
 		}

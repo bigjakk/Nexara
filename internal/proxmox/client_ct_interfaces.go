@@ -35,6 +35,16 @@ var ctAddressTypes = map[string]string{"inet": "ipv4", "inet6": "ipv6"}
 // addresses (DHCP and SLAAC ones included), in the shape of the guest agent's
 // GuestNetworkInterface. A stopped container has none: Proxmox answers null.
 func (c *Client) GetCTInterfaces(ctx context.Context, node string, vmid int) ([]GuestNetworkInterface, error) {
+	return c.ctInterfaces(ctx, node, vmid, 0)
+}
+
+// GetCTInterfacesBounded is GetCTInterfaces with the answer capped at maxBytes
+// (ErrInvalidResponse beyond it), for a caller that does not trust the container.
+func (c *Client) GetCTInterfacesBounded(ctx context.Context, node string, vmid int, maxBytes int64) ([]GuestNetworkInterface, error) {
+	return c.ctInterfaces(ctx, node, vmid, maxBytes)
+}
+
+func (c *Client) ctInterfaces(ctx context.Context, node string, vmid int, maxBytes int64) ([]GuestNetworkInterface, error) {
 	if err := validateNodeName(node); err != nil {
 		return nil, err
 	}
@@ -43,7 +53,13 @@ func (c *Client) GetCTInterfaces(ctx context.Context, node string, vmid int) ([]
 	}
 	path := "/nodes/" + url.PathEscape(node) + "/lxc/" + strconv.Itoa(vmid) + "/interfaces"
 	var raw []ctInterface
-	if err := c.do(ctx, path, &raw); err != nil {
+	var err error
+	if maxBytes > 0 {
+		err = c.doCapped(ctx, path, maxBytes, &raw)
+	} else {
+		err = c.do(ctx, path, &raw)
+	}
+	if err != nil {
 		return nil, fmt.Errorf("get CT %d interfaces on %s: %w", vmid, node, err)
 	}
 	out := make([]GuestNetworkInterface, 0, len(raw))

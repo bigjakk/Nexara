@@ -166,25 +166,12 @@ func (h *ContainerHandler) PerformAction(c fiber.Ctx, p *apischema.Params) error
 		}
 	}
 
-	upid, err := pxClient.CTPowerAction(c.Context(), node.Name, int(ct.Vmid), action, power)
+	upid, err := performGuestPower(c, h.queries, h.eventPub, guestPowerCall{
+		Client: pxClient, Guest: ct, Node: node, Cluster: cluster, Container: true, Action: action, Power: power,
+	})
 	if err != nil {
 		return mapProxmoxError(err)
 	}
-
-	TrackTask(c, h.queries, h.eventPub, TrackTaskParams{
-		ClusterID:    cluster.ID,
-		Node:         node.Name,
-		ResourceType: "container",
-		ResourceID:   ct.ID.String(),
-		ResourceName: ct.Name,
-		Action:       action,
-		UPID:         upid,
-		Description:  guestActionDesc(action, ct),
-		Extra:        map[string]any{"vmid": ct.Vmid},
-	})
-
-	// Watch the task in the background and update the DB when it completes.
-	watchTaskAndUpdateStatus(h.queries, h.eventPub, pxClient, node.Name, upid, ct.ID, cluster.ID, action, "container")
 
 	return c.JSON(vmActionResponse{
 		UPID:   upid,

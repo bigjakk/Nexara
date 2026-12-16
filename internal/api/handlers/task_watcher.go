@@ -58,6 +58,7 @@ func watchTaskAndUpdateStatus(
 	clusterID uuid.UUID,
 	action string,
 	resourceType string,
+	haManaged bool,
 ) {
 	newStatus := expectedStatusAfterAction(action)
 	if newStatus == "" {
@@ -118,16 +119,7 @@ func watchTaskAndUpdateStatus(
 		}
 
 		// Task completed successfully — update the DB.
-		slog.Info("task watcher: task completed, updating DB status",
-			"vm_id", vmID, "action", action, "new_status", newStatus)
-
-		if err := queries.UpdateVMStatus(ctx, db.UpdateVMStatusParams{
-			ID:     vmID,
-			Status: newStatus,
-		}); err != nil {
-			// Log the verbose pgx error server-side; the WS event only
-			// carries the sanitized code so we don't leak schema names
-			// or internal pgx text.
+		if err := recordWatchedOutcome(ctx, queries, vmID, upid, action, newStatus, haManaged); err != nil {
 			slog.Warn("task watcher: failed to update VM status",
 				"vm_id", vmID, "status", newStatus, "error", err)
 			eventPub.ClusterEventWithError(context.Background(), clusterID.String(),
@@ -140,4 +132,31 @@ func watchTaskAndUpdateStatus(
 		eventPub.ClusterEvent(ctx, clusterID.String(),
 			events.KindVMStateChange, resourceType, vmID.String(), action)
 	}()
+}
+
+// vmStatusWriter is the one query the watcher writes the guest's status with.
+type vmStatusWriter interface {
+	UpdateVMStatus(ctx context.Context, arg db.UpdateVMStatusParams) error
+}
+
+// expectsLaterState reports whether the task that just ended did not itself move
+// the guest. An HA-managed guest's power task (hastart, hastop) only asks the HA
+// stack to act, which it does 10 to 20 seconds later, so the status the action
+// expects is not yet the guest's: the collector reports the real state.
+func expectsLaterState(upid string, haManaged bool) bool {
+	t := taskTypeFromUPID(upid)
+	return haManaged || t == "hastart" || t == "hastop"
+}
+
+// recordWatchedOutcome writes the status the finished action expects, unless the
+// guest is HA-managed (expectsLaterState).
+func recordWatchedOutcome(ctx context.Context, w vmStatusWriter, vmID uuid.UUID, upid, action, newStatus string, haManaged bool) error {
+	if expectsLaterState(upid, haManaged) {
+		slog.Info("task watcher: HA-managed guest, leaving its status to the collector",
+			"vm_id", vmID, "action", action)
+		return nil
+	}
+	slog.Info("task watcher: task completed, updating DB status",
+		"vm_id", vmID, "action", action, "new_status", newStatus)
+	return w.UpdateVMStatus(ctx, db.UpdateVMStatusParams{ID: vmID, Status: newStatus})
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -22,6 +23,13 @@ type Querier interface {
 	MarkPortalMachineReviewNeeded(ctx context.Context, arg db.MarkPortalMachineReviewNeededParams) (int64, error)
 }
 
+// GuestWindow names a guest row (vms.id) and the earliest time its metrics may be shown
+// from: the record's handover.
+type GuestWindow struct {
+	VMID      uuid.UUID
+	NotBefore time.Time
+}
+
 // Access is what one person may do with one machine right now.
 type Access struct {
 	MachineID   uuid.UUID
@@ -31,6 +39,8 @@ type Access struct {
 	Permissions []Permission // the member's stored set, normalized
 	Suspended   bool
 	State       State
+
+	HandedOverAt time.Time // when the record was made: no metric older than this is its guest's to show
 
 	SnapshotLimit   int  // the record's own limit
 	MemorySnapshots bool // whether the record allows snapshots with memory
@@ -112,6 +122,8 @@ func Load(ctx context.Context, q Querier, userID, machineID uuid.UUID) (Access, 
 		Permissions: normalizeStored(row.MemberPermissions),
 		Suspended:   row.SuspendedAt.Valid,
 		State:       d.State,
+
+		HandedOverAt: row.CreatedAt,
 
 		SnapshotLimit:   int(row.SnapshotLimit),
 		MemorySnapshots: row.MemorySnapshots,

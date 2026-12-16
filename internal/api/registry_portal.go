@@ -29,8 +29,9 @@ func registerPortalEndpoints(reg *Registry, h *handlers.PortalHandler) {
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
 		Path:   pathPrefix + "portal/machines",
-		Description: "The machines the caller owns or was added to, with their name, kind, state and the caller's " +
-			"permissions. 404 while the portal is off. Never names a node, cluster, VMID or storage. An interactive " +
+		Description: "The machines the caller owns or was added to, with their name, kind, state, whether it is suspended and the caller's " +
+			"permissions, and each available machine's latest usage (cpu, memory and disk and network rates, null when " +
+			"there is no reading from the last 5 minutes). 404 while the portal is off. Never names a node, cluster, VMID or storage. An interactive " +
 			"session only: an API key gets 403.",
 		Group:       "Portal",
 		Permissions: Permissions{SelfService: "lists the machines the caller owns or was added to; the subject comes from the session and no parameter names another user"},
@@ -40,7 +41,9 @@ func registerPortalEndpoints(reg *Registry, h *handlers.PortalHandler) {
 		Method: fiber.MethodGet,
 		Path:   pathPrefix + "portal/machines/:machine_id",
 		Description: "One machine the caller owns or was added to: its status, the caller's permissions, the " +
-			"snapshot limit, and its size and uptime while the machine is available. A caller with no part in the " +
+			"snapshot limit, its size and uptime while the machine is available, its latest usage (null when there is no " +
+			"reading from the last 5 minutes) and the last hour of cpu and memory history, oldest first, at most 120 " +
+			"points (empty while the machine is not available). A caller with no part in the " +
 			"machine, a detached record and a portal that is off all answer the same 404. An interactive session only: " +
 			"an API key gets 403.",
 		Group:       "Portal",

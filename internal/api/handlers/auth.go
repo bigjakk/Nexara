@@ -1940,7 +1940,8 @@ type wsTokenResponse struct {
 // (LiveCredential) because its access token outlives a sign-out or a revoke, and a
 // hub token minted then would open a socket that streams the account's events after
 // the account was cut off. The token names the session, and the hub closes a socket
-// that is open when it ends (internal/ws/console_credential.go).
+// that is open when it ends (internal/ws/console_credential.go). An account holding no
+// permission at all is refused 403.
 func (h *AuthHandler) WSToken(c fiber.Ctx, _ *apischema.Params) error {
 	userID, ok := c.Locals("user_id").(uuid.UUID)
 	if !ok {
@@ -1961,6 +1962,16 @@ func (h *AuthHandler) WSToken(c fiber.Ctx, _ *apischema.Params) error {
 	cred, err := LiveCredential(c, h.queries)
 	if err != nil {
 		return err
+	}
+	// The hub streams the estate's events and the portal does not use it: an account
+	// holding no permission at all (a portal customer) gets no socket, which also
+	// keeps customers out of the hub's connection cap. An engine error is not "none".
+	staff, err := callerHoldsAnyPermission(c)
+	if err != nil {
+		return err
+	}
+	if !staff {
+		return fiber.NewError(fiber.StatusForbidden, "The live event stream is for staff accounts")
 	}
 
 	const wsHubTokenTTL = 60 * time.Second
