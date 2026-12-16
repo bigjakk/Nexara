@@ -533,6 +533,9 @@ type Querier interface {
 	// The inviter's invites since the cut-off, read from the audit rows each
 	// invite writes (portal_invite): the count survives restarts and replicas.
 	CountPortalInvitesSince(ctx context.Context, arg CountPortalInvitesSinceParams) (int64, error)
+	// The invites made on one machine since the cut-off, from the portal_invite rows each invite
+	// writes: the per-machine hourly cap, so one slot cycled through dummy members is bounded too.
+	CountPortalMachineInvitesSince(ctx context.Context, arg CountPortalMachineInvitesSinceParams) (int64, error)
 	CountPortalMachineMembers(ctx context.Context, machineID uuid.UUID) (int64, error)
 	// For the users list: how many active machines each of the listed accounts owns or belongs to,
 	// counting only machines in cluster_ids (NULL: every cluster) that the caller may view as their kind:
@@ -1434,6 +1437,10 @@ type Querier interface {
 	// cannot be passed by two invites at once. display_name is the name stored at
 	// handover (blank for a default Proxmox name); no row for a detached or unknown machine.
 	GetPortalMachineForInvite(ctx context.Context, machineID uuid.UUID) (GetPortalMachineForInviteRow, error)
+	// Self-service portal: the people of a machine, as its own people see them.
+	// The owner of an active machine (the owner is not in portal_machine_users).
+	GetPortalMachineOwner(ctx context.Context, id uuid.UUID) (GetPortalMachineOwnerRow, error)
+	GetPortalPerson(ctx context.Context, arg GetPortalPersonParams) (GetPortalPersonRow, error)
 	// One guest's CPU and memory since @since, and not before @not_before (the record's
 	// handover), in 30 second averages, newest first and at most 120 (an hour). The
 	// caller reverses them.
@@ -2696,6 +2703,8 @@ type Querier interface {
 	ListPortalAdminMachines(ctx context.Context, clusterIds []uuid.UUID) ([]ListPortalAdminMachinesRow, error)
 	ListPortalMachineMembersForStaff(ctx context.Context, machineID uuid.UUID) ([]ListPortalMachineMembersForStaffRow, error)
 	ListPortalMachinesForUser(ctx context.Context, userID uuid.UUID) ([]ListPortalMachinesForUserRow, error)
+	// The members of a machine by address. first_opened_at says whether they have opened it yet.
+	ListPortalPeople(ctx context.Context, machineID uuid.UUID) ([]ListPortalPeopleRow, error)
 	// The 12 newest vm_metrics samples of each named guest at or after @since and at or
 	// after that guest's own not_before (the record's handover: a guest that reused a
 	// VMID inside one sync tick never shows the previous guest's samples). The latest is
@@ -3287,6 +3296,10 @@ type Querier interface {
 	// The engine pauses a job itself when a node has waited too long for Ceph; the
 	// reason is what the job view shows, and a resume clears it.
 	PauseRollingUpdateJobWithReason(ctx context.Context, arg PauseRollingUpdateJobWithReasonParams) (int64, error)
+	// Whether an address names the owner or a member (ignoring case between plain-ASCII addresses,
+	// the rule of FindInviteeAccounts). Takes no row lock: it runs before the invite's own locks, so
+	// the lock order stays the invite's (inviter, then the account rows).
+	PortalAddressIsOnMachine(ctx context.Context, arg PortalAddressIsOnMachineParams) (bool, error)
 	// PreviousPBSJobRunFailed says whether the run of the same PBS job before the one that
 	// started at started_at ended in a failure: the server's newest earlier task_history row of
 	// that task_type and worker id (field 8 of a PBS UPID, which names the job), whoever started
@@ -3907,6 +3920,7 @@ type Querier interface {
 	UpdatePassword(ctx context.Context, arg UpdatePasswordParams) (int64, error)
 	// A NULL argument leaves that limit as it is.
 	UpdatePortalMachineLimits(ctx context.Context, arg UpdatePortalMachineLimitsParams) (int64, error)
+	UpdatePortalMemberPermissions(ctx context.Context, arg UpdatePortalMemberPermissionsParams) (int64, error)
 	// time_range_hours becomes the window the report covered, which a type with a
 	// longest window (rightsizing) can make shorter than the one requested. A
 	// caller that passes no window (0) leaves the requested one in place.

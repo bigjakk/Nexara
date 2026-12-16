@@ -377,6 +377,7 @@ var routesOutsideTheClusterCheckShape = func() map[string]string {
 		portalAdminRoutesOutsideTheClusterCheckShape,
 		portalStaffRoutesOutsideTheClusterCheckShape,
 		portalConsoleRoutesOutsideTheClusterCheckShape,
+		portalPeopleRoutesOutsideTheClusterCheckShape,
 		ldapRoutesOutsideTheClusterCheckShape,
 		oidcRoutesOutsideTheClusterCheckShape,
 		totpRoutesOutsideTheClusterCheckShape,
@@ -485,6 +486,7 @@ var registryDomainRouteCounts = map[string]int{
 	"registerPortalAdminEndpoints":        portalAdminRouteCount,
 	"registerPortalStaffEndpoints":        portalStaffRouteCount,
 	"registerPortalConsoleEndpoints":      portalConsoleRouteCount,
+	"registerPortalPeopleEndpoints":       portalPeopleRouteCount,
 	"registerPasswordSetupEndpoints":      passwordSetupRouteCount,
 	"registerLDAPEndpoints":               ldapRouteCount,
 	"registerOIDCEndpoints":               oidcRouteCount,
@@ -892,6 +894,10 @@ func TestRegistryDomainCountsAreIndividuallyRight(t *testing.T) {
 	before = reg.Len()
 	registerPortalConsoleEndpoints(reg, s.portalConsoleHandler, nil)
 	declared["registerPortalConsoleEndpoints"] = reg.Len() - before
+
+	before = reg.Len()
+	registerPortalPeopleEndpoints(reg, s.portalPeopleHandler)
+	declared["registerPortalPeopleEndpoints"] = reg.Len() - before
 
 	before = reg.Len()
 	registerPasswordSetupEndpoints(reg, s.passwordSetupHandler)

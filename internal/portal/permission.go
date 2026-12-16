@@ -117,6 +117,10 @@ func normalizeStored(in []string) []Permission {
 	return closure(set)
 }
 
+// ParseStored reads a member's stored set the way Load does: an entry outside the
+// vocabulary grants nothing, and the result is closed and in Checkbox order.
+func ParseStored(in []string) []Permission { return normalizeStored(in) }
+
 // MayGrant reports whether someone may hand out requested: an owner anything,
 // a member only what they hold themselves.
 func MayGrant(granterIsOwner bool, granter, requested []Permission) bool {

@@ -29,21 +29,22 @@ const (
 // service's database and mail server, for the invite's own tests and for the staff routes that
 // run it inside their transaction. Test support only.
 type InviteWorld struct {
-	Settings   map[string]json.RawMessage
-	Channel    *db.NotificationChannel
-	Users      []db.User
-	Pending    map[uuid.UUID]bool
-	Owner      uuid.UUID
-	Members    map[uuid.UUID][]string
-	Tokens     []db.InsertAccountSetupTokenParams
-	Superseded []uuid.UUID
-	Audits     []db.InsertAuditLogParams
-	Invites    int64 // audit rows the inviter already has this hour
-	Sent       []SentMail
-	SendErr    error
-	Machine    uuid.UUID
-	Cluster    uuid.UUID
-	Guest      string // the machine's stored display name
+	Settings       map[string]json.RawMessage
+	Channel        *db.NotificationChannel
+	Users          []db.User
+	Pending        map[uuid.UUID]bool
+	Owner          uuid.UUID
+	Members        map[uuid.UUID][]string
+	Tokens         []db.InsertAccountSetupTokenParams
+	Superseded     []uuid.UUID
+	Audits         []db.InsertAuditLogParams
+	Invites        int64 // audit rows the inviter already has this hour
+	MachineInvites int64 // audit rows the machine already has this hour
+	Sent           []SentMail
+	SendErr        error
+	Machine        uuid.UUID
+	Cluster        uuid.UUID
+	Guest          string // the machine's stored display name
 }
 
 // NewInviteWorld is a world with a public address, an enabled email channel and one machine.
@@ -121,6 +122,11 @@ func (w *InviteWorld) InsertAuditLog(_ context.Context, p db.InsertAuditLogParam
 func (w *InviteWorld) LockPortalInviter(context.Context, string) error { return nil }
 func (w *InviteWorld) CountPortalInvitesSince(context.Context, db.CountPortalInvitesSinceParams) (int64, error) {
 	return w.Invites + int64(len(w.Audits)), nil
+}
+
+// CountPortalMachineInvitesSince counts the machine's invites this hour.
+func (w *InviteWorld) CountPortalMachineInvitesSince(context.Context, db.CountPortalMachineInvitesSinceParams) (int64, error) {
+	return w.MachineInvites + int64(len(w.Audits)), nil
 }
 func (w *InviteWorld) GetPortalMachineForInvite(_ context.Context, id uuid.UUID) (db.GetPortalMachineForInviteRow, error) {
 	if id != w.Machine {

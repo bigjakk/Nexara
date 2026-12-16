@@ -91,6 +91,8 @@ func TestInviteCapsAndSetup(t *testing.T) {
 		mail  MailOutcome
 	}{
 		{"member over the hourly cap", func(w *inviteWorld) { w.Invites = MaxInvitesPerHourMember }, false, "a@example.com", ErrInviteRateLimited, ""},
+		{"member over the machine's hourly cap", func(w *inviteWorld) { w.MachineInvites = MaxInvitesPerHourMachine }, false, "a@example.com", ErrInviteRateLimited, ""},
+		{"staff are not held to the machine cap", func(w *inviteWorld) { w.MachineInvites = MaxInvitesPerHourMachine }, true, "a@example.com", nil, MailSent},
 		{"staff under their cap", func(w *inviteWorld) { w.Invites = MaxInvitesPerHourMember }, true, "a@example.com", nil, MailSent},
 		{"staff over theirs", func(w *inviteWorld) { w.Invites = MaxInvitesPerHourStaff }, true, "a@example.com", ErrInviteRateLimited, ""},
 		{"machine full", func(w *inviteWorld) {
@@ -104,6 +106,7 @@ func TestInviteCapsAndSetup(t *testing.T) {
 		{"no mail, pending account (staff)", func(w *inviteWorld) { w.Channel = nil; w.AddUser("a@example.com", true) }, true, "a@example.com", ErrInvitesNotSetUp, ""},
 		{"case-only difference matches the account", func(w *inviteWorld) { w.AddUser("A@Example.com", false) }, false, "a@example.com", nil, MailSent},
 		{"a deactivated account", func(w *inviteWorld) { w.AddUser("a@example.com", false); w.Users[len(w.Users)-1].IsActive = false }, true, "a@example.com", ErrInvalidInvite, ""},
+		{"a deactivated account (member): added like any other", func(w *inviteWorld) { w.AddUser("a@example.com", false); w.Users[len(w.Users)-1].IsActive = false }, false, "a@example.com", nil, MailSent},
 		{"the system account", func(w *inviteWorld) {
 			w.AddUser("a@example.com", false)
 			w.Users[len(w.Users)-1].ID = auth.SystemUserID
@@ -275,5 +278,14 @@ func TestInviteRowIsAnnouncedOnlyAfterCommit(t *testing.T) {
 				t.Errorf("err %v, events %d; want error %v and %d events", err, ev.n, tc.commitErr != nil, tc.want)
 			}
 		})
+	}
+}
+
+func TestDisplayAddress(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{"AMY@Example.COM": "amy@example.com", "amy@example.com": "amy@example.com", "Ämy@Example.com": "Ämy@Example.com"} {
+		if got := DisplayAddress(in); got != want {
+			t.Errorf("DisplayAddress(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

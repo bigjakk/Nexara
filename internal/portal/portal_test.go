@@ -160,6 +160,7 @@ func TestAllow(t *testing.T) {
 		{"suspended read", with(member, Available, true), SnapshotRead, nil},
 		{"unavailable write", with(owner, Unavailable, false), ControlStop, ErrUnavailable},
 		{"review needed write", with(owner, ReviewNeeded, false), ControlStop, ErrUnavailable},
+		{"removing a person on a suspended, unavailable machine", with(owner, Unavailable, true), UserDelete, nil},
 		{"unavailable read", with(owner, Unavailable, false), ActivityRead, nil},
 		{"forbidden before suspended", with(member, Available, true), ControlStop, ErrForbidden},
 	}

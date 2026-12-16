@@ -169,7 +169,9 @@ func (a Access) Allow(p Permission) error {
 	if !a.Holds(p) {
 		return ErrForbidden
 	}
-	if IsRead(p) {
+	// Removing a person only takes access away, so it works on a suspended or unavailable
+	// machine as a read does (a member leaving is a read already).
+	if IsRead(p) || p == UserDelete {
 		return nil
 	}
 	if a.Suspended {

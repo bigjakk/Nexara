@@ -27,6 +27,9 @@ const (
 	MaxInvitesPerHourMember = 20
 	MaxInvitesPerHourStaff  = 200
 	MaxPeoplePerMachine     = 20
+	// MaxInvitesPerHourMachine bounds all non-staff invites on one machine, so a few dummy members
+	// cycling one slot cannot make the install mail an outsider without limit.
+	MaxInvitesPerHourMachine = 20
 )
 
 var (
@@ -87,6 +90,7 @@ type InviteTx interface {
 	audit.Inserter
 	LockPortalInviter(ctx context.Context, inviter string) error
 	CountPortalInvitesSince(ctx context.Context, arg db.CountPortalInvitesSinceParams) (int64, error)
+	CountPortalMachineInvitesSince(ctx context.Context, arg db.CountPortalMachineInvitesSinceParams) (int64, error)
 	GetPortalMachineForInvite(ctx context.Context, machineID uuid.UUID) (db.GetPortalMachineForInviteRow, error)
 	CountPortalMachineMembers(ctx context.Context, machineID uuid.UUID) (int64, error)
 	FindInviteeAccounts(ctx context.Context, email string) ([]db.FindInviteeAccountsRow, error)
@@ -212,10 +216,11 @@ func Invite(ctx context.Context, deps InviteDeps, req InviteRequest) (InviteResu
 		guestName string
 		inviter   string
 		needsMail bool
+		inactive  bool   // a deactivated account: added and told, but sent no set-password link
 		announce  func() // the invite row's event and syslog copy, once it is committed
 	)
 	run := func() error {
-		token, needsMail, announce = "", false, nil
+		token, needsMail, inactive, announce = "", false, false, nil
 		return deps.Begin(ctx, func(tx InviteTx) error {
 			if err := tx.LockPortalInviter(ctx, req.InviterID.String()); err != nil {
 				return fmt.Errorf("lock inviter: %w", err)
@@ -239,6 +244,15 @@ func Invite(ctx context.Context, deps InviteDeps, req InviteRequest) (InviteResu
 				return fmt.Errorf("read machine: %w", err)
 			}
 			guestName = m.DisplayName
+			if !req.InviterIsStaff {
+				onMachine, err := tx.CountPortalMachineInvitesSince(ctx, db.CountPortalMachineInvitesSinceParams{MachineID: req.MachineID.String(), Since: now().Add(-time.Hour)})
+				if err != nil {
+					return fmt.Errorf("count machine invites: %w", err)
+				}
+				if onMachine >= MaxInvitesPerHourMachine {
+					return ErrInviteRateLimited
+				}
+			}
 
 			found, err := tx.FindInviteeAccounts(ctx, email)
 			if err != nil {
@@ -254,8 +268,10 @@ func Invite(ctx context.Context, deps InviteDeps, req InviteRequest) (InviteResu
 					return fmt.Errorf("create account: %w", err)
 				}
 				res.UserID, sendTo, needsLink = u.ID, u.Email, true
-			case len(found) > 0 && (found[0].ID == auth.SystemUserID || !found[0].IsActive):
-				// The system account and a deactivated one are never given access or a link.
+			case len(found) > 0 && (found[0].ID == auth.SystemUserID || !found[0].IsActive && req.InviterIsStaff):
+				// The system account is never given access or a link; nor does staff give a
+				// deactivated one any. A member's invite of a deactivated account goes through
+				// like any other (it cannot sign in), so the answer never shows the account.
 				return fmt.Errorf("%w: not a usable address", ErrInvalidInvite)
 			case len(found) > 1 && found[0].Email != email:
 				// Two accounts differ from the typed address only by case:
@@ -263,7 +279,11 @@ func Invite(ctx context.Context, deps InviteDeps, req InviteRequest) (InviteResu
 				return fmt.Errorf("%w: not a usable address", ErrInvalidInvite)
 			default:
 				res.UserID, sendTo = found[0].ID, found[0].Email
-				needsLink = found[0].Pending && found[0].AuthSource == "local"
+				// A deactivated account (only a member's invite gets here) is added and mailed
+				// like any other, so neither the answer nor its timing shows it; it gets no
+				// set-password link, as it could not use one.
+				inactive = !found[0].IsActive
+				needsLink = found[0].Pending && found[0].AuthSource == "local" && !inactive
 			}
 			if needsLink && !ready.Invites() {
 				return ErrInvitesNotSetUp
