@@ -81,6 +81,8 @@ type fakeGuestBackend struct {
 	powers  []proxmox.VMPowerParams
 	powErr  error
 	busy    bool // a power task of the guest is running
+	pending bool // a shutdown of the guest is running
+	older   bool // the guest's node is known to be older than the overrule option
 	busyErr error
 
 	ifaces    portalGuestInterfaces
@@ -89,15 +91,20 @@ type fakeGuestBackend struct {
 	deadline  time.Duration // the budget the interfaces read was given
 }
 
-func (f *fakeGuestBackend) Power(_ fiber.Ctx, _ db.Vm, action string, p proxmox.VMPowerParams) error {
+func (f *fakeGuestBackend) Power(_ fiber.Ctx, g db.Vm, action string, p proxmox.VMPowerParams) error {
+	if p.OverruleShutdown && g.HaState != "" { // as qemu-server and pve-container refuse it
+		return errors.New("not applicable for HA resources")
+	}
 	f.actions = append(f.actions, action)
 	f.powers = append(f.powers, p)
 	return f.powErr
 }
 
-func (f *fakeGuestBackend) PowerInFlight(context.Context, db.Vm) (bool, error) {
-	return f.busy, f.busyErr
+func (f *fakeGuestBackend) PowerInFlight(_ context.Context, _ db.Vm, ignoreShutdown bool) (bool, error) {
+	return f.busy || f.pending && !ignoreShutdown, f.busyErr
 }
+
+func (f *fakeGuestBackend) CanOverruleShutdown(fiber.Ctx, db.Vm) (bool, error) { return !f.older, nil }
 
 func (f *fakeGuestBackend) Interfaces(ctx context.Context, _ fiber.Ctx, _ uuid.UUID, _ db.Vm) (portalGuestInterfaces, error) {
 	f.ifaceRead++
@@ -195,8 +202,8 @@ func TestPortalPowerRoutes(t *testing.T) {
 			if !slices.Equal(b.actions, tc.want) {
 				t.Errorf("sent %v to Proxmox, want %v", b.actions, tc.want)
 			}
-			if len(b.powers) > 0 && b.powers[0] != (proxmox.VMPowerParams{}) {
-				t.Errorf("options sent: %+v, want none", b.powers[0])
+			if len(b.powers) > 0 && b.powers[0] != (proxmox.VMPowerParams{OverruleShutdown: false}) {
+				t.Errorf("options sent: %+v, want none: the fixture guest is HA-managed", b.powers[0])
 			}
 			if status == 202 && raw != `{"status":"requested"}` {
 				t.Errorf("body = %s, want only the status", raw)
@@ -205,6 +212,43 @@ func TestPortalPowerRoutes(t *testing.T) {
 				if strings.Contains(raw, leak) {
 					t.Errorf("body %s carries %q", raw, leak)
 				}
+			}
+		})
+	}
+}
+
+// A force off ends a shutdown the machine ignores: it is not held back by that shutdown and
+// overrules it, where the node knows how; any other running power task still holds it.
+func TestPortalForceOffDuringAShutdown(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		back     fakeGuestBackend
+		status   int
+		overrule bool
+		ha       bool
+	}{
+		{"a pending shutdown", fakeGuestBackend{pending: true}, 202, true, false},
+		{"a pending shutdown on a node known older", fakeGuestBackend{pending: true, older: true}, 409, false, false},
+		{"a pending start or reboot", fakeGuestBackend{busy: true}, 409, false, false},
+		{"an HA guest with nothing pending", fakeGuestBackend{}, 202, false, true},
+		{"an HA guest with a pending shutdown", fakeGuestBackend{pending: true}, 409, false, true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := &portaltest.Directory{On: true}
+			id, m := f.Add()
+			if !tc.ha {
+				m.VM.HaState = ""
+			}
+			b := tc.back
+			status, raw := portalPost(t, portalPowerApp(t, f, &b), "/portal/machines/"+id.String()+"/power/stop", `{"force": true}`)
+			if status != tc.status || (tc.status == 409 && !strings.Contains(raw, `"slug":"machine_busy"`)) {
+				t.Fatalf("status %d (%s), want %d", status, raw, tc.status)
+			}
+			if tc.status == 202 && (len(b.powers) != 1 || b.powers[0].OverruleShutdown != tc.overrule) {
+				t.Errorf("sent %+v, want overrule_shutdown %v", b.powers, tc.overrule)
 			}
 		})
 	}
@@ -389,7 +433,7 @@ type serialBackend struct {
 	sent atomic.Int32
 }
 
-func (b *serialBackend) PowerInFlight(context.Context, db.Vm) (bool, error) {
+func (b *serialBackend) PowerInFlight(context.Context, db.Vm, bool) (bool, error) {
 	busy := b.sent.Load() > 0
 	for range 100 {
 		runtime.Gosched()

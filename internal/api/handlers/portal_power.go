@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -49,8 +50,12 @@ type PortalGuestBackend interface {
 	// Power sends one power action to the guest and records its task. The error
 	// is whatever stopped it, Proxmox's text included.
 	Power(c fiber.Ctx, guest db.Vm, action string, power proxmox.VMPowerParams) error
-	// PowerInFlight reports whether a power task of the guest is still running.
-	PowerInFlight(ctx context.Context, guest db.Vm) (bool, error)
+	// PowerInFlight reports whether a power task of the guest is still running; with
+	// ignoreShutdown a running shutdown does not count.
+	PowerInFlight(ctx context.Context, guest db.Vm, ignoreShutdown bool) (bool, error)
+	// CanOverruleShutdown reports whether the guest's node takes a stop that overrules a
+	// running shutdown: it is not known to be older than proxmox.CapNodeStopOverruleShutdown.
+	CanOverruleShutdown(c fiber.Ctx, guest db.Vm) (bool, error)
 	// Interfaces reads the guest's live interfaces: a VM's from its guest agent
 	// (running false when the agent does not answer), a container's from its own.
 	Interfaces(ctx context.Context, c fiber.Ctx, machineID uuid.UUID, guest db.Vm) (portalGuestInterfaces, error)
@@ -118,12 +123,24 @@ func (b *portalGuestBackend) Power(c fiber.Ctx, guest db.Vm, action string, powe
 	return err
 }
 
-func (b *portalGuestBackend) PowerInFlight(ctx context.Context, guest db.Vm) (bool, error) {
+func (b *portalGuestBackend) PowerInFlight(ctx context.Context, guest db.Vm, ignoreShutdown bool) (bool, error) {
+	types := portalPowerTaskTypes
+	if ignoreShutdown {
+		types = slices.DeleteFunc(slices.Clone(types), func(t string) bool { return t == "qmshutdown" || t == "vzshutdown" })
+	}
 	n, err := b.queries.CountRunningGuestPowerTasks(ctx, db.CountRunningGuestPowerTasksParams{
 		ClusterID: guest.ClusterID, Vmid: pgtype.Int4{Int32: guest.Vmid, Valid: true},
-		Since: time.Now().Add(-portalPowerInFlight), TaskTypes: portalPowerTaskTypes,
+		Since: time.Now().Add(-portalPowerInFlight), TaskTypes: types,
 	})
 	return n > 0, err
+}
+
+func (b *portalGuestBackend) CanOverruleShutdown(c fiber.Ctx, guest db.Vm) (bool, error) {
+	node, err := b.queries.GetNode(c.Context(), guest.NodeID)
+	if err != nil {
+		return false, err
+	}
+	return !nodeKnownOlder(node.PveVersion, proxmox.CapNodeStopOverruleShutdown), nil
 }
 
 // portalInterfacesKey is what one read and its kept answer belong to: the machine and the
@@ -327,7 +344,18 @@ func (h *PortalPowerHandler) run(c fiber.Ctx, p *apischema.Params, perm portal.P
 		return err
 	}
 	defer h.lockGuest(guest.ID)()
-	busy, err := h.backend.PowerInFlight(c.Context(), guest)
+	// A force off is how a customer ends a shutdown the machine ignores: a running shutdown
+	// does not hold it back, and the stop overrules it, where the node knows how.
+	var power proxmox.VMPowerParams
+	overrule := false
+	if action == "stop" && guest.HaState == "" { // Proxmox refuses the option for an HA resource
+		if overrule, err = h.backend.CanOverruleShutdown(c, guest); err != nil {
+			slog.Error("portal power: reading the node failed", "machine_id", a.MachineID, "error", err)
+			return fiber.NewError(fiber.StatusServiceUnavailable, "Portal check failed")
+		}
+		power.OverruleShutdown = overrule
+	}
+	busy, err := h.backend.PowerInFlight(c.Context(), guest, overrule)
 	if err != nil {
 		slog.Error("portal power: reading the running tasks failed", "machine_id", a.MachineID, "error", err)
 		return fiber.NewError(fiber.StatusServiceUnavailable, "Portal check failed")
@@ -335,7 +363,7 @@ func (h *PortalPowerHandler) run(c fiber.Ctx, p *apischema.Params, perm portal.P
 	if busy {
 		return portalConflict("machine_busy", "The machine is busy: try again in a minute")
 	}
-	if err := h.backend.Power(c, guest, action, proxmox.VMPowerParams{}); err != nil {
+	if err := h.backend.Power(c, guest, action, power); err != nil {
 		slog.Warn("portal power: the action failed", "machine_id", a.MachineID, "action", action, "error", err)
 		return slugError{err: fiber.NewError(fiber.StatusBadGateway, "The request could not be sent: try again in a minute"), slug: "power_failed"}
 	}
