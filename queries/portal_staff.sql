@@ -44,7 +44,8 @@ WHERE id = $1 AND detached_at IS NULL;
 -- now, and leaves review. Whether it is waiting for this is the caller's decision, made
 -- on the locked row from the identity check (the stored review time may not be set yet).
 UPDATE portal_machines
-SET pve_uid = sqlc.arg(pve_uid), guest_first_seen = sqlc.arg(guest_first_seen), review_needed_at = NULL
+SET pve_uid = sqlc.arg(pve_uid), guest_first_seen = sqlc.arg(guest_first_seen), review_needed_at = NULL,
+    identity_confirmed_at = now()
 WHERE id = sqlc.arg(id) AND detached_at IS NULL;
 
 -- name: DetachPortalMachineByID :execrows
@@ -87,10 +88,17 @@ WHERE m.detached_at IS NULL
 ORDER BY c.name, m.vmid;
 
 -- name: CountPortalMachinesByUser :many
--- For the users list: how many active machines each of the listed accounts owns or belongs to.
+-- For the users list: how many active machines each of the listed accounts owns or belongs to,
+-- counting only machines in cluster_ids (NULL: every cluster) that the caller may view as their kind:
+-- vm_cluster_ids for a VM, container_cluster_ids for a container (NULL: every cluster).
 SELECT u.id AS user_id,
        (SELECT count(*) FROM portal_machines m
         WHERE m.detached_at IS NULL
+          AND (sqlc.narg(cluster_ids)::uuid[] IS NULL OR m.cluster_id = ANY(sqlc.narg(cluster_ids)::uuid[]))
+          AND CASE m.guest_type
+                WHEN 'lxc' THEN sqlc.narg(container_cluster_ids)::uuid[] IS NULL OR m.cluster_id = ANY(sqlc.narg(container_cluster_ids)::uuid[])
+                ELSE sqlc.narg(vm_cluster_ids)::uuid[] IS NULL OR m.cluster_id = ANY(sqlc.narg(vm_cluster_ids)::uuid[])
+              END
           AND (m.owner_id = u.id OR EXISTS (SELECT 1 FROM portal_machine_users mu WHERE mu.machine_id = m.id AND mu.user_id = u.id)))::bigint AS machines
 FROM users u
 WHERE u.id = ANY(sqlc.arg(user_ids)::uuid[]);
@@ -101,16 +109,18 @@ UPDATE portal_machine_users SET first_opened_at = now()
 WHERE machine_id = $1 AND user_id = $2 AND first_opened_at IS NULL;
 
 -- name: DetachPortalMachineOfDestroyedGuest :one
--- The collector's: a destroy task that finished at finished_at ended the guest, so the
--- active record of that VMID, if it was handed over before then, ends too.
+-- The collector's: a destroy task that started at started_at (the caller adds its clock-skew
+-- margin) ended the guest, so the active record of that VMID, if handed over before, ends too.
 UPDATE portal_machines SET detached_at = now()
-WHERE cluster_id = $1 AND vmid = $2 AND detached_at IS NULL AND created_at <= sqlc.arg(finished_at)::timestamptz
+WHERE cluster_id = $1 AND vmid = $2 AND detached_at IS NULL AND created_at <= sqlc.arg(started_at)::timestamptz
 RETURNING id;
 
 -- name: MarkPortalMachineRestored :one
--- The collector's: a restore that finished at finished_at replaced what sat on the VMID, so
--- the active record, if handed over before then, waits for staff to confirm it.
+-- The collector's: a restore that ended at finished_at (the caller adds its clock-skew margin)
+-- replaced what sat on the VMID, so the active record, if handed over before it ended, waits for
+-- staff to confirm it. A restore that ended before staff's latest confirmation was seen by that check.
 UPDATE portal_machines SET review_needed_at = now()
 WHERE cluster_id = $1 AND vmid = $2 AND detached_at IS NULL AND review_needed_at IS NULL
   AND created_at <= sqlc.arg(finished_at)::timestamptz
+  AND (identity_confirmed_at IS NULL OR identity_confirmed_at < sqlc.arg(finished_at)::timestamptz)
 RETURNING id;

@@ -93,6 +93,7 @@ function AccessSection({ settings }: { settings: PortalSettings }) {
   const [channel, setChannel] = useState(
     settings.mail_channel_id ?? NO_CHANNEL,
   );
+  const chosenChannel = emailChannels.find((c) => c.id === channel);
   const [error, setError] = useState<unknown>(null);
   const [saved, setSaved] = useState(false);
   const [insecure, setInsecure] = useState<ConfirmRequired | null>(null);
@@ -113,6 +114,10 @@ function AccessSection({ settings }: { settings: PortalSettings }) {
         enabled,
         public_url: url.trim(),
         mail_channel_id: channel === NO_CHANNEL ? null : channel,
+        // The channel as this page showed it: the server refuses it if it was edited since.
+        ...(chosenChannel
+          ? { mail_channel_updated_at: chosenChannel.updated_at }
+          : {}),
         ...(acknowledged ? { allow_insecure_url: true } : {}),
       }),
       {
@@ -131,6 +136,9 @@ function AccessSection({ settings }: { settings: PortalSettings }) {
             null,
           );
           if (gate === null) setError(e);
+          // Edited since this page listed it: show the channel as it is now.
+          if (e instanceof ApiClientError && e.body.error === "channel_changed")
+            void channels.refetch();
           setInsecure(gate);
         },
       },
@@ -225,6 +233,13 @@ function AccessSection({ settings }: { settings: PortalSettings }) {
             {emailChannels.map((c) => (
               <SelectItem key={c.id} value={c.id}>
                 {c.name}
+                {/* Where invites will go: the channel's mail server and sender. */}
+                {c.summary && (
+                  <span className="text-muted-foreground">
+                    {" "}
+                    ({c.summary.from} · {c.summary.host})
+                  </span>
+                )}
               </SelectItem>
             ))}
           </SelectContent>

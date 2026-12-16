@@ -43,6 +43,7 @@ func registerPortalAdminEndpoints(reg *Registry, h *handlers.PortalAdminHandler)
 				Type: apischema.String, Optional: true, Pattern: emptyOrUUID, Typetext: "<uuid>",
 				Description: "The email channel invites are sent through. An empty string or null clears it.",
 			},
+			"mail_channel_updated_at": optString(64, "<timestamp>", "The updated_at of the channel as the page showed it. When it differs from the stored one the save answers 409 channel_changed."),
 			"allow_insecure_url": optFlag("Confirm a plain-http public_url: the set-password links in invite emails then lead to a page that is not encrypted."),
 			"defaults": {
 				Type: apischema.Object, Optional: true, Typetext: "<object>",

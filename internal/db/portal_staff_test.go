@@ -168,16 +168,33 @@ func TestPortalStaffQueries(t *testing.T) {
 		if got := ids(nil); len(got) != 2 {
 			t.Errorf("unscoped: %v, want both clusters' active machines", got)
 		}
-		counts, err := q.CountPortalMachinesByUser(ctx, []uuid.UUID{owner, member, other})
-		if err != nil {
-			t.Fatal(err)
+		count := func(clusters []uuid.UUID, vmClusters ...[]uuid.UUID) map[uuid.UUID]int64 {
+			arg := gen.CountPortalMachinesByUserParams{UserIds: []uuid.UUID{owner, member, other}, ClusterIds: clusters}
+			if len(vmClusters) > 0 {
+				arg.VmClusterIds = vmClusters[0]
+			}
+			counts, err := q.CountPortalMachinesByUser(ctx, arg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := map[uuid.UUID]int64{}
+			for _, c := range counts {
+				got[c.UserID] = c.Machines
+			}
+			return got
 		}
-		got := map[uuid.UUID]int64{}
-		for _, c := range counts {
-			got[c.UserID] = c.Machines
-		}
-		if got[owner] != 2 || got[member] != 0 || got[other] != 0 {
+		if got := count(nil); got[owner] != 2 || got[member] != 0 || got[other] != 0 {
 			t.Errorf("counts = %v, want the owner's two active machines (the detached one is not counted) and nobody else", got)
+		}
+		// Only machines in the clusters the caller manages are counted.
+		if got := count([]uuid.UUID{c1}); got[owner] != 1 {
+			t.Errorf("scoped to c1: %v, want one machine", got)
+		}
+		if got := count(nil, []uuid.UUID{}); got[owner] != 0 {
+			t.Errorf("a caller who may view no VM: %v, want none counted", got)
+		}
+		if got := count([]uuid.UUID{}); got[owner] != 0 {
+			t.Errorf("scoped to no cluster: %v, want none", got)
 		}
 	})
 
@@ -191,23 +208,32 @@ func TestPortalStaffQueries(t *testing.T) {
 		}
 	})
 
-	t.Run("a finished destroy or restore changes only a record handed over before it ended", func(t *testing.T) {
+	t.Run("a finished destroy or restore changes only a record handed over before it", func(t *testing.T) {
 		vm := int32(204)
-		insert(uuid.New(), c1, vm, "linux04")
+		rec := uuid.New()
+		insert(rec, c1, vm, "linux04")
 		past, future := time.Now().Add(-time.Hour), time.Now().Add(time.Hour)
-		if _, err := q.DetachPortalMachineOfDestroyedGuest(ctx, gen.DetachPortalMachineOfDestroyedGuestParams{ClusterID: c1, Vmid: vm, FinishedAt: past}); !errors.Is(err, pgx.ErrNoRows) {
-			t.Errorf("a destroy that ended before the handover detached it: %v", err)
+		if _, err := q.DetachPortalMachineOfDestroyedGuest(ctx, gen.DetachPortalMachineOfDestroyedGuestParams{ClusterID: c1, Vmid: vm, StartedAt: past}); !errors.Is(err, pgx.ErrNoRows) {
+			t.Errorf("a destroy that began before the handover detached it: %v", err)
 		}
 		if _, err := q.MarkPortalMachineRestored(ctx, gen.MarkPortalMachineRestoredParams{ClusterID: c1, Vmid: vm, FinishedAt: past}); !errors.Is(err, pgx.ErrNoRows) {
 			t.Errorf("a restore that ended before the handover marked it: %v", err)
 		}
+		// Staff's confirmation stamps the record; a restore that ended before it was seen by it.
+		if n := rows(q.ConfirmPortalMachineIdentity(ctx, gen.ConfirmPortalMachineIdentityParams{ID: rec, PveUid: "u1", GuestFirstSeen: past})); n != 1 {
+			t.Fatalf("confirm changed %d rows, want 1", n)
+		}
+		confirmed := time.Now().Add(-time.Minute)
+		if _, err := q.MarkPortalMachineRestored(ctx, gen.MarkPortalMachineRestoredParams{ClusterID: c1, Vmid: vm, FinishedAt: confirmed.Add(-time.Minute)}); !errors.Is(err, pgx.ErrNoRows) {
+			t.Errorf("a restore that ended before the confirmation marked it: %v", err)
+		}
 		if _, err := q.MarkPortalMachineRestored(ctx, gen.MarkPortalMachineRestoredParams{ClusterID: c1, Vmid: vm, FinishedAt: future}); err != nil {
-			t.Errorf("restore after the handover: %v", err)
+			t.Errorf("restore ending after the handover and the confirmation: %v", err)
 		}
 		if _, err := q.MarkPortalMachineRestored(ctx, gen.MarkPortalMachineRestoredParams{ClusterID: c1, Vmid: vm, FinishedAt: future}); !errors.Is(err, pgx.ErrNoRows) {
 			t.Errorf("a second restore marked it again: %v", err)
 		}
-		if _, err := q.DetachPortalMachineOfDestroyedGuest(ctx, gen.DetachPortalMachineOfDestroyedGuestParams{ClusterID: c1, Vmid: vm, FinishedAt: future}); err != nil {
+		if _, err := q.DetachPortalMachineOfDestroyedGuest(ctx, gen.DetachPortalMachineOfDestroyedGuestParams{ClusterID: c1, Vmid: vm, StartedAt: future}); err != nil {
 			t.Errorf("destroy after the handover: %v", err)
 		}
 	})

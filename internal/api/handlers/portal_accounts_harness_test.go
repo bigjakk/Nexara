@@ -125,11 +125,13 @@ func (s *epochStore) portalQueryRow(name string, args []any, remember func(func(
 		})
 		s.portal.settings[key] = args[1].(json.RawMessage)
 		return authFakeRow{value: db.Setting{Key: key, Value: s.portal.settings[key], Scope: "global"}}, true
-	case "GetNotificationChannel":
+	case "GetNotificationChannel", "GetNotificationChannelForUpdate", "GetNotificationChannelForShare":
 		if ch, ok := s.portal.channels[args[0].(uuid.UUID)]; ok {
 			return authFakeRow{value: ch}, true
 		}
 		return authFakeRow{err: pgx.ErrNoRows}, true
+	case "UpdateNotificationChannel":
+		return authFakeRow{value: s.portal.channels[args[0].(uuid.UUID)]}, true
 	case "CheckAccountSetupToken": // token_hash
 		t := s.portal.tokens[args[0].(string)]
 		if t == nil || t.used || !t.expires.After(time.Now()) {
@@ -196,11 +198,16 @@ func (a *epochApp) mountPortalAccounts(t *testing.T, app *fiber.App, rdb *redis.
 		"mail_channel_id": {Type: apischema.String, Optional: true, Pattern: apischema.Rule("uuid-or-empty")},
 		"defaults":        {Type: apischema.Object, Optional: true},
 
+		"mail_channel_updated_at": {Type: apischema.String, Optional: true},
+
 		"allow_insecure_url": {Type: apischema.Boolean, Optional: true, Default: false},
 	}, nil, a.portalAdmin.UpdateSettings))
-	alerts := &AlertHandler{queries: queries}
+	alerts := &AlertHandler{queries: queries, pool: a.pool}
 	chanParam := apischema.Properties{"id": {Type: apischema.String, Format: "uuid", Source: apischema.SourcePath}}
-	app.Put("/notification-channels/:id", withRequestParams(t, chanParam, []string{"id"}, alerts.UpdateChannel))
+	updateParam := apischema.Properties{"id": chanParam["id"], "name": {Type: apischema.String, Optional: true},
+		"channel_type": {Type: apischema.String, Optional: true}, "config": {Type: apischema.Object, Optional: true},
+		"enabled": {Type: apischema.Boolean, Optional: true}, "allow_private_address": {Type: apischema.Boolean, Optional: true}}
+	app.Put("/notification-channels/:id", withRequestParams(t, updateParam, []string{"id"}, alerts.UpdateChannel))
 	app.Delete("/notification-channels/:id", withRequestParams(t, chanParam, []string{"id"}, alerts.DeleteChannel))
 	app.Post("/portal-admin/settings/test-mail", withRequestParams(t, apischema.Properties{}, nil, a.portalAdmin.TestMail))
 	app.Post("/rbac/users/:user_id/roles", withRequestParams(t, apischema.Properties{

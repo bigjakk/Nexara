@@ -91,30 +91,45 @@ func WriteSourced(ctx context.Context, q SourcedInserter, pub Publisher, p db.In
 }
 
 func write(ctx context.Context, q Inserter, pub Publisher, p db.InsertAuditLogParams, apiKeyID uuid.UUID) error {
+	announce, err := writeDeferred(ctx, q, pub, p, apiKeyID)
+	announce()
+	return err
+}
+
+// WriteDeferred inserts the row now, on q (a transaction's queries), and returns
+// the function that forwards the entry to syslog and publishes the audit_entry
+// event: the caller runs it after the transaction commits, so a rolled-back
+// transaction announces nothing. The function is never nil and runs once.
+func WriteDeferred(ctx context.Context, q Inserter, pub Publisher, p db.InsertAuditLogParams) (announce func(), err error) {
+	return writeDeferred(ctx, q, pub, p, uuid.Nil)
+}
+
+func writeDeferred(ctx context.Context, q Inserter, pub Publisher, p db.InsertAuditLogParams, apiKeyID uuid.UUID) (func(), error) {
 	var m map[string]any
 	p.Details, m = prepare(p.Details, apiKeyID)
 
 	err := q.InsertAuditLog(ctx, p)
 
-	// The syslog copy is handed over before the publish, so it never waits
-	// behind Redis.
-	msg := message(p.ClusterID, p.UserID, p.ResourceType, p.ResourceID, p.Action, p.Details, time.Now())
-	forward(pub, msg, m)
+	return func() {
+		// The syslog copy is handed over before the publish, so it never waits
+		// behind Redis.
+		msg := message(p.ClusterID, p.UserID, p.ResourceType, p.ResourceID, p.Action, p.Details, time.Now())
+		forward(pub, msg, m)
 
-	if pub != nil {
-		pctx, cancel := context.WithTimeout(ctx, publishTimeout)
-		if _, perr := redisutil.BoundedByContext(pctx, func(c context.Context) (struct{}, error) {
-			pub.ClusterEvent(c, msg.ClusterID, events.KindAuditEntry, p.ResourceType, p.ResourceID, p.Action)
-			return struct{}{}, nil
-		}); perr != nil {
-			if n := publishTimeouts.Add(1); n == 1 || n%100 == 0 {
-				slog.Warn("audit: the audit_entry event was dropped, Redis did not answer in time",
-					"dropped_total", n, "bound", publishTimeout)
+		if pub != nil {
+			pctx, cancel := context.WithTimeout(ctx, publishTimeout)
+			if _, perr := redisutil.BoundedByContext(pctx, func(c context.Context) (struct{}, error) {
+				pub.ClusterEvent(c, msg.ClusterID, events.KindAuditEntry, p.ResourceType, p.ResourceID, p.Action)
+				return struct{}{}, nil
+			}); perr != nil {
+				if n := publishTimeouts.Add(1); n == 1 || n%100 == 0 {
+					slog.Warn("audit: the audit_entry event was dropped, Redis did not answer in time",
+						"dropped_total", n, "bound", publishTimeout)
+				}
 			}
+			cancel()
 		}
-		cancel()
-	}
-	return err
+	}, err
 }
 
 // prepare returns the details the row and the syslog copy get, and their

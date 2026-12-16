@@ -512,6 +512,8 @@ export interface NotificationChannel {
   enabled: boolean;
   /** The operator confirmed a target on a private network address. */
   allow_private_address: boolean;
+  /** An email channel's mail server and sender, from the list route only; no credential. */
+  summary?: { host: string; from: string };
   created_by: string;
   created_at: string;
   updated_at: string;
@@ -1590,6 +1592,8 @@ export interface PortalSettings {
 export type UpdatePortalSettings = Partial<
   Pick<PortalSettings, "enabled" | "public_url" | "mail_channel_id"> & {
     defaults: Partial<PortalDefaults>;
+    /** The chosen channel's updated_at as the page showed it; a later edit answers 409 channel_changed. */
+    mail_channel_updated_at: string;
     /** Confirms a plain-http portal address. */
     allow_insecure_url: boolean;
   }

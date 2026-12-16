@@ -494,6 +494,9 @@ func (s *Server) registerSecurity(d *serverDeps) {
 	s.cveHandler = handlers.NewCVEHandler(d.pool, d.queries, d.encryptionKey, d.eventPub, d.app.NotifyRegistry, d.app.CVEScanner)
 	s.alertHandler = handlers.NewAlertHandler(d.queries, d.encryptionKey, d.eventPub, d.app.NotifyRegistry)
 	s.alertHandler.SetAlertEngine(d.app.AlertEngine)
+	if d.pool != nil {
+		s.alertHandler.SetTxPool(d.pool)
+	}
 	s.notificationDLQHandler = handlers.NewNotificationDLQHandler(d.queries, d.app.AlertEngine, d.eventPub)
 	s.reportHandler = handlers.NewReportHandler(d.queries, d.encryptionKey, d.eventPub, d.app.ReportGen)
 	s.rollingUpdateHandler = handlers.NewRollingUpdateHandler(d.queries, d.encryptionKey, d.eventPub, d.app.RollingOrch)

@@ -32,6 +32,32 @@ type AlertHandler struct {
 	registry      *notifications.Registry
 	// resolved sends a manual resolve's notification; nil sends none.
 	resolved resolveNotifier
+	// pool begins the transaction a channel change holds the channel's row in
+	// (SetTxPool); nil in a test whose queries already run in one.
+	pool txOptionsBeginner
+}
+
+// SetTxPool gives the handler the pool the channel write transactions begin on.
+func (h *AlertHandler) SetTxPool(pool txOptionsBeginner) { h.pool = pool }
+
+// withChannelTx runs fn on queries inside one transaction (or on h.queries when
+// the handler has no pool, as in a test already inside one).
+func (h *AlertHandler) withChannelTx(c fiber.Ctx, fn func(q *db.Queries) error) error {
+	if h.pool == nil {
+		return fn(h.queries)
+	}
+	tx, err := h.pool.BeginTx(c.Context(), pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return fmt.Errorf("begin channel transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback(c.Context()) }()
+	if err := fn(h.queries.WithTx(tx)); err != nil {
+		return err
+	}
+	if err := tx.Commit(c.Context()); err != nil {
+		return fmt.Errorf("commit channel transaction: %w", err)
+	}
+	return nil
 }
 
 // resolveNotifier is the alert engine's NotifyResolved.
@@ -216,6 +242,9 @@ type notificationChannelResponse struct {
 	CreatedBy           uuid.UUID `json:"created_by"`
 	CreatedAt           string    `json:"created_at"`
 	UpdatedAt           string    `json:"updated_at"`
+	// Summary is where an email channel sends from ({"host", "from"}, no credentials);
+	// the list route sets it, so staff choosing the portal's channel see the destination.
+	Summary map[string]string `json:"summary,omitempty"`
 }
 
 func toNotificationChannelResponse(ch db.NotificationChannel) notificationChannelResponse {
@@ -1545,11 +1574,37 @@ func (h *AlertHandler) ListChannels(c fiber.Ctx, _ *apischema.Params) error {
 		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list channels")
 	}
 
+	// The mail server's host and sender are for those who manage channels or the portal; the
+	// built-in Viewer and Operator hold only view:notification_channel.
+	mayReadSummary := requirePerm(c, "manage", "notification_channel") == nil || requirePerm(c, "manage", "portal") == nil
 	result := make([]notificationChannelResponse, len(channels))
 	for i, ch := range channels {
 		result[i] = toNotificationChannelResponse(ch)
+		if mayReadSummary {
+			result[i].Summary = h.channelSummary(ch)
+		}
 	}
 	return RespondItems(c, result)
+}
+
+// channelSummary is the non-secret part of an email channel's settings; nil for any other
+// channel type and for a configuration that cannot be read.
+func (h *AlertHandler) channelSummary(ch db.NotificationChannel) map[string]string {
+	if ch.ChannelType != "email" {
+		return nil
+	}
+	plain, err := crypto.Decrypt(ch.ConfigEncrypted, h.encryptionKey)
+	if err != nil {
+		return nil
+	}
+	var cfg struct {
+		Host string `json:"host"`
+		From string `json:"from"`
+	}
+	if json.Unmarshal([]byte(plain), &cfg) != nil || (cfg.Host == "" && cfg.From == "") {
+		return nil
+	}
+	return map[string]string{"host": cfg.Host, "from": cfg.From}
 }
 
 // CreateChannel creates a new notification channel.
@@ -1613,13 +1668,14 @@ func (h *AlertHandler) UpdateChannel(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 
-	existing, err := h.queries.GetNotificationChannel(c.Context(), id)
+	before, err := h.queries.GetNotificationChannel(c.Context(), id)
 	if err != nil {
 		return fiber.NewError(fiber.StatusNotFound, "Channel not found")
 	}
-	if err := requirePortalForMailChannel(c, h.queries, id); err != nil {
-		return err
-	}
+
+	// Asked before the transaction: a permission cache miss queries the pool, and must not
+	// need a second connection while the channel's row is locked.
+	portalPerm := requirePerm(c, "manage", "portal")
 
 	// Every field reads the EMPTY value as absent rather than as a clear,
 	// which is what the pre-migration `if req.X != ""` tests did. `enabled` is
@@ -1627,22 +1683,17 @@ func (h *AlertHandler) UpdateChannel(c fiber.Ctx, p *apischema.Params) error {
 	// stored flag alone — which a declared default could not change
 	// (apischema.Property.Default); it carries none so the docs do not
 	// describe an omitted flag as reset.
-	name := existing.Name
-	if v := p.String("name"); v != "" {
-		name = v
-	}
-	channelType := existing.ChannelType
+	channelType := before.ChannelType
 	if v := p.String("channel_type"); v != "" {
 		channelType = v
 	}
-	configEncrypted := existing.ConfigEncrypted
 	// New settings are checked as a new channel's are, and the allowance is
 	// decided again for them; kept settings keep theirs — unless the type
 	// changes, which changes which setting is the target: that drops it. The
 	// carrier-grade NAT a channel from before v1.18.0 keeps (000157) goes the
 	// same way, and new settings never get it back.
-	allowPrivate := existing.AllowPrivateAddress && channelType == existing.ChannelType
-	grandfathered := existing.CgnatGrandfathered && channelType == existing.ChannelType && !p.Has("config")
+	var newConfig *string
+	var newAllow bool
 	if p.Has("config") {
 		config, cErr := channelConfigJSON(p)
 		if cErr != nil {
@@ -1655,28 +1706,66 @@ func (h *AlertHandler) UpdateChannel(c fiber.Ctx, p *apischema.Params) error {
 		if aErr != nil {
 			return renderAddressPolicyError(c, aErr)
 		}
-		allowPrivate = allow
+		newAllow = allow
 		enc, encErr := crypto.Encrypt(string(config), h.encryptionKey)
 		if encErr != nil {
 			return fiber.NewError(fiber.StatusInternalServerError, "Failed to encrypt config")
 		}
-		configEncrypted = enc
-	}
-	enabled := existing.Enabled
-	if v, supplied := p.OptBool("enabled"); supplied {
-		enabled = v
+		newConfig = &enc
 	}
 
-	ch, err := h.queries.UpdateNotificationChannel(c.Context(), db.UpdateNotificationChannelParams{
-		ID:                  id,
-		Name:                name,
-		ChannelType:         channelType,
-		ConfigEncrypted:     configEncrypted,
-		Enabled:             enabled,
-		AllowPrivateAddress: allowPrivate,
-		CgnatGrandfathered:  grandfathered,
+	// The address check above may resolve a name, so it ran before this. The row is then locked
+	// and read again: the fields not sent keep what is stored now, not what was read before, and
+	// the portal guard runs under the lock, where a settings save that picks this channel (it holds
+	// the row FOR SHARE) cannot slip between the guard and the write.
+	var ch, existing db.NotificationChannel
+	var allowPrivate bool
+	err = h.withChannelTx(c, func(q *db.Queries) error {
+		var lerr error
+		if existing, lerr = q.GetNotificationChannelForUpdate(c.Context(), id); lerr != nil {
+			if errors.Is(lerr, pgx.ErrNoRows) {
+				return fiber.NewError(fiber.StatusNotFound, "Channel not found")
+			}
+			return lerr
+		}
+		if gerr := requirePortalForMailChannel(c, q, id, portalPerm); gerr != nil {
+			return gerr
+		}
+		if existing.ChannelType != before.ChannelType {
+			// The allowance was decided for the target the type had.
+			return fiber.NewError(fiber.StatusConflict, "The channel changed while you were saving. Reload it and try again.")
+		}
+		name := existing.Name
+		if v := p.String("name"); v != "" {
+			name = v
+		}
+		configEncrypted := existing.ConfigEncrypted
+		allowPrivate = existing.AllowPrivateAddress && channelType == existing.ChannelType
+		grandfathered := existing.CgnatGrandfathered && channelType == existing.ChannelType && newConfig == nil
+		if newConfig != nil {
+			configEncrypted, allowPrivate = *newConfig, newAllow
+		}
+		enabled := existing.Enabled
+		if v, supplied := p.OptBool("enabled"); supplied {
+			enabled = v
+		}
+		var uerr error
+		ch, uerr = q.UpdateNotificationChannel(c.Context(), db.UpdateNotificationChannelParams{
+			ID:                  id,
+			Name:                name,
+			ChannelType:         channelType,
+			ConfigEncrypted:     configEncrypted,
+			Enabled:             enabled,
+			AllowPrivateAddress: allowPrivate,
+			CgnatGrandfathered:  grandfathered,
+		})
+		return uerr
 	})
 	if err != nil {
+		var fe *fiber.Error
+		if errors.As(err, &fe) {
+			return err
+		}
 		return fiber.NewError(fiber.StatusInternalServerError, "Failed to update channel")
 	}
 
@@ -1701,11 +1790,24 @@ func (h *AlertHandler) DeleteChannel(c fiber.Ctx, p *apischema.Params) error {
 	if _, err := h.queries.GetNotificationChannel(c.Context(), id); err != nil {
 		return fiber.NewError(fiber.StatusNotFound, "Channel not found")
 	}
-	if err := requirePortalForMailChannel(c, h.queries, id); err != nil {
-		return err
-	}
-
-	if err := h.queries.DeleteNotificationChannel(c.Context(), id); err != nil {
+	portalPerm := requirePerm(c, "manage", "portal") // before the transaction: see UpdateChannel
+	err = h.withChannelTx(c, func(q *db.Queries) error {
+		if _, lerr := q.GetNotificationChannelForUpdate(c.Context(), id); lerr != nil {
+			if errors.Is(lerr, pgx.ErrNoRows) {
+				return fiber.NewError(fiber.StatusNotFound, "Channel not found")
+			}
+			return lerr
+		}
+		if gerr := requirePortalForMailChannel(c, q, id, portalPerm); gerr != nil {
+			return gerr
+		}
+		return q.DeleteNotificationChannel(c.Context(), id)
+	})
+	if err != nil {
+		var fe *fiber.Error
+		if errors.As(err, &fe) {
+			return err
+		}
 		return fiber.NewError(fiber.StatusInternalServerError, "Failed to delete channel")
 	}
 

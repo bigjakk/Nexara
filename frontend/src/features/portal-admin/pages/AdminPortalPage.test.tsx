@@ -28,6 +28,10 @@ const channel = (id: string, type: string, enabled = true) => ({
   name: `${type}-${id}`,
   channel_type: type,
   enabled,
+  updated_at: "2026-12-01T00:00:00Z",
+  ...(type === "email"
+    ? { summary: { host: "smtp.example.com", from: "nexara@example.com" } }
+    : {}),
 });
 
 const machine = {
@@ -93,8 +97,12 @@ describe("AdminPortalPage", () => {
     );
     await user.click(screen.getByLabelText("Mail channel"));
     const options = screen.getAllByRole("option").map((o) => o.textContent);
-    expect(options).toEqual(["None", "email-a"]);
-    await user.click(screen.getByRole("option", { name: "email-a" }));
+    // Each shows where its mail goes.
+    expect(options).toEqual([
+      "None",
+      "email-a (nexara@example.com · smtp.example.com)",
+    ]);
+    await user.click(screen.getByRole("option", { name: /^email-a/ }));
     await user.click(
       screen.getAllByRole("button", { name: "Save" }).at(0) as HTMLElement,
     );
@@ -107,6 +115,7 @@ describe("AdminPortalPage", () => {
         enabled: true,
         public_url: "https://portal.example.com",
         mail_channel_id: "a",
+        mail_channel_updated_at: "2026-12-01T00:00:00Z",
       },
     ]);
   });

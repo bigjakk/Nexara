@@ -3,6 +3,7 @@ package portal_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -236,4 +237,43 @@ func ps(s ...string) []Permission {
 		out[i] = Permission(v)
 	}
 	return out
+}
+
+type eventLog struct{ n int }
+
+func (e *eventLog) ClusterEvent(context.Context, string, string, string, string, string) { e.n++ }
+
+// The invite row's event waits for the commit: none while the transaction runs, none after a
+// rollback, one after a commit.
+func TestInviteRowIsAnnouncedOnlyAfterCommit(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		commitErr error
+		want      int
+	}{{"committed", nil, 1}, {"rolled back", errors.New("commit failed"), 0}} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			w := newInviteWorld()
+			ev := &eventLog{}
+			deps := w.Deps()
+			deps.Events = ev
+			deps.Begin = func(_ context.Context, fn func(InviteTx) error) error {
+				if err := fn(w); err != nil {
+					return err
+				}
+				if ev.n != 0 {
+					return fmt.Errorf("announced %d events before the commit", ev.n)
+				}
+				return tc.commitErr
+			}
+			_, err := Invite(context.Background(), deps, InviteRequest{
+				InviterID: uuid.New(), InviterIsStaff: true, MachineID: w.Machine, Email: "alice@example.com",
+				Role: RoleMember, Permissions: ps("control.start"),
+			})
+			if (err != nil) != (tc.commitErr != nil) || ev.n != tc.want {
+				t.Errorf("err %v, events %d; want error %v and %d events", err, ev.n, tc.commitErr != nil, tc.want)
+			}
+		})
+	}
 }

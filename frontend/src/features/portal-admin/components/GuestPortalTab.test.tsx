@@ -466,6 +466,23 @@ describe("GuestPortalTab - handed over", () => {
     });
   });
 
+  it("shows an owner named by their address once", async () => {
+    const portal = handedOver();
+    stubApi({
+      [PORTAL]: {
+        ...portal,
+        owner: {
+          user_id: "u-owner",
+          email: "alice@example.com",
+          display_name: "alice@example.com",
+          status: "invited",
+        },
+      },
+    });
+    renderTab();
+    expect(await screen.findAllByText("alice@example.com")).toHaveLength(1);
+  });
+
   it("offers no Confirm when no guest holds the VMID now", async () => {
     stubApi({
       [PORTAL]: {

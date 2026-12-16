@@ -534,8 +534,10 @@ type Querier interface {
 	// invite writes (portal_invite): the count survives restarts and replicas.
 	CountPortalInvitesSince(ctx context.Context, arg CountPortalInvitesSinceParams) (int64, error)
 	CountPortalMachineMembers(ctx context.Context, machineID uuid.UUID) (int64, error)
-	// For the users list: how many active machines each of the listed accounts owns or belongs to.
-	CountPortalMachinesByUser(ctx context.Context, userIds []uuid.UUID) ([]CountPortalMachinesByUserRow, error)
+	// For the users list: how many active machines each of the listed accounts owns or belongs to,
+	// counting only machines in cluster_ids (NULL: every cluster) that the caller may view as their kind:
+	// vm_cluster_ids for a VM, container_cluster_ids for a container (NULL: every cluster).
+	CountPortalMachinesByUser(ctx context.Context, arg CountPortalMachinesByUserParams) ([]CountPortalMachinesByUserRow, error)
 	CountPortalMachinesForUser(ctx context.Context, userID uuid.UUID) (int64, error)
 	CountRecoveryCodes(ctx context.Context, userID uuid.UUID) (int64, error)
 	// CountResolvableFavorites is the user-facing half of the per-user bound: the
@@ -1011,8 +1013,8 @@ type Querier interface {
 	DetachPortalMachineByGuest(ctx context.Context, arg DetachPortalMachineByGuestParams) (uuid.UUID, error)
 	// Staff's detach: access ends, the record and its history stay.
 	DetachPortalMachineByID(ctx context.Context, id uuid.UUID) (int64, error)
-	// The collector's: a destroy task that finished at finished_at ended the guest, so the
-	// active record of that VMID, if it was handed over before then, ends too.
+	// The collector's: a destroy task that started at started_at (the caller adds its clock-skew
+	// margin) ended the guest, so the active record of that VMID, if handed over before, ends too.
 	DetachPortalMachineOfDestroyedGuest(ctx context.Context, arg DetachPortalMachineOfDestroyedGuestParams) (uuid.UUID, error)
 	// DisableScheduledTaskForBadSchedule parks a task whose cron can never fire.
 	//
@@ -1368,6 +1370,8 @@ type Querier interface {
 	GetNodeRecentMetrics(ctx context.Context, arg GetNodeRecentMetricsParams) ([]GetNodeRecentMetricsRow, error)
 	GetNotificationChannel(ctx context.Context, id uuid.UUID) (NotificationChannel, error)
 	GetNotificationChannelEnabled(ctx context.Context, id uuid.UUID) (NotificationChannel, error)
+	GetNotificationChannelForShare(ctx context.Context, id uuid.UUID) (NotificationChannel, error)
+	GetNotificationChannelForUpdate(ctx context.Context, id uuid.UUID) (NotificationChannel, error)
 	GetNotificationDLQ(ctx context.Context, id uuid.UUID) (NotificationDlq, error)
 	GetNutServer(ctx context.Context, id uuid.UUID) (NutServer, error)
 	GetOIDCConfig(ctx context.Context, id uuid.UUID) (OidcConfig, error)
@@ -3206,8 +3210,9 @@ type Querier interface {
 	// on the PBS, and its window starts here. Only syncPBSServer calls it, after a
 	// listing whose every row was written.
 	MarkPBSJobBaseline(ctx context.Context, arg MarkPBSJobBaselineParams) error
-	// The collector's: a restore that finished at finished_at replaced what sat on the VMID, so
-	// the active record, if handed over before then, waits for staff to confirm it.
+	// The collector's: a restore that ended at finished_at (the caller adds its clock-skew margin)
+	// replaced what sat on the VMID, so the active record, if handed over before it ended, waits for
+	// staff to confirm it. A restore that ended before staff's latest confirmation was seen by that check.
 	MarkPortalMachineRestored(ctx context.Context, arg MarkPortalMachineRestoredParams) (uuid.UUID, error)
 	// Conditional on what Load read, like DetachPortalMachine.
 	MarkPortalMachineReviewNeeded(ctx context.Context, arg MarkPortalMachineReviewNeededParams) (int64, error)

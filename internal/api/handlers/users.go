@@ -129,20 +129,30 @@ func (h *UserHandler) List(c fiber.Ctx, _ *apischema.Params) error {
 		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list users")
 	}
 	showLinks := callerManagesUsers(c)
-	// Which accounts hold portal machines is the staff's to know: a caller with manage:portal at any scope.
+	// Which accounts hold portal machines is the staff's to know, in the clusters where the
+	// caller holds manage:portal: a machine elsewhere is not counted.
 	var portalMachines map[uuid.UUID]int64
-	if access, err := accessibleClusters(c, "manage", "portal"); err == nil && (access.HasGlobal || len(access.Allowed) > 0) {
-		ids := make([]uuid.UUID, len(users))
-		for i, u := range users {
-			ids[i] = u.ID
-		}
-		counts, err := h.queries.CountPortalMachinesByUser(c.Context(), ids)
-		if err != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to list users")
-		}
-		portalMachines = make(map[uuid.UUID]int64, len(counts))
-		for _, n := range counts {
-			portalMachines[n.UserID] = n.Machines
+	if access, err := accessibleClusters(c, "manage", "portal"); err == nil {
+		if scope, ok := clusterScopeFilter(access); ok {
+			ids := make([]uuid.UUID, len(users))
+			for i, u := range users {
+				ids[i] = u.ID
+			}
+			// As the machines list: a machine counts only where the caller may view its kind.
+			vmAccess, verr := accessibleClusters(c, "view", "vm")
+			ctAccess, cerr := accessibleClusters(c, "view", "container")
+			if verr != nil || cerr != nil {
+				return fiber.NewError(fiber.StatusInternalServerError, "Failed to list users")
+			}
+			counts, err := h.queries.CountPortalMachinesByUser(c.Context(), db.CountPortalMachinesByUserParams{
+				UserIds: ids, ClusterIds: scope, VmClusterIds: vmAccess.ScopedIDs(), ContainerClusterIds: ctAccess.ScopedIDs()})
+			if err != nil {
+				return fiber.NewError(fiber.StatusInternalServerError, "Failed to list users")
+			}
+			portalMachines = make(map[uuid.UUID]int64, len(counts))
+			for _, n := range counts {
+				portalMachines[n.UserID] = n.Machines
+			}
 		}
 	}
 

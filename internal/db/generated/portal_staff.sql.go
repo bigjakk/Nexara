@@ -15,7 +15,8 @@ import (
 
 const confirmPortalMachineIdentity = `-- name: ConfirmPortalMachineIdentity :execrows
 UPDATE portal_machines
-SET pve_uid = $1, guest_first_seen = $2, review_needed_at = NULL
+SET pve_uid = $1, guest_first_seen = $2, review_needed_at = NULL,
+    identity_confirmed_at = now()
 WHERE id = $3 AND detached_at IS NULL
 `
 
@@ -40,19 +41,38 @@ const countPortalMachinesByUser = `-- name: CountPortalMachinesByUser :many
 SELECT u.id AS user_id,
        (SELECT count(*) FROM portal_machines m
         WHERE m.detached_at IS NULL
+          AND ($1::uuid[] IS NULL OR m.cluster_id = ANY($1::uuid[]))
+          AND CASE m.guest_type
+                WHEN 'lxc' THEN $2::uuid[] IS NULL OR m.cluster_id = ANY($2::uuid[])
+                ELSE $3::uuid[] IS NULL OR m.cluster_id = ANY($3::uuid[])
+              END
           AND (m.owner_id = u.id OR EXISTS (SELECT 1 FROM portal_machine_users mu WHERE mu.machine_id = m.id AND mu.user_id = u.id)))::bigint AS machines
 FROM users u
-WHERE u.id = ANY($1::uuid[])
+WHERE u.id = ANY($4::uuid[])
 `
+
+type CountPortalMachinesByUserParams struct {
+	ClusterIds          []uuid.UUID `json:"cluster_ids"`
+	ContainerClusterIds []uuid.UUID `json:"container_cluster_ids"`
+	VmClusterIds        []uuid.UUID `json:"vm_cluster_ids"`
+	UserIds             []uuid.UUID `json:"user_ids"`
+}
 
 type CountPortalMachinesByUserRow struct {
 	UserID   uuid.UUID `json:"user_id"`
 	Machines int64     `json:"machines"`
 }
 
-// For the users list: how many active machines each of the listed accounts owns or belongs to.
-func (q *Queries) CountPortalMachinesByUser(ctx context.Context, userIds []uuid.UUID) ([]CountPortalMachinesByUserRow, error) {
-	rows, err := q.db.Query(ctx, countPortalMachinesByUser, userIds)
+// For the users list: how many active machines each of the listed accounts owns or belongs to,
+// counting only machines in cluster_ids (NULL: every cluster) that the caller may view as their kind:
+// vm_cluster_ids for a VM, container_cluster_ids for a container (NULL: every cluster).
+func (q *Queries) CountPortalMachinesByUser(ctx context.Context, arg CountPortalMachinesByUserParams) ([]CountPortalMachinesByUserRow, error) {
+	rows, err := q.db.Query(ctx, countPortalMachinesByUser,
+		arg.ClusterIds,
+		arg.ContainerClusterIds,
+		arg.VmClusterIds,
+		arg.UserIds,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -112,15 +132,15 @@ RETURNING id
 `
 
 type DetachPortalMachineOfDestroyedGuestParams struct {
-	ClusterID  uuid.UUID `json:"cluster_id"`
-	Vmid       int32     `json:"vmid"`
-	FinishedAt time.Time `json:"finished_at"`
+	ClusterID uuid.UUID `json:"cluster_id"`
+	Vmid      int32     `json:"vmid"`
+	StartedAt time.Time `json:"started_at"`
 }
 
-// The collector's: a destroy task that finished at finished_at ended the guest, so the
-// active record of that VMID, if it was handed over before then, ends too.
+// The collector's: a destroy task that started at started_at (the caller adds its clock-skew
+// margin) ended the guest, so the active record of that VMID, if handed over before, ends too.
 func (q *Queries) DetachPortalMachineOfDestroyedGuest(ctx context.Context, arg DetachPortalMachineOfDestroyedGuestParams) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, detachPortalMachineOfDestroyedGuest, arg.ClusterID, arg.Vmid, arg.FinishedAt)
+	row := q.db.QueryRow(ctx, detachPortalMachineOfDestroyedGuest, arg.ClusterID, arg.Vmid, arg.StartedAt)
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
@@ -128,7 +148,7 @@ func (q *Queries) DetachPortalMachineOfDestroyedGuest(ctx context.Context, arg D
 
 const getActivePortalMachineByGuest = `-- name: GetActivePortalMachineByGuest :one
 
-SELECT id, cluster_id, vmid, guest_type, pve_uid, guest_first_seen, owner_id, snapshot_limit, memory_snapshots, suspended_at, review_needed_at, detached_at, created_by, created_at, updated_at, display_name FROM portal_machines
+SELECT id, cluster_id, vmid, guest_type, pve_uid, guest_first_seen, owner_id, snapshot_limit, memory_snapshots, suspended_at, review_needed_at, detached_at, created_by, created_at, updated_at, display_name, identity_confirmed_at FROM portal_machines
 WHERE cluster_id = $1 AND vmid = $2 AND detached_at IS NULL
 `
 
@@ -158,6 +178,7 @@ func (q *Queries) GetActivePortalMachineByGuest(ctx context.Context, arg GetActi
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DisplayName,
+		&i.IdentityConfirmedAt,
 	)
 	return i, err
 }
@@ -323,7 +344,7 @@ func (q *Queries) ListPortalMachineMembersForStaff(ctx context.Context, machineI
 }
 
 const lockActivePortalMachineByGuest = `-- name: LockActivePortalMachineByGuest :one
-SELECT id, cluster_id, vmid, guest_type, pve_uid, guest_first_seen, owner_id, snapshot_limit, memory_snapshots, suspended_at, review_needed_at, detached_at, created_by, created_at, updated_at, display_name FROM portal_machines
+SELECT id, cluster_id, vmid, guest_type, pve_uid, guest_first_seen, owner_id, snapshot_limit, memory_snapshots, suspended_at, review_needed_at, detached_at, created_by, created_at, updated_at, display_name, identity_confirmed_at FROM portal_machines
 WHERE cluster_id = $1 AND vmid = $2 AND detached_at IS NULL
 FOR UPDATE
 `
@@ -354,6 +375,7 @@ func (q *Queries) LockActivePortalMachineByGuest(ctx context.Context, arg LockAc
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DisplayName,
+		&i.IdentityConfirmedAt,
 	)
 	return i, err
 }
@@ -362,6 +384,7 @@ const markPortalMachineRestored = `-- name: MarkPortalMachineRestored :one
 UPDATE portal_machines SET review_needed_at = now()
 WHERE cluster_id = $1 AND vmid = $2 AND detached_at IS NULL AND review_needed_at IS NULL
   AND created_at <= $3::timestamptz
+  AND (identity_confirmed_at IS NULL OR identity_confirmed_at < $3::timestamptz)
 RETURNING id
 `
 
@@ -371,8 +394,9 @@ type MarkPortalMachineRestoredParams struct {
 	FinishedAt time.Time `json:"finished_at"`
 }
 
-// The collector's: a restore that finished at finished_at replaced what sat on the VMID, so
-// the active record, if handed over before then, waits for staff to confirm it.
+// The collector's: a restore that ended at finished_at (the caller adds its clock-skew margin)
+// replaced what sat on the VMID, so the active record, if handed over before it ended, waits for
+// staff to confirm it. A restore that ended before staff's latest confirmation was seen by that check.
 func (q *Queries) MarkPortalMachineRestored(ctx context.Context, arg MarkPortalMachineRestoredParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, markPortalMachineRestored, arg.ClusterID, arg.Vmid, arg.FinishedAt)
 	var id uuid.UUID

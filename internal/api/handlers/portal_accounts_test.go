@@ -1,16 +1,21 @@
 package handlers
 
 import (
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/bigjakk/nexara/internal/api/apischema"
 	"github.com/bigjakk/nexara/internal/auth"
+	"github.com/bigjakk/nexara/internal/crypto"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 )
 
@@ -220,6 +225,34 @@ func TestPortalSettings(t *testing.T) {
 		if status, resp := put(a, `{"public_url":"http://portal.example.com","allow_insecure_url":true}`); status != http.StatusOK || resp["public_url"] != "http://portal.example.com" {
 			t.Errorf("confirmed = %d %v, want 200 and the address", status, resp)
 		}
+		if _, details := auditOf(a, "portal_settings_update"); len(details) != 1 || !strings.Contains(details[0], `"allow_insecure_url":true`) {
+			t.Errorf("audit details = %v, want the confirmation recorded", details)
+		}
+		// The stored address is not asked about again, with or without the flag.
+		if status, resp := put(a, `{"public_url":"http://portal.example.com","enabled":true}`); status != http.StatusOK {
+			t.Errorf("the stored address again = %d %v, want 200", status, resp)
+		}
+		if status, resp := put(a, `{"public_url":"http://other.example.com"}`); status != http.StatusUnprocessableEntity {
+			t.Errorf("a different http address = %d %v, want 422", status, resp)
+		}
+	})
+
+	t.Run("a channel edited since the page showed it is refused", func(t *testing.T) {
+		t.Parallel()
+		a := newApp(t)
+		seen := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+		a.store.putChannel(chanID, db.NotificationChannel{Enabled: true, ChannelType: "email", UpdatedAt: seen})
+		stale := `{"mail_channel_id":"` + chanID.String() + `","mail_channel_updated_at":"2026-01-01T00:00:00Z"}`
+		if status, resp := put(a, stale); status != http.StatusConflict || resp["error"] != "channel_changed" {
+			t.Errorf("a stale channel = %d %v, want 409 channel_changed", status, resp)
+		}
+		if _, ok := a.store.setting("portal.mail_channel_id"); ok {
+			t.Error("the channel was stored")
+		}
+		fresh := `{"mail_channel_id":"` + chanID.String() + `","mail_channel_updated_at":"` + seen.Format(time.RFC3339Nano) + `"}`
+		if status, resp := put(a, fresh); status != http.StatusOK {
+			t.Errorf("the channel as shown = %d %v, want 200", status, resp)
+		}
 	})
 
 	t.Run("a subset is written, merged, normalized and audited", func(t *testing.T) {
@@ -390,5 +423,95 @@ func TestPortalMailChannelNeedsManagePortal(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// The portal guard of a channel change runs after the row is locked FOR UPDATE, inside the write's
+// transaction (it reads the portal's channel setting there), and a settings save that picks a channel
+// reads it FOR SHARE in its own: either order of the two ends with the guard seeing the other's result.
+func TestPortalChannelGuardRunsUnderTheRowLock(t *testing.T) {
+	t.Parallel()
+	chanID := uuid.New()
+	for _, tc := range []struct {
+		name, method, path, body string
+		lock, write              string
+		guarded                  bool // the portal guard reads the channel setting between the two
+	}{
+		{"delete", http.MethodDelete, "/notification-channels/" + chanID.String(), "{}", "GetNotificationChannelForUpdate", "DeleteNotificationChannel", true},
+		{"update", http.MethodPut, "/notification-channels/" + chanID.String(), `{"name":"renamed"}`, "GetNotificationChannelForUpdate", "UpdateNotificationChannel", true},
+		{"settings", http.MethodPut, "/portal-admin/settings", `{"mail_channel_id":"` + chanID.String() + `"}`, "GetNotificationChannelForShare", "UpsertSetting", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			store := newEpochStore()
+			store.putChannel(chanID, db.NotificationChannel{Enabled: true, ChannelType: "email"})
+			a := newEpochApp(t, store, epochOptions{})
+			resp := a.send(t, tc.method, tc.path, tc.body,
+				map[string]string{"X-Test-Acting-User": uuid.NewString(), "X-Test-Acting-Role": "admin"}, 20*time.Second)
+			if resp.StatusCode >= 300 {
+				t.Fatalf("status = %d", resp.StatusCode)
+			}
+			lock, guard, write := -1, -1, -1
+			for i, st := range a.store.statements() {
+				switch {
+				case st.name == tc.lock:
+					lock = i
+				case st.name == tc.write:
+					write = i
+				case st.name == "GetSetting" && st.args[0] == "portal.mail_channel_id" && st.inTx:
+					guard = i
+				}
+				if (st.name == tc.lock || st.name == tc.write) && !st.inTx {
+					t.Errorf("%s ran outside a transaction", st.name)
+				}
+			}
+			if lock < 0 || write < 0 || lock > write {
+				t.Errorf("%s at %d, %s at %d: the row must be locked before the write", tc.lock, lock, tc.write, write)
+			}
+			if tc.guarded && (guard < lock || guard > write) {
+				t.Errorf("the guard's read of the channel setting is at %d, want inside the transaction between %d and %d", guard, lock, write)
+			}
+		})
+	}
+}
+
+// The channel list's host and sender go to callers who manage channels or the portal, not to a
+// holder of view:notification_channel alone.
+func TestChannelListSummaryIsGated(t *testing.T) {
+	t.Parallel()
+	enc, err := crypto.Encrypt(`{"host":"smtp.example.com","from":"nexara@example.com"}`, testEncryptionKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name  string
+		perms []auth.ScopedPermission
+		want  bool
+	}{
+		{"view only", []auth.ScopedPermission{{Action: "view", Resource: "notification_channel", ScopeType: "global"}}, false},
+		{"manage channels", []auth.ScopedPermission{{Action: "manage", Resource: "notification_channel", ScopeType: "global"}}, true},
+		{"manage the portal", []auth.ScopedPermission{{Action: "manage", Resource: "portal", ScopeType: "global"}}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dbtx := &auditRowsDBTX{rowsFor: map[string][]any{"ListNotificationChannels": {db.NotificationChannel{ID: uuid.New(), ChannelType: "email", ConfigEncrypted: enc}}}}
+			h := NewAlertHandler(db.New(dbtx), testEncryptionKey, nil, nil)
+			app := fiber.New()
+			app.Use(func(c fiber.Ctx) error {
+				c.Locals("user_id", uuid.New())
+				c.Locals("rbac_engine", &permsEngine{perms: tc.perms})
+				return c.Next()
+			})
+			app.Get("/c", withRequestParams(t, apischema.Properties{}, nil, h.ListChannels))
+			resp, err := app.Test(httptest.NewRequest(http.MethodGet, "/c", nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, _ := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			if got := strings.Contains(string(raw), "smtp.example.com"); got != tc.want {
+				t.Errorf("summary present = %v, want %v: %s", got, tc.want, raw)
+			}
+		})
 	}
 }

@@ -310,7 +310,8 @@ func registerAlertEndpoints(reg *Registry, h *handlers.AlertHandler) {
 		Method: fiber.MethodGet,
 		Path:   channelScope,
 		Description: "List the notification channels alert rules can deliver through. The stored " +
-			"configuration — webhook URLs, tokens, addresses — is never returned.",
+			"configuration — webhook URLs, tokens, credentials — is never returned; an email channel " +
+			"carries only the host and sender address of its mail server, as summary, for callers who hold manage on notification channels or the portal.",
 		Group:       "Notification Channels",
 		Permissions: globalCheck("view", "notification_channel"),
 		Parameters:  nil,

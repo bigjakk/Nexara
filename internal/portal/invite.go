@@ -212,9 +212,10 @@ func Invite(ctx context.Context, deps InviteDeps, req InviteRequest) (InviteResu
 		guestName string
 		inviter   string
 		needsMail bool
+		announce  func() // the invite row's event and syslog copy, once it is committed
 	)
 	run := func() error {
-		token, needsMail = "", false
+		token, needsMail, announce = "", false, nil
 		return deps.Begin(ctx, func(tx InviteTx) error {
 			if err := tx.LockPortalInviter(ctx, req.InviterID.String()); err != nil {
 				return fmt.Errorf("lock inviter: %w", err)
@@ -334,12 +335,16 @@ func Invite(ctx context.Context, deps InviteDeps, req InviteRequest) (InviteResu
 				details["via"] = "portal"
 			}
 			raw, _ := json.Marshal(details)
-			if err := audit.Write(ctx, tx, deps.Events, db.InsertAuditLogParams{
+			// The row goes in with the transaction (the hourly cap counts it); the
+			// event and syslog copy wait for the commit, so a rollback announces nothing.
+			ann, err := audit.WriteDeferred(ctx, tx, deps.Events, db.InsertAuditLogParams{
 				ClusterID: pgtype.UUID{Bytes: m.ClusterID, Valid: true}, UserID: pgtype.UUID{Bytes: req.InviterID, Valid: true},
 				ResourceType: "portal_machine", ResourceID: req.MachineID.String(), Action: "portal_invite", Details: raw,
-			}); err != nil {
+			})
+			if err != nil {
 				return fmt.Errorf("audit invite: %w", err)
 			}
+			announce = ann
 			return nil
 		})
 	}
@@ -352,6 +357,9 @@ func Invite(ctx context.Context, deps InviteDeps, req InviteRequest) (InviteResu
 	}
 	if err != nil {
 		return InviteResult{}, err
+	}
+	if announce != nil {
+		announce()
 	}
 
 	if !needsMail {

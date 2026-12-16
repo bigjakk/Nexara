@@ -1,16 +1,25 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/bigjakk/nexara/internal/api/apischema"
+	"github.com/bigjakk/nexara/internal/auth"
+	db "github.com/bigjakk/nexara/internal/db/generated"
 )
 
 // TestResetSSOLink_ClearsTheLinkAndEndsTheSessionsInOneTransaction: an administrator's
@@ -134,5 +143,86 @@ func TestUserList_SaysWhichAccountsAreLinkedOnlyToAUserManager(t *testing.T) {
 		if resp.StatusCode != http.StatusOK || strings.Contains(string(raw), `"sso_linked"`) != want || strings.Contains(string(raw), `"portal_machines"`) != want {
 			t.Errorf("%s: %d %s; want sso_linked and portal_machines present %t", role, resp.StatusCode, raw, want)
 		}
+	}
+}
+
+// machineCountDBTX answers the count of portal machines the way its SQL does: only machines in the
+// clusters the scope arguments name (nil: every cluster), a VM by the VM list, a container by the other.
+type machineCountDBTX struct {
+	*auditRowsDBTX
+	machines []countedMachine
+}
+
+type countedMachine struct {
+	cluster   uuid.UUID
+	container bool
+}
+
+func (d *machineCountDBTX) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
+	if !strings.Contains(sql, "-- name: CountPortalMachinesByUser ") {
+		return d.auditRowsDBTX.Query(ctx, sql, args...)
+	}
+	in := func(list []uuid.UUID, id uuid.UUID) bool { return list == nil || slices.Contains(list, id) }
+	var n int64
+	for _, m := range d.machines {
+		kind := args[2].([]uuid.UUID)
+		if m.container {
+			kind = args[1].([]uuid.UUID)
+		}
+		if in(args[0].([]uuid.UUID), m.cluster) && in(kind, m.cluster) {
+			n++
+		}
+	}
+	var rows []any
+	for _, id := range args[3].([]uuid.UUID) {
+		rows = append(rows, db.CountPortalMachinesByUserRow{UserID: id, Machines: n})
+	}
+	return &structRows{rows: rows}, nil
+}
+
+// The users list counts only the machines the caller manages through the portal and may view as their kind.
+func TestUserList_PortalCountFollowsTheCallersScope(t *testing.T) {
+	t.Parallel()
+	c1, c2 := uuid.New(), uuid.New()
+	global := func(a, r string) auth.ScopedPermission {
+		return auth.ScopedPermission{Action: a, Resource: r, ScopeType: "global"}
+	}
+	for _, tc := range []struct {
+		name  string
+		perms []auth.ScopedPermission
+		want  int64
+	}{
+		{"everything", []auth.ScopedPermission{global("manage", "portal"), global("view", "vm"), global("view", "container")}, 3},
+		{"one cluster", []auth.ScopedPermission{{Action: "manage", Resource: "portal", ScopeType: "cluster", ScopeID: c1.String()}, global("view", "vm"), global("view", "container")}, 2},
+		{"no view of containers", []auth.ScopedPermission{global("manage", "portal"), global("view", "vm")}, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			user := db.ListUsersWithRolesRow{ID: uuid.New(), Email: "alice@example.com"}
+			dbtx := &machineCountDBTX{auditRowsDBTX: &auditRowsDBTX{rowsFor: map[string][]any{"ListUsersWithRoles": {user}}}}
+			dbtx.machines = append(dbtx.machines, []countedMachine{{c1, false}, {c1, true}, {c2, false}}...)
+			h := &UserHandler{queries: db.New(dbtx)}
+			app := fiber.New()
+			app.Use(func(c fiber.Ctx) error {
+				c.Locals("user_id", uuid.New())
+				c.Locals("rbac_engine", &permsEngine{perms: tc.perms})
+				return c.Next()
+			})
+			app.Get("/users", withRequestParams(t, apischema.Properties{}, nil, h.List))
+			resp, err := app.Test(httptest.NewRequest(http.MethodGet, "/users", nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var body struct {
+				Items []struct {
+					PortalMachines int64 `json:"portal_machines"`
+				} `json:"items"`
+			}
+			raw, _ := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			if err := json.Unmarshal(raw, &body); err != nil || len(body.Items) != 1 || body.Items[0].PortalMachines != tc.want {
+				t.Errorf("%d %s: want %d machines counted", resp.StatusCode, raw, tc.want)
+			}
+		})
 	}
 }

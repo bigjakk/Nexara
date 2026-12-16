@@ -198,6 +198,12 @@ RETURNING *;
 -- name: GetNotificationChannel :one
 SELECT * FROM notification_channels WHERE id = $1;
 
+-- name: GetNotificationChannelForUpdate :one
+SELECT * FROM notification_channels WHERE id = $1 FOR UPDATE;
+
+-- name: GetNotificationChannelForShare :one
+SELECT * FROM notification_channels WHERE id = $1 FOR SHARE;
+
 -- name: ListNotificationChannels :many
 SELECT * FROM notification_channels
 ORDER BY created_at DESC;

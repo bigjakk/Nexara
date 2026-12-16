@@ -515,6 +515,50 @@ func (q *Queries) GetNotificationChannelEnabled(ctx context.Context, id uuid.UUI
 	return i, err
 }
 
+const getNotificationChannelForShare = `-- name: GetNotificationChannelForShare :one
+SELECT id, name, channel_type, config_encrypted, enabled, created_by, created_at, updated_at, allow_private_address, cgnat_grandfathered FROM notification_channels WHERE id = $1 FOR SHARE
+`
+
+func (q *Queries) GetNotificationChannelForShare(ctx context.Context, id uuid.UUID) (NotificationChannel, error) {
+	row := q.db.QueryRow(ctx, getNotificationChannelForShare, id)
+	var i NotificationChannel
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.ChannelType,
+		&i.ConfigEncrypted,
+		&i.Enabled,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AllowPrivateAddress,
+		&i.CgnatGrandfathered,
+	)
+	return i, err
+}
+
+const getNotificationChannelForUpdate = `-- name: GetNotificationChannelForUpdate :one
+SELECT id, name, channel_type, config_encrypted, enabled, created_by, created_at, updated_at, allow_private_address, cgnat_grandfathered FROM notification_channels WHERE id = $1 FOR UPDATE
+`
+
+func (q *Queries) GetNotificationChannelForUpdate(ctx context.Context, id uuid.UUID) (NotificationChannel, error) {
+	row := q.db.QueryRow(ctx, getNotificationChannelForUpdate, id)
+	var i NotificationChannel
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.ChannelType,
+		&i.ConfigEncrypted,
+		&i.Enabled,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AllowPrivateAddress,
+		&i.CgnatGrandfathered,
+	)
+	return i, err
+}
+
 const getVMRecentMetrics = `-- name: GetVMRecentMetrics :many
 SELECT
     time AS bucket,

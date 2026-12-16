@@ -8,6 +8,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -225,7 +226,9 @@ func (h *PortalAdminHandler) UpdateSettings(c fiber.Ctx, p *apischema.Params) er
 	}
 	// Plain http puts the set-password link, which is a credential, in mail that points at
 	// an unencrypted page: asked for deliberately, as the virtio-win mirror asks.
-	if upd.PublicURL != nil && strings.HasPrefix(*upd.PublicURL, "http://") && !p.Bool("allow_insecure_url") {
+	// An address already stored is not asked about again; one that was confirmed is recorded.
+	insecure := upd.PublicURL != nil && strings.HasPrefix(*upd.PublicURL, "http://")
+	if insecure && *upd.PublicURL != current.PublicURL && !p.Bool("allow_insecure_url") {
 		return renderConfirmRequired(c, &confirmRequiredError{
 			Code: "insecure_url_confirmation_required",
 			Message: "This address uses plain http, so the set-password links in invite emails lead to a page " +
@@ -234,12 +237,36 @@ func (h *PortalAdminHandler) UpdateSettings(c fiber.Ctx, p *apischema.Params) er
 		})
 	}
 
+	if insecure && *upd.PublicURL != current.PublicURL {
+		changed["allow_insecure_url"] = true
+	}
+
 	if len(changed) > 0 {
 		tx, err := h.pool.BeginTx(c.Context(), pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 		if err != nil {
 			return fiber.NewError(fiber.StatusInternalServerError, "Failed to save the portal settings")
 		}
 		defer func() { _ = tx.Rollback(c.Context()) }()
+		if upd.MailChannelID != nil && *upd.MailChannelID != uuid.Nil {
+			// FOR SHARE: a change of this channel (which locks it FOR UPDATE and re-runs
+			// the portal guard) either finishes before we read it or waits for this commit.
+			ch, cerr := h.queries.WithTx(tx).GetNotificationChannelForShare(c.Context(), *upd.MailChannelID)
+			switch {
+			case errors.Is(cerr, pgx.ErrNoRows) || (cerr == nil && (!ch.Enabled || ch.ChannelType != "email")):
+				return portalFieldErrors(c, map[string]string{"mail_channel_id": "must be an enabled email channel"})
+			case cerr != nil:
+				return fiber.NewError(fiber.StatusInternalServerError, "Failed to read the mail channel")
+			}
+			// The page chose the channel as it showed it: another edit since then (its host, its sender)
+			// may point invites somewhere the staff did not see.
+			if seen, ok := p.OptString("mail_channel_updated_at"); ok && seen != "" {
+				if at, perr := time.Parse(time.RFC3339Nano, seen); perr != nil || !at.Equal(ch.UpdatedAt) {
+					return c.Status(fiber.StatusConflict).JSON(fiber.Map{
+						"error": "channel_changed", "message": "The mail channel changed since you chose it. Reload and choose it again.",
+					})
+				}
+			}
+		}
 		if err := portal.SaveSettings(c.Context(), h.queries.WithTx(tx), upd); err != nil {
 			slog.Error("portal settings: save failed", "error", err)
 			return fiber.NewError(fiber.StatusInternalServerError, "Failed to save the portal settings")
@@ -304,8 +331,10 @@ func portalInvitesNotSetUp(c fiber.Ctx) error {
 // requirePortalForMailChannel adds a second check to changing or deleting the notification
 // channel the portal sends invites through: the portal reads that channel's host and
 // credentials at send time, so whoever may edit it could route every invite link to a server
-// of their own. It then needs manage:portal as well. A setting that cannot be read fails closed.
-func requirePortalForMailChannel(c fiber.Ctx, q portal.SettingsQuerier, channelID uuid.UUID) error {
+// of their own. It then needs manage:portal as well, which the caller asked before its
+// transaction (portalPerm: a cache miss must not take a second connection under the row lock).
+// A setting that cannot be read fails closed.
+func requirePortalForMailChannel(c fiber.Ctx, q portal.SettingsQuerier, channelID uuid.UUID, portalPerm error) error {
 	s, err := portal.LoadSettings(c.Context(), q)
 	if err != nil {
 		return fiber.NewError(fiber.StatusInternalServerError, "Failed to read the portal settings")
@@ -313,5 +342,5 @@ func requirePortalForMailChannel(c fiber.Ctx, q portal.SettingsQuerier, channelI
 	if s.MailChannelID != channelID {
 		return nil
 	}
-	return requirePerm(c, "manage", "portal")
+	return portalPerm
 }

@@ -728,6 +728,7 @@ func (h *PortalStaffHandler) ConfirmIdentity(c fiber.Ctx, p *apischema.Params) e
 		return portalFail(c, fiber.StatusUnprocessableEntity, "invalid_request", "Some of the fields are not valid.",
 			map[string]string{"expected_created_at": "must be a time like 2026-01-02T03:04:05Z"})
 	}
+	checkedKind := "" // the kind the caller was checked for; "" when there was no guest to check
 	pre := func(c fiber.Ctx, sc *staffCall, rec *db.PortalMachine) error {
 		kind, found, err := h.guestKindOf(c.Context(), sc, rec)
 		if err != nil {
@@ -736,6 +737,7 @@ func (h *PortalStaffHandler) ConfirmIdentity(c fiber.Ctx, p *apischema.Params) e
 		if !found {
 			return nil // the transaction answers: nothing is handed over
 		}
+		checkedKind = kind
 		return requireHandoverPerms(c, sc.clusterID, kind, handoverNeeds...)
 	}
 	return h.change(c, p, pre, func(ctx context.Context, tx portalStaffTx, sc *staffCall, rec db.PortalMachine) error {
@@ -746,7 +748,9 @@ func (h *PortalStaffHandler) ConfirmIdentity(c fiber.Ctx, p *apischema.Params) e
 		if err != nil {
 			return fmt.Errorf("read guest: %w", err)
 		}
-		if vm.Template || vm.Type != rec.GuestType || vm.Uid != expectedUID || !vm.CreatedAt.Equal(expectedAt) {
+		// The kind is read again here: the guest may have been replaced by one of the other
+		// kind since the permission check, and the caller was checked for the first only.
+		if vm.Template || vm.Type != rec.GuestType || guestKind(vm.Type) != checkedKind || vm.Uid != expectedUID || !vm.CreatedAt.Equal(expectedAt) {
 			return errStaffIdentityChanged
 		}
 		// The decided state, not the stored review time: the check marks a record on its next use.
@@ -935,9 +939,16 @@ func (h *PortalStaffHandler) Machines(c fiber.Ctx, _ *apischema.Params) error {
 		slog.Error("portal machines list failed", "error", err)
 		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list the portal's machines")
 	}
+	// A row shows only to a caller who may view that kind of guest in its cluster.
+	canView := map[string]clusterAccess{}
+	for _, kind := range []string{"vm", "container"} {
+		if canView[kind], err = accessibleClusters(c, "view", kind); err != nil {
+			return err
+		}
+	}
 	items := make([]staffMachineRowJSON, 0, len(rows))
 	for _, r := range rows {
-		if !access.PermitsCluster(r.ClusterID) {
+		if !access.PermitsCluster(r.ClusterID) || !canView[guestKind(r.GuestType)].PermitsCluster(r.ClusterID) {
 			continue
 		}
 		var g *portal.Guest

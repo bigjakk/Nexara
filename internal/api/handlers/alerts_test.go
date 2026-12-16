@@ -986,7 +986,7 @@ func TestUpdateChannel_PrivateTarget(t *testing.T) {
 		{"a type change from before v1.18.0", `{"channel_type":"slack"}`, grandfathered, http.StatusOK, false, false},
 	} {
 		existing := tt.existing
-		dbtx := &auditRowsDBTX{rowFor: map[string]any{"GetNotificationChannel": existing, "UpdateNotificationChannel": existing, "GetSetting": pgx.ErrNoRows},
+		dbtx := &auditRowsDBTX{rowFor: map[string]any{"GetNotificationChannel": existing, "GetNotificationChannelForUpdate": existing, "UpdateNotificationChannel": existing, "GetSetting": pgx.ErrNoRows},
 			execOK: map[string]bool{"InsertAuditLog": true}}
 		h := NewAlertHandler(db.New(dbtx), testEncryptionKey, nil, nil)
 		app := fiber.New(fiber.Config{ErrorHandler: testErrorHandler})
@@ -1063,5 +1063,32 @@ func TestCreateChannel_RefusesATemplatePastItsLimits(t *testing.T) {
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(got, "body_template") {
 		t.Errorf("status %d %s: want 400 naming body_template", resp.StatusCode, got)
+	}
+}
+
+// An email channel's list entry says where its mail goes, with no credential; other types and
+// an unreadable configuration say nothing.
+func TestChannelSummary(t *testing.T) {
+	t.Parallel()
+	enc := func(cfg string) string {
+		s, err := crypto.Encrypt(cfg, testEncryptionKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	h := NewAlertHandler(nil, testEncryptionKey, nil, nil)
+	for _, tc := range []struct {
+		name, typ, cfg string
+		want           map[string]string
+	}{
+		{"email", "email", enc(`{"host":"smtp.example.com","port":587,"from":"nexara@example.com","username":"u","password":"s3cret"}`),
+			map[string]string{"host": "smtp.example.com", "from": "nexara@example.com"}},
+		{"webhook", "webhook", enc(`{"host":"smtp.example.com","from":"x@example.com"}`), nil},
+		{"unreadable", "email", "not encrypted", nil},
+	} {
+		if got := h.channelSummary(db.NotificationChannel{ChannelType: tc.typ, ConfigEncrypted: tc.cfg}); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s: summary = %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { apiClient } from "@/lib/api-client";
+import { apiClient, sessionScope } from "@/lib/api-client";
 import { apiPath } from "@/lib/api-path";
 import { toast } from "sonner";
 import i18n from "@/lib/i18n";
@@ -84,8 +84,11 @@ export function useConfirmGuestIdentity(clusterId: string, vmid: number) {
         apiPath`/api/v1/clusters/${clusterId}/guests/${vmid}/portal/confirm-identity`,
         expected,
       ),
-    // Its own report, so a changed guest reads in our words.
-    onError: (err) => {
+    onMutate: () => sessionScope(),
+    // Its own report, so a changed guest reads in our words; none once the session that
+    // asked has ended (a context a skipped onMutate leaves out is treated as ended).
+    onError: (err, _expected, ended: (() => boolean) | undefined) => {
+      if (ended === undefined || ended()) return;
       toast.error(
         err instanceof ApiClientError && err.body.error === "identity_changed"
           ? i18n.t("portal-admin:identityChanged")

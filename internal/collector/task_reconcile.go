@@ -105,7 +105,8 @@ func (s *Syncer) reconcileRunningTasks(ctx context.Context, client ProxmoxClient
 			continue // still running
 		}
 		status, exit := classifyTaskExit(st.ExitStatus)
-		s.finalizeTask(ctx, cluster, row.Upid, status, exit, taskEndTime(ctx, client, node, row))
+		end, known := taskEndTime(ctx, client, node, row)
+		s.finalizeTaskAt(ctx, cluster, row.Upid, status, exit, end, known)
 	}
 }
 
@@ -119,25 +120,26 @@ type nodeTaskFinder interface {
 // closed late (a node that was down, a missed tick) still says when the task
 // ended rather than when a poll noticed. Now when Proxmox gives no end time;
 // held between the row's start and now, as the node's clock is not ours. node
-// is the task's own, checked by the caller (reconcileRunningTasks).
-func taskEndTime(ctx context.Context, client ProxmoxClient, node string, row db.TaskHistory) time.Time {
+// is the task's own, checked by the caller (reconcileRunningTasks). known is false
+// when the time is a fallback or a clamp, not Proxmox's own.
+func taskEndTime(ctx context.Context, client ProxmoxClient, node string, row db.TaskHistory) (end time.Time, known bool) {
 	now := time.Now()
 	finder, ok := client.(nodeTaskFinder)
 	if !ok {
-		return now
+		return now, false
 	}
 	task, err := finder.FindNodeTask(ctx, node, row.Upid)
 	if err != nil || task == nil || task.EndTime <= 0 {
-		return now
+		return now, false
 	}
-	end := time.Unix(task.EndTime, 0)
+	end = time.Unix(task.EndTime, 0)
 	switch {
 	case end.After(now):
-		return now
+		return now, false
 	case end.Before(row.StartedAt):
-		return row.StartedAt
+		return row.StartedAt, false
 	}
-	return end
+	return end, true
 }
 
 // finalizeTask flips a still-running task_history row to a terminal state and,
@@ -155,6 +157,12 @@ func taskEndTime(ctx context.Context, client ProxmoxClient, node string, row db.
 // Activity feed, in case it was filed routine (routineTask). First, so a pass
 // that stops between the two leaves the row running for the next one to retry.
 func (s *Syncer) finalizeTask(ctx context.Context, cluster db.Cluster, upid, status, exitStatus string, finishedAt time.Time) {
+	s.finalizeTaskAt(ctx, cluster, upid, status, exitStatus, finishedAt, false)
+}
+
+// finalizeTaskAt is finalizeTask for an end time that is Proxmox's own
+// (endKnown): only then may the portal's record of the guest follow the task.
+func (s *Syncer) finalizeTaskAt(ctx context.Context, cluster db.Cluster, upid, status, exitStatus string, finishedAt time.Time, endKnown bool) {
 	if status == "failed" && exitStatus != vanishedExitStatus {
 		if err := s.queries.ShowFailedRoutineTask(ctx, db.ShowFailedRoutineTaskParams{ClusterID: cluster.ID, Upid: upid}); err != nil {
 			s.logger.Warn("task reconcile: could not show a failed task in Activity; it stays running until the next pass",
@@ -184,7 +192,7 @@ func (s *Syncer) finalizeTask(ctx context.Context, cluster db.Cluster, upid, sta
 	}
 	if n > 0 {
 		s.noteFinishedTask(upid)
-		s.portalGuestTaskFinished(ctx, cluster, upid, status, finishedAt)
+		s.portalGuestTaskFinished(ctx, cluster, upid, status, finishedAt, endKnown)
 	}
 }
 

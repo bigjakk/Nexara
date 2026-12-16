@@ -38,6 +38,7 @@ type staffWorld struct {
 	rows        []staffRecorded
 	machineRows []db.ListPortalAdminMachinesRow
 	scopeSeen   []uuid.UUID
+	vmTypeSeq   []string // the guest's type on each read in turn, the last one repeating; empty: as stored
 }
 
 type staffRecorded struct {
@@ -90,6 +91,12 @@ func (w *staffWorld) handler() *PortalStaffHandler {
 
 func (w *staffWorld) GetVMByClusterAndVmid(_ context.Context, a db.GetVMByClusterAndVmidParams) (db.Vm, error) {
 	if vm, ok := w.vms[a.Vmid]; ok && a.ClusterID == w.Cluster {
+		if len(w.vmTypeSeq) > 0 {
+			vm.Type = w.vmTypeSeq[0]
+			if len(w.vmTypeSeq) > 1 {
+				w.vmTypeSeq = w.vmTypeSeq[1:]
+			}
+		}
 		return vm, nil
 	}
 	return db.Vm{}, pgx.ErrNoRows
@@ -496,6 +503,12 @@ func TestPortalStaffActions(t *testing.T) {
 			w.machine.GuestType = "lxc" // handed over as a container; a VM holds the VMID now
 			return ""
 		}, want: 409, wantError: "identity_changed"},
+		{name: "confirm a guest whose kind changed after the permission check", method: "POST", suffix: "/confirm-identity", body: confirmBody("uid-1"), prep: func(w *staffWorld) string {
+			inReview(w)
+			w.machine.GuestType = "lxc"
+			w.vmTypeSeq = []string{"qemu", "lxc"} // a VM when the caller was checked, the record's container in the transaction
+			return ""
+		}, want: 409, wantError: "identity_changed"},
 		{name: "confirm a machine not in review", method: "POST", suffix: "/confirm-identity", body: confirmBody("uid-1"), want: 409, wantError: "not_in_review"},
 		{name: "remove a member", method: "DELETE", prep: func(w *staffWorld) string {
 			id := w.AddUser("bob@example.com", false)
@@ -613,14 +626,19 @@ func TestPortalStaffMachinesList(t *testing.T) {
 			GuestRowType: pgtype.Text{String: "qemu", Valid: true}, OwnerEmail: "alice@example.com", OwnerPending: true, PeopleCount: 2},
 		{ID: uuid.New(), ClusterID: other, ClusterName: "cluster02", Vmid: 101, GuestType: "lxc", DisplayName: "linux02", OwnerEmail: "bob@example.com"},
 	}
+	managePortal := auth.ScopedPermission{Action: "manage", Resource: "portal", ScopeType: "global"}
+	viewBoth := []auth.ScopedPermission{{Action: "view", Resource: "vm", ScopeType: "global"}, {Action: "view", Resource: "container", ScopeType: "global"}}
 	for _, tc := range []struct {
 		name  string
 		perms []auth.ScopedPermission
 		want  []string // vmids' states
 		ids   []uuid.UUID
 	}{
-		{"global", []auth.ScopedPermission{{Action: "manage", Resource: "portal", ScopeType: "global"}}, []string{"available", "unavailable"}, nil},
-		{"one cluster", []auth.ScopedPermission{{Action: "manage", Resource: "portal", ScopeType: "cluster", ScopeID: w.Cluster.String()}}, []string{"available"}, []uuid.UUID{w.Cluster}},
+		{"global", append(viewBoth, managePortal), []string{"available", "unavailable"}, nil},
+		{"one cluster", []auth.ScopedPermission{{Action: "manage", Resource: "portal", ScopeType: "cluster", ScopeID: w.Cluster.String()}, viewBoth[0], viewBoth[1]}, []string{"available"}, []uuid.UUID{w.Cluster}},
+		// A row shows only to a caller who may view its kind of guest in its cluster.
+		{"view of the vm kind only", []auth.ScopedPermission{managePortal, viewBoth[0]}, []string{"available"}, nil},
+		{"no view", []auth.ScopedPermission{managePortal}, nil, nil},
 		{"none", nil, nil, nil},
 	} {
 		w.scopeSeen = nil

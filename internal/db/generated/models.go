@@ -1018,22 +1018,23 @@ type Permission struct {
 }
 
 type PortalMachine struct {
-	ID              uuid.UUID          `json:"id"`
-	ClusterID       uuid.UUID          `json:"cluster_id"`
-	Vmid            int32              `json:"vmid"`
-	GuestType       string             `json:"guest_type"`
-	PveUid          string             `json:"pve_uid"`
-	GuestFirstSeen  time.Time          `json:"guest_first_seen"`
-	OwnerID         pgtype.UUID        `json:"owner_id"`
-	SnapshotLimit   int32              `json:"snapshot_limit"`
-	MemorySnapshots bool               `json:"memory_snapshots"`
-	SuspendedAt     pgtype.Timestamptz `json:"suspended_at"`
-	ReviewNeededAt  pgtype.Timestamptz `json:"review_needed_at"`
-	DetachedAt      pgtype.Timestamptz `json:"detached_at"`
-	CreatedBy       pgtype.UUID        `json:"created_by"`
-	CreatedAt       time.Time          `json:"created_at"`
-	UpdatedAt       time.Time          `json:"updated_at"`
-	DisplayName     string             `json:"display_name"`
+	ID                  uuid.UUID          `json:"id"`
+	ClusterID           uuid.UUID          `json:"cluster_id"`
+	Vmid                int32              `json:"vmid"`
+	GuestType           string             `json:"guest_type"`
+	PveUid              string             `json:"pve_uid"`
+	GuestFirstSeen      time.Time          `json:"guest_first_seen"`
+	OwnerID             pgtype.UUID        `json:"owner_id"`
+	SnapshotLimit       int32              `json:"snapshot_limit"`
+	MemorySnapshots     bool               `json:"memory_snapshots"`
+	SuspendedAt         pgtype.Timestamptz `json:"suspended_at"`
+	ReviewNeededAt      pgtype.Timestamptz `json:"review_needed_at"`
+	DetachedAt          pgtype.Timestamptz `json:"detached_at"`
+	CreatedBy           pgtype.UUID        `json:"created_by"`
+	CreatedAt           time.Time          `json:"created_at"`
+	UpdatedAt           time.Time          `json:"updated_at"`
+	DisplayName         string             `json:"display_name"`
+	IdentityConfirmedAt pgtype.Timestamptz `json:"identity_confirmed_at"`
 }
 
 type PortalMachineUser struct {

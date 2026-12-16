@@ -339,7 +339,8 @@ function PersonRow({
           <span className="break-all text-sm font-medium">{person.email}</span>
           <StatusBadge status={person.status} />
         </div>
-        {person.display_name !== "" && (
+        {/* An account made by an invite is named by its address: shown once. */}
+        {person.display_name !== "" && person.display_name !== person.email && (
           <div className="text-[12.5px] text-muted-foreground">
             {person.display_name}
           </div>
@@ -432,7 +433,7 @@ function HandedOver({
               size="sm"
               variant="outline"
               className="mt-1.5"
-              disabled={act.isPending || !canGrant}
+              disabled={confirmIdentity.isPending || !canGrant}
               onClick={() => {
                 setPendingConfirm(true);
               }}
