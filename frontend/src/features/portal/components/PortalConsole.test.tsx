@@ -168,9 +168,12 @@ describe("PortalConsole", () => {
     stubMint();
     renderWithProviders(<PortalConsole machineId="m1" running={false} />);
     expect(screen.getByRole("button", { name: "Open console" })).toBeDisabled();
+    // On a computer it says so on the console's own dark screen.
     expect(
-      screen.getByText("Start the machine to use its console."),
-    ).toBeInTheDocument();
+      screen
+        .getByText("Start the machine to use its console.")
+        .closest(".aspect-video"),
+    ).not.toBeNull();
   });
 
   it("has one Close console for a screen reader while a phone's console is full screen", async () => {
@@ -182,6 +185,16 @@ describe("PortalConsole", () => {
     ).toHaveLength(1);
     // Still there in the page's own copy, only out of the a11y tree.
     expect(document.querySelectorAll("[inert]")).toHaveLength(1);
+  });
+
+  it("keeps the keyboard's place through Close and Open on a desktop", async () => {
+    stubMint();
+    const { user } = await openConsole();
+    screen.getByRole("button", { name: "Close console" }).focus();
+    await user.keyboard("{Enter}");
+    expect(document.activeElement).toHaveTextContent("Open console");
+    await user.keyboard("{Enter}");
+    expect(document.activeElement).toHaveTextContent("Close console");
   });
 
   it("keeps its own Close console on a desktop", async () => {

@@ -145,7 +145,7 @@ export function PortalLayout() {
         id={MAIN_CONTENT_ID}
         tabIndex={-1}
         // The account pages carry a "?" to /docs, which a portal user cannot open.
-        className="mx-auto w-full max-w-5xl flex-1 p-4 outline-none sm:p-6 [&_a[href^='/docs']]:hidden"
+        className="mx-auto w-full max-w-7xl flex-1 p-4 outline-none sm:p-6 [&_a[href^='/docs']]:hidden"
       >
         <ErrorBoundary key={boundaryKey(location.pathname)}>
           <Suspense fallback={<PageLoader />}>

@@ -10,6 +10,10 @@ import { ALL_PERMISSIONS, detail, snapshots } from "../portal.fixtures";
 import { PortalMachinePage } from "./PortalMachinePage";
 
 vi.mock("sonner", async () => (await import("@/test/mocks")).sonnerMock());
+// A phone's layout: every power action is a button in the Power panel. A
+// computer's header menu has its own test at the end.
+let mobile = true;
+vi.mock("@/hooks/useIsMobile", () => ({ useIsMobile: () => mobile }));
 // The console has its own tests (and the page's console, PortalMachinePage.console.test.tsx);
 // here only whether the page offers it, and what it hands it.
 vi.mock("../components/PortalConsole", () => ({
@@ -46,6 +50,7 @@ function renderPage() {
 }
 
 afterEach(() => {
+  mobile = true;
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
@@ -375,5 +380,36 @@ describe("PortalMachinePage tabs", () => {
       expect(bodiesOf("POST", `${M}/power/stop`)).toEqual([{ force: true }]);
     });
     expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+});
+
+describe("PortalMachinePage on a computer", () => {
+  it("puts power in the header, the usual action on its button and the rest in its menu", async () => {
+    mobile = false;
+    const user = userEvent.setup({ delay: null });
+    stub(detail(), { [`POST ${M}/power/restart`]: { status: "requested" } });
+    renderPage();
+    const header = (
+      await screen.findByRole("heading", { name: "linux01" })
+    ).closest("header");
+    if (header === null) throw new Error("no header");
+    expect(
+      within(header).getByRole("button", { name: "Shut down" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Power")).toBeNull();
+
+    await user.click(
+      within(header).getByRole("button", { name: "More power actions" }),
+    );
+    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual([
+      "Force off",
+      "Restart",
+      "Reset",
+    ]);
+    await user.click(screen.getByRole("menuitem", { name: "Restart" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Restart" }));
+    expect(await within(header).findByText("Requested…")).toBeInTheDocument();
+    expect(bodiesOf("POST", `${M}/power/restart`)).toEqual([{ hard: false }]);
   });
 });

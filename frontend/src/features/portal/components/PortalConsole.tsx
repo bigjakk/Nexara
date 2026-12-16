@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ExternalLink, Loader2, Monitor, X } from "lucide-react";
 import RFB from "@novnc/novnc";
@@ -43,6 +43,29 @@ function socketUrl(wsPath: string): string | null {
   if (!wsPath.startsWith("/ws/vnc?")) return null;
   const scheme = window.location.protocol === "https:" ? "wss:" : "ws:";
   return `${scheme}//${window.location.host}${wsPath}`;
+}
+
+/** A console that is not up, on its dark screen: why, and the way back in. */
+function DownScreen({
+  className,
+  message,
+  action,
+}: {
+  className: string;
+  message: string | null;
+  action: ReactNode;
+}) {
+  return (
+    <div
+      className={cn(
+        "flex flex-col items-center justify-center gap-3 p-4 text-center text-sm text-neutral-300",
+        className,
+      )}
+    >
+      {message !== null && <p role="status">{message}</p>}
+      {action}
+    </div>
+  );
 }
 
 interface PortalConsoleProps {
@@ -241,8 +264,15 @@ export function PortalConsole({
         ? t("console.open")
         : t("console.reconnect");
 
+  const downMessage = notice ?? (running ? null : t("console.notRunning"));
+  const openButton = phase !== "removed" && (
+    <Button variant="secondary" size="sm" disabled={!running} onClick={open}>
+      <Monitor className="h-4 w-4" />
+      {openLabel}
+    </Button>
+  );
+
   if (page) {
-    const message = notice ?? (running ? null : t("console.notRunning"));
     return (
       <div className="relative h-full w-full">
         {/* Mounted while live only, so a closed console leaves no stale canvas. */}
@@ -254,31 +284,35 @@ export function PortalConsole({
           </div>
         )}
         {!live && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-4 text-center text-sm text-neutral-300">
-            {message !== null && <p role="status">{message}</p>}
-            {phase !== "removed" && (
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={!running}
-                onClick={open}
-              >
-                <Monitor className="h-4 w-4" />
-                {openLabel}
-              </Button>
-            )}
-          </div>
+          <DownScreen
+            className="absolute inset-0"
+            message={downMessage}
+            action={openButton}
+          />
         )}
       </div>
     );
   }
 
+  // On a computer a console that is not up keeps its place beside the rest
+  // of the overview: the dark screen says why. The way back stays in the bar
+  // below, the same button as Close, so a keyboard keeps its place.
+  const screen = !live && !isMobile;
+  const screenMessage =
+    downMessage ?? (hold === "closed" ? t("console.disconnected") : null);
   return (
     <div className="space-y-3">
-      {notice !== null && (
+      {!screen && notice !== null && (
         <p role="status" className="text-sm text-muted-foreground">
           {notice}
         </p>
+      )}
+      {screen && (
+        <DownScreen
+          className="aspect-video w-full rounded-lg border bg-black"
+          message={screenMessage}
+          action={null}
+        />
       )}
       {/* Mounted while live only, so a closed console leaves no stale canvas. */}
       {live && (
@@ -316,7 +350,7 @@ export function PortalConsole({
       )}
       {/* Full screen, the bar above holds the one Close: this copy is hidden from the a11y tree and the tab order. */}
       <div
-        className="flex flex-wrap items-center gap-2"
+        className="flex flex-wrap items-center gap-2 empty:hidden"
         aria-hidden={fullScreen || undefined}
         inert={fullScreen}
       >
@@ -367,7 +401,7 @@ export function PortalConsole({
             {t("console.keyboardHint")}
           </span>
         )}
-        {!running && !live && phase !== "removed" && (
+        {!screen && !running && !live && phase !== "removed" && (
           <span className="text-xs text-muted-foreground">
             {t("console.notRunning")}
           </span>

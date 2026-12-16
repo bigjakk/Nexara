@@ -62,6 +62,7 @@
     "reset": "Reset",
     "requested": "Requested…",
     "stillWaiting": "Still waiting for the machine",
+    "more": "More power actions",
     "confirm": {
       "shutdown": "Shut down this machine? It is asked to shut down cleanly.",
       "forceOff": "This is like pulling the plug: unsaved work can be lost.",
