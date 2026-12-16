@@ -206,8 +206,20 @@ func (t fakeResetTx) Insert(context.Context, db.InsertAuditLogParams) (func(), e
 	t.note("insert")
 	return func() { t.note("announce") }, t.s.insertErr
 }
-func (t fakeResetTx) Commit(context.Context) error   { t.note("commit"); t.s.commits++; return nil }
-func (t fakeResetTx) Rollback(context.Context) error { t.s.rollbacks++; return nil }
+func (t fakeResetTx) Commit(context.Context) error {
+	t.note("commit")
+	t.s.mu.Lock()
+	defer t.s.mu.Unlock()
+	t.s.commits++
+	return nil
+}
+
+func (t fakeResetTx) Rollback(context.Context) error {
+	t.s.mu.Lock()
+	defer t.s.mu.Unlock()
+	t.s.rollbacks++
+	return nil
+}
 
 // A reservation is one transaction and nothing else: lock, count, insert, commit, then announce,
 // with no second connection asked of the pool (Begin is the store's only door, taken once per call,
