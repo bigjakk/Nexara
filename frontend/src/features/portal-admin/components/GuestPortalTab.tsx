@@ -21,6 +21,7 @@ import type {
   PortalAccountStatus,
   PortalPerson,
   StaffPortal,
+  UpdateStaffPortal,
 } from "@/types/api";
 import {
   useDetachGuestPortal,
@@ -30,6 +31,7 @@ import {
   useRemovePortalPerson,
   useResendPortalInvite,
   useUpdateGuestPortal,
+  type ExpectedIdentity,
 } from "../api/portal-admin-queries";
 import { fieldErrorsOf, mailOutcomeKey } from "../lib/portal-mail";
 import { FieldError } from "./FieldError";
@@ -100,6 +102,7 @@ export function GuestPortalTab({
           canGrant={canGrant}
           kind={kind}
           defaults={data.defaults}
+          risks={data.risks}
           onDone={(mail) => {
             setNotice(mailSentence(t, mail));
           }}
@@ -115,10 +118,59 @@ function mailSentence(t: (key: string) => string, mail: StaffPortal["mail"]) {
   return key === null ? null : t(key);
 }
 
+const RISK_CODES = ["privileged", "host_mount", "device", "raw_lxc"];
+
+/** The risks a 422 container_risks names, or null for any other error. */
+function riskCodesOf(error: unknown): string[] | null {
+  if (!(error instanceof ApiClientError)) return null;
+  if (error.body.error !== "container_risks") return null;
+  return (error.body.risks ?? []).filter((r) => RISK_CODES.includes(r));
+}
+
+/** One plain sentence per risk a container carries to its customer. */
+function RiskLines({ risks }: { risks: string[] }) {
+  const { t } = useTranslation("portal-admin");
+  return (
+    <ul className="list-disc pl-5">
+      {risks
+        .filter((r) => RISK_CODES.includes(r))
+        .map((r) => (
+          <li key={r}>{t(`guest.risk.${r}`)}</li>
+        ))}
+    </ul>
+  );
+}
+
 /** What a refused handover or owner change says; the 409 points at the settings. */
-function SaveError({ error }: { error: unknown }) {
+function SaveError({
+  error,
+  onAcknowledge,
+}: {
+  error: unknown;
+  /** Sends the refused request again, acknowledging a container's risks. */
+  onAcknowledge?: () => void;
+}) {
   const { t } = useTranslation("portal-admin");
   const { hasGlobalPermission } = usePermissions();
+  const risks = riskCodesOf(error);
+  if (risks !== null) {
+    return (
+      <WarningCallout title={t("guest.risksTitle")}>
+        <RiskLines risks={risks} />
+        {onAcknowledge !== undefined && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="mt-1.5"
+            onClick={onAcknowledge}
+          >
+            {t("guest.handOverAnyway")}
+          </Button>
+        )}
+      </WarningCallout>
+    );
+  }
   // A 422 that names its fields shows them beside the fields instead.
   if (Object.keys(fieldErrorsOf(error)).length > 0) return null;
   const code = error instanceof ApiClientError ? error.body.error : "";
@@ -158,8 +210,10 @@ function HandoverForm({
   canGrant,
   kind,
   defaults,
+  risks,
   onDone,
 }: {
+  risks: string[] | undefined;
   canGrant: boolean;
   kind: string;
   clusterId: string;
@@ -177,6 +231,12 @@ function HandoverForm({
   const [memory, setMemory] = useState<boolean | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [pending, setPending] = useState<string | null>(null);
+  // The request a container_risks refusal turned down, with the inputs it was made from: Hand over
+  // anyway resends exactly it, and only while the form still shows those inputs.
+  const [refused, setRefused] = useState<{
+    body: UpdateStaffPortal;
+    key: string;
+  } | null>(null);
 
   // Untouched fields follow the install's defaults, which the guest's own read carries.
   const limitText =
@@ -194,24 +254,34 @@ function HandoverForm({
     Number.isInteger(peopleValue) &&
     peopleValue >= 0;
 
-  const send = (ownerEmail: string) => {
+  const inputsKey = JSON.stringify([email, limitText, peopleText, memoryOn]);
+  const submit = (body: UpdateStaffPortal) => {
     setError(null);
-    settle(
-      update.mutateAsync({
-        owner_email: ownerEmail,
-        snapshot_limit: limitValue,
-        people_limit: peopleValue,
-        memory_snapshots: memoryOn,
-      }),
-      {
-        action: `Handing over guest ${String(vmid)}`,
-        onSuccess: (result) => {
-          onDone(result.mail);
-        },
-        onError: setError,
+    setRefused(null);
+    settle(update.mutateAsync(body), {
+      action: `Handing over guest ${String(vmid)}`,
+      onSuccess: (result) => {
+        onDone(result.mail);
       },
-    );
+      onError: (err) => {
+        setError(err);
+        setRefused({ body, key: inputsKey });
+      },
+    });
   };
+  const send = (ownerEmail: string) => {
+    submit({
+      owner_email: ownerEmail,
+      snapshot_limit: limitValue,
+      people_limit: peopleValue,
+      memory_snapshots: memoryOn,
+    });
+  };
+  // A risk refusal says nothing about inputs that have changed since.
+  const riskShown =
+    riskCodesOf(error) !== null &&
+    refused !== null &&
+    refused.key === inputsKey;
 
   const fields = fieldErrorsOf(error);
 
@@ -227,6 +297,11 @@ function HandoverForm({
         <p className="max-w-[65ch] text-sm text-muted-foreground">
           {t("guest.intro")}
         </p>
+        {risks !== undefined && risks.length > 0 && !riskShown && (
+          <WarningCallout title={t("guest.risksTitle")}>
+            <RiskLines risks={risks} />
+          </WarningCallout>
+        )}
         <div className="space-y-2">
           <Label htmlFor="portal-owner-email">{t("guest.ownerEmail")}</Label>
           <Input
@@ -255,7 +330,16 @@ function HandoverForm({
             {t("guest.needPermissions", { kind })}
           </p>
         )}
-        {error !== null && <SaveError error={error} />}
+        {error !== null && (riskCodesOf(error) === null || riskShown) && (
+          <SaveError
+            error={error}
+            onAcknowledge={() => {
+              if (refused !== null) {
+                submit({ ...refused.body, acknowledge_risks: true });
+              }
+            }}
+          />
+        )}
         <Button type="submit" disabled={!valid || update.isPending}>
           {update.isPending ? (
             <Loader2 className="h-4 w-4 animate-spin" />
@@ -268,7 +352,9 @@ function HandoverForm({
         onClose={() => {
           setPending(null);
         }}
-        onConfirm={send}
+        onConfirm={(address) => {
+          send(address);
+        }}
         title={() => t("guest.handOverTitle", { guest: guestName })}
         description={(address) => t("guest.handOverBody", { email: address })}
         confirmLabel={t("guest.handOver")}
@@ -415,6 +501,15 @@ function HandedOver({
   const [pendingOwner, setPendingOwner] = useState<string | null>(null);
   const [pendingDetach, setPendingDetach] = useState<true | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState<true | null>(null);
+  // The risks a refused confirmation named: shown with the way to go ahead.
+  const [confirmRefused, setConfirmRefused] = useState<{
+    body: ExpectedIdentity;
+    risks: string[];
+  } | null>(null);
+  // The owner change a container_risks refusal turned down, for the address it named.
+  const [ownerRefused, setOwnerRefused] = useState<UpdateStaffPortal | null>(
+    null,
+  );
   const [pendingRemove, setPendingRemove] = useState<PortalPerson | null>(null);
 
   if (!machine || !owner) return null;
@@ -437,6 +532,7 @@ function HandedOver({
     done: () => void,
   ) => {
     setError(null);
+    setOwnerRefused(null);
     onNotice(null);
     settle(update.mutateAsync(body), {
       action: `Updating the portal for guest ${String(vmid)}`,
@@ -446,9 +542,17 @@ function HandedOver({
           onNotice(mailSentence(t, result.mail));
         }
       },
-      onError: setError,
+      onError: (err) => {
+        setError(err);
+        if (riskCodesOf(err) !== null) setOwnerRefused(body);
+      },
     });
   };
+  // The refusal stands only while the address field still holds what it was for.
+  const riskShown =
+    riskCodesOf(error) !== null &&
+    ownerRefused !== null &&
+    ownerRefused.owner_email === newOwner.trim();
 
   return (
     <>
@@ -476,6 +580,34 @@ function HandedOver({
               {t("guest.confirmIdentity")}
             </Button>
           )}
+          {confirmRefused !== null &&
+            confirmRefused.body.expected_uid ===
+              portal.identity?.current?.uid &&
+            confirmRefused.body.expected_created_at ===
+              portal.identity.current.created_at && (
+              <div className="mt-1.5">
+                <RiskLines risks={confirmRefused.risks} />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="mt-1.5"
+                  disabled={confirmIdentity.isPending}
+                  onClick={() => {
+                    confirmIdentity.mutate(
+                      { ...confirmRefused.body, acknowledge_risks: true },
+                      {
+                        onSuccess: () => {
+                          setConfirmRefused(null);
+                        },
+                      },
+                    );
+                  }}
+                >
+                  {t("guest.handOverAnyway")}
+                </Button>
+              </div>
+            )}
           {!canGrant && (
             <p className="mt-1.5 text-[13px]">
               {t("guest.needPermissions", { kind })}
@@ -485,6 +617,11 @@ function HandedOver({
       )}
       {machine.suspended && (
         <WarningCallout>{t("guest.suspendedBanner")}</WarningCallout>
+      )}
+      {portal.risks !== undefined && portal.risks.length > 0 && !riskShown && (
+        <WarningCallout title={t("guest.risksTitle")}>
+          <RiskLines risks={portal.risks} />
+        </WarningCallout>
       )}
 
       <Panel
@@ -657,7 +794,18 @@ function HandedOver({
         </form>
       </Panel>
 
-      {error !== null && <SaveError error={error} />}
+      {error !== null && (riskCodesOf(error) === null || riskShown) && (
+        <SaveError
+          error={error}
+          onAcknowledge={() => {
+            if (ownerRefused !== null) {
+              save({ ...ownerRefused, acknowledge_risks: true }, () => {
+                setNewOwner("");
+              });
+            }
+          }}
+        />
+      )}
 
       <ConfirmDeleteDialog
         target={pendingOwner}
@@ -683,9 +831,16 @@ function HandedOver({
         onConfirm={() => {
           const current = portal.identity?.current;
           if (current == null) return;
-          confirmIdentity.mutate({
+          const body = {
             expected_uid: current.uid,
             expected_created_at: current.created_at,
+          };
+          setConfirmRefused(null);
+          confirmIdentity.mutate(body, {
+            onError: (err) => {
+              const risks = riskCodesOf(err);
+              if (risks !== null) setConfirmRefused({ body, risks });
+            },
           });
         }}
         title={() => t("guest.confirmIdentityTitle", { guest: guestName })}

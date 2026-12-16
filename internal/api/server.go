@@ -539,7 +539,7 @@ func (s *Server) registerSettingsAndKeys(d *serverDeps) {
 			mailer = &portal.SMTPMailer{Q: d.queries, EncryptionKey: d.encryptionKey}
 		}
 		s.portalAdminHandler = handlers.NewPortalAdminHandler(d.pool, d.queries, d.eventPub, mailer)
-		s.portalStaffHandler = handlers.NewPortalStaffHandler(d.pool, d.queries, d.eventPub, mailer)
+		s.portalStaffHandler = handlers.NewPortalStaffHandler(d.pool, d.queries, d.eventPub, mailer, d.encryptionKey)
 		s.portalConsoleHandler = handlers.NewPortalConsoleHandler(d.queries, d.jwt, d.eventPub)
 		s.portalPeopleHandler = handlers.NewPortalPeopleHandler(d.pool, d.queries, d.eventPub, mailer)
 		s.passwordSetupHandler = handlers.NewPasswordSetupHandler(d.pool, d.queries, d.eventPub)

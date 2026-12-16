@@ -74,6 +74,8 @@ export function useGuestPortalAction(clusterId: string, vmid: number) {
 export interface ExpectedIdentity {
   expected_uid: string;
   expected_created_at: string;
+  /** Go ahead although the container carries host-level access. */
+  acknowledge_risks?: boolean;
 }
 
 export function useConfirmGuestIdentity(clusterId: string, vmid: number) {
@@ -89,6 +91,9 @@ export function useConfirmGuestIdentity(clusterId: string, vmid: number) {
     // asked has ended (a context a skipped onMutate leaves out is treated as ended).
     onError: (err, _expected, ended: (() => boolean) | undefined) => {
       if (ended === undefined || ended()) return;
+      // The tab shows these risks with the way to go ahead.
+      if (err instanceof ApiClientError && err.body.error === "container_risks")
+        return;
       toast.error(
         err instanceof ApiClientError && err.body.error === "identity_changed"
           ? i18n.t("portal-admin:identityChanged")

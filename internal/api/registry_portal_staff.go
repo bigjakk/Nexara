@@ -34,7 +34,9 @@ func registerPortalStaffEndpoints(reg *Registry, h *handlers.PortalStaffHandler)
 	route(fiber.MethodGet, "", "Read a guest's portal handover: its owner and people (each with their real status, "+
 		"invited until they set a password), the machine's state, suspension and snapshot limits, and the identity "+
 		"check's two sides: what the record stored and the guest now on the VMID. Needs view on the guest's kind. A guest that is "+
-		"not handed over answers handed_over false and the install's defaults for a handover.", h.Get, nil)
+		"not handed over answers handed_over false and the install's defaults for a handover. For a container, risks lists "+
+		"its host-level access (privileged, host_mount, device, raw_lxc), empty when none; it is left out when the "+
+		"configuration could not be read.", h.Get, nil)
 	route(fiber.MethodPut, "", "Hand a guest over, change its owner, or change its limits. The first handover needs "+
 		"owner_email; an omitted limit takes the install default on a new handover and stays as it is after. A "+
 		"different owner_email makes that person the owner and removes every person the old owner had added. The "+
@@ -44,7 +46,10 @@ func registerPortalStaffEndpoints(reg *Registry, h *handlers.PortalStaffHandler)
 		"at the cluster: nobody hands over what they do not hold. The answer is the handover plus mail: sent, failed (the person is added, use Resend), skipped "+
 		"(the address already had a password and mail is not set up) or none (no email was involved). 404 when the "+
 		"guest is not in the cluster; 409 guest_is_template, or invites_not_set_up when a new address needs an "+
-		"invite and the portal address or mail channel is not set; 422 invalid_request with one message per field.",
+		"invite and the portal address or mail channel is not set; 422 invalid_request with one message per field. "+
+		"Every change here needs the full handover set, view included. A container with host-level access (privileged, "+
+		"a host bind mount, a passed-through device or raw lxc.* settings) is handed over, or given a new owner, only "+
+		"with acknowledge_risks: otherwise 422 container_risks with the risks; 503 when its configuration cannot be read.",
 		h.Put, apischema.Properties{
 			"owner_email": optString(254, "<email>", "The person the machine is handed to. Needed for the first handover."),
 			"snapshot_limit": {
@@ -56,6 +61,7 @@ func registerPortalStaffEndpoints(reg *Registry, h *handlers.PortalStaffHandler)
 				Description: "The most people the owner may have on the machine besides themselves, 0 to 20. Out of range answers 422.",
 			},
 			"memory_snapshots": optTristateBool("Whether the owner may take snapshots that include memory."),
+			"acknowledge_risks": optTristateBool("Hand a container over although it carries host-level access (the container_risks refusal)."),
 		})
 	route(fiber.MethodPost, "/suspend", "Suspend a handed-over machine: its people keep reading but cannot "+
 		"change anything until it is resumed. 404 when the guest is not handed over.", h.Suspend, nil)
@@ -64,9 +70,11 @@ func registerPortalStaffEndpoints(reg *Registry, h *handlers.PortalStaffHandler)
 		"over: the record takes its uid and first-seen time and leaves review. The body names the guest staff "+
 		"reviewed (GET's identity.current); 409 identity_changed when the guest now holding the VMID differs, is a "+
 		"template or is of another type, and 409 not_in_review when the machine's identity check is not waiting for "+
-		"it. Needs view, execute, console, manage and delete on the guest's kind at the cluster.", h.ConfirmIdentity,
+		"it. Needs view, execute, console, manage and delete on the guest's kind at the cluster. A container with "+
+		"host-level access needs acknowledge_risks, as a handover does (422 container_risks, 503 when unreadable).", h.ConfirmIdentity,
 		apischema.Properties{
 			"expected_uid": optString(256, "<string>", "The uid of the guest staff reviewed; empty when it has none."),
+			"acknowledge_risks": optTristateBool("Confirm a container although it carries host-level access (the container_risks refusal)."),
 			"expected_created_at": {
 				Type: apischema.String, Typetext: "<datetime>", MaxLength: apischema.Ptr(64),
 				Description: "When the guest staff reviewed was created, as GET's identity.current.created_at gave it (RFC 3339).",

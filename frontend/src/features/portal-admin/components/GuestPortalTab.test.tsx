@@ -198,6 +198,58 @@ describe("GuestPortalTab - not handed over", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(sentence);
   });
 
+  // A container with host access: the refusal names the risks and Hand over anyway sends the flag.
+  it("asks before handing over a risky container, then resends acknowledged", async () => {
+    let calls = 0;
+    const api = stubApi(
+      { [PORTAL]: notHandedOver },
+      {
+        [`PUT ${PORTAL}`]: () => {
+          calls += 1;
+          return calls === 1
+            ? new Response(
+                JSON.stringify({
+                  error: "container_risks",
+                  message: "server words",
+                  risks: ["privileged", "host_mount"],
+                }),
+                {
+                  status: 422,
+                  headers: { "Content-Type": "application/json" },
+                },
+              )
+            : new Response(JSON.stringify({ ...handedOver(), mail: "sent" }), {
+                status: 200,
+                headers: { "Content-Type": "application/json" },
+              });
+        },
+      },
+    );
+    const user = userEvent.setup();
+    renderTab();
+    await user.type(
+      await screen.findByLabelText("Owner's email"),
+      "alice@example.com",
+    );
+    await confirmHandOver(user);
+    expect(
+      await screen.findByText(/root inside it is root on the node/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("It mounts a folder of the host."),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Hand over anyway" }));
+    await waitFor(() => {
+      expect(api.writes()).toEqual([`PUT ${PORTAL}`, `PUT ${PORTAL}`]);
+    });
+    const bodies = bodiesOf("PUT", PORTAL);
+    expect(bodies[0]).not.toHaveProperty("acknowledge_risks");
+    expect(bodies[1]).toMatchObject({
+      owner_email: "alice@example.com",
+      acknowledge_risks: true,
+    });
+  });
+
   it("shows a 422's details beside the fields they name", async () => {
     stubApi(
       { [PORTAL]: notHandedOver },

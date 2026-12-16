@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,6 +22,7 @@ import (
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/events"
 	"github.com/bigjakk/nexara/internal/portal"
+	"github.com/bigjakk/nexara/internal/proxmox"
 	"github.com/bigjakk/nexara/internal/safeconv"
 )
 
@@ -63,14 +66,49 @@ type PortalStaffHandler struct {
 	begin  func(ctx context.Context, fn func(portalStaffTx) error) error
 	mailer portal.Mailer // nil: no encryption key, so no mail can go out
 	pub    audit.Publisher
+	// config reads a container's configuration as Proxmox holds it, pending changes merged in.
+	config func(c fiber.Ctx, guest db.Vm) (containerState, error)
 	// record writes one audit row once its change has committed: AuditLog, so the row, the event
 	// and the syslog copy exist only for a change that happened.
 	record func(c fiber.Ctx, clusterID, machineID uuid.UUID, action string, details json.RawMessage)
 }
 
-// NewPortalStaffHandler creates the handler. mailer may be nil.
-func NewPortalStaffHandler(pool *pgxpool.Pool, queries *db.Queries, eventPub *events.Publisher, mailer portal.Mailer) *PortalStaffHandler {
+// portalStaffConfigBudget bounds the Proxmox reads of a container's host access, so a slow node
+// cannot hold the staff view.
+const portalStaffConfigBudget = 5 * time.Second
+
+// containerState is what the risk check reads of a container: its configuration with pending
+// changes merged in (which carries the raw lxc lines), and the pending rows with the values now and
+// queued.
+type containerState struct {
+	Config  proxmox.VMConfig
+	Pending []proxmox.GuestPendingEntry
+}
+
+// NewPortalStaffHandler creates the handler. mailer may be nil. encryptionKey opens the cluster's
+// token for the container configuration read; without one that read fails and so does a handover.
+func NewPortalStaffHandler(pool *pgxpool.Pool, queries *db.Queries, eventPub *events.Publisher, mailer portal.Mailer, encryptionKey string) *PortalStaffHandler {
 	h := &PortalStaffHandler{q: queries, mailer: mailer}
+	guests := &portalGuestBackend{queries: queries, encryptionKey: encryptionKey, eventPub: eventPub}
+	h.config = func(c fiber.Ctx, guest db.Vm) (containerState, error) {
+		node, _, px, err := guests.resolve(c, guest)
+		if err != nil {
+			return containerState{}, err
+		}
+		ctx, cancel := context.WithTimeout(c.Context(), portalStaffConfigBudget)
+		defer cancel()
+		cfg, err := px.GetCTConfig(ctx, node.Name, int(guest.Vmid))
+		if err != nil {
+			return containerState{}, err
+		}
+		// The merged view drops what is queued for deletion, and a running container keeps a
+		// mount or device deleted that way until it restarts: the pending rows still show it.
+		rows, err := px.GetGuestPending(ctx, node.Name, "lxc", int(guest.Vmid))
+		if err != nil {
+			return containerState{}, err
+		}
+		return containerState{Config: cfg, Pending: rows}, nil
+	}
 	h.record = func(c fiber.Ctx, clusterID, machineID uuid.UUID, action string, details json.RawMessage) {
 		AuditLog(c, queries, eventPub, ClusterUUID(clusterID), "portal_machine", machineID.String(), action, details)
 	}
@@ -148,6 +186,7 @@ type staffPortalJSON struct {
 	Owner      staffOwnerJSON    `json:"owner"`
 	People     []staffPersonJSON `json:"people"`
 	Mail       string            `json:"mail,omitempty"` // only on the answer to a PUT
+	Risks      *[]string         `json:"risks,omitempty"` // a container's host-level access; absent for a VM or when unreadable
 }
 
 type staffNotHandedOverJSON struct {
@@ -157,6 +196,7 @@ type staffNotHandedOverJSON struct {
 		PeopleLimit     int  `json:"people_limit"`
 		MemorySnapshots bool `json:"memory_snapshots"`
 	} `json:"defaults"`
+	Risks *[]string `json:"risks,omitempty"`
 }
 
 func accountStatus(pending bool) string {
@@ -312,10 +352,19 @@ var (
 	errStaffIsOwner         = errors.New("portal: the account owns the machine")
 	errStaffNoPerson        = errors.New("portal: the person is not on the machine")
 	errStaffIdentityChanged = errors.New("portal: the guest on the VMID is not the one reviewed")
+	errStaffBadExpectedTime = errors.New("portal: expected_created_at is not a time")
+	errStaffConfigUnread    = errors.New("portal: the container's configuration could not be read")
 )
+
+// containerRiskError is a handover refused until the staff member acknowledges what the container
+// would give its customer.
+type containerRiskError struct{ risks []string }
+
+func (e *containerRiskError) Error() string { return "portal: the container carries host-level access" }
 
 // staffError maps what a change returned to its answer.
 func staffError(c fiber.Ctx, err error) error {
+	var risk *containerRiskError
 	switch {
 	case errors.Is(err, errStaffNotHandedOver):
 		return fiber.NewError(fiber.StatusNotFound, "This guest is not handed over")
@@ -335,6 +384,17 @@ func staffError(c fiber.Ctx, err error) error {
 		return portalFail(c, fiber.StatusConflict, "not_invited", "This person has already set a password.", nil)
 	case errors.Is(err, errStaffIsOwner):
 		return portalFail(c, fiber.StatusConflict, "is_owner", "This person owns the machine: change the owner instead.", nil)
+	case errors.Is(err, errStaffBadExpectedTime):
+		return portalFail(c, fiber.StatusUnprocessableEntity, "invalid_request", "Some of the fields are not valid.",
+			map[string]string{"expected_created_at": "must be a time like 2026-01-02T03:04:05Z"})
+	case errors.Is(err, errStaffConfigUnread):
+		return fiber.NewError(fiber.StatusServiceUnavailable, "The container's configuration could not be read, so it cannot be checked for host access. Try again.")
+	case errors.As(err, &risk):
+		return c.Status(fiber.StatusUnprocessableEntity).JSON(fiber.Map{
+			"error":   "container_risks",
+			"message": "This container would give its customer a path to the node. Acknowledge it to hand the container over anyway.",
+			"risks":   risk.risks,
+		})
 	case errors.Is(err, errStaffNeedOwner):
 		return portalFail(c, fiber.StatusUnprocessableEntity, "invalid_request", "Some of the fields are not valid.",
 			map[string]string{"owner_email": "is required to hand a machine over"})
@@ -367,6 +427,127 @@ func requireHandoverPerms(c fiber.Ctx, clusterID uuid.UUID, kind string, actions
 		}
 	}
 	return nil
+}
+
+// The risks a container carries to its customer, as fixed codes.
+const (
+	riskPrivileged = "privileged"
+	riskHostMount  = "host_mount"
+	riskDevice     = "device"
+	riskRawLXC     = "raw_lxc"
+)
+
+var (
+	mpKeyRE  = regexp.MustCompile(`^mp\d+$`)
+	devKeyRE = regexp.MustCompile(`^dev\d+$`)
+)
+
+// ociLXCKeys are the raw lines PVE itself writes for an OCI application container (pve-container
+// Create.pm); none of them reaches the host. Nothing broader is exempt: a hand-written lxc.* line may
+// run as root on the node.
+var ociLXCKeys = []string{"lxc.init.uid", "lxc.init.gid", "lxc.init.groups", "lxc.init.cwd", "lxc.signal.halt"}
+
+// volumeOf is the volume of a mount point or rootfs value as PVE parses it: the part without "=",
+// or the value of volume=, any part of the list (empty parts skipped).
+func volumeOf(value string) string {
+	vol := ""
+	for _, part := range strings.Split(value, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		if k, v, ok := strings.Cut(part, "="); ok {
+			if k == "volume" {
+				vol = v
+			}
+		} else {
+			vol = part
+		}
+	}
+	return vol
+}
+
+// containerRisks reads a container for what gives root inside it a path to the node: a privileged
+// container (no unprivileged=1: absent means privileged), a mount point or rootfs whose volume is a
+// host path, a passed-through device, and raw lxc.* lines PVE does not write itself. Every mpN, devN
+// and rootfs is read as it is now and as it is queued, since a deletion queued on a running
+// container has not happened yet.
+func containerRisks(st containerState) []string {
+	cfg := st.Config
+	risks := []string{}
+	if fmt.Sprint(cfg["unprivileged"]) != "1" && cfg["unprivileged"] != true {
+		risks = append(risks, riskPrivileged)
+	}
+	var hostMount, device bool
+	look := func(key, value string, present bool) {
+		switch {
+		case key == "rootfs" || mpKeyRE.MatchString(key):
+			hostMount = hostMount || strings.HasPrefix(volumeOf(value), "/")
+		case devKeyRE.MatchString(key):
+			device = device || present
+		}
+	}
+	for k, v := range cfg {
+		look(k, fmt.Sprint(v), true)
+	}
+	for _, row := range st.Pending {
+		if row.Value != nil {
+			look(row.Key, string(*row.Value), true)
+		}
+		if row.Pending != nil {
+			look(row.Key, string(*row.Pending), true)
+		}
+	}
+	if hostMount {
+		risks = append(risks, riskHostMount)
+	}
+	if device {
+		risks = append(risks, riskDevice)
+	}
+	if raw, present := cfg["lxc"]; present {
+		lines, ok := raw.([]any)
+		if !ok || slices.ContainsFunc(lines, func(entry any) bool {
+			pair, ok := entry.([]any)
+			if !ok || len(pair) != 2 {
+				return true
+			}
+			key, _ := pair[0].(string)
+			return !slices.Contains(ociLXCKeys, key)
+		}) {
+			risks = append(risks, riskRawLXC)
+		}
+	}
+	return risks
+}
+
+// risksOf is the container's risks now. A VM has none; a configuration that cannot be read is
+// errStaffConfigUnread (fail closed).
+func (h *PortalStaffHandler) risksOf(c fiber.Ctx, guest db.Vm) ([]string, error) {
+	if guest.Type != "lxc" || guest.Template {
+		return nil, nil
+	}
+	if h.config == nil {
+		return nil, errStaffConfigUnread
+	}
+	st, err := h.config(c, guest)
+	if err != nil {
+		slog.Warn("portal staff: reading the container's configuration failed", "error", err)
+		return nil, errStaffConfigUnread
+	}
+	return containerRisks(st), nil
+}
+
+// acknowledgedRisks is the risks a handover goes ahead with: none, or those the staff member
+// acknowledged; otherwise it is a refusal.
+func (h *PortalStaffHandler) acknowledgedRisks(c fiber.Ctx, guest db.Vm, acknowledge bool) ([]string, error) {
+	risks, err := h.risksOf(c, guest)
+	if err != nil || len(risks) == 0 {
+		return nil, err
+	}
+	if !acknowledge {
+		return nil, &containerRiskError{risks: risks}
+	}
+	return risks, nil
 }
 
 // guestKindOf reads the kind of the guest on the VMID: the guest's own type, or the record's when the
@@ -414,13 +595,45 @@ func (h *PortalStaffHandler) Get(c fiber.Ctx, p *apischema.Params) error {
 		}
 		var out staffNotHandedOverJSON
 		out.Defaults.SnapshotLimit, out.Defaults.PeopleLimit, out.Defaults.MemorySnapshots = d.SnapshotLimit, d.PeopleLimit, d.MemorySnapshots
+		out.Risks = h.risksForView(c, sc)
 		return c.JSON(out)
 	}
 	out, err := portalStaffView(c.Context(), h.q, m)
 	if err != nil {
 		return staffError(c, err)
 	}
+	out.Risks = h.risksForView(c, sc)
 	return c.JSON(out)
+}
+
+// riskGuest is the guest row the risk check reads. A container with no row cannot be checked
+// (errStaffConfigUnread), a VM needs no check, and a database error is an error.
+func (h *PortalStaffHandler) riskGuest(ctx context.Context, sc *staffCall, kind string) (vm db.Vm, ok bool, err error) {
+	vm, err = h.q.GetVMByClusterAndVmid(ctx, db.GetVMByClusterAndVmidParams{ClusterID: sc.clusterID, Vmid: sc.vmid})
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		if kind == "container" {
+			return vm, false, errStaffConfigUnread
+		}
+		return vm, false, nil
+	case err != nil:
+		return vm, false, fmt.Errorf("read guest: %w", err)
+	}
+	return vm, true, nil
+}
+
+// risksForView is the container's risks for the staff view: nil (left out) for a VM, a missing guest
+// or a configuration that cannot be read, since the view must not fail on it.
+func (h *PortalStaffHandler) risksForView(c fiber.Ctx, sc *staffCall) *[]string {
+	vm, err := h.q.GetVMByClusterAndVmid(c.Context(), db.GetVMByClusterAndVmidParams{ClusterID: sc.clusterID, Vmid: sc.vmid})
+	if err != nil {
+		return nil
+	}
+	risks, err := h.risksOf(c, vm)
+	if err != nil || risks == nil {
+		return nil
+	}
+	return &risks
 }
 
 // handover is what Put asks of the transaction.
@@ -433,6 +646,8 @@ type handover struct {
 	people     *int32
 	memory     *bool
 	defaults   portal.Defaults
+	acked      []string // the container risks the caller acknowledged
+	riskRead   bool     // the container's risks were read for an owner change or handover
 
 	invited bool // set by the transaction: an invite ran in it
 }
@@ -484,7 +699,9 @@ func (h *PortalStaffHandler) prelude(ctx context.Context, tx portalStaffTx, sc *
 		}); err != nil {
 			return false, fmt.Errorf("insert machine: %w", err)
 		}
-		sc.owe(ho.machineID, "portal_handover", map[string]any{"snapshot_limit": limit, "people_limit": people, "memory_snapshots": memory})
+		extra := map[string]any{"snapshot_limit": limit, "people_limit": people, "memory_snapshots": memory}
+		withAcknowledged(extra, ho.acked)
+		sc.owe(ho.machineID, "portal_handover", extra)
 		ho.invited = true
 		return true, nil
 	case err != nil:
@@ -500,6 +717,9 @@ func (h *PortalStaffHandler) prelude(ctx context.Context, tx portalStaffTx, sc *
 			return false, err
 		}
 		if change {
+			if ho.kind == "container" && !ho.riskRead {
+				return false, errStaffConflict // the owner changed since the risks were read
+			}
 			// A new owner starts with nobody: the old owner's people go with them.
 			if _, err := tx.RemoveAllPortalMachineMembers(ctx, rec.ID); err != nil {
 				return false, fmt.Errorf("remove people: %w", err)
@@ -508,7 +728,9 @@ func (h *PortalStaffHandler) prelude(ctx context.Context, tx portalStaffTx, sc *
 			if rec.OwnerID.Valid {
 				previous = uuid.UUID(rec.OwnerID.Bytes).String()
 			}
-			sc.owe(rec.ID, "portal_owner_change", map[string]any{"previous_owner_id": previous})
+			extra := map[string]any{"previous_owner_id": previous}
+			withAcknowledged(extra, ho.acked)
+			sc.owe(rec.ID, "portal_owner_change", extra)
 			invite = true
 		}
 	}
@@ -538,6 +760,12 @@ func (h *PortalStaffHandler) prelude(ctx context.Context, tx portalStaffTx, sc *
 	}
 	ho.invited = invite
 	return invite, nil
+}
+
+func withAcknowledged(extra map[string]any, acked []string) {
+	if len(acked) > 0 {
+		extra["acknowledged_risks"] = acked
+	}
 }
 
 // ownerDiffers: the address names someone other than the record's owner (ignoring case, as
@@ -604,18 +832,11 @@ func (h *PortalStaffHandler) Put(c fiber.Ctx, p *apischema.Params) error {
 	if v, ok := p.OptBool("memory_snapshots"); ok {
 		ho.memory = &v
 	}
-	if len(problems) > 0 {
-		return portalFail(c, fiber.StatusUnprocessableEntity, "invalid_request", "Some of the fields are not valid.", problems)
-	}
-
 	ctx := c.Context()
 	existing, err := h.q.GetActivePortalMachineByGuest(ctx, db.GetActivePortalMachineByGuestParams{ClusterID: sc.clusterID, Vmid: sc.vmid})
 	var rec *db.PortalMachine
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
-		if ho.ownerEmail == "" {
-			return staffError(c, errStaffNeedOwner)
-		}
 		ho.isNew, ho.machineID = true, uuid.New()
 	case err != nil:
 		return staffError(c, err)
@@ -630,11 +851,39 @@ func (h *PortalStaffHandler) Put(c fiber.Ctx, p *apischema.Params) error {
 		return staffError(c, errStaffGuestMissing)
 	}
 	ho.kind = kind
-	// A handover or a new owner gives the person what the caller could do with the guest: nobody
-	// grants through the portal what they do not hold.
+	// Every change through here (the owner, any limit) needs what a handover needs: the caller sees
+	// the guest, and nobody grants through the portal what they do not hold.
+	if err := requireHandoverPerms(c, sc.clusterID, kind, handoverNeeds...); err != nil {
+		return err
+	}
+	// The caller's own mistakes are answered only to a caller who may do this at all.
+	if len(problems) > 0 {
+		return portalFail(c, fiber.StatusUnprocessableEntity, "invalid_request", "Some of the fields are not valid.", problems)
+	}
+	if ho.isNew && ho.ownerEmail == "" {
+		return staffError(c, errStaffNeedOwner)
+	}
+	// A first handover and a new owner take the container's risks to a customer: read before the
+	// transaction, since the read is a call to Proxmox.
 	if ho.isNew || ho.ownerEmail != "" {
-		if err := requireHandoverPerms(c, sc.clusterID, kind, handoverNeeds...); err != nil {
-			return err
+		change := ho.isNew
+		if !change {
+			if change, err = h.ownerDiffers(ctx, h.q, *rec, ho.ownerEmail); err != nil {
+				return staffError(c, err)
+			}
+		}
+		if change {
+			vm, ok, err := h.riskGuest(ctx, sc, kind)
+			if err != nil {
+				return staffError(c, err)
+			}
+			if ok {
+				ack, _ := p.OptBool("acknowledge_risks")
+				if ho.acked, err = h.acknowledgedRisks(c, vm, ack); err != nil {
+					return staffError(c, err)
+				}
+			}
+			ho.riskRead = true
 		}
 	}
 	if ho.defaults, err = portal.LoadDefaults(ctx, h.q); err != nil {
@@ -696,7 +945,11 @@ func (h *PortalStaffHandler) change(c fiber.Ctx, p *apischema.Params,
 			return staffError(c, err)
 		}
 		if err := pre(c, sc, rec); err != nil {
-			return err
+			var refused *fiber.Error
+			if errors.As(err, &refused) {
+				return err
+			}
+			return staffError(c, err)
 		}
 	}
 	if err := h.begin(ctx, func(tx portalStaffTx) error {
@@ -745,21 +998,35 @@ func (h *PortalStaffHandler) Resume(c fiber.Ctx, p *apischema.Params) error {
 func (h *PortalStaffHandler) ConfirmIdentity(c fiber.Ctx, p *apischema.Params) error {
 	expectedUID := p.String("expected_uid")
 	expectedAt, perr := time.Parse(time.RFC3339Nano, p.String("expected_created_at"))
-	if perr != nil {
-		return portalFail(c, fiber.StatusUnprocessableEntity, "invalid_request", "Some of the fields are not valid.",
-			map[string]string{"expected_created_at": "must be a time like 2026-01-02T03:04:05Z"})
-	}
 	checkedKind := "" // the kind the caller was checked for; "" when there was no guest to check
+	var acked []string
+	acknowledge, _ := p.OptBool("acknowledge_risks")
 	pre := func(c fiber.Ctx, sc *staffCall, rec *db.PortalMachine) error {
 		kind, found, err := h.guestKindOf(c.Context(), sc, rec)
 		if err != nil {
-			return staffError(c, err)
+			return err
 		}
 		if !found {
 			return nil // the transaction answers: nothing is handed over
 		}
 		checkedKind = kind
-		return requireHandoverPerms(c, sc.clusterID, kind, handoverNeeds...)
+		if err := requireHandoverPerms(c, sc.clusterID, kind, handoverNeeds...); err != nil {
+			return err
+		}
+		if perr != nil {
+			return errStaffBadExpectedTime // only to a caller who may confirm at all
+		}
+		// Confirming gives the owner this guest, container risks included.
+		vm, ok, err := h.riskGuest(c.Context(), sc, kind)
+		if err != nil {
+			return err // change answers it: staffError writes the response and returns nil
+		}
+		if ok && vm.Uid == expectedUID && guestKind(vm.Type) == kind { // else the transaction answers identity_changed
+			if acked, err = h.acknowledgedRisks(c, vm, acknowledge); err != nil {
+				return err
+			}
+		}
+		return nil
 	}
 	return h.change(c, p, pre, func(ctx context.Context, tx portalStaffTx, sc *staffCall, rec db.PortalMachine) error {
 		vm, err := tx.GetVMByClusterAndVmid(ctx, db.GetVMByClusterAndVmidParams{ClusterID: sc.clusterID, Vmid: sc.vmid})
@@ -787,7 +1054,9 @@ func (h *PortalStaffHandler) ConfirmIdentity(c fiber.Ctx, p *apischema.Params) e
 		if n == 0 {
 			return errStaffConflict
 		}
-		sc.owe(rec.ID, "portal_identity_confirmed", map[string]any{"uid": vm.Uid, "created_at": vm.CreatedAt.Format(time.RFC3339Nano)})
+		extra := map[string]any{"uid": vm.Uid, "created_at": vm.CreatedAt.Format(time.RFC3339Nano)}
+		withAcknowledged(extra, acked)
+		sc.owe(rec.ID, "portal_identity_confirmed", extra)
 		return nil
 	})
 }

@@ -36,6 +36,14 @@
     "confirmIdentityTitle": "Confirm {{guest}} is the same machine?",
     "confirmIdentityBody": "Access returns to {{email}} and the people they added. Handed over as {{stored}}; found now: {{current}}.",
     "handingOver": "Handing over...",
+    "handOverAnyway": "Hand over anyway",
+    "risksTitle": "This container reaches the node",
+    "risk": {
+      "privileged": "This container is privileged: root inside it is root on the node.",
+      "host_mount": "It mounts a folder of the host.",
+      "device": "It has a host device passed through.",
+      "raw_lxc": "It has raw LXC settings."
+    },
     "unavailable": "This guest is not reachable through the portal right now. It may be on a cluster that is down.",
     "reviewNeeded": "This does not look like the machine that was handed over: it may have been deleted and recreated. Access is held until you confirm.",
     "confirmIdentity": "Confirm it's the same machine",

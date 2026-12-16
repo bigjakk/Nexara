@@ -654,6 +654,8 @@ export interface ApiError {
   error: string;
   message: string;
   details?: Record<string, unknown>;
+  /** A container_risks refusal: the host-level access the container carries. */
+  risks?: string[];
 }
 
 /**
@@ -1571,10 +1573,17 @@ export interface StaffPortal {
   };
   /** Only on the answer to a PUT. */
   mail?: PortalMailOutcome;
+  /**
+   * A container's host-level access: privileged, host_mount, device,
+   * raw_lxc. Empty when none; absent for a VM or when it could not be read.
+   */
+  risks?: string[];
 }
 
 export interface UpdateStaffPortal {
   owner_email?: string;
+  /** Hand a container over although it carries host-level access. */
+  acknowledge_risks?: boolean;
   snapshot_limit?: number;
   people_limit?: number;
   memory_snapshots?: boolean;

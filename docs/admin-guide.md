@@ -1003,7 +1003,8 @@ Open a guest and choose its **Portal** tab. Handing over, changing the owner and
 
 1. Enter the **Owner's email** and the limits, and click **Hand over**.
 2. An address Nexara has not seen gets a new account and an email with a set-password link. An address that already has an account is added to the machine and notified. A template cannot be handed over.
-3. Staff see how the mail went: sent, failed (the person is added; use **Resend invite**), or skipped (the address already has a password and mail is not set up). A customer inviting someone is told the same thing whether or not the address had an account.
+3. A container that is privileged, mounts a folder of the host, passes a device through or has raw LXC settings is flagged on the tab. Handing it over, changing its owner or confirming it asks first: click **Hand over anyway** to acknowledge it, and the audit entry records which risks you acknowledged.
+4. Staff see how the mail went: sent, failed (the person is added; use **Resend invite**), or skipped (the address already has a password and mail is not set up). A customer inviting someone is told the same thing whether or not the address had an account.
 
 On the same tab:
 
@@ -1098,6 +1099,7 @@ Usage and activity start at the beginning of the **current owner's tenure**. A n
 - Inviting the address of an LDAP or OIDC user who has never signed in creates a local pending account for it, which blocks that person's first directory or SSO sign-in until you resolve it. Invite such people after they have signed in once.
 - Portal routes take interactive sign-in sessions only: an [API key](#api-keys) is refused, and a portal customer has no live event stream.
 - Portal customers hold no staff permission, so the admin side answers them with *forbidden* or empty lists.
+- A privileged container, a host bind mount, a passed-through device or raw LXC settings give the customer a path to the node: hand such a container over only to someone you trust as you trust staff.
 - Console, snapshot, power and invite limits are fixed in this build.
 
 ### Troubleshooting

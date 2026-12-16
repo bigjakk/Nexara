@@ -25,6 +25,7 @@ import (
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/portal"
 	"github.com/bigjakk/nexara/internal/portal/portaltest"
+	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
 // staffWorld is the invite service's in-memory world (portaltest.InviteWorld) plus the guest's record
@@ -39,6 +40,10 @@ type staffWorld struct {
 	machineRows []db.ListPortalAdminMachinesRow
 	scopeSeen   []uuid.UUID
 	vmTypeSeq   []string // the guest's type on each read in turn, the last one repeating; empty: as stored
+	ctConfig    containerState
+	ctConfigErr error
+	ctReads     int
+	beforeTx    func() // runs as a transaction starts: a change that lands after the handler's reads
 }
 
 type staffRecorded struct {
@@ -70,7 +75,13 @@ func (w *staffWorld) handedOver() uuid.UUID {
 }
 
 func (w *staffWorld) handler() *PortalStaffHandler {
-	return &PortalStaffHandler{q: w, mailer: w, begin: func(_ context.Context, fn func(portalStaffTx) error) error {
+	return &PortalStaffHandler{q: w, mailer: w, config: func(fiber.Ctx, db.Vm) (containerState, error) {
+		w.ctReads++
+		return w.ctConfig, w.ctConfigErr
+	}, begin: func(_ context.Context, fn func(portalStaffTx) error) error {
+		if w.beforeTx != nil {
+			w.beforeTx()
+		}
 		restore := w.Snapshot()
 		var saved *db.PortalMachine
 		if w.machine != nil {
@@ -244,6 +255,7 @@ func staffApp(t *testing.T, w *staffWorld, perms ...auth.ScopedPermission) *fibe
 		"snapshot_limit":   {Type: apischema.Integer, Optional: true},
 		"people_limit":     {Type: apischema.Integer, Optional: true},
 		"memory_snapshots": {Type: apischema.Boolean, Optional: true},
+		"acknowledge_risks": {Type: apischema.Boolean, Optional: true},
 	}
 	gp, up := []string{"cluster_id", "vmid"}, []string{"cluster_id", "vmid", "user_id"}
 	const base = "/clusters/:cluster_id/guests/:vmid/portal"
@@ -251,7 +263,7 @@ func staffApp(t *testing.T, w *staffWorld, perms ...auth.ScopedPermission) *fibe
 	app.Put(base, withRequestParams(t, with(guest, body), gp, h.Put))
 	app.Post(base+"/suspend", withRequestParams(t, guest, gp, h.Suspend))
 	app.Post(base+"/resume", withRequestParams(t, guest, gp, h.Resume))
-	confirm := with(guest, apischema.Properties{"expected_uid": {Type: apischema.String, Optional: true}, "expected_created_at": {Type: apischema.String}})
+	confirm := with(guest, apischema.Properties{"expected_uid": {Type: apischema.String, Optional: true}, "expected_created_at": {Type: apischema.String}, "acknowledge_risks": {Type: apischema.Boolean, Optional: true}})
 	app.Post(base+"/confirm-identity", withRequestParams(t, confirm, gp, h.ConfirmIdentity))
 	app.Delete(base, withRequestParams(t, guest, gp, h.Detach))
 	app.Delete(base+"/users/:user_id", withRequestParams(t, with(guest, user), up, h.RemovePerson))
@@ -876,4 +888,222 @@ func (f *failingUserReads) GetUserByID(ctx context.Context, id uuid.UUID) (db.Us
 		return db.User{}, errors.New("connection reset")
 	}
 	return f.staffWorld.GetUserByID(ctx, id)
+}
+
+// containerGrants is staffGrants for containers.
+func containerGrants() []auth.ScopedPermission {
+	out := make([]auth.ScopedPermission, 0, 1+len(handoverNeeds))
+	out = append(out, auth.ScopedPermission{Action: "manage", Resource: "portal", ScopeType: "global"})
+	for _, a := range handoverNeeds {
+		out = append(out, auth.ScopedPermission{Action: a, Resource: "container", ScopeType: "global"})
+	}
+	return out
+}
+
+// A container that gives its customer a path to the node is handed over, re-owned or confirmed only
+// with the acknowledgement; each risk is a fixed code, an unreadable configuration refuses (503), a VM
+// and a clean container are not asked.
+func TestPortalStaffContainerRisks(t *testing.T) {
+	t.Parallel()
+	unpriv := proxmox.VMConfig{"unprivileged": float64(1)}
+	flex := func(v string) *proxmox.FlexString { f := proxmox.FlexString(v); return &f }
+	with := func(k string, v any) proxmox.VMConfig {
+		cfg := proxmox.VMConfig{"unprivileged": float64(1)}
+		cfg[k] = v
+		return cfg
+	}
+	tests := []struct {
+		name    string
+		cfg     proxmox.VMConfig
+		pending []proxmox.GuestPendingEntry
+		vm      bool
+		err     error
+		want    []string
+	}{
+		{name: "privileged (no unprivileged key)", cfg: proxmox.VMConfig{}, want: []string{"privileged"}},
+		{name: "a host bind mount", cfg: with("mp0", "/srv/data,mp=/data"), want: []string{"host_mount"}},
+		{name: "a storage volume mount is not a bind mount", cfg: with("mp0", "store01:vm-100-disk-1,mp=/data,size=8G")},
+		{name: "a device", cfg: with("dev0", "/dev/dri/card0"), want: []string{"device"}},
+		{name: "raw lxc settings", cfg: with("lxc", []any{[]any{"lxc.cgroup2.devices.allow", "a"}}), want: []string{"raw_lxc"}},
+		{name: "a hand-written environment line is raw lxc", cfg: with("lxc", []any{[]any{"lxc.environment", "A=1"}}), want: []string{"raw_lxc"}},
+		{name: "the lines PVE writes for an OCI container are not", cfg: with("lxc", []any{[]any{"lxc.init.cwd", "/app"}, []any{"lxc.signal.halt", "SIGTERM"}})},
+		{name: "a PVE line beside a hand-written one", cfg: with("lxc", []any{[]any{"lxc.init.uid", "1000"}, []any{"lxc.hook.pre-start", "x"}}), want: []string{"raw_lxc"}},
+		{name: "an lxc entry that is not a list", cfg: with("lxc", "lxc.mount.entry: x"), want: []string{"raw_lxc"}},
+		{name: "volume= spelling", cfg: with("mp0", "mp=/d,volume=/srv"), want: []string{"host_mount"}},
+		{name: "a positional volume after other options", cfg: with("mp0", "mp=/d,,/srv"), want: []string{"host_mount"}},
+		{name: "a rootfs on a host path", cfg: with("rootfs", "/srv/root,size=8G"), want: []string{"host_mount"}},
+		{name: "a bind mount queued for deletion still shows", cfg: unpriv,
+			pending: []proxmox.GuestPendingEntry{{Key: "mp0", Value: flex("/srv,mp=/d"), Delete: 1}}, want: []string{"host_mount"}},
+		{name: "a device queued for deletion still shows", cfg: unpriv,
+			pending: []proxmox.GuestPendingEntry{{Key: "dev0", Value: flex("/dev/x"), Delete: 1}}, want: []string{"device"}},
+		{name: "a bind mount queued to be added shows", cfg: unpriv,
+			pending: []proxmox.GuestPendingEntry{{Key: "mp1", Pending: flex("/srv,mp=/d")}}, want: []string{"host_mount"}},
+		{name: "all of them", cfg: proxmox.VMConfig{"mp1": "/srv,mp=/s", "dev1": "/dev/x", "lxc": []any{[]any{"lxc.mount.entry", "x"}}},
+			want: []string{"privileged", "host_mount", "device", "raw_lxc"}},
+		{name: "clean", cfg: unpriv},
+		{name: "a VM is not read", cfg: proxmox.VMConfig{}, vm: true},
+		{name: "an unreadable configuration", err: errors.New("pve down"), want: []string{"unreadable"}},
+	}
+	for _, tc := range tests {
+		for _, ack := range []bool{false, true} {
+			t.Run(tc.name+fmt.Sprintf(" ack=%v", ack), func(t *testing.T) {
+				t.Parallel()
+				w := newStaffWorld()
+				if !tc.vm {
+					vm := w.vms[staffVmid]
+					vm.Type = "lxc"
+					w.vms[staffVmid] = vm
+				}
+				w.ctConfig, w.ctConfigErr = containerState{Config: tc.cfg, Pending: tc.pending}, tc.err
+				app := staffApp(t, w, append(staffGrants(""), containerGrants()...)...)
+				body := `{"owner_email":"alice@example.com"`
+				if ack {
+					body += `,"acknowledge_risks":true`
+				}
+				status, out := staffDo(t, app, w, http.MethodPut, "", body+"}")
+				switch {
+				case tc.want == nil || tc.vm:
+					if status != 200 || (tc.vm && w.ctReads != 0) {
+						t.Fatalf("status %d %v, reads %d; want a handover without a read of a VM", status, out, w.ctReads)
+					}
+				case tc.err != nil: // fail closed, flag or not
+					if status != 503 || w.machine != nil || w.written() {
+						t.Fatalf("status %d %v; want 503 and nothing written", status, out)
+					}
+				case !ack:
+					if status != 422 || out["error"] != "container_risks" || fmt.Sprint(out["risks"]) != fmt.Sprint(tc.want) || w.machine != nil || w.written() {
+						t.Fatalf("status %d %v; want 422 container_risks %v and nothing written", status, out, tc.want)
+					}
+				default:
+					if status != 200 || !strings.Contains(w.rows[0].details, `"acknowledged_risks":["`+strings.Join(tc.want, `","`)+`"]`) {
+						t.Fatalf("status %d %v, audit %v; want the handover with the risks audited", status, out, w.rows)
+					}
+				}
+			})
+		}
+	}
+}
+
+// Owner change and confirm-identity ask the same; a limits-only PUT does not re-read; GET lists the risks and
+// does not fail on an unreadable configuration.
+func TestPortalStaffContainerRisksOtherPaths(t *testing.T) {
+	t.Parallel()
+	setup := func() (*staffWorld, *fiber.App) {
+		w := newStaffWorld()
+		vm := w.vms[staffVmid]
+		vm.Type = "lxc"
+		w.vms[staffVmid] = vm
+		w.handedOver()
+		w.machine.GuestType = "lxc"
+		w.ctConfig = containerState{Config: proxmox.VMConfig{}} // privileged
+		return w, staffApp(t, w, append(staffGrants(""), containerGrants()...)...)
+	}
+	t.Run("a new owner is asked", func(t *testing.T) {
+		t.Parallel()
+		w, app := setup()
+		if status, out := staffDo(t, app, w, http.MethodPut, "", `{"owner_email":"alice@example.com"}`); status != 422 || out["error"] != "container_risks" || w.ownerEmail() != "owner@example.com" {
+			t.Fatalf("status %d %v, owner %s", status, out, w.ownerEmail())
+		}
+		if status, out := staffDo(t, app, w, http.MethodPut, "", `{"owner_email":"alice@example.com","acknowledge_risks":true}`); status != 200 || w.ownerEmail() != "alice@example.com" || !strings.Contains(w.rows[0].details, "acknowledged_risks") {
+			t.Fatalf("status %d %v, audit %v", status, out, w.rows)
+		}
+	})
+	t.Run("the same owner and limits only are not asked", func(t *testing.T) {
+		t.Parallel()
+		w, app := setup()
+		for _, body := range []string{`{"snapshot_limit":4}`, `{"owner_email":"Owner@example.com","snapshot_limit":4}`} {
+			if status, out := staffDo(t, app, w, http.MethodPut, "", body); status != 200 {
+				t.Fatalf("%s: status %d %v", body, status, out)
+			}
+		}
+		if w.ctReads != 0 {
+			t.Errorf("config read %d times, want 0", w.ctReads)
+		}
+	})
+	t.Run("confirm-identity is asked", func(t *testing.T) {
+		t.Parallel()
+		w, app := setup()
+		inReview(w)
+		if status, out := staffDo(t, app, w, http.MethodPost, "/confirm-identity", confirmBody("uid-1")); status != 422 || out["error"] != "container_risks" {
+			t.Fatalf("status %d %v", status, out)
+		}
+		body := `{"expected_uid":"uid-1","expected_created_at":"2026-01-02T03:04:05Z","acknowledge_risks":true}`
+		if status, out := staffDo(t, app, w, http.MethodPost, "/confirm-identity", body); status != 204 || !strings.Contains(w.rows[0].details, `"acknowledged_risks":["privileged"]`) {
+			t.Fatalf("status %d %v, audit %v", status, out, w.rows)
+		}
+	})
+	t.Run("GET lists the risks, and survives an unreadable configuration", func(t *testing.T) {
+		t.Parallel()
+		w, app := setup()
+		if status, out := staffDo(t, app, w, http.MethodGet, "", ""); status != 200 || fmt.Sprint(out["risks"]) != "[privileged]" {
+			t.Fatalf("status %d risks %v", status, out["risks"])
+		}
+		w.ctConfig, w.ctConfigErr = containerState{}, errors.New("pve down")
+		if status, out := staffDo(t, app, w, http.MethodGet, "", ""); status != 200 || out["risks"] != nil {
+			t.Fatalf("status %d risks %v; want 200 without risks", status, out["risks"])
+		}
+	})
+}
+
+// A PUT of limits alone needs the whole handover set, view included, as GET needs view.
+func TestPortalStaffLimitsNeedTheHandoverSet(t *testing.T) {
+	t.Parallel()
+	for _, missing := range handoverNeeds {
+		t.Run("without "+missing, func(t *testing.T) {
+			t.Parallel()
+			w := newStaffWorld()
+			w.handedOver()
+			app := staffApp(t, w, staffGrants(missing+":vm")...)
+			if status, out := staffDo(t, app, w, http.MethodPut, "", `{"snapshot_limit":9}`); status != http.StatusForbidden || w.machine.SnapshotLimit != 3 {
+				t.Fatalf("status %d %v, limit %d; want 403 and no change", status, out, w.machine.SnapshotLimit)
+			}
+		})
+	}
+}
+
+// Refusals that are not about the container: a caller without the grants learns nothing of the
+// container's risks or of its fields, and a guest row that cannot be read is never a pass.
+func TestPortalStaffRiskOrderAndGuestRow(t *testing.T) {
+	t.Parallel()
+	t.Run("403 comes before 422", func(t *testing.T) {
+		t.Parallel()
+		w := newStaffWorld()
+		vm := w.vms[staffVmid]
+		vm.Type = "lxc"
+		w.vms[staffVmid] = vm
+		app := staffApp(t, w, append(staffGrants(""), containerGrants()[:1]...)...) // no container grants
+		for _, body := range []string{`{"owner_email":"alice@example.com"}`, `{"snapshot_limit":101}`} {
+			if status, out := staffDo(t, app, w, http.MethodPut, "", body); status != http.StatusForbidden || w.ctReads != 0 {
+				t.Fatalf("%s: status %d %v, reads %d; want 403 before anything else", body, status, out, w.ctReads)
+			}
+		}
+	})
+	t.Run("an owner change the risk read did not cover is a conflict", func(t *testing.T) {
+		t.Parallel()
+		w := newStaffWorld()
+		vm := w.vms[staffVmid]
+		vm.Type = "lxc"
+		w.vms[staffVmid] = vm
+		w.handedOver()
+		w.machine.GuestType = "lxc"
+		w.ctConfig = containerState{Config: proxmox.VMConfig{}} // privileged
+		// The owner differs only once the transaction runs: the read saw the same address.
+		w.beforeTx = func() { w.Owner = w.AddUser("other@example.com", false) }
+		app := staffApp(t, w, append(staffGrants(""), containerGrants()...)...)
+		body := `{"owner_email":"owner@example.com","acknowledge_risks":true}`
+		if status, out := staffDo(t, app, w, http.MethodPut, "", body); status != http.StatusConflict || out["error"] != "conflict" || w.written() {
+			t.Fatalf("status %d %v, audits %v; want 409 conflict and nothing written", status, out, w.actions())
+		}
+	})
+	t.Run("a container whose row is gone is unreadable, not clean", func(t *testing.T) {
+		t.Parallel()
+		w := newStaffWorld()
+		w.handedOver()
+		w.machine.GuestType = "lxc"
+		delete(w.vms, staffVmid)
+		app := staffApp(t, w, append(staffGrants(""), containerGrants()...)...)
+		if status, out := staffDo(t, app, w, http.MethodPut, "", `{"owner_email":"alice@example.com"}`); status != 503 {
+			t.Fatalf("status %d %v, want 503", status, out)
+		}
+	})
 }

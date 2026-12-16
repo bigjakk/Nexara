@@ -374,7 +374,7 @@ func TestNoRoleCallerSeesNoPlantedRows(t *testing.T) {
 		{"search", http.MethodGet, pathPrefix + "search", "?q=planted",
 			func(q *db.Queries) Handler { return handlers.NewSearchHandler(q, backupRunEncKey, nil).GlobalSearch }, 0, nil},
 		{"portal machines", http.MethodGet, portalAdminScope + "/machines", "",
-			func(q *db.Queries) Handler { return handlers.NewPortalStaffHandler(nil, q, nil, nil).Machines }, 0, nil},
+			func(q *db.Queries) Handler { return handlers.NewPortalStaffHandler(nil, q, nil, nil, "").Machines }, 0, nil},
 		{"pbs host gate, cluster-bound", http.MethodGet, pbsBackupScope + "/permissions", "",
 			backup(func(h *handlers.BackupHandler) Handler { return h.GetPBSPermissions }), http.StatusForbidden, &attached},
 		{"pbs host gate, standalone", http.MethodGet, pbsBackupScope + "/permissions", "",
