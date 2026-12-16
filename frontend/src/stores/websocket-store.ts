@@ -7,6 +7,7 @@ import {
   SESSION_ENDED_CLOSE,
   consoleSessionEnded,
 } from "@/features/console/lib/session-ended";
+import { ApiClientError } from "@/lib/api-client";
 import { queryClient } from "@/lib/query-client";
 import type {
   WsConnectionState,
@@ -85,7 +86,14 @@ export const useWebSocketStore = create<WebSocketState & WebSocketActions>()(
         try {
           const minted = await mintWSHubToken();
           token = minted.token;
-        } catch {
+        } catch (err) {
+          // A 403 is the server's final answer (an account holding no
+          // permission has no event socket): stop, spend nothing more.
+          if (err instanceof ApiClientError && err.status === 403) {
+            if (get().pendingConnect === pending)
+              set({ status: "disconnected" });
+            return;
+          }
           // Mint failed (network, 401, etc.). Drop to reconnecting so the
           // backoff kicks in; if auth is broken the apiClient's refresh
           // path will surface the failure first. A superseded attempt

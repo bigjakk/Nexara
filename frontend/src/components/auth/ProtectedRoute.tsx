@@ -4,6 +4,12 @@ import { Loader2 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { useSignOutFromOtherTabs } from "@/hooks/useSignOutFromOtherTabs";
 import { useAuthStore } from "@/stores/auth-store";
+import {
+  ACCOUNT_TWINS,
+  isPortalPath,
+  PORTAL_PATH,
+} from "@/features/portal/lib/landing";
+import { usePortalLanding } from "@/features/portal/lib/use-portal-landing";
 
 /**
  * Every signed-in tab follows a sign-out, or a change of user, made in another
@@ -14,18 +20,41 @@ function FollowOtherTabs() {
   return null;
 }
 
+/**
+ * With the portal on, an account that holds no permission belongs in the
+ * portal, whichever admin address it came to (a deep link included). It waits
+ * for the portal's answer rather than flash the admin side; the portal's own
+ * pages are never redirected.
+ */
+function PortalLanding() {
+  const { pathname, search } = useLocation();
+  const landing = usePortalLanding();
+  if (!isPortalPath(pathname)) {
+    if (landing.pending) return <PageSpinner />;
+    if (landing.toPortal) {
+      // The account pages have a portal twin; the query goes with them (the
+      // single sign-on check comes back to security with ?sso_step_up=).
+      const twin = ACCOUNT_TWINS[pathname];
+      return <Navigate to={twin ? `${twin}${search}` : PORTAL_PATH} replace />;
+    }
+  }
+  return <Outlet />;
+}
+
+function PageSpinner() {
+  return (
+    <div className="flex h-screen items-center justify-center">
+      <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+    </div>
+  );
+}
+
 export function ProtectedRoute() {
   const { user, isAuthenticated, isInitialized } = useAuth();
   const signedOutByUser = useAuthStore((s) => s.signedOutByUser);
   const location = useLocation();
 
-  if (!isInitialized) {
-    return (
-      <div className="flex h-screen items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-      </div>
-    );
-  }
+  if (!isInitialized) return <PageSpinner />;
 
   if (!isAuthenticated) {
     // returnTo brings someone whose session EXPIRED back to the page they were
@@ -57,7 +86,7 @@ export function ProtectedRoute() {
   return (
     <Fragment key={user?.id}>
       <FollowOtherTabs />
-      <Outlet />
+      <PortalLanding />
     </Fragment>
   );
 }

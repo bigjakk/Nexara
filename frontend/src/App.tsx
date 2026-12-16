@@ -191,6 +191,22 @@ const TopologyPage = lazy(() =>
   })),
 );
 
+const PortalLayout = lazy(() =>
+  import("@/features/portal/components/PortalLayout").then((m) => ({
+    default: m.PortalLayout,
+  })),
+);
+const PortalHomePage = lazy(() =>
+  import("@/features/portal/pages/PortalHomePage").then((m) => ({
+    default: m.PortalHomePage,
+  })),
+);
+const PortalMachinePage = lazy(() =>
+  import("@/features/portal/pages/PortalMachinePage").then((m) => ({
+    default: m.PortalMachinePage,
+  })),
+);
+
 function LazyPage({ children }: { children: React.ReactNode }) {
   return <Suspense fallback={<PageLoader />}>{children}</Suspense>;
 }
@@ -549,6 +565,24 @@ const router = createBrowserRouter([
               </LazyPage>
             ),
           },
+        ],
+      },
+      {
+        // The self-service portal: signed in, outside the shell, with its own
+        // frame (and no event socket). Its account pages are the app's own.
+        path: "portal",
+        element: (
+          <ErrorBoundary>
+            <LazyPage>
+              <PortalLayout />
+            </LazyPage>
+          </ErrorBoundary>
+        ),
+        children: [
+          { index: true, element: <PortalHomePage /> },
+          { path: "machines/:machineId", element: <PortalMachinePage /> },
+          { path: "account/profile", element: <ProfilePage /> },
+          { path: "account/security", element: <SecurityPage /> },
         ],
       },
       {

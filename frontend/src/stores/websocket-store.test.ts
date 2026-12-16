@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
 import * as consoleQueries from "@/features/console/api/console-queries";
+import { ApiClientError } from "@/lib/api-client";
 import { queryClient } from "@/lib/query-client";
 import { useWebSocketStore } from "./websocket-store";
 
@@ -282,6 +283,18 @@ describe("websocket-store", () => {
     await vi.advanceTimersByTimeAsync(10_000);
     // 1 s, then 2 s, then 4 s: three mints in ten seconds, not a loop.
     expect(mintSpy.mock.calls.length - minted).toBe(3);
+  });
+
+  // A 403 on the mint is final (an account holding no permission has no hub).
+  it("stops at a 403 on the token mint instead of backing off", async () => {
+    mintSpy.mockRejectedValue(
+      new ApiClientError(403, { error: "forbidden", message: "no" }),
+    );
+    useWebSocketStore.getState().connect();
+    await flushPromises();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(mintSpy).toHaveBeenCalledTimes(1);
+    expect(useWebSocketStore.getState().status).toBe("disconnected");
   });
 
   // The server can refuse a socket after the upgrade, before its welcome: each

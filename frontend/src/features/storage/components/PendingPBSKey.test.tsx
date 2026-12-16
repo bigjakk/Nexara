@@ -35,10 +35,13 @@ const SOMEONE_ELSE: User = {
 // Two clusters, each with a storage called store01.
 const CLUSTER_ONE = { id: "c1", name: "cluster01" };
 const CLUSTER_TWO = { id: "c2", name: "cluster02" };
+// Staff, as whoever adds a PBS storage is: ProtectedRoute holds an account with
+// no permission at all on a spinner until the portal answers.
+const STAFF = ["manage:storage"];
 
 function signIn(user: User) {
   act(() => {
-    useAuthStore.setState({ user, permissions: [], isAuthenticated: true });
+    useAuthStore.setState({ user, permissions: STAFF, isAuthenticated: true });
   });
 }
 
@@ -154,7 +157,7 @@ describe("the pending PBS key", () => {
     usePBSKeyStore.setState({ pending: [] });
     useAuthStore.setState({
       user: OWNER,
-      permissions: [],
+      permissions: STAFF,
       isAuthenticated: true,
       isInitialized: true,
     });

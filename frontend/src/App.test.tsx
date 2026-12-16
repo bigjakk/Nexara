@@ -120,8 +120,10 @@ describe("the app when the session changes hands", () => {
     act(() => {
       // As a refresh answered for the viewer does: their token, then their
       // identity (api-client refreshTokens, then auth-store).
-      storeTokens(authResponse(VIEWER));
-      useAuthStore.getState().setAuthFromResponse(authResponse(VIEWER));
+      // With a permission: an account holding none opens no hub socket.
+      const viewer = authResponse(VIEWER, { permissions: ["view:vm"] });
+      storeTokens(viewer);
+      useAuthStore.getState().setAuthFromResponse(viewer);
     });
 
     await waitFor(() => {

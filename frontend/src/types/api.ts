@@ -1612,3 +1612,70 @@ export interface PortalMachineRow {
   state: PortalMachineState;
   suspended: boolean;
 }
+
+// -- Self-service portal: the person's side --
+
+/** GET /portal/me. */
+export interface PortalMe {
+  enabled: boolean;
+  staff: boolean;
+  machine_count: number;
+}
+
+/** The latest sample of a machine; null from the server when none is fresh. */
+export interface PortalUsage {
+  /** A fraction of the machine's CPUs, 0 to 1. */
+  cpu: number;
+  memory_used: number;
+  memory_total: number;
+  disk_read_bps: number;
+  disk_write_bps: number;
+  net_in_bps: number;
+  net_out_bps: number;
+}
+
+export interface PortalMachine {
+  id: string;
+  name: string;
+  kind: "vm" | "container";
+  /** The guest's status, or "unavailable" or "review". */
+  state: string;
+  available: boolean;
+  is_owner: boolean;
+  permissions: string[];
+  /** Suspended by the provider; absent from an older server, read as false. */
+  suspended?: boolean;
+  usage: PortalUsage | null;
+}
+
+export interface PortalHistoryPoint {
+  t: string;
+  cpu: number;
+  memory_used: number;
+}
+
+export interface PortalMachineDetail extends PortalMachine {
+  suspended: boolean;
+  snapshot_limit: number;
+  memory_snapshots: boolean;
+  cpu_count?: number;
+  memory_bytes?: number;
+  disk_bytes?: number;
+  uptime_seconds?: number;
+  os?: string;
+  history: PortalHistoryPoint[];
+}
+
+export type PortalAddresses =
+  | {
+      available: true;
+      addresses: { name: string; ipv4: string[]; ipv6: string[] }[];
+    }
+  | { available: false; reason: "agent_not_running" | "unavailable" };
+
+/** The answer of the console route: the token is for one socket and never stored. */
+export interface PortalConsoleToken {
+  token: string;
+  expires_in: number;
+  ws_path: string;
+}

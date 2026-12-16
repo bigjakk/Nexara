@@ -14,6 +14,8 @@ import { useAuthStore } from "@/stores/auth-store";
 import { apiClient, ApiClientError } from "@/lib/api-client";
 import { apiPath } from "@/lib/api-path";
 import { sanitizeReturnTo } from "@/lib/return-to";
+import { landingPath } from "@/features/portal/lib/landing";
+import { usePortalLanding } from "@/features/portal/lib/use-portal-landing";
 import type {
   SetupStatus,
   SSOStatus,
@@ -69,11 +71,13 @@ export function LoginPage() {
     resolver: zodResolver(loginSchema),
   });
 
+  // Someone who holds no permission lands in the portal (when it is on).
+  const landing = usePortalLanding();
   useEffect(() => {
-    if (isAuthenticated) {
-      void navigate(returnTo, { replace: true });
+    if (isAuthenticated && !landing.pending) {
+      void navigate(landingPath(returnTo, landing.toPortal), { replace: true });
     }
-  }, [isAuthenticated, navigate, returnTo]);
+  }, [isAuthenticated, landing.pending, landing.toPortal, navigate, returnTo]);
 
   useEffect(() => {
     let cancelled = false;

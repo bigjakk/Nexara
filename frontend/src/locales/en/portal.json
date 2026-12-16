@@ -1,0 +1,111 @@
+{
+  "title": "My machines",
+  "account": "Account",
+  "profile": "Profile",
+  "security": "Security",
+  "admin": "Admin",
+  "myMachines": "My machines",
+  "signOut": "Sign out",
+  "skip": "Skip to content",
+  "back": "All machines",
+  "empty": "No machines yet.",
+  "notAvailable": "The portal is not available.",
+  "loadFailed": "Could not load your machines.",
+  "machineFailed": "Could not load this machine.",
+  "unnamed": "Unnamed machine",
+  "sharedWithYou": "Shared with you",
+  "kind": {
+    "vm": "Virtual machine",
+    "container": "Container"
+  },
+  "state": {
+    "running": "Running",
+    "stopped": "Stopped",
+    "paused": "Paused",
+    "suspended": "Paused",
+    "unavailable": "Unavailable",
+    "review": "Being checked",
+    "unknown": "Unknown",
+    "providerSuspended": "Suspended"
+  },
+  "notice": {
+    "unavailable": "This machine can't be reached right now.",
+    "review": "Your provider is checking this machine. It will be back soon.",
+    "suspended": "Your provider has suspended this machine. You can look, but not change it."
+  },
+  "usage": {
+    "title": "Usage",
+    "cpu": "CPU",
+    "memory": "Memory",
+    "none": "No usage numbers yet.",
+    "history": "CPU, last hour",
+    "diskRead": "Disk read",
+    "diskWrite": "Disk write",
+    "netIn": "Network in",
+    "netOut": "Network out"
+  },
+  "details": {
+    "title": "Details",
+    "cpus": "CPUs",
+    "memory": "Memory",
+    "disk": "Disk",
+    "uptime": "Uptime",
+    "os": "System"
+  },
+  "power": {
+    "title": "Power",
+    "start": "Start",
+    "resume": "Resume",
+    "shutdown": "Shut down",
+    "forceOff": "Force off",
+    "restart": "Restart",
+    "reset": "Reset",
+    "requested": "Requested…",
+    "stillWaiting": "Still waiting for the machine",
+    "confirm": {
+      "shutdown": "Shut down this machine? It is asked to shut down cleanly.",
+      "forceOff": "Force it off? This is like pulling the plug; unsaved work can be lost.",
+      "restart": "Restart this machine? It is asked to restart cleanly.",
+      "reset": "Reset this machine? It restarts at once, and unsaved work can be lost.",
+      "cancel": "Cancel"
+    },
+    "errors": {
+      "already_running": "The machine is already running.",
+      "already_stopped": "The machine is already stopped.",
+      "machine_busy": "The machine is busy. Try again in a minute.",
+      "not_supported": "This isn't available for this machine.",
+      "machine_suspended": "Your provider has suspended this machine.",
+      "machine_unavailable": "This machine can't be reached right now.",
+      "forbidden": "You can't do this on this machine.",
+      "power_failed": "The request could not be sent. Try again later.",
+      "other": "The request failed. Try again later.",
+      "machine_paused": "The machine is paused. Start resumes it; force off still works."
+    }
+  },
+  "addresses": {
+    "title": "Addresses",
+    "none": "Install the guest agent to see addresses.",
+    "empty": "No addresses reported.",
+    "loading": "Loading addresses…",
+    "unavailable": "Addresses aren't available right now."
+  },
+  "console": {
+    "title": "Console",
+    "open": "Open console",
+    "close": "Close console",
+    "reconnect": "Reconnect",
+    "connecting": "Connecting…",
+    "disconnected": "The console closed.",
+    "failed": "The console could not be opened.",
+    "removed": "Your access to this console was removed.",
+    "notRunning": "Start the machine to use its console.",
+    "keyboardHint": "Click the screen to type.",
+    "tooMany": "Too many consoles are open for this machine. Close one and try again."
+  },
+  "refreshFailed": "Could not refresh. Showing what was last loaded.",
+  "os": {
+    "linux": "Linux",
+    "windows": "Windows",
+    "solaris": "Solaris"
+  }
+}
