@@ -153,6 +153,10 @@ describe("SnapshotsTab", () => {
       "provider_snapshot",
       "Snapshots your provider took can't be deleted here.",
     ],
+    [
+      "previous_tenure",
+      "Snapshots from before this machine was yours can't be rolled back or deleted here.",
+    ],
     ["low_space", "There isn't enough free space for a snapshot."],
     ["machine_busy", "The machine is busy. Try again in a minute."],
     [
@@ -207,5 +211,25 @@ describe("SnapshotsTab", () => {
     await user.click(screen.getByRole("button", { name: "Take snapshot" }));
     expect(screen.getByLabelText(/Description/)).toHaveValue("");
     expect(screen.getByLabelText("Include memory")).not.toBeChecked();
+  });
+
+  it("offers Roll back only on a snapshot that can be rolled back", async () => {
+    stubApi({
+      [URL]: snapshots([
+        snapshot({ name: "portal-a" }),
+        snapshot({
+          name: "old",
+          source: "provider",
+          taken_by: null,
+          can_delete: false,
+          can_rollback: false,
+        }),
+      ]),
+    });
+    renderWithProviders(<SnapshotsTab machine={machine} />);
+    await screen.findByText("old");
+    expect(screen.getAllByRole("button", { name: "Roll back" })).toHaveLength(
+      1,
+    );
   });
 });

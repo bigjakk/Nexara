@@ -79,6 +79,7 @@ export const snapshot = (
   taken_by: "you",
   pending: false,
   can_delete: true,
+  can_rollback: true,
   ...over,
 });
 

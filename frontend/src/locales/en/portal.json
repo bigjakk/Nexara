@@ -197,6 +197,7 @@
       "snapshot_failed": "The snapshot request failed. Try again later.",
       "snapshot_not_found": "That snapshot no longer exists.",
       "not_newest": "Only the newest snapshot can be rolled back on this machine.",
+      "previous_tenure": "Snapshots from before this machine was yours can't be rolled back or deleted here.",
       "provider_snapshot": "Snapshots your provider took can't be deleted here.",
       "forbidden": "You can't do this on this machine.",
       "other": "The request failed. Try again later.",

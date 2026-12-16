@@ -47,7 +47,6 @@ export function SnapshotsTab({ machine }: { machine: PortalMachineDetail }) {
   }
   const data = query.data;
   const canCreate = machine.permissions.includes("snapshot.create");
-  const canRollback = machine.permissions.includes("snapshot.rollback");
   const readOnly = machine.suspended || !machine.available;
 
   if (!data.supported) {
@@ -114,7 +113,7 @@ export function SnapshotsTab({ machine }: { machine: PortalMachineDetail }) {
                 </p>
               </div>
               <div className="flex shrink-0 gap-2">
-                {canRollback && !s.pending && (
+                {s.can_rollback && !s.pending && (
                   <Button
                     variant="outline"
                     size="sm"

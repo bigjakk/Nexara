@@ -1691,6 +1691,8 @@ export interface PortalSnapshot {
   taken_by: string | null;
   pending: boolean;
   can_delete: boolean;
+  /** False before the current owner's tenure, with no time, or without snapshot.rollback. */
+  can_rollback: boolean;
 }
 
 export interface PortalSnapshots {

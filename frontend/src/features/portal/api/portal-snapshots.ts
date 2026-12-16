@@ -30,6 +30,7 @@ export const SNAPSHOT_ERRORS = [
   "too_many_requests",
   "not_newest",
   "provider_snapshot",
+  "previous_tenure",
   "forbidden",
 ] as const;
 
