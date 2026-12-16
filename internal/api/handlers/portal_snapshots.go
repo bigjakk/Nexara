@@ -45,6 +45,9 @@ const (
 	portalSnapshotBudget = 15 * time.Second
 	// portalSnapshotListTTL is how long one guest's listing is reused, whoever asks.
 	portalSnapshotListTTL = 3 * time.Second
+	// portalSnapshotClockSkew is how far past the tenure start a snapshot with no record must be
+	// timed: the node's clock and the database's differ.
+	portalSnapshotClockSkew = 2 * time.Minute
 	// portalSnapshotInFlight is how long a snapshot task counts as running when the collector has not closed it.
 	portalSnapshotInFlight = 10 * time.Minute
 	// portalSnapshotMachineBudget is how many snapshot actions one machine takes a minute, whoever asks.
@@ -766,20 +769,30 @@ func (h *PortalSnapshotHandler) view(c fiber.Ctx, a portal.Access, guest db.Vm) 
 			slog.Warn("portal snapshots: dropping a record failed", "machine_id", a.MachineID, "error", err)
 		}
 	}
-	// A snapshot from before the owner's tenure began, or with no time, was the previous tenant's:
-	// it is the provider's here, and neither it nor a record from then counts or can be acted on.
+	// A snapshot from before the owner's tenure began was the previous tenant's: it is the provider's
+	// here, and neither it nor a record from then counts or can be acted on. One with a record is
+	// of this tenure when the record is, both by the database's clock. One without is when its time,
+	// the node's clock, is past the tenure start by portalSnapshotClockSkew, so a node running ahead
+	// cannot pass the previous tenant's last snapshots; one with no time is not.
 	tenure := a.HandedOverAt
+	byName := map[string]db.ListPortalSnapshotsRow{}
+	for _, r := range keep {
+		byName[r.Name] = r
+	}
 	v.current = map[string]bool{}
 	for _, s := range listed {
-		if s.Name != "current" && s.SnapTime > 0 && !time.Unix(s.SnapTime, 0).Before(tenure) {
-			v.current[s.Name] = true
+		if s.Name == "current" {
+			continue
+		}
+		if r, ok := byName[s.Name]; ok {
+			v.current[s.Name] = !r.CreatedAt.Before(tenure)
+		} else {
+			v.current[s.Name] = s.SnapTime > 0 && !time.Unix(s.SnapTime, 0).Before(tenure.Add(portalSnapshotClockSkew))
 		}
 	}
 	v.rows = slices.DeleteFunc(slices.Clone(keep), func(r db.ListPortalSnapshotsRow) bool { return r.CreatedAt.Before(tenure) })
-	byName := map[string]db.ListPortalSnapshotsRow{}
 	v.owned = map[string]bool{}
 	for _, r := range v.rows {
-		byName[r.Name] = r
 		v.owned[r.Name] = owned[r.Name] && v.current[r.Name]
 	}
 	caller, _ := c.Locals("user_id").(uuid.UUID)
@@ -894,7 +907,13 @@ func (h *PortalSnapshotHandler) List(c fiber.Ctx, _ *apischema.Params) error {
 			slog.Error("portal snapshots: reading the records failed", "machine_id", a.MachineID, "error", err)
 			return portalSnapshotUnavailable()
 		}
-		return c.JSON(fiber.Map{"supported": false, "limit": a.SnapshotLimit, "used": len(rows), "memory_allowed": memoryAllowed, "items": []portalSnapshot{}})
+		used := 0
+		for _, r := range rows { // this tenure's only
+			if !r.CreatedAt.Before(a.HandedOverAt) {
+				used++
+			}
+		}
+		return c.JSON(fiber.Map{"supported": false, "limit": a.SnapshotLimit, "used": used, "memory_allowed": memoryAllowed, "items": []portalSnapshot{}})
 	}
 	v, err := h.view(c, a, guest)
 	if err != nil {

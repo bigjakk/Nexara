@@ -671,16 +671,20 @@ func TestPortalSnapshotTenure(t *testing.T) {
 		portalSnapAt("staff-old", 3*time.Hour, 0),
 		{Name: "no-time"},
 		portalSnapAt("portal-new", time.Hour, 0),
+		portalSnapAt("staff-ahead", 90*time.Minute-90*time.Second, 0), // a node running 90 s ahead: still the previous tenant's
+		portalSnapAt("staff-later", 90*time.Minute-5*time.Minute, 0),  // clearly of this tenure
+		portalSnapAt("portal-lag", 90*time.Minute+30*time.Second, 0),  // a node running behind: its record settles it
 		{Name: "current", Parent: "portal-new"},
 	}
 	w.store.rows = []db.ListPortalSnapshotsRow{
 		portalSnapRow("portal-old", "present", 3*time.Hour, w.caller, "me@example.com"),
 		portalSnapRow("no-time", "present", 3*time.Hour, w.caller, "me@example.com"),
 		portalSnapRow("portal-new", "present", time.Hour, w.caller, "me@example.com"),
+		portalSnapRow("portal-lag", "present", 90*time.Minute-10*time.Second, w.caller, "me@example.com"),
 	}
 	status, body, raw := w.do(t, "GET", "/snapshots", "")
-	if status != 200 || body["used"] != float64(1) {
-		t.Fatalf("status %d, want used 1 (this tenure's only): %s", status, raw)
+	if status != 200 || body["used"] != float64(2) {
+		t.Fatalf("status %d, want used 2 (this tenure's only): %s", status, raw)
 	}
 	type item struct {
 		source, by string
@@ -695,6 +699,7 @@ func TestPortalSnapshotTenure(t *testing.T) {
 	want := map[string]item{
 		"portal-old": {"provider", "", false, false}, "staff-old": {"provider", "", false, false},
 		"no-time": {"provider", "", false, false}, "portal-new": {"portal", "you", true, true},
+		"staff-ahead": {"provider", "", false, false}, "staff-later": {"provider", "", false, true}, "portal-lag": {"portal", "you", true, true},
 	}
 	if !maps.Equal(got, want) {
 		t.Errorf("items = %+v\nwant   %+v", got, want)
@@ -706,6 +711,7 @@ func TestPortalSnapshotTenure(t *testing.T) {
 	}{
 		{"POST", "/snapshots/portal-old/rollback", 403, "previous_tenure"},
 		{"POST", "/snapshots/staff-old/rollback", 403, "previous_tenure"},
+		{"POST", "/snapshots/staff-ahead/rollback", 403, "previous_tenure"},
 		{"DELETE", "/snapshots/portal-old", 403, "previous_tenure"},
 		{"POST", "/snapshots/portal-new/rollback", 202, ""},
 		{"DELETE", "/snapshots/portal-new", 202, ""},
