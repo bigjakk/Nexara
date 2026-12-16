@@ -1679,3 +1679,78 @@ export interface PortalConsoleToken {
   expires_in: number;
   ws_path: string;
 }
+
+/** One snapshot of a portal machine; never carries a task or a storage. */
+export interface PortalSnapshot {
+  name: string;
+  description: string;
+  created_at: string | null;
+  memory: boolean;
+  source: "portal" | "provider";
+  /** "you", a member's address, or null (the provider's, or a deleted account). */
+  taken_by: string | null;
+  pending: boolean;
+  can_delete: boolean;
+}
+
+export interface PortalSnapshots {
+  supported: boolean;
+  limit: number;
+  used: number;
+  memory_allowed: boolean;
+  items: PortalSnapshot[];
+}
+
+export type PortalMemberStatus = "invited" | "active";
+
+export interface PortalMember {
+  id: string;
+  email: string;
+  is_owner: boolean;
+  is_you: boolean;
+  status: PortalMemberStatus;
+  permissions: string[];
+  can_manage: boolean;
+}
+
+export interface PortalPeople {
+  items: PortalMember[];
+  limit: number;
+  invites_ready: boolean;
+}
+
+export type PortalActivityAction =
+  | "power.start"
+  | "power.shutdown"
+  | "power.stop"
+  | "power.reboot"
+  | "power.reset"
+  | "power.resume"
+  | "console.open"
+  | "snapshot.create"
+  | "snapshot.rollback"
+  | "snapshot.delete"
+  | "password.reset"
+  | "person.add"
+  | "person.update"
+  | "person.remove"
+  | "person.leave"
+  | "state.running"
+  | "state.stopped"
+  | "state.paused";
+
+export interface PortalActivityEvent {
+  time: string;
+  action: PortalActivityAction;
+  outcome: "ok" | "failed" | "running";
+  actor: "you" | "member" | "provider" | "system";
+  actor_email: string | null;
+  subject: string | null;
+}
+
+export interface PortalActivity {
+  items: PortalActivityEvent[];
+  next_before: string | null;
+}
+
+export type PortalPasswordMethod = "agent" | "none";

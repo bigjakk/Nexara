@@ -1,4 +1,4 @@
-import { Link, useParams } from "react-router-dom";
+import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { ArrowLeft } from "lucide-react";
 
@@ -6,14 +6,21 @@ import { Badge } from "@/components/ui/badge";
 import { Panel } from "@/components/page/Panel";
 import { PageHeader } from "@/components/page/PageHeader";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ApiClientError } from "@/lib/api-client";
 import { formatBytes, formatUptime } from "@/lib/format";
 import type { PortalMachineDetail } from "@/types/api";
 import { usePortalAddresses } from "../api/portal-queries";
+import { ActivityTab } from "../components/ActivityTab";
+import { LeaveMachine } from "../components/LeaveMachine";
+import { PeopleTab } from "../components/PeopleTab";
 import { PortalConsole } from "../components/PortalConsole";
+import { ResetPassword } from "../components/ResetPassword";
+import { SnapshotsTab } from "../components/SnapshotsTab";
 import { PowerControls } from "../components/PowerControls";
 import { CpuHistory, UsageBars, UsageRates } from "../components/UsageBars";
 import { readOnlyReason, stateOf } from "../lib/machine-state";
+import { availableTabs, type MachineTab } from "../lib/tabs";
 import { osKey } from "../lib/os-label";
 import { offeredActions } from "../lib/power";
 import { usePowerWatch } from "../lib/use-power-watch";
@@ -93,10 +100,11 @@ function Details({ machine }: { machine: PortalMachineDetail }) {
   );
 }
 
-/** One machine: state, usage, power, addresses and the console. */
-export function PortalMachinePage() {
+/** One machine: its header and tabs, and under them the tab's page. */
+export function PortalMachinePage({ tab = "overview" }: { tab?: MachineTab }) {
   const { t } = useTranslation("portal");
   const { machineId = "" } = useParams();
+  const navigate = useNavigate();
   const { query, status, start } = usePowerWatch(machineId);
 
   if (query.isPending) return <Skeleton className="h-40 w-full" />;
@@ -123,6 +131,11 @@ export function PortalMachinePage() {
   const state = stateOf(m);
   const reason = readOnlyReason(m);
   const running = m.state === "running";
+  const tabs = availableTabs(m);
+  // A tab the caller may not open (a link, or a permission taken away) is the overview.
+  if (!tabs.includes(tab)) {
+    return <Navigate to={`/portal/machines/${machineId}`} replace />;
+  }
   const mayUseConsole =
     reason === null && m.permissions.includes("control.console");
 
@@ -144,36 +157,72 @@ export function PortalMachinePage() {
           {t(`notice.${reason}`)}
         </p>
       )}
-      {m.available && (
-        <Panel title={t("usage.title")}>
-          <div className="space-y-4">
-            <UsageBars usage={m.usage} />
-            <CpuHistory history={m.history} />
-            {m.usage !== null && <UsageRates usage={m.usage} />}
-          </div>
-        </Panel>
-      )}
-      <Details machine={m} />
-      {(status !== "idle" || offeredActions(m, reason !== null).length > 0) && (
-        <Panel title={t("power.title")}>
-          <PowerControls
-            machine={m}
-            readOnly={reason !== null}
-            status={status}
-            onRequested={start}
-          />
-        </Panel>
-      )}
-      {m.available && running && (
-        <Panel title={t("addresses.title")}>
-          <Addresses machineId={m.id} kind={m.kind} />
-        </Panel>
-      )}
-      {mayUseConsole && (
-        <Panel title={t("console.title")}>
-          <PortalConsole machineId={m.id} running={running} />
-        </Panel>
-      )}
+      <Tabs
+        value={tab}
+        onValueChange={(next) => {
+          void navigate(
+            next === "overview"
+              ? `/portal/machines/${machineId}`
+              : `/portal/machines/${machineId}/${next}`,
+          );
+        }}
+      >
+        {tabs.length > 1 && (
+          <TabsList aria-label={t("tabs.label")}>
+            {tabs.map((id) => (
+              <TabsTrigger key={id} value={id}>
+                {t(`tabs.${id}`)}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        )}
+        <TabsContent value="overview" className="space-y-5">
+          {m.available && (
+            <Panel title={t("usage.title")}>
+              <div className="space-y-4">
+                <UsageBars usage={m.usage} />
+                <CpuHistory history={m.history} />
+                {m.usage !== null && <UsageRates usage={m.usage} />}
+              </div>
+            </Panel>
+          )}
+          <Details machine={m} />
+          {(status !== "idle" ||
+            offeredActions(m, reason !== null).length > 0) && (
+            <Panel title={t("power.title")}>
+              <PowerControls
+                machine={m}
+                readOnly={reason !== null}
+                status={status}
+                onRequested={start}
+              />
+            </Panel>
+          )}
+          {m.available && running && (
+            <Panel title={t("addresses.title")}>
+              <Addresses machineId={m.id} kind={m.kind} />
+            </Panel>
+          )}
+          {mayUseConsole && (
+            <Panel title={t("console.title")}>
+              <PortalConsole machineId={m.id} running={running} />
+            </Panel>
+          )}
+          {!m.is_owner && <LeaveMachine machineId={m.id} />}
+        </TabsContent>
+        <TabsContent value="snapshots">
+          <SnapshotsTab machine={m} />
+        </TabsContent>
+        <TabsContent value="people">
+          <PeopleTab machine={m} />
+        </TabsContent>
+        <TabsContent value="activity">
+          <ActivityTab machineId={m.id} />
+        </TabsContent>
+        <TabsContent value="settings">
+          <ResetPassword machineId={m.id} />
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

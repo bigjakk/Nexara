@@ -1,0 +1,55 @@
+/** The portal's checkbox permissions, in the groups the dialog shows. */
+export const PERMISSION_GROUPS = [
+  {
+    group: "control",
+    permissions: [
+      "control.console",
+      "control.start",
+      "control.stop",
+      "control.restart",
+    ],
+  },
+  {
+    group: "snapshots",
+    permissions: [
+      "snapshot.read",
+      "snapshot.create",
+      "snapshot.rollback",
+      "snapshot.delete",
+    ],
+  },
+  { group: "settings", permissions: ["settings.password"] },
+  {
+    group: "users",
+    permissions: ["user.read", "user.create", "user.update", "user.delete"],
+  },
+  { group: "activity", permissions: ["activity.read"] },
+] as const;
+
+/** What each of these asks to see first (the server stores the closure). */
+const IMPLIED: Record<string, string> = {
+  "snapshot.create": "snapshot.read",
+  "snapshot.rollback": "snapshot.read",
+  "snapshot.delete": "snapshot.read",
+  "user.create": "user.read",
+  "user.update": "user.read",
+  "user.delete": "user.read",
+};
+
+/** `chosen` plus everything it implies. */
+export function withImplied(chosen: readonly string[]): string[] {
+  const out = new Set(chosen);
+  for (const p of chosen) {
+    const implied = IMPLIED[p];
+    if (implied !== undefined) out.add(implied);
+  }
+  return [...out];
+}
+
+/** A box ticked only because another one implies it: ticked and locked. */
+export function isImpliedBy(
+  permission: string,
+  chosen: readonly string[],
+): boolean {
+  return chosen.some((p) => IMPLIED[p] === permission);
+}

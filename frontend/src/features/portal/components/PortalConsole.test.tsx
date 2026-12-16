@@ -33,6 +33,9 @@ vi.mock("@novnc/novnc", () => ({
   },
 }));
 
+let mobile = false;
+vi.mock("@/hooks/useIsMobile", () => ({ useIsMobile: () => mobile }));
+
 const MINT = "/api/v1/portal/machines/m1/console-token";
 const TOKEN = "jwt-secret-value";
 
@@ -69,6 +72,7 @@ beforeEach(() => {
   rfbs.length = 0;
 });
 afterEach(() => {
+  mobile = false;
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
@@ -132,23 +136,26 @@ describe("PortalConsole", () => {
     expect(MockWebSocket.instances).toHaveLength(1);
   });
 
-  it("says when the machine has too many consoles open", async () => {
-    stubMint();
-    const { ws } = await openConsole();
-    act(() => {
-      ws.onmessage?.({
-        data: JSON.stringify({
-          type: "error",
-          message: "Too many consoles are open. Close one and try again.",
-        }),
-      } as MessageEvent);
-    });
-    expect(
-      await screen.findByText(
-        "Too many consoles are open for this machine. Close one and try again.",
-      ),
-    ).toBeInTheDocument();
-  });
+  it.each([
+    ["its code", { code: "too_many_consoles", message: "reworded" }],
+    ["its text", { message: "Too many consoles are open. Close one." }],
+  ])(
+    "says when the machine has too many consoles open, by %s",
+    async (_n, frame) => {
+      stubMint();
+      const { ws } = await openConsole();
+      act(() => {
+        ws.onmessage?.({
+          data: JSON.stringify({ type: "error", ...frame }),
+        } as MessageEvent);
+      });
+      expect(
+        await screen.findByText(
+          "Too many consoles are open for this machine. Close one and try again.",
+        ),
+      ).toBeInTheDocument();
+    },
+  );
 
   it("asks the app to check its session on 3000", async () => {
     stubMint();
@@ -168,5 +175,25 @@ describe("PortalConsole", () => {
     expect(
       screen.getByText("Start the machine to use its console."),
     ).toBeInTheDocument();
+  });
+
+  it("has one Close console for a screen reader while a phone's console is full screen", async () => {
+    mobile = true;
+    stubMint();
+    await openConsole();
+    expect(
+      screen.getAllByRole("button", { name: "Close console" }),
+    ).toHaveLength(1);
+    // Still there in the page's own copy, only out of the a11y tree.
+    expect(document.querySelectorAll("[inert]")).toHaveLength(1);
+  });
+
+  it("keeps its own Close console on a desktop", async () => {
+    stubMint();
+    await openConsole();
+    expect(
+      screen.getAllByRole("button", { name: "Close console" }),
+    ).toHaveLength(1);
+    expect(document.querySelectorAll("[inert]")).toHaveLength(0);
   });
 });

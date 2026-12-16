@@ -581,6 +581,22 @@ const router = createBrowserRouter([
         children: [
           { index: true, element: <PortalHomePage /> },
           { path: "machines/:machineId", element: <PortalMachinePage /> },
+          {
+            path: "machines/:machineId/snapshots",
+            element: <PortalMachinePage tab="snapshots" />,
+          },
+          {
+            path: "machines/:machineId/people",
+            element: <PortalMachinePage tab="people" />,
+          },
+          {
+            path: "machines/:machineId/activity",
+            element: <PortalMachinePage tab="activity" />,
+          },
+          {
+            path: "machines/:machineId/settings",
+            element: <PortalMachinePage tab="settings" />,
+          },
           { path: "account/profile", element: <ProfilePage /> },
           { path: "account/security", element: <SecurityPage /> },
         ],

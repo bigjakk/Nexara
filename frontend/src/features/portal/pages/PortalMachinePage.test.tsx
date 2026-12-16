@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { renderWithProviders } from "@/test/test-utils";
 import { bodiesOf, stubApi } from "@/test/fetch-stub";
 import type { PortalAddresses, PortalMachineDetail } from "@/types/api";
-import { detail } from "../portal.fixtures";
+import { ALL_PERMISSIONS, detail, snapshots } from "../portal.fixtures";
 import { PortalMachinePage } from "./PortalMachinePage";
 
 vi.mock("sonner", async () => (await import("@/test/mocks")).sonnerMock());
@@ -250,5 +250,117 @@ describe("PortalMachinePage", () => {
     ).toBeInTheDocument();
     // A note, not a lock: the person can try again.
     expect(screen.getByRole("button", { name: "Start" })).toBeEnabled();
+  });
+});
+
+function renderAt(path: string) {
+  return renderWithProviders(
+    <Routes>
+      <Route path="/portal" element={<p>portal home</p>} />
+      <Route
+        path="/portal/machines/:machineId"
+        element={<PortalMachinePage />}
+      />
+      {(["snapshots", "people", "activity", "settings"] as const).map((t) => (
+        <Route
+          key={t}
+          path={`/portal/machines/:machineId/${t}`}
+          element={<PortalMachinePage tab={t} />}
+        />
+      ))}
+    </Routes>,
+    { router: { initialEntries: [path] } },
+  );
+}
+
+describe("PortalMachinePage tabs", () => {
+  it.each([
+    [[], ["Overview"]],
+    [["snapshot.read"], ["Overview", "Snapshots"]],
+    [["user.read"], ["Overview", "People"]],
+    [["activity.read"], ["Overview", "Activity"]],
+    [["settings.password"], ["Overview", "Settings"]],
+    [
+      ALL_PERMISSIONS,
+      ["Overview", "Snapshots", "People", "Activity", "Settings"],
+    ],
+  ])("with %j the tabs are %j", async (permissions, want) => {
+    stub(detail({ permissions }));
+    renderAt("/portal/machines/m1");
+    await screen.findByRole("heading", { name: "linux01" });
+    const tabs = screen.queryAllByRole("tab").map((t) => t.textContent);
+    expect(tabs).toEqual(want.length > 1 ? want : []);
+  });
+
+  it("has no Settings tab on a container", async () => {
+    stub(detail({ kind: "container", permissions: ALL_PERMISSIONS }));
+    renderAt("/portal/machines/m1");
+    await screen.findByRole("heading", { name: "linux01" });
+    expect(screen.queryByRole("tab", { name: "Settings" })).toBeNull();
+  });
+
+  it("sends a tab the caller may not open to the overview", async () => {
+    stub(detail({ permissions: ["control.start"] }));
+    renderAt("/portal/machines/m1/people");
+    expect(await screen.findByText("Details")).toBeInTheDocument();
+    expect(screen.queryByText("People")).toBeNull();
+  });
+
+  it("opens a tab on its own route and goes back to the overview", async () => {
+    const user = userEvent.setup({ delay: null });
+    stubApi({
+      [M]: detail({ permissions: ALL_PERMISSIONS }),
+      [ADDR]: online,
+      [`${M}/snapshots`]: snapshots(),
+    });
+    renderAt("/portal/machines/m1");
+    await user.click(await screen.findByRole("tab", { name: "Snapshots" }));
+    expect(await screen.findByText("portal-20261216-0412")).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Overview" }));
+    expect(await screen.findByText("Details")).toBeInTheDocument();
+  });
+
+  it("lets a member leave after a confirmation, and not an owner", async () => {
+    const user = userEvent.setup({ delay: null });
+    stub(detail({ is_owner: false }));
+    renderAt("/portal/machines/m1");
+    await user.click(
+      await screen.findByRole("button", { name: "Leave this machine" }),
+    );
+    expect(bodiesOf("DELETE", `${M}/membership`)).toEqual([]);
+    await user.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Leave",
+      }),
+    );
+    expect(await screen.findByText("portal home")).toBeInTheDocument();
+  });
+
+  it("does not offer an owner to leave", async () => {
+    stub(detail());
+    renderAt("/portal/machines/m1");
+    await screen.findByRole("heading", { name: "linux01" });
+    expect(
+      screen.queryByRole("button", { name: "Leave this machine" }),
+    ).toBeNull();
+  });
+
+  it("asks once before forcing off", async () => {
+    const user = userEvent.setup({ delay: null });
+    stub(detail(), { [`POST ${M}/power/stop`]: { status: "requested" } });
+    renderAt("/portal/machines/m1");
+    await user.click(await screen.findByRole("button", { name: "Force off" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText("Force off?")).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(
+        "This is like pulling the plug: unsaved work can be lost.",
+      ),
+    ).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Force off" }));
+    await waitFor(() => {
+      expect(bodiesOf("POST", `${M}/power/stop`)).toEqual([{ force: true }]);
+    });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 });

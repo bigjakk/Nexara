@@ -23,7 +23,8 @@ type Phase =
   | "tooMany"
   | "removed";
 
-/** The server's fixed refusal when the machine already has its consoles open. */
+/** The server's refusal when the machine already has its consoles open: its code, else its text. */
+const TOO_MANY_CODE = "too_many_consoles";
 const TOO_MANY = /too many consoles/i;
 
 /** The only socket the portal opens: the server's own path, on this host. */
@@ -103,6 +104,7 @@ export function PortalConsole({ machineId, running }: PortalConsoleProps) {
           const msg = JSON.parse(event.data) as {
             type: string;
             message?: string;
+            code?: string;
             password?: string;
           };
           if (msg.type === "connected") {
@@ -129,7 +131,11 @@ export function PortalConsole({ machineId, running }: PortalConsoleProps) {
             });
             rfb = next;
           } else if (msg.type === "error" && !over) {
-            setPhase(TOO_MANY.test(msg.message ?? "") ? "tooMany" : "failed");
+            setPhase(
+              msg.code === TOO_MANY_CODE || TOO_MANY.test(msg.message ?? "")
+                ? "tooMany"
+                : "failed",
+            );
           }
         } catch {
           // Not a control frame.
@@ -203,7 +209,12 @@ export function PortalConsole({ machineId, running }: PortalConsoleProps) {
           )}
         </div>
       )}
-      <div className="flex flex-wrap items-center gap-2">
+      {/* Full screen, the bar above holds the one Close: this copy is hidden from the a11y tree and the tab order. */}
+      <div
+        className="flex flex-wrap items-center gap-2"
+        aria-hidden={fullScreen || undefined}
+        inert={fullScreen}
+      >
         {live ? (
           <>
             <Button

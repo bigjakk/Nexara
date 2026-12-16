@@ -1,4 +1,10 @@
-import type { PortalMachine, PortalMachineDetail } from "@/types/api";
+import type {
+  PortalMachine,
+  PortalMachineDetail,
+  PortalMember,
+  PortalSnapshot,
+  PortalSnapshots,
+} from "@/types/api";
 
 export const USAGE = {
   cpu: 0.25,
@@ -45,5 +51,56 @@ export const detail = (
     { t: "2026-12-15T10:00:00Z", cpu: 0.1, memory_used: 1 },
     { t: "2026-12-15T10:01:00Z", cpu: 0.3, memory_used: 2 },
   ],
+  ...over,
+});
+
+export const ALL_PERMISSIONS = [
+  ...ALL_CONTROLS,
+  "snapshot.read",
+  "snapshot.create",
+  "snapshot.rollback",
+  "snapshot.delete",
+  "settings.password",
+  "user.read",
+  "user.create",
+  "user.update",
+  "user.delete",
+  "activity.read",
+];
+
+export const snapshot = (
+  over: Partial<PortalSnapshot> = {},
+): PortalSnapshot => ({
+  name: "portal-20261216-0412",
+  description: "before the upgrade",
+  created_at: "2026-12-16T04:12:00Z",
+  memory: false,
+  source: "portal",
+  taken_by: "you",
+  pending: false,
+  can_delete: true,
+  ...over,
+});
+
+export const snapshots = (
+  items: PortalSnapshot[] = [snapshot()],
+  over: Partial<PortalSnapshots> = {},
+): PortalSnapshots => ({
+  supported: true,
+  limit: 3,
+  used: items.filter((s) => s.source === "portal").length,
+  memory_allowed: false,
+  items,
+  ...over,
+});
+
+export const member = (over: Partial<PortalMember> = {}): PortalMember => ({
+  id: "u2",
+  email: "alice@example.com",
+  is_owner: false,
+  is_you: false,
+  status: "active",
+  permissions: ["control.start", "snapshot.read", "snapshot.create"],
+  can_manage: true,
   ...over,
 });

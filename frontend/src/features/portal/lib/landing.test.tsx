@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen } from "@testing-library/react";
 import {
   createMemoryRouter,
@@ -20,6 +20,7 @@ import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { LoginPage } from "@/features/auth/pages/LoginPage";
 import { OIDCCallbackPage } from "@/features/auth/pages/OIDCCallbackPage";
 import { holdsNoPermission, landingPath } from "./landing";
+import { LANDING_WAIT_MS } from "./use-portal-landing";
 
 let server: FakeServer;
 
@@ -157,6 +158,20 @@ describe("landing wiring", () => {
     signIn(VIEWER, []);
     renderApp("/home");
     expect(await screen.findByText("admin home")).toBeInTheDocument();
+  });
+
+  it("lets the page through when the portal check never answers", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    server.routes["GET /api/v1/portal/me"] = () =>
+      new Promise<Response>(() => undefined);
+    signIn(VIEWER, []);
+    renderApp("/home");
+    expect(screen.queryByText("admin home")).toBeNull();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(LANDING_WAIT_MS + 100);
+    });
+    expect(await screen.findByText("admin home")).toBeInTheDocument();
+    vi.useRealTimers();
   });
 
   it("LoginPage sends a signed-in account with no permission to the portal", async () => {
