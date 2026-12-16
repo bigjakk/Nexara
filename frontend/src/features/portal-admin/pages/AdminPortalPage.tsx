@@ -60,7 +60,11 @@ export function AdminPortalPage() {
     <div>
       <AdminNav />
       <div className="max-w-5xl space-y-5">
-        <PageHeader title={t("page.title")} summary={t("page.summary")} />
+        <PageHeader
+          help="portalAdmin"
+          title={t("page.title")}
+          summary={t("page.summary")}
+        />
         {settings.data === undefined ? (
           <QueryStateNotice
             query={settings}

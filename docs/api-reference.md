@@ -3261,7 +3261,9 @@ A download too large to hold in memory is streamed. The feature's own route (a P
 
 The self-service portal's own routes, for an account that holds no staff permission.
 Every answer names only what a portal user may see: never a node, cluster, VMID,
-storage, pool, tag, HA state or task id.
+storage, pool, tag, HA state or task id. Every route here takes an interactive sign-in
+session only (an API key gets `403`), and, except `GET /portal/me`, answers `404` while the portal is off. How a
+customer uses it is in the [Administration Guide](admin-guide.md#self-service-portal).
 
 <!-- BEGIN GENERATED ROUTES: Portal -->
 

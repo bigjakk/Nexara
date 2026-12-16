@@ -107,6 +107,7 @@ export const CHAPTERS: readonly ChapterDef[] = [
       "rbac-setup",
       "proxmox-access-control",
       "authentication-providers",
+      "self-service-portal",
     ],
   },
   {

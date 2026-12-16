@@ -177,6 +177,16 @@ Routes are declared, not wired by hand. One `Endpoint` holds the path, the param
 6. Audit through `handlers.AuditLog`; a literal NULL cluster needs an `auditClusterExempt` entry with its reason. A Proxmox call that returns a UPID is recorded with `handlers.TrackTask` instead: that one call writes the audit row and the task history row and publishes the event (`MoveDisk` in `handlers/vms.go` is the reference). A new `(string, error)` method on `proxmox.Client` must be classified in `upidMethods` or `nonUPIDStringMethods` (`handlers/tracktask_guard_test.go`).
 7. Run `make api-reference` and commit `docs/api-reference.md`. Its route tables are generated from the declarations, so the route's row says what its `Description`, `Permissions` and `Parameters` say, and `TestAPIReference_RouteTablesAreGenerated` fails while a table is stale. A route in a new `Group` also needs a place in the file: the test names the two marker comments to put where its section belongs.
 
+## Adding a Portal Permission
+
+The self-service portal has its own permission vocabulary, apart from RBAC: it is stored per member as text and never seeded by a migration. How the gate uses it is in [Architecture](architecture.md#the-self-service-portal).
+
+1. Add the constant to `internal/portal/permission.go` and to the `checkbox` slice, which fixes the order the pages show. If it only reads, add it to `IsRead`, so it stays available on a suspended or unavailable machine. If another permission needs it, add the pair to `implied`. `Normalize` and the stored-set reader then close every set over it; nothing else needs to know.
+2. Gate the route with `Permissions{Portal: "<name>"}` in `internal/api/registry_portal*.go`. `validatePortal` refuses a name outside the vocabulary and a path outside `/api/v1/portal/machines/:machine_id`, and the person-editing routes name the list in their description, so update that text and run `make api-reference`.
+3. Add it to `PERMISSION_GROUPS` and, when it implies another, to `IMPLIED` in `frontend/src/features/portal/lib/permissions.ts`, and give it a name under `perm.names` in `frontend/src/locales/en/portal.json`. Show or hide the control with the machine's own `permissions` list, never with a staff permission.
+4. Update the tests that count the vocabulary (`TestNormalize` in `internal/portal/portal_test.go` pins its size) and add the route's wiring case beside its neighbours. `TestGuard_PortalDeclarationsNameAPortalPermission` and `TestGuard_PortalRoutesAreExactlyThePortalAndSelfServiceKinds` need no edit and fail if the gate is missing.
+5. In the [admin guide](admin-guide.md#people-and-permissions), add it to the table of permissions. Write a portal permission there as "portal control.start", never `control:start`, so it is not read as an RBAC permission.
+
 ## Database Workflow
 
 Nexara uses **sqlc** for type-safe SQL. Never write raw SQL in Go code.

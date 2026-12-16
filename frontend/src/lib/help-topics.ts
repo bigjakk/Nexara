@@ -37,6 +37,7 @@ export const HELP_TOPICS = {
   users: { chapter: "access", anchor: "user-management" },
   roles: { chapter: "access", anchor: "rbac-setup" },
   authProviders: { chapter: "access", anchor: "authentication-providers" },
+  portalAdmin: { chapter: "access", anchor: "turning-it-on" },
 } as const satisfies Record<string, { chapter: string; anchor: string }>;
 
 export type HelpTopic = keyof typeof HELP_TOPICS;

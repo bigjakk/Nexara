@@ -25,6 +25,7 @@ Nexara carries this guide and the [Installation Guide](installation.md): **Docs*
 - [RBAC Setup](#rbac-setup)
 - [Proxmox Access Control](#proxmox-access-control)
 - [Authentication Providers](#authentication-providers)
+- [Self-service portal](#self-service-portal)
 - [DRS Configuration](#drs-configuration)
 - [High Availability](#high-availability)
 - [Storage Management](#storage-management)
@@ -523,6 +524,7 @@ From the Users page, administrators can:
 - **View** all registered users with their roles, auth source, and 2FA status. The Roles column lists global roles only, so a user who holds only cluster-scoped roles reads "No roles"
 - **Active** — a switch that deactivates the account, without asking: it ends the user's sessions and refuses their API keys at once, and a browser they are signed in on is signed out at its next request. Your own is greyed out (you cannot switch off your own), but nothing stops the last administrator being deactivated by another
 - **Manage roles** — opens the user's role dialog
+- **Portal** badge — the account owns or belongs to a machine in the [self-service portal](#self-service-portal). Giving it its first role asks you to confirm
 - **More > Reset 2FA** (offered for a user with 2FA on) — remove a user's TOTP enrollment if they lose access to their authenticator. It also signs the user out everywhere: every session ends, and a sign-in waiting for its code has to start again. The user's API keys are left as they are
 - **More > Delete user** — answers *Failed to delete user* for anyone who has created an alert rule, channel, maintenance window, report, rolling update or import, or acknowledged or resolved an alert, since those records name them. Deactivate such an account instead
 - Your own row has no **More** menu: the server refuses its resets and **Delete user** on your own account. Turn your own 2FA off with **Disable 2FA** instead
@@ -972,6 +974,138 @@ When 2FA is enabled, login becomes a two-step process:
 3. If you lose your device, use a recovery code instead. It signs you in, but **Disable 2FA** and **Regenerate** in the UI take only an authenticator code, so you then need an admin's **Reset 2FA** (or `DELETE /api/v1/auth/totp` with `recovery_code`)
 
 Five wrong codes in 10 minutes block further tries for 5 minutes: at sign-in for the account, and at **Disable 2FA** and **Regenerate** together for that sign-in only, so codes sent from one session never block signing in. At sign-in, recovery codes are counted apart, by the same rule: wrong authenticator codes no longer block recovery codes, and wrong recovery codes no longer block authenticator codes. This does not stop someone who has the password and keeps trying both from keeping both blocked; the remedy is still an admin's **Reset 2FA**. When Nexara cannot reach Redis to count a code, it does not check it: the request fails and can be retried.
+
+---
+
+## Self-service portal
+
+The portal lets a customer run their own machines, VMs and containers, without seeing anything of the backend: no cluster, node, VMID, storage or task id ever reaches their screen. You hand a guest to a person by email. They sign in, see **My machines**, and can start, stop, snapshot and open a console to the guests you gave them, within limits you set.
+
+There is one kind of account. A staff member is an account with an [RBAC](#rbac-setup) role; a customer is an account with none. Anyone, staff included, can own machines. An account that holds no role at all lands in the portal at sign-in, and a staff member who owns a machine finds **My machines** in the user menu.
+
+Each machine has one **owner**, who holds every portal permission, and up to 20 **people** the owner adds, each with the permissions the owner picked. This is the model of a game-server panel: the owner shares the machine, and nobody can pass on more than they hold.
+
+### Turning It On
+
+Open **Admin > Portal**. It needs `manage:portal` installation-wide, which the built-in Admin role holds by default.
+
+- **Portal enabled** — while off, nobody can use the portal and customers see *The portal is not available.* Accounts and handovers are kept.
+- **Portal address** — the public address of this install. Invite links start with it. Use `https`; a plain `http` address asks you to confirm, because the set-password links and the new passwords would then travel unencrypted.
+- **Mail channel** — the enabled [email channel](#alert-configuration) invites go through. **Send a test email** sends a fixed message to your own address through the one chosen.
+- **Defaults for new handovers** — the limits each handed-over machine starts with: **Snapshots allowed** (3), **Allow memory snapshots** (off), **Minimum free space** (15 percent) and **Invite lifetime** (7 days, 1 to 30). The snapshot limit and memory setting are copied onto a machine at handover, so changing them leaves machines already handed over as they are. The free-space floor is read at every snapshot request, so a change applies to every machine at once. The invite lifetime applies to links sent from then on.
+
+New people can be invited only when both the address and a mail channel are set; the page says which is missing. 
+The page also lists **Handed-over guests**: guest, cluster, owner, status, people and state, for the clusters where you hold `manage:portal`.
+
+### Handing a Machine Over
+
+Open a guest and choose its **Portal** tab. Handing over, changing the owner and confirming a machine's identity need `manage:portal` on the cluster and also view, execute, console, manage and delete on that kind of guest there: nobody hands over what they could not do themselves.
+
+1. Enter the **Owner's email** and the limits, and click **Hand over**.
+2. An address Nexara has not seen gets a new account and an email with a set-password link. An address that already has an account is added to the machine and notified. A template cannot be handed over.
+3. Staff see how the mail went: sent, failed (the person is added; use **Resend invite**), or skipped (the address already has a password and mail is not set up). A customer inviting someone is told the same thing whether or not the address had an account.
+
+On the same tab:
+
+- **Limits** — **Snapshots allowed** (0 to 100) and **Allow memory snapshots**.
+- **Suspend** and **Resume** — a suspended machine can still be looked at by its people, but nobody can change anything or open a console until you resume it. People can still be removed, and can still leave.
+- **Change owner** — the new owner is invited, and every person the old owner added loses access. The old owner's activity and usage stay out of the new owner's sight (see [Activity](#activity-and-what-a-new-owner-sees)).
+- **People** — each person with a status, **Invited** until they set a password, then **Active**. **Remove** takes a person away at once and closes any console they have open; the owner is changed rather than removed. **Resend invite** sends a fresh link and the earlier one stops working.
+- **Detach** — every person's access ends. The record and its history stay, and you can hand the guest over again.
+
+The **Users** page marks accounts that own or belong to a portal machine with a **Portal** badge. Giving such an account its first role asks you to confirm, because the role also opens the admin side to a customer.
+
+### Same Machine, Different Guest
+
+A handover names the guest by its cluster and VMID, and Nexara also remembers the guest's Proxmox identity. Proxmox reuses VMIDs, so each time a customer touches the machine Nexara checks that the guest on the VMID is still the one handed over.
+
+- A different kind of guest (a container where a VM was), or a different Proxmox identity, **detaches** the handover. The customer's access ends, the audit log says why, and you hand over again.
+- A guest that was restored over, or whose record cannot be matched, goes into **review**. The customer sees the machine as *being checked* and can do nothing but look. The Portal tab shows what was handed over and what is on the VMID now: if it is the same machine, click **Confirm it's the same machine**.
+- When a destroy or restore finishes, whoever started it, the handover ends (destroy) or goes to review (restore) as soon as Nexara records the task.
+- A guest that cannot be read right now (a cluster that is down) is **Unavailable**: reads work, changes are refused until it is back.
+
+### What the Customer Sees
+
+**My machines** lists each machine with its kind, state and latest CPU and memory. Machines shared by an owner are marked **Shared with you**. Opening one shows the tabs **Overview**, **Snapshots**, **People**, **Activity** and **Settings**. Every tab past Overview needs its permission, and **Settings** shows on VMs only. The overview holds:
+
+- **Usage** — usage now (CPU, memory, disk and network rates) and CPU over the last hour, the machine's size and uptime, and its **Addresses**. A VM's addresses come from the guest agent; without it the page says to install it. A container's come from the container.
+- **Power** — **Start** (a paused machine resumes), **Shut down**, **Force off**, **Restart** and **Reset** (VMs only). Each asks for a confirmation except Start. Shut down and Restart ask the guest to act cleanly; Force off and Reset are like pulling the plug. Force off overrules a shutdown that is still pending where the node's Proxmox allows it. On a guest managed by [high availability](#high-availability) it does not, and is refused as *busy* until the shutdown ends. A paused machine answers only Start and Force off.
+- **Console** — a graphical console in the browser (noVNC) for VMs and containers. On a phone it opens full screen. See [The Portal Console](#the-portal-console).
+
+- **Leave this machine** — a person who was added can leave; the owner cannot.
+
+The other tabs are described below; **Settings** is the password reset.
+
+A suspended, unavailable or under-review machine says so in a banner, and the controls are disabled.
+
+### Customer Snapshots
+
+A person holding the snapshot read permission sees the machine's snapshots, who took each, and how many of the limit are used.
+
+- The limit counts the current owner's portal snapshots. Snapshots you take in Nexara or Proxmox show as the provider's: they can be rolled back but not deleted in the portal. Any from before the current owner's tenure can be neither.
+- A memory snapshot is offered only for a VM, and only when you allowed it for the machine.
+- A snapshot is refused when any storage the guest's disks sit on has less than the **Minimum free space** free. For a memory snapshot the storage that holds the memory state is checked too. A storage Nexara cannot read the size of counts as unknown and the request is refused as unavailable.
+- **Roll back** asks the customer to type the snapshot's name. It is refused when you changed the machine's settings after the snapshot was taken (*config changed*), since a rollback would undo your change, and for a snapshot from before the current owner's tenure began. Where a disk's storage can roll back only to the newest snapshot, any other is refused.
+- Snapshot names starting with `portal-` belong to the portal, which uses the prefix to tell its snapshots from yours. Creating one in the admin pages is refused, and a [schedule](#scheduled-tasks) whose name prefix starts with it takes `auto` instead.
+- A machine takes 10 snapshot requests a minute, whoever asks.
+
+### People and Permissions
+
+The owner, and a member allowed to, invites people by email and chooses their permissions. Everyone on a machine can read it; the rest are boxes:
+
+| Group | Permissions |
+|---|---|
+| Control | portal control.console, control.start, control.stop (shut down and force off), control.restart (restart and reset) |
+| Snapshots | portal snapshot.read, snapshot.create, snapshot.rollback, snapshot.delete |
+| Settings | portal settings.password |
+| Users | portal user.read, user.create, user.update, user.delete |
+| Activity | portal activity.read |
+
+Choosing a create, rollback, delete, update or user-delete permission also turns on its read permission. The rules:
+
+- Nobody grants a permission they do not hold, edits their own permissions, or edits someone who holds more than they do. Nobody edits the owner.
+- A machine holds at most 20 people besides its owner. Each inviter may send 20 invites an hour, and so may each machine together; staff have a higher hourly allowance.
+- A person can **Leave this machine**.
+- The console permission on a container can be a **root shell with no login**: that is so when the container's console mode is `shell`; the default `tty` shows a login prompt. The dialog warns on every container, and an owner should grant it with that in mind.
+
+### The Portal Console
+
+The console opens through a single-use token that expires after 60 seconds and names the machine and the console type, never a cluster, node or VMID: the server finds the guest when the socket opens, through the same identity check as every other portal request.
+
+- Access is re-checked every 5 seconds. Removing a person, suspending the machine, switching the portal off, detaching the machine, or ending the person's sign-in closes the console within about 5 seconds.
+- A person may have 2 consoles open on a machine and 4 in all. A machine may have 4 open at once, for all its people, and takes 30 opens a minute. Past a cap the page says *too many consoles are open*.
+- Each open is audited.
+
+### Activity and What a New Owner Sees
+
+**Activity** lists what was done to the machine, newest first: power actions (also ones done from Proxmox itself), console opens, snapshots, password resets and changes to people, each with an outcome of done, failed or running. The actor reads **You**, a member's email address, **Your provider** for anything staff or Proxmox did, or **System** for a change of run state that nothing explains.
+
+It leaves out everything else the audit log holds about the guest: migrations, configuration, disks, HA, node and task names, and which staff member acted.
+
+Usage and activity start at the beginning of the **current owner's tenure**. A new owner sees nothing of what happened under the previous one, nor of a previous guest that held the VMID, and snapshots from before it can be neither rolled back nor deleted.
+
+### Password Reset
+
+**Settings** on a VM sets a guest user's password through the **QEMU guest agent**. It needs the agent installed and running in the guest. There is no cloud-init fallback in this build, and a container has no password reset.
+
+- The user name is 1 to 32 letters, digits, dots, dashes or underscores; the password 5 to 1024 characters.
+- A machine takes 5 resets an hour.
+- Nexara never logs or stores the password. The audit row records that a reset happened, for which user, and by whom.
+
+### Known Limits
+
+- Inviting the address of an LDAP or OIDC user who has never signed in creates a local pending account for it, which blocks that person's first directory or SSO sign-in until you resolve it. Invite such people after they have signed in once.
+- Portal routes take interactive sign-in sessions only: an [API key](#api-keys) is refused, and a portal customer has no live event stream.
+- Portal customers hold no staff permission, so the admin side answers them with *forbidden* or empty lists.
+- Console, snapshot, power and invite limits are fixed in this build.
+
+### Troubleshooting
+
+- **Invites do not arrive** — check **Admin > Portal**: both the portal address and a mail channel must be set, and **Send a test email** must reach you. A failed send leaves the person added; use **Resend invite**. The invite link expires after the **Invite lifetime**.
+- **The customer sees *This machine can't be reached right now*** — the guest or its cluster is not readable. If the customer sees *being checked*, the identity check is waiting for you: open the guest's **Portal** tab and confirm it.
+- **A customer cannot roll back** — the snapshot is from before you changed the machine's settings (*config changed*), or from before the current owner's tenure. They can take a new snapshot and roll back to that.
+- **A customer cannot delete a snapshot** — it was taken by you or by Proxmox, or before the current owner's tenure. Delete it in Nexara.
+- **A customer cannot see the machine at all** — it was detached, the portal is off, or they were removed. The portal does not say which.
 
 ---
 
