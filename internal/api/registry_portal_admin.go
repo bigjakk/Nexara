@@ -31,7 +31,7 @@ func registerPortalAdminEndpoints(reg *Registry, h *handlers.PortalAdminHandler)
 		Description: "Change any subset of the portal's settings. public_url is an http or https address with a host " +
 			"and no credentials, query or fragment (stored without a trailing slash); mail_channel_id is an enabled " +
 			"email channel, and an empty string or null clears it; defaults takes any subset of snapshot_limit " +
-			"(0 to 100), memory_snapshots, min_free_pct (0 to 99) and invite_days (1 to 30). Answers 422 with one " +
+			"(0 to 100), people_limit (0 to 20), memory_snapshots, min_free_pct (0 to 99) and invite_days (1 to 30). Answers 422 with one " +
 			"message per field under details, and writes nothing, when any field is invalid. A plain-http public_url " +
 			"answers 422 insecure_url_confirmation_required until the body carries allow_insecure_url true.",
 		Group:       "Portal administration",
@@ -44,10 +44,10 @@ func registerPortalAdminEndpoints(reg *Registry, h *handlers.PortalAdminHandler)
 				Description: "The email channel invites are sent through. An empty string or null clears it.",
 			},
 			"mail_channel_updated_at": optString(64, "<timestamp>", "The updated_at of the channel as the page showed it. When it differs from the stored one the save answers 409 channel_changed."),
-			"allow_insecure_url": optFlag("Confirm a plain-http public_url: the set-password links in invite emails then lead to a page that is not encrypted."),
+			"allow_insecure_url":      optFlag("Confirm a plain-http public_url: the set-password links in invite emails then lead to a page that is not encrypted."),
 			"defaults": {
 				Type: apischema.Object, Optional: true, Typetext: "<object>",
-				Description: "A subset of snapshot_limit, memory_snapshots, min_free_pct and invite_days.",
+				Description: "A subset of snapshot_limit, people_limit, memory_snapshots, min_free_pct and invite_days.",
 			},
 		},
 		Handler: h.UpdateSettings,

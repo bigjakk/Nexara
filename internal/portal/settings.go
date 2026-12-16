@@ -31,14 +31,17 @@ type SettingsQuerier interface {
 // The ranges of the defaults, as LoadDefaults and the settings route accept them.
 const (
 	MaxSnapshotLimit = 100
-	MaxMinFreePct    = 99
-	MinInviteDays    = 1
-	MaxInviteDays    = 30
+	// MaxPeopleLimit is the ceiling of a machine's people limit (people besides its owner).
+	MaxPeopleLimit = 20
+	MaxMinFreePct  = 99
+	MinInviteDays  = 1
+	MaxInviteDays  = 30
 )
 
 // Defaults are copied onto a machine at handover.
 type Defaults struct {
 	SnapshotLimit   int
+	PeopleLimit     int
 	MemorySnapshots bool
 	MinFreePct      int
 	InviteDays      int
@@ -77,7 +80,7 @@ func Enabled(ctx context.Context, q SettingsQuerier) (bool, error) {
 // LoadDefaults returns the handover defaults: the built-in ones, with each
 // field the stored value has and that is in range laid over them.
 func LoadDefaults(ctx context.Context, q SettingsQuerier) (Defaults, error) {
-	d := Defaults{SnapshotLimit: 3, MemorySnapshots: false, MinFreePct: 15, InviteDays: 7}
+	d := Defaults{SnapshotLimit: 3, PeopleLimit: 5, MemorySnapshots: false, MinFreePct: 15, InviteDays: 7}
 	raw, ok, err := global(ctx, q, db.GetSettingParams{Key: KeyDefaults, Scope: "global", ScopeID: pgtype.UUID{}})
 	if err != nil || !ok {
 		return d, err
@@ -95,6 +98,7 @@ func LoadDefaults(ctx context.Context, q SettingsQuerier) (Defaults, error) {
 		}
 	}
 	setInt("snapshot_limit", &d.SnapshotLimit, 0, MaxSnapshotLimit)
+	setInt("people_limit", &d.PeopleLimit, 0, MaxPeopleLimit)
 	setInt("min_free_pct", &d.MinFreePct, 0, MaxMinFreePct)
 	setInt("invite_days", &d.InviteDays, MinInviteDays, MaxInviteDays)
 	var mem *bool
@@ -259,6 +263,7 @@ func SaveSettings(ctx context.Context, w SettingsWriter, u SettingsUpdate) error
 	if u.Defaults != nil {
 		d := map[string]any{
 			"snapshot_limit":   u.Defaults.SnapshotLimit,
+			"people_limit":     u.Defaults.PeopleLimit,
 			"memory_snapshots": u.Defaults.MemorySnapshots,
 			"min_free_pct":     u.Defaults.MinFreePct,
 			"invite_days":      u.Defaults.InviteDays,

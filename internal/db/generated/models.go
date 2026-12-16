@@ -1036,6 +1036,7 @@ type PortalMachine struct {
 	DisplayName         string             `json:"display_name"`
 	IdentityConfirmedAt pgtype.Timestamptz `json:"identity_confirmed_at"`
 	TenureStartedAt     time.Time          `json:"tenure_started_at"`
+	PeopleLimit         int32              `json:"people_limit"`
 }
 
 type PortalMachineUser struct {

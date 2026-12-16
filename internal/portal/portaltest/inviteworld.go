@@ -45,6 +45,7 @@ type InviteWorld struct {
 	Machine        uuid.UUID
 	Cluster        uuid.UUID
 	Guest          string // the machine's stored display name
+	PeopleLimit    int32  // the machine's own people limit
 }
 
 // NewInviteWorld is a world with a public address, an enabled email channel and one machine.
@@ -56,7 +57,7 @@ func NewInviteWorld() *InviteWorld {
 		},
 		Channel: &db.NotificationChannel{Enabled: true, ChannelType: "email"},
 		Pending: map[uuid.UUID]bool{}, Members: map[uuid.UUID][]string{},
-		Machine: uuid.New(), Owner: uuid.New(), Guest: "linux01",
+		Machine: uuid.New(), Owner: uuid.New(), Guest: "linux01", PeopleLimit: portal.MaxPeopleLimit,
 	}
 }
 
@@ -132,7 +133,7 @@ func (w *InviteWorld) GetPortalMachineForInvite(_ context.Context, id uuid.UUID)
 	if id != w.Machine {
 		return db.GetPortalMachineForInviteRow{}, pgx.ErrNoRows
 	}
-	r := db.GetPortalMachineForInviteRow{ID: id, ClusterID: w.Cluster, Vmid: 100, DisplayName: w.Guest}
+	r := db.GetPortalMachineForInviteRow{ID: id, ClusterID: w.Cluster, Vmid: 100, DisplayName: w.Guest, PeopleLimit: w.PeopleLimit}
 	r.OwnerID.Bytes, r.OwnerID.Valid = w.Owner, true
 	return r, nil
 }

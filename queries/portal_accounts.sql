@@ -16,7 +16,7 @@ WHERE user_id = sqlc.arg(user_id)::uuid AND action = 'portal_invite' AND created
 -- The machine an invite is for, locked for the transaction so the people cap
 -- cannot be passed by two invites at once. display_name is the name stored at
 -- handover (blank for a default Proxmox name); no row for a detached or unknown machine.
-SELECT m.id, m.cluster_id, m.vmid, m.owner_id, m.display_name
+SELECT m.id, m.cluster_id, m.vmid, m.owner_id, m.display_name, m.people_limit
 FROM portal_machines m
 WHERE m.id = sqlc.arg(machine_id)::uuid AND m.detached_at IS NULL
 FOR UPDATE OF m;

@@ -194,7 +194,7 @@ func (q *Queries) FindInviteeAccounts(ctx context.Context, email string) ([]Find
 }
 
 const getPortalMachineForInvite = `-- name: GetPortalMachineForInvite :one
-SELECT m.id, m.cluster_id, m.vmid, m.owner_id, m.display_name
+SELECT m.id, m.cluster_id, m.vmid, m.owner_id, m.display_name, m.people_limit
 FROM portal_machines m
 WHERE m.id = $1::uuid AND m.detached_at IS NULL
 FOR UPDATE OF m
@@ -206,6 +206,7 @@ type GetPortalMachineForInviteRow struct {
 	Vmid        int32       `json:"vmid"`
 	OwnerID     pgtype.UUID `json:"owner_id"`
 	DisplayName string      `json:"display_name"`
+	PeopleLimit int32       `json:"people_limit"`
 }
 
 // The machine an invite is for, locked for the transaction so the people cap
@@ -220,6 +221,7 @@ func (q *Queries) GetPortalMachineForInvite(ctx context.Context, machineID uuid.
 		&i.Vmid,
 		&i.OwnerID,
 		&i.DisplayName,
+		&i.PeopleLimit,
 	)
 	return i, err
 }

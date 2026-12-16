@@ -197,6 +197,7 @@ func TestPortalSettings(t *testing.T) {
 			`{"mail_channel_id":"` + smsID.String() + `"}`:         "mail_channel_id",
 			`{"mail_channel_id":"` + uuid.NewString() + `"}`:       "mail_channel_id",
 			`{"defaults":{"snapshot_limit":101}}`:                  "defaults.snapshot_limit",
+			`{"defaults":{"people_limit":21}}`:                     "defaults.people_limit",
 			`{"defaults":{"invite_days":0}}`:                       "defaults.invite_days",
 			`{"defaults":{"colour":1}}`:                            "defaults.colour",
 			`{"enabled":true,"defaults":{"memory_snapshots":"x"}}`: "defaults.memory_snapshots",
@@ -263,7 +264,7 @@ func TestPortalSettings(t *testing.T) {
 		defaults, _ := resp["defaults"].(map[string]any)
 		if status != http.StatusOK || resp["enabled"] != true || resp["public_url"] != "https://portal.example.com" ||
 			resp["mail_channel_id"] != chanID.String() || ready["public_url"] != true || ready["mail"] != true ||
-			defaults["invite_days"] != float64(14) || defaults["snapshot_limit"] != float64(3) {
+			defaults["invite_days"] != float64(14) || defaults["snapshot_limit"] != float64(3) || defaults["people_limit"] != float64(5) {
 			t.Fatalf("PUT = %d %v", status, resp)
 		}
 		if got, _ := a.store.setting("portal.public_url"); string(got) != `"https://portal.example.com"` {

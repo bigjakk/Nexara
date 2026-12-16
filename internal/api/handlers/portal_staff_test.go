@@ -64,7 +64,7 @@ func (w *staffWorld) handedOver() uuid.UUID {
 	w.Owner, w.Machine = owner, uuid.New()
 	w.machine = &db.PortalMachine{
 		ID: w.Machine, ClusterID: w.Cluster, Vmid: staffVmid, GuestType: "qemu", PveUid: "uid-1", GuestFirstSeen: staffT0,
-		SnapshotLimit: 3, CreatedAt: staffT0,
+		SnapshotLimit: 3, PeopleLimit: 5, CreatedAt: staffT0,
 	}
 	return owner
 }
@@ -137,7 +137,7 @@ func (w *staffWorld) ListPortalAdminMachines(_ context.Context, ids []uuid.UUID)
 func (w *staffWorld) InsertPortalMachine(_ context.Context, a db.InsertPortalMachineParams) error {
 	w.machine = &db.PortalMachine{
 		ID: a.ID, ClusterID: a.ClusterID, Vmid: a.Vmid, GuestType: a.GuestType, PveUid: a.PveUid, GuestFirstSeen: a.GuestFirstSeen,
-		SnapshotLimit: a.SnapshotLimit, MemorySnapshots: a.MemorySnapshots, DisplayName: a.DisplayName, CreatedBy: a.CreatedBy,
+		SnapshotLimit: a.SnapshotLimit, PeopleLimit: a.PeopleLimit, MemorySnapshots: a.MemorySnapshots, DisplayName: a.DisplayName, CreatedBy: a.CreatedBy,
 	}
 	w.Machine, w.Owner, w.Guest = a.ID, a.OwnerID.Bytes, a.DisplayName
 	return nil
@@ -146,6 +146,9 @@ func (w *staffWorld) InsertPortalMachine(_ context.Context, a db.InsertPortalMac
 func (w *staffWorld) UpdatePortalMachineLimits(_ context.Context, a db.UpdatePortalMachineLimitsParams) (int64, error) {
 	if a.SnapshotLimit.Valid {
 		w.machine.SnapshotLimit = a.SnapshotLimit.Int32
+	}
+	if a.PeopleLimit.Valid {
+		w.machine.PeopleLimit = a.PeopleLimit.Int32
 	}
 	if a.MemorySnapshots.Valid {
 		w.machine.MemorySnapshots = a.MemorySnapshots.Bool
@@ -239,6 +242,7 @@ func staffApp(t *testing.T, w *staffWorld, perms ...auth.ScopedPermission) *fibe
 	body := apischema.Properties{
 		"owner_email":      {Type: apischema.String, Optional: true},
 		"snapshot_limit":   {Type: apischema.Integer, Optional: true},
+		"people_limit":     {Type: apischema.Integer, Optional: true},
 		"memory_snapshots": {Type: apischema.Boolean, Optional: true},
 	}
 	gp, up := []string{"cluster_id", "vmid"}, []string{"cluster_id", "vmid", "user_id"}
@@ -322,7 +326,7 @@ func TestPortalStaffPut(t *testing.T) {
 	}{
 		{name: "first handover to a new address", body: `{"owner_email":"alice@example.com"}`, want: 200, wantMail: "sent",
 			wantAudit: []string{"portal_handover"}, check: func(t *testing.T, w *staffWorld) {
-				if w.machine == nil || w.ownerEmail() != "alice@example.com" || w.machine.DisplayName != "" || w.machine.SnapshotLimit != 3 ||
+				if w.machine == nil || w.ownerEmail() != "alice@example.com" || w.machine.DisplayName != "" || w.machine.SnapshotLimit != 3 || w.machine.PeopleLimit != 5 ||
 					w.machine.PveUid != "uid-1" || !w.machine.GuestFirstSeen.Equal(staffT0) || w.machine.GuestType != "qemu" {
 					t.Errorf("record = %+v", w.machine)
 				}
@@ -334,9 +338,9 @@ func TestPortalStaffPut(t *testing.T) {
 			vm := w.vms[staffVmid]
 			vm.Name = "linux01"
 			w.vms[staffVmid] = vm
-		}, body: `{"owner_email":"alice@example.com","snapshot_limit":7,"memory_snapshots":true}`, want: 200, wantMail: "sent",
+		}, body: `{"owner_email":"alice@example.com","snapshot_limit":7,"people_limit":2,"memory_snapshots":true}`, want: 200, wantMail: "sent",
 			check: func(t *testing.T, w *staffWorld) {
-				if w.machine.DisplayName != "linux01" || w.machine.SnapshotLimit != 7 || !w.machine.MemorySnapshots {
+				if w.machine.DisplayName != "linux01" || w.machine.SnapshotLimit != 7 || w.machine.PeopleLimit != 2 || !w.machine.MemorySnapshots {
 					t.Errorf("record = %+v", w.machine)
 				}
 			}},
@@ -359,6 +363,7 @@ func TestPortalStaffPut(t *testing.T) {
 			body: `{"owner_email":"alice@example.com"}`, want: 404},
 		{name: "a first handover without an owner", body: `{"snapshot_limit":2}`, want: 422, wantError: "invalid_request", wantDetail: "owner_email"},
 		{name: "a limit out of range", body: `{"owner_email":"alice@example.com","snapshot_limit":101}`, want: 422, wantError: "invalid_request", wantDetail: "snapshot_limit"},
+		{name: "a people limit out of range", body: `{"owner_email":"alice@example.com","people_limit":21}`, want: 422, wantError: "invalid_request", wantDetail: "people_limit"},
 		{name: "an address that is not one", body: `{"owner_email":"not an address"}`, want: 422, wantError: "invalid_request", wantDetail: "owner_email"},
 		{name: "a new owner removes the old owner's people", prep: func(w *staffWorld) {
 			w.handedOver()
@@ -387,9 +392,9 @@ func TestPortalStaffPut(t *testing.T) {
 					t.Errorf("members %d, limit %d, mail %d", len(w.Members), w.machine.SnapshotLimit, len(w.Sent))
 				}
 			}},
-		{name: "limits alone", prep: func(w *staffWorld) { w.handedOver() }, body: `{"memory_snapshots":true}`, want: 200, wantMail: "none",
+		{name: "limits alone", prep: func(w *staffWorld) { w.handedOver() }, body: `{"memory_snapshots":true,"people_limit":0}`, want: 200, wantMail: "none",
 			wantAudit: []string{"portal_limits_update"}, check: func(t *testing.T, w *staffWorld) {
-				if !w.machine.MemorySnapshots || w.machine.SnapshotLimit != 3 {
+				if !w.machine.MemorySnapshots || w.machine.SnapshotLimit != 3 || w.machine.PeopleLimit != 0 {
 					t.Errorf("record = %+v", w.machine)
 				}
 			}},
@@ -590,7 +595,7 @@ func TestPortalStaffActions(t *testing.T) {
 	app := staffApp(t, w, staffGrants("")...)
 	status, out := staffDo(t, app, w, "GET", "", "")
 	d, _ := out["defaults"].(map[string]any)
-	if status != 200 || out["handed_over"] != false || d["snapshot_limit"] != float64(3) || d["memory_snapshots"] != false {
+	if status != 200 || out["handed_over"] != false || d["snapshot_limit"] != float64(3) || d["people_limit"] != float64(5) || d["memory_snapshots"] != false {
 		t.Errorf("GET on a guest not handed over = %d %v", status, out)
 	}
 }

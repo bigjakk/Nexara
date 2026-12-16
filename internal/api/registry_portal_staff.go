@@ -51,6 +51,10 @@ func registerPortalStaffEndpoints(reg *Registry, h *handlers.PortalStaffHandler)
 				Type: apischema.Integer, Optional: true, Typetext: "<integer>",
 				Description: "The most snapshots the owner may keep, 0 to 100. Out of range answers 422.",
 			},
+			"people_limit": {
+				Type: apischema.Integer, Optional: true, Typetext: "<integer>",
+				Description: "The most people the owner may have on the machine besides themselves, 0 to 20. Out of range answers 422.",
+			},
 			"memory_snapshots": optTristateBool("Whether the owner may take snapshots that include memory."),
 		})
 	route(fiber.MethodPost, "/suspend", "Suspend a handed-over machine: its people keep reading but cannot "+

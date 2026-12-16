@@ -26,7 +26,6 @@ import (
 const (
 	MaxInvitesPerHourMember = 20
 	MaxInvitesPerHourStaff  = 200
-	MaxPeoplePerMachine     = 20
 	// MaxInvitesPerHourMachine bounds all non-staff invites on one machine, so a few dummy members
 	// cycling one slot cannot make the install mail an outsider without limit.
 	MaxInvitesPerHourMachine = 20
@@ -321,20 +320,24 @@ func Invite(ctx context.Context, deps InviteDeps, req InviteRequest) (InviteResu
 					for i, p := range perms {
 						stored[i] = string(p)
 					}
-					if _, err := tx.AddPortalMachineMember(ctx, db.AddPortalMachineMemberParams{
+					added, err := tx.AddPortalMachineMember(ctx, db.AddPortalMachineMemberParams{
 						MachineID: req.MachineID, UserID: res.UserID, Permissions: stored,
 						AddedBy: pgtype.UUID{Bytes: req.InviterID, Valid: true},
-					}); err != nil {
+					})
+					if err != nil {
 						return fmt.Errorf("add member: %w", err)
 					}
-					// Counted after the insert so that inviting someone who is
-					// already there at the limit stays a no-op, not a refusal.
-					people, err := tx.CountPortalMachineMembers(ctx, req.MachineID)
-					if err != nil {
-						return fmt.Errorf("count people: %w", err)
-					}
-					if people > MaxPeoplePerMachine {
-						return ErrTooManyPeople
+					// Only a row this call added can pass the limit: someone already there
+					// (a resend, an invite at the limit) is a no-op, even when staff
+					// lowered the limit below the head count.
+					if added > 0 {
+						people, err := tx.CountPortalMachineMembers(ctx, req.MachineID)
+						if err != nil {
+							return fmt.Errorf("count people: %w", err)
+						}
+						if people > int64(m.PeopleLimit) {
+							return ErrTooManyPeople
+						}
 					}
 				}
 			}

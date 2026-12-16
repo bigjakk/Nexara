@@ -45,6 +45,7 @@ func NewPortalAdminHandler(pool *pgxpool.Pool, queries *db.Queries, eventPub *ev
 
 type portalDefaultsJSON struct {
 	SnapshotLimit   int  `json:"snapshot_limit"`
+	PeopleLimit     int  `json:"people_limit"`
 	MemorySnapshots bool `json:"memory_snapshots"`
 	MinFreePct      int  `json:"min_free_pct"`
 	InviteDays      int  `json:"invite_days"`
@@ -72,7 +73,7 @@ func (h *PortalAdminHandler) settingsResponse(c fiber.Ctx) (portalSettingsRespon
 	}
 	resp := portalSettingsResponse{
 		Enabled: s.Enabled, PublicURL: s.PublicURL,
-		Defaults: portalDefaultsJSON{s.Defaults.SnapshotLimit, s.Defaults.MemorySnapshots, s.Defaults.MinFreePct, s.Defaults.InviteDays},
+		Defaults: portalDefaultsJSON{s.Defaults.SnapshotLimit, s.Defaults.PeopleLimit, s.Defaults.MemorySnapshots, s.Defaults.MinFreePct, s.Defaults.InviteDays},
 	}
 	if s.MailChannelID != uuid.Nil {
 		resp.MailChannelID = &s.MailChannelID
@@ -137,6 +138,8 @@ func defaultsFromObject(obj map[string]any, base portal.Defaults) (merged portal
 		switch key {
 		case "snapshot_limit":
 			ranged(key, v, 0, portal.MaxSnapshotLimit, &base.SnapshotLimit)
+		case "people_limit":
+			ranged(key, v, 0, portal.MaxPeopleLimit, &base.PeopleLimit)
 		case "min_free_pct":
 			ranged(key, v, 0, portal.MaxMinFreePct, &base.MinFreePct)
 		case "invite_days":
@@ -218,7 +221,7 @@ func (h *PortalAdminHandler) UpdateSettings(c fiber.Ctx, p *apischema.Params) er
 		}
 		if len(derrs) == 0 {
 			upd.Defaults = &merged
-			changed["defaults"] = portalDefaultsJSON{merged.SnapshotLimit, merged.MemorySnapshots, merged.MinFreePct, merged.InviteDays}
+			changed["defaults"] = portalDefaultsJSON{merged.SnapshotLimit, merged.PeopleLimit, merged.MemorySnapshots, merged.MinFreePct, merged.InviteDays}
 		}
 	}
 	if len(errs) > 0 {

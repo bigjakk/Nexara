@@ -35,7 +35,7 @@ const PORTAL = "/api/v1/clusters/cluster-1/guests/100/portal";
 // What a guest that is not handed over answers: the install's defaults ride along.
 const notHandedOver = {
   handed_over: false,
-  defaults: { snapshot_limit: 5, memory_snapshots: true },
+  defaults: { snapshot_limit: 5, people_limit: 4, memory_snapshots: true },
 };
 
 const handedOver = (
@@ -48,6 +48,7 @@ const handedOver = (
     state: "available",
     suspended: false,
     snapshot_limit: 3,
+    people_limit: 5,
     memory_snapshots: false,
     created_at: "2026-12-01T00:00:00Z",
     ...over,
@@ -109,6 +110,7 @@ describe("GuestPortalTab - not handed over", () => {
     await waitFor(() => {
       expect(screen.getByLabelText("Snapshots allowed")).toHaveValue(5);
     });
+    expect(screen.getByLabelText("People allowed")).toHaveValue(4);
     await user.type(
       screen.getByLabelText("Owner's email"),
       "alice@example.com",
@@ -122,6 +124,7 @@ describe("GuestPortalTab - not handed over", () => {
       {
         owner_email: "alice@example.com",
         snapshot_limit: 5,
+        people_limit: 4,
         memory_snapshots: true,
       },
     ]);
@@ -370,10 +373,13 @@ describe("GuestPortalTab - handed over", () => {
     const input = await screen.findByLabelText("Snapshots allowed");
     await user.clear(input);
     await user.type(input, "8");
+    const people = screen.getByLabelText("People allowed");
+    await user.clear(people);
+    await user.type(people, "0");
     await user.click(screen.getByRole("button", { name: "Save limits" }));
     await waitFor(() => {
       expect(bodiesOf("PUT", PORTAL)).toEqual([
-        { snapshot_limit: 8, memory_snapshots: false },
+        { snapshot_limit: 8, people_limit: 0, memory_snapshots: false },
       ]);
     });
   });

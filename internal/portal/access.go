@@ -43,6 +43,7 @@ type Access struct {
 	HandedOverAt time.Time // when the current owner's tenure began: no metric or activity older than this is shown
 
 	SnapshotLimit   int  // the record's own limit
+	PeopleLimit     int  // the most people besides the owner
 	MemorySnapshots bool // whether the record allows snapshots with memory
 
 	vm     *db.Vm // set only while State is Available; read through Guest
@@ -126,6 +127,7 @@ func Load(ctx context.Context, q Querier, userID, machineID uuid.UUID) (Access, 
 		HandedOverAt: row.TenureStartedAt,
 
 		SnapshotLimit:   int(row.SnapshotLimit),
+		PeopleLimit:     int(row.PeopleLimit),
 		MemorySnapshots: row.MemorySnapshots,
 		loaded:          true,
 	}

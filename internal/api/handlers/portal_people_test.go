@@ -288,8 +288,8 @@ func TestPortalPeopleList(t *testing.T) {
 			for _, p := range got.Items {
 				lines = append(lines, fmt.Sprintf("%s %s %v %v", p.Email, p.Status, p.CanManage, p.IsYou))
 			}
-			if !slices.Equal(lines, tc.want) || got.Limit != 20 || got.Ready != tc.ready {
-				t.Errorf("people %q limit %d ready %v, want %q 20 %v", lines, got.Limit, got.Ready, tc.want, tc.ready)
+			if !slices.Equal(lines, tc.want) || got.Limit != 5 || got.Ready != tc.ready {
+				t.Errorf("people %q limit %d ready %v, want %q 5 %v", lines, got.Limit, got.Ready, tc.want, tc.ready)
 			}
 			if got.Items[0].Permissions == nil || len(got.Items[0].Permissions) != 14 {
 				t.Errorf("the owner holds every checkbox permission, got %v", got.Items[0].Permissions)
@@ -347,7 +347,7 @@ func TestPortalPeopleAdd(t *testing.T) {
 		{"already a member", nil, func(w *peopleWorld) { w.member("amy@example.com") }, body("AMY@example.com", pStart), 409, "already_member", nil},
 		{"the owner", nil, nil, body("owner@example.com", pStart), 409, "already_member", nil},
 		{"machine full", nil, func(w *peopleWorld) {
-			for i := range portal.MaxPeoplePerMachine {
+			for i := range portal.MaxPeopleLimit {
 				w.member(fmt.Sprintf("p%d@example.com", i))
 			}
 		}, body("amy@example.com", pStart), 409, "too_many_people", nil},

@@ -296,16 +296,20 @@ function DefaultsSection({ settings }: { settings: PortalSettings }) {
   const settle = useSaveOutcome();
   const d = settings.defaults;
   const [limit, setLimit] = useState(String(d.snapshot_limit));
+  const [people, setPeople] = useState(String(d.people_limit));
   const [memory, setMemory] = useState(d.memory_snapshots);
   const [minFree, setMinFree] = useState(String(d.min_free_pct));
   const [days, setDays] = useState(String(d.invite_days));
   const [error, setError] = useState<unknown>(null);
   const fields = fieldErrorsOf(error);
 
-  const numbers = [limit, minFree, days].map((v) => Number.parseInt(v, 10));
+  const numbers = [limit, minFree, days, people].map((v) =>
+    Number.parseInt(v, 10),
+  );
   const valid = numbers.every((n) => Number.isInteger(n) && n >= 0);
   const dirty =
     limit !== String(d.snapshot_limit) ||
+    people !== String(d.people_limit) ||
     memory !== d.memory_snapshots ||
     minFree !== String(d.min_free_pct) ||
     days !== String(d.invite_days);
@@ -316,6 +320,7 @@ function DefaultsSection({ settings }: { settings: PortalSettings }) {
       update.mutateAsync({
         defaults: {
           snapshot_limit: numbers[0] ?? 0,
+          people_limit: numbers[3] ?? 0,
           memory_snapshots: memory,
           min_free_pct: numbers[1] ?? 0,
           invite_days: numbers[2] ?? 0,
@@ -325,6 +330,7 @@ function DefaultsSection({ settings }: { settings: PortalSettings }) {
         action: "Saving the portal defaults",
         onSuccess: (data) => {
           setLimit(String(data.defaults.snapshot_limit));
+          setPeople(String(data.defaults.people_limit));
           setMemory(data.defaults.memory_snapshots);
           setMinFree(String(data.defaults.min_free_pct));
           setDays(String(data.defaults.invite_days));
@@ -365,6 +371,14 @@ function DefaultsSection({ settings }: { settings: PortalSettings }) {
         limit,
         setLimit,
         "snapshot_limit",
+      )}
+      {number(
+        "portal-def-people",
+        t("page.peopleLimit"),
+        people,
+        setPeople,
+        "people_limit",
+        t("page.peopleLimitHint"),
       )}
       <SettingRow label={t("page.memorySnapshots")} htmlFor="portal-def-memory">
         <Switch

@@ -148,7 +148,7 @@ func (q *Queries) DetachPortalMachineOfDestroyedGuest(ctx context.Context, arg D
 
 const getActivePortalMachineByGuest = `-- name: GetActivePortalMachineByGuest :one
 
-SELECT id, cluster_id, vmid, guest_type, pve_uid, guest_first_seen, owner_id, snapshot_limit, memory_snapshots, suspended_at, review_needed_at, detached_at, created_by, created_at, updated_at, display_name, identity_confirmed_at, tenure_started_at FROM portal_machines
+SELECT id, cluster_id, vmid, guest_type, pve_uid, guest_first_seen, owner_id, snapshot_limit, memory_snapshots, suspended_at, review_needed_at, detached_at, created_by, created_at, updated_at, display_name, identity_confirmed_at, tenure_started_at, people_limit FROM portal_machines
 WHERE cluster_id = $1 AND vmid = $2 AND detached_at IS NULL
 `
 
@@ -180,16 +180,18 @@ func (q *Queries) GetActivePortalMachineByGuest(ctx context.Context, arg GetActi
 		&i.DisplayName,
 		&i.IdentityConfirmedAt,
 		&i.TenureStartedAt,
+		&i.PeopleLimit,
 	)
 	return i, err
 }
 
 const insertPortalMachine = `-- name: InsertPortalMachine :exec
 INSERT INTO portal_machines (id, cluster_id, vmid, guest_type, pve_uid, guest_first_seen, owner_id,
-                             snapshot_limit, memory_snapshots, display_name, created_by)
+                             snapshot_limit, people_limit, memory_snapshots, display_name, created_by)
 VALUES ($1, $2, $3, $4, $5,
         $6, $7, $8, $9,
-        $10, $11)
+        $10,
+        $11, $12)
 `
 
 type InsertPortalMachineParams struct {
@@ -201,6 +203,7 @@ type InsertPortalMachineParams struct {
 	GuestFirstSeen  time.Time   `json:"guest_first_seen"`
 	OwnerID         pgtype.UUID `json:"owner_id"`
 	SnapshotLimit   int32       `json:"snapshot_limit"`
+	PeopleLimit     int32       `json:"people_limit"`
 	MemorySnapshots bool        `json:"memory_snapshots"`
 	DisplayName     string      `json:"display_name"`
 	CreatedBy       pgtype.UUID `json:"created_by"`
@@ -216,6 +219,7 @@ func (q *Queries) InsertPortalMachine(ctx context.Context, arg InsertPortalMachi
 		arg.GuestFirstSeen,
 		arg.OwnerID,
 		arg.SnapshotLimit,
+		arg.PeopleLimit,
 		arg.MemorySnapshots,
 		arg.DisplayName,
 		arg.CreatedBy,
@@ -345,7 +349,7 @@ func (q *Queries) ListPortalMachineMembersForStaff(ctx context.Context, machineI
 }
 
 const lockActivePortalMachineByGuest = `-- name: LockActivePortalMachineByGuest :one
-SELECT id, cluster_id, vmid, guest_type, pve_uid, guest_first_seen, owner_id, snapshot_limit, memory_snapshots, suspended_at, review_needed_at, detached_at, created_by, created_at, updated_at, display_name, identity_confirmed_at, tenure_started_at FROM portal_machines
+SELECT id, cluster_id, vmid, guest_type, pve_uid, guest_first_seen, owner_id, snapshot_limit, memory_snapshots, suspended_at, review_needed_at, detached_at, created_by, created_at, updated_at, display_name, identity_confirmed_at, tenure_started_at, people_limit FROM portal_machines
 WHERE cluster_id = $1 AND vmid = $2 AND detached_at IS NULL
 FOR UPDATE
 `
@@ -378,6 +382,7 @@ func (q *Queries) LockActivePortalMachineByGuest(ctx context.Context, arg LockAc
 		&i.DisplayName,
 		&i.IdentityConfirmedAt,
 		&i.TenureStartedAt,
+		&i.PeopleLimit,
 	)
 	return i, err
 }
@@ -484,19 +489,26 @@ func (q *Queries) SuspendPortalMachine(ctx context.Context, id uuid.UUID) (int64
 const updatePortalMachineLimits = `-- name: UpdatePortalMachineLimits :execrows
 UPDATE portal_machines
 SET snapshot_limit = COALESCE($1::int, snapshot_limit),
-    memory_snapshots = COALESCE($2::boolean, memory_snapshots)
-WHERE id = $3 AND detached_at IS NULL
+    people_limit = COALESCE($2::int, people_limit),
+    memory_snapshots = COALESCE($3::boolean, memory_snapshots)
+WHERE id = $4 AND detached_at IS NULL
 `
 
 type UpdatePortalMachineLimitsParams struct {
 	SnapshotLimit   pgtype.Int4 `json:"snapshot_limit"`
+	PeopleLimit     pgtype.Int4 `json:"people_limit"`
 	MemorySnapshots pgtype.Bool `json:"memory_snapshots"`
 	ID              uuid.UUID   `json:"id"`
 }
 
 // A NULL argument leaves that limit as it is.
 func (q *Queries) UpdatePortalMachineLimits(ctx context.Context, arg UpdatePortalMachineLimitsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, updatePortalMachineLimits, arg.SnapshotLimit, arg.MemorySnapshots, arg.ID)
+	result, err := q.db.Exec(ctx, updatePortalMachineLimits,
+		arg.SnapshotLimit,
+		arg.PeopleLimit,
+		arg.MemorySnapshots,
+		arg.ID,
+	)
 	if err != nil {
 		return 0, err
 	}

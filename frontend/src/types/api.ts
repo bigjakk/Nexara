@@ -1547,6 +1547,7 @@ export interface StaffPortal {
     state: PortalMachineState;
     suspended: boolean;
     snapshot_limit: number;
+    people_limit: number;
     memory_snapshots: boolean;
     created_at: string;
   };
@@ -1563,7 +1564,11 @@ export interface StaffPortal {
     } | null;
   };
   /** The install's defaults for a handover; sent while the guest is not handed over. */
-  defaults?: { snapshot_limit: number; memory_snapshots: boolean };
+  defaults?: {
+    snapshot_limit: number;
+    people_limit: number;
+    memory_snapshots: boolean;
+  };
   /** Only on the answer to a PUT. */
   mail?: PortalMailOutcome;
 }
@@ -1571,11 +1576,13 @@ export interface StaffPortal {
 export interface UpdateStaffPortal {
   owner_email?: string;
   snapshot_limit?: number;
+  people_limit?: number;
   memory_snapshots?: boolean;
 }
 
 export interface PortalDefaults {
   snapshot_limit: number;
+  people_limit: number;
   memory_snapshots: boolean;
   min_free_pct: number;
   invite_days: number;

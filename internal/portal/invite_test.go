@@ -96,10 +96,16 @@ func TestInviteCapsAndSetup(t *testing.T) {
 		{"staff under their cap", func(w *inviteWorld) { w.Invites = MaxInvitesPerHourMember }, true, "a@example.com", nil, MailSent},
 		{"staff over theirs", func(w *inviteWorld) { w.Invites = MaxInvitesPerHourStaff }, true, "a@example.com", ErrInviteRateLimited, ""},
 		{"machine full", func(w *inviteWorld) {
-			for range MaxPeoplePerMachine {
+			w.PeopleLimit = 2
+			for range 2 {
 				w.Members[uuid.New()] = nil
 			}
 		}, true, "a@example.com", ErrTooManyPeople, ""},
+		{"a resend to a member already there, over a lowered limit", func(w *inviteWorld) {
+			w.PeopleLimit = 0
+			w.Members[w.AddUser("a@example.com", true)] = nil
+		}, true, "a@example.com", nil, MailSent},
+		{"a limit of 0 invites nobody", func(w *inviteWorld) { w.PeopleLimit = 0 }, true, "a@example.com", ErrTooManyPeople, ""},
 		{"no public address, new address (staff)", func(w *inviteWorld) { delete(w.Settings, KeyPublicURL) }, true, "a@example.com", ErrInvitesNotSetUp, ""},
 		{"no mail, existing account (staff): added, skipped", func(w *inviteWorld) { w.Channel.Enabled = false; w.AddUser("a@example.com", false) }, true, "a@example.com", nil, MailSkipped},
 		{"no mail, existing account (member): refused like a new one", func(w *inviteWorld) { w.Channel = nil; w.AddUser("a@example.com", false) }, false, "a@example.com", ErrInvitesNotSetUp, ""},

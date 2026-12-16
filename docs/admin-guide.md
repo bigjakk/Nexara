@@ -983,7 +983,7 @@ The portal lets a customer run their own machines, VMs and containers, without s
 
 There is one kind of account. A staff member is an account with an [RBAC](#rbac-setup) role; a customer is an account with none. Anyone, staff included, can own machines. An account that holds no role at all lands in the portal at sign-in, and a staff member who owns a machine finds **My machines** in the user menu.
 
-Each machine has one **owner**, who holds every portal permission, and up to 20 **people** the owner adds, each with the permissions the owner picked. This is the model of a game-server panel: the owner shares the machine, and nobody can pass on more than they hold.
+Each machine has one **owner**, who holds every portal permission, and up to a set number of **people** the owner adds (5 by default), each with the permissions the owner picked. This is the model of a game-server panel: the owner shares the machine, and nobody can pass on more than they hold.
 
 ### Turning It On
 
@@ -992,7 +992,7 @@ Open **Admin > Portal**. It needs `manage:portal` installation-wide, which the b
 - **Portal enabled** — while off, nobody can use the portal and customers see *The portal is not available.* Accounts and handovers are kept.
 - **Portal address** — the public address of this install. Invite links start with it. Use `https`; a plain `http` address asks you to confirm, because the set-password links and the new passwords would then travel unencrypted.
 - **Mail channel** — the enabled [email channel](#alert-configuration) invites go through. **Send a test email** sends a fixed message to your own address through the one chosen.
-- **Defaults for new handovers** — the limits each handed-over machine starts with: **Snapshots allowed** (3), **Allow memory snapshots** (off), **Minimum free space** (15 percent) and **Invite lifetime** (7 days, 1 to 30). The snapshot limit and memory setting are copied onto a machine at handover, so changing them leaves machines already handed over as they are. The free-space floor is read at every snapshot request, so a change applies to every machine at once. The invite lifetime applies to links sent from then on.
+- **Defaults for new handovers** — the limits each handed-over machine starts with: **Snapshots allowed** (3), **People per machine** (5, 0 to 20), **Allow memory snapshots** (off), **Minimum free space** (15 percent) and **Invite lifetime** (7 days, 1 to 30). The snapshot limit, people limit and memory setting are copied onto a machine at handover, so changing them leaves machines already handed over as they are. The free-space floor is read at every snapshot request, so a change applies to every machine at once. The invite lifetime applies to links sent from then on.
 
 New people can be invited only when both the address and a mail channel are set; the page says which is missing. 
 The page also lists **Handed-over guests**: guest, cluster, owner, status, people and state, for the clusters where you hold `manage:portal`.
@@ -1007,7 +1007,7 @@ Open a guest and choose its **Portal** tab. Handing over, changing the owner and
 
 On the same tab:
 
-- **Limits** — **Snapshots allowed** (0 to 100) and **Allow memory snapshots**.
+- **Limits** — **Snapshots allowed** (0 to 100), **People allowed** (0 to 20; 0 means the owner alone) and **Allow memory snapshots**.
 - **Suspend** and **Resume** — a suspended machine can still be looked at by its people, but nobody can change anything or open a console until you resume it. People can still be removed, and can still leave.
 - **Change owner** — the new owner is invited, and every person the old owner added loses access. The old owner's activity and usage stay out of the new owner's sight (see [Activity](#activity-and-what-a-new-owner-sees)).
 - **People** — each person with a status, **Invited** until they set a password, then **Active**. **Remove** takes a person away at once and closes any console they have open; the owner is changed rather than removed. **Resend invite** sends a fresh link and the earlier one stops working.
@@ -1064,7 +1064,7 @@ The owner, and a member allowed to, invites people by email and chooses their pe
 Choosing a create, rollback, delete, update or user-delete permission also turns on its read permission. The rules:
 
 - Nobody grants a permission they do not hold, edits their own permissions, or edits someone who holds more than they do. Nobody edits the owner.
-- A machine holds at most 20 people besides its owner. Each inviter may send 20 invites an hour, and so may each machine together; staff have a higher hourly allowance.
+- A machine holds at most as many people besides its owner as its people limit says (set by your provider; 5 by default). Lowering the limit keeps everyone already there and refuses new invites. Each inviter may send 20 invites an hour, and so may each machine together; staff have a higher hourly allowance.
 - A person can **Leave this machine**.
 - The console permission on a container can be a **root shell with no login**: that is so when the container's console mode is `shell`; the default `tty` shows a login prompt. The dialog warns on every container, and an owner should grant it with that in mind.
 

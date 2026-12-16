@@ -60,6 +60,8 @@ export function PeopleTab({ machine }: { machine: PortalMachineDetail }) {
   const { items, limit, invites_ready } = query.data;
   const canInvite = machine.permissions.includes("user.create");
   const readOnly = machine.suspended || !machine.available;
+  // A lowered limit keeps everyone, so "over" counts as full too.
+  const full = items.filter((m) => !m.is_owner).length >= limit;
 
   const submit = (email: string, permissions: string[]) => {
     const editing = dialog !== null && dialog !== "invite" ? dialog : null;
@@ -86,7 +88,7 @@ export function PeopleTab({ machine }: { machine: PortalMachineDetail }) {
         canInvite && (
           <Button
             size="sm"
-            disabled={!invites_ready || readOnly}
+            disabled={!invites_ready || readOnly || full}
             onClick={() => {
               setDialog("invite");
             }}
@@ -100,6 +102,13 @@ export function PeopleTab({ machine }: { machine: PortalMachineDetail }) {
       {canInvite && !invites_ready && (
         <p className="mb-3 text-sm text-muted-foreground">
           {t("people.invitesNotReady")}
+        </p>
+      )}
+      {canInvite && invites_ready && full && (
+        <p className="mb-3 text-sm text-muted-foreground">
+          {limit === 0
+            ? t("people.invitesOff")
+            : t("people.errors.too_many_people")}
         </p>
       )}
       {items.length === 0 ? (

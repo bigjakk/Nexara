@@ -173,6 +173,7 @@ function HandoverForm({
   const settle = useSaveOutcome();
   const [email, setEmail] = useState("");
   const [limit, setLimit] = useState<string | null>(null);
+  const [people, setPeople] = useState<string | null>(null);
   const [memory, setMemory] = useState<boolean | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [pending, setPending] = useState<string | null>(null);
@@ -180,13 +181,18 @@ function HandoverForm({
   // Untouched fields follow the install's defaults, which the guest's own read carries.
   const limitText =
     limit ?? (defaults === undefined ? "" : String(defaults.snapshot_limit));
+  const peopleText =
+    people ?? (defaults === undefined ? "" : String(defaults.people_limit));
   const memoryOn = memory ?? defaults?.memory_snapshots ?? false;
   const limitValue = Number.parseInt(limitText, 10);
+  const peopleValue = Number.parseInt(peopleText, 10);
   const valid =
     canGrant &&
     email.trim() !== "" &&
     Number.isInteger(limitValue) &&
-    limitValue >= 0;
+    limitValue >= 0 &&
+    Number.isInteger(peopleValue) &&
+    peopleValue >= 0;
 
   const send = (ownerEmail: string) => {
     setError(null);
@@ -194,6 +200,7 @@ function HandoverForm({
       update.mutateAsync({
         owner_email: ownerEmail,
         snapshot_limit: limitValue,
+        people_limit: peopleValue,
         memory_snapshots: memoryOn,
       }),
       {
@@ -236,8 +243,10 @@ function HandoverForm({
         <LimitFields
           idPrefix="portal-handover"
           limit={limitText}
+          people={peopleText}
           memory={memoryOn}
           onLimit={setLimit}
+          onPeople={setPeople}
           onMemory={setMemory}
           errors={fields}
         />
@@ -272,16 +281,20 @@ function HandoverForm({
 function LimitFields({
   idPrefix,
   limit,
+  people,
   memory,
   onLimit,
+  onPeople,
   onMemory,
   errors,
 }: {
   errors: Record<string, string>;
   idPrefix: string;
   limit: string;
+  people: string;
   memory: boolean;
   onLimit: (v: string) => void;
+  onPeople: (v: string) => void;
   onMemory: (v: boolean) => void;
 }) {
   const { t } = useTranslation("portal-admin");
@@ -300,6 +313,21 @@ function LimitFields({
           }}
         />
         <FieldError message={errors["snapshot_limit"]} />
+      </div>
+      <div className="space-y-2">
+        <Label htmlFor={`${idPrefix}-people`}>{t("guest.peopleLimit")}</Label>
+        <Input
+          id={`${idPrefix}-people`}
+          type="number"
+          min={0}
+          max={20}
+          className="w-28"
+          value={people}
+          onChange={(e) => {
+            onPeople(e.target.value);
+          }}
+        />
+        <FieldError message={errors["people_limit"]} />
       </div>
       <div className="flex items-center gap-2 pb-2">
         <Switch
@@ -380,6 +408,7 @@ function HandedOver({
   const settle = useSaveOutcome();
 
   const [limit, setLimit] = useState(String(machine?.snapshot_limit ?? 0));
+  const [people, setPeople] = useState(String(machine?.people_limit ?? 0));
   const [memory, setMemory] = useState(machine?.memory_snapshots ?? false);
   const [newOwner, setNewOwner] = useState("");
   const [error, setError] = useState<unknown>(null);
@@ -392,9 +421,15 @@ function HandedOver({
 
   const fields = fieldErrorsOf(error);
   const limitValue = Number.parseInt(limit, 10);
-  const limitsValid = Number.isInteger(limitValue) && limitValue >= 0;
+  const peopleValue = Number.parseInt(people, 10);
+  const limitsValid =
+    Number.isInteger(limitValue) &&
+    limitValue >= 0 &&
+    Number.isInteger(peopleValue) &&
+    peopleValue >= 0;
   const limitsChanged =
     limitValue !== machine.snapshot_limit ||
+    peopleValue !== machine.people_limit ||
     memory !== machine.memory_snapshots;
 
   const save = (
@@ -561,8 +596,10 @@ function HandedOver({
           <LimitFields
             idPrefix="portal-limits"
             limit={limit}
+            people={people}
             memory={memory}
             onLimit={setLimit}
+            onPeople={setPeople}
             onMemory={setMemory}
             errors={fields}
           />
@@ -570,7 +607,11 @@ function HandedOver({
             disabled={!limitsValid || !limitsChanged || update.isPending}
             onClick={() => {
               save(
-                { snapshot_limit: limitValue, memory_snapshots: memory },
+                {
+                  snapshot_limit: limitValue,
+                  people_limit: peopleValue,
+                  memory_snapshots: memory,
+                },
                 () => undefined,
               );
             }}

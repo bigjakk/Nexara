@@ -226,6 +226,7 @@
     "remove": "Remove",
     "resend": "Resend invite",
     "invitesNotReady": "Invites aren't set up yet: ask your provider.",
+    "invitesOff": "Your provider has turned off invites for this machine.",
     "inviteTitle": "Invite someone",
     "editTitle": "Permissions for {{email}}",
     "email": "Email address",

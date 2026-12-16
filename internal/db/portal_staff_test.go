@@ -58,7 +58,7 @@ func TestPortalStaffQueries(t *testing.T) {
 		t.Helper()
 		if err := q.InsertPortalMachine(ctx, gen.InsertPortalMachineParams{
 			ID: id, ClusterID: cluster, Vmid: vmid, GuestType: "qemu", PveUid: "u1", GuestFirstSeen: seen,
-			OwnerID: pgtype.UUID{Bytes: owner, Valid: true}, SnapshotLimit: 3, DisplayName: name,
+			OwnerID: pgtype.UUID{Bytes: owner, Valid: true}, SnapshotLimit: 3, PeopleLimit: 5, DisplayName: name,
 		}); err != nil {
 			t.Fatalf("InsertPortalMachine: %v", err)
 		}
@@ -120,6 +120,14 @@ func TestPortalStaffQueries(t *testing.T) {
 		}
 		if got, _ := q.GetActivePortalMachineByGuest(ctx, gen.GetActivePortalMachineByGuestParams{ClusterID: c1, Vmid: 203}); got.SnapshotLimit != 3 || !got.MemorySnapshots {
 			t.Errorf("limit %d memory %v, want the unsent limit kept (3) and memory on", got.SnapshotLimit, got.MemorySnapshots)
+		}
+		// The invite reads the machine's own people limit (locked), and a limits update that omits it keeps it.
+		if n := rows(q.UpdatePortalMachineLimits(ctx, gen.UpdatePortalMachineLimitsParams{ID: active.ID, PeopleLimit: pgtype.Int4{Int32: 1, Valid: true}})); n != 1 {
+			t.Fatal("people limit not updated")
+		}
+		rows(q.UpdatePortalMachineLimits(ctx, gen.UpdatePortalMachineLimitsParams{ID: active.ID, MemorySnapshots: pgtype.Bool{Bool: false, Valid: true}}))
+		if inv, err := q.GetPortalMachineForInvite(ctx, active.ID); err != nil || inv.PeopleLimit != 1 {
+			t.Errorf("invite read people limit %d (%v), want 1 kept", inv.PeopleLimit, err)
 		}
 		rows(q.SuspendPortalMachine(ctx, m2))
 		first, _ := q.GetActivePortalMachineByGuest(ctx, gen.GetActivePortalMachineByGuestParams{ClusterID: c2, Vmid: 202})

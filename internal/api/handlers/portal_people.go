@@ -290,7 +290,7 @@ func (h *PortalPeopleHandler) List(c fiber.Ctx, _ *apischema.Params) error {
 	for _, m := range members {
 		items = append(items, viewOf(caller, st, m.UserID, m.Email, portal.ParseStored(m.Permissions), false, m.FirstOpenedAt.Valid))
 	}
-	return c.JSON(fiber.Map{"items": items, "limit": portal.MaxPeoplePerMachine, "invites_ready": ready})
+	return c.JSON(fiber.Map{"items": items, "limit": a.PeopleLimit, "invites_ready": ready})
 }
 
 // invitesReady: the portal address and an email channel are set and mail can be sent.

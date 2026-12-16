@@ -107,6 +107,7 @@ type staffMachineJSON struct {
 	State           string    `json:"state"`
 	Suspended       bool      `json:"suspended"`
 	SnapshotLimit   int       `json:"snapshot_limit"`
+	PeopleLimit     int       `json:"people_limit"`
 	MemorySnapshots bool      `json:"memory_snapshots"`
 	CreatedAt       string    `json:"created_at"`
 }
@@ -153,6 +154,7 @@ type staffNotHandedOverJSON struct {
 	HandedOver bool `json:"handed_over"`
 	Defaults   struct {
 		SnapshotLimit   int  `json:"snapshot_limit"`
+		PeopleLimit     int  `json:"people_limit"`
 		MemorySnapshots bool `json:"memory_snapshots"`
 	} `json:"defaults"`
 }
@@ -200,7 +202,7 @@ func portalStaffView(ctx context.Context, q portalStaffRead, m db.PortalMachine)
 	out := staffPortalJSON{HandedOver: true, People: []staffPersonJSON{}}
 	out.Machine = staffMachineJSON{
 		ID: m.ID, Name: m.DisplayName, Suspended: m.SuspendedAt.Valid,
-		SnapshotLimit: int(m.SnapshotLimit), MemorySnapshots: m.MemorySnapshots, CreatedAt: m.CreatedAt.Format(time.RFC3339),
+		SnapshotLimit: int(m.SnapshotLimit), PeopleLimit: int(m.PeopleLimit), MemorySnapshots: m.MemorySnapshots, CreatedAt: m.CreatedAt.Format(time.RFC3339),
 		State: staffMachineState(portal.Record{
 			PveUID: m.PveUid, GuestFirstSeen: m.GuestFirstSeen, GuestType: m.GuestType, ReviewNeeded: m.ReviewNeededAt.Valid,
 		}, guestOf(vm)),
@@ -341,6 +343,8 @@ func staffError(c fiber.Ctx, err error) error {
 	case errors.Is(err, portal.ErrInvalidInvite):
 		return portalFail(c, fiber.StatusUnprocessableEntity, "invalid_request", "Some of the fields are not valid.",
 			map[string]string{"owner_email": "cannot be used for a portal account"})
+	case errors.Is(err, portal.ErrTooManyPeople):
+		return portalFail(c, fiber.StatusConflict, "too_many_people", "This machine already has the most people it can have.", nil)
 	case errors.Is(err, portal.ErrInviteRateLimited):
 		return portalFail(c, fiber.StatusTooManyRequests, "too_many_invites", "Too many invites in the last hour. Try again later.", nil)
 	}
@@ -409,7 +413,7 @@ func (h *PortalStaffHandler) Get(c fiber.Ctx, p *apischema.Params) error {
 			return staffError(c, derr)
 		}
 		var out staffNotHandedOverJSON
-		out.Defaults.SnapshotLimit, out.Defaults.MemorySnapshots = d.SnapshotLimit, d.MemorySnapshots
+		out.Defaults.SnapshotLimit, out.Defaults.PeopleLimit, out.Defaults.MemorySnapshots = d.SnapshotLimit, d.PeopleLimit, d.MemorySnapshots
 		return c.JSON(out)
 	}
 	out, err := portalStaffView(c.Context(), h.q, m)
@@ -426,6 +430,7 @@ type handover struct {
 	kind       string // the guest's kind the caller was checked for
 	ownerEmail string
 	limit      *int32
+	people     *int32
 	memory     *bool
 	defaults   portal.Defaults
 
@@ -463,6 +468,10 @@ func (h *PortalStaffHandler) prelude(ctx context.Context, tx portalStaffTx, sc *
 		if ho.limit != nil {
 			limit = *ho.limit
 		}
+		people := int32(ho.defaults.PeopleLimit) //nolint:gosec // 0..20, checked by LoadDefaults
+		if ho.people != nil {
+			people = *ho.people
+		}
 		if ho.memory != nil {
 			memory = *ho.memory
 		}
@@ -470,12 +479,12 @@ func (h *PortalStaffHandler) prelude(ctx context.Context, tx portalStaffTx, sc *
 		if err := tx.InsertPortalMachine(ctx, db.InsertPortalMachineParams{
 			ID: ho.machineID, ClusterID: sc.clusterID, Vmid: sc.vmid, GuestType: vm.Type, PveUid: vm.Uid,
 			GuestFirstSeen: vm.CreatedAt, OwnerID: pgtype.UUID{Bytes: sc.caller, Valid: true},
-			SnapshotLimit: limit, MemorySnapshots: memory, DisplayName: portal.GuestDisplayName(vm.Name),
+			SnapshotLimit: limit, PeopleLimit: people, MemorySnapshots: memory, DisplayName: portal.GuestDisplayName(vm.Name),
 			CreatedBy: pgtype.UUID{Bytes: sc.caller, Valid: true},
 		}); err != nil {
 			return false, fmt.Errorf("insert machine: %w", err)
 		}
-		sc.owe(ho.machineID, "portal_handover", map[string]any{"snapshot_limit": limit, "memory_snapshots": memory})
+		sc.owe(ho.machineID, "portal_handover", map[string]any{"snapshot_limit": limit, "people_limit": people, "memory_snapshots": memory})
 		ho.invited = true
 		return true, nil
 	case err != nil:
@@ -503,12 +512,16 @@ func (h *PortalStaffHandler) prelude(ctx context.Context, tx portalStaffTx, sc *
 			invite = true
 		}
 	}
-	if ho.limit != nil || ho.memory != nil {
+	if ho.limit != nil || ho.people != nil || ho.memory != nil {
 		arg := db.UpdatePortalMachineLimitsParams{ID: rec.ID}
 		extra := map[string]any{}
 		if ho.limit != nil {
 			arg.SnapshotLimit = pgtype.Int4{Int32: *ho.limit, Valid: true}
 			extra["snapshot_limit"] = *ho.limit
+		}
+		if ho.people != nil {
+			arg.PeopleLimit = pgtype.Int4{Int32: *ho.people, Valid: true}
+			extra["people_limit"] = *ho.people
 		}
 		if ho.memory != nil {
 			arg.MemorySnapshots = pgtype.Bool{Bool: *ho.memory, Valid: true}
@@ -578,6 +591,14 @@ func (h *PortalStaffHandler) Put(c fiber.Ctx, p *apischema.Params) error {
 		} else {
 			n := int32(v) //nolint:gosec // 0..100, checked above
 			ho.limit = &n
+		}
+	}
+	if v, ok := p.OptInt("people_limit"); ok {
+		if v < 0 || v > portal.MaxPeopleLimit {
+			problems["people_limit"] = fmt.Sprintf("must be a whole number from 0 to %d", portal.MaxPeopleLimit)
+		} else {
+			n := int32(v) //nolint:gosec // 0..20, checked above
+			ho.people = &n
 		}
 	}
 	if v, ok := p.OptBool("memory_snapshots"); ok {

@@ -67,6 +67,18 @@ describe("PeopleTab", () => {
     ).toBeInTheDocument();
   });
 
+  it.each([
+    [0, "Your provider has turned off invites for this machine."],
+    [1, "This machine already has the most people it can."],
+  ])("turns Invite off, with a note, at a limit of %i", async (limit, note) => {
+    stubApi({ [URL]: people(undefined, { limit }) });
+    renderWithProviders(<PeopleTab machine={machine} />);
+    expect(
+      await screen.findByRole("button", { name: "Invite someone" }),
+    ).toBeDisabled();
+    expect(screen.getByText(note)).toBeInTheDocument();
+  });
+
   it("ticks and locks implied boxes, and disables boxes the caller does not hold", async () => {
     stubApi({ [URL]: people() });
     const user = userEvent.setup({ delay: null });

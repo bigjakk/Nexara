@@ -16,6 +16,7 @@ const settings: PortalSettings = {
   mail_channel_id: null,
   defaults: {
     snapshot_limit: 3,
+    people_limit: 5,
     memory_snapshots: false,
     min_free_pct: 15,
     invite_days: 7,
@@ -221,6 +222,9 @@ describe("AdminPortalPage", () => {
     const days = await screen.findByLabelText("Invite lifetime (days)");
     await user.clear(days);
     await user.type(days, "14");
+    const people = screen.getByLabelText("People per machine");
+    await user.clear(people);
+    await user.type(people, "2");
     await user.click(
       screen.getAllByRole("button", { name: "Save" }).at(1) as HTMLElement,
     );
@@ -229,6 +233,7 @@ describe("AdminPortalPage", () => {
         {
           defaults: {
             snapshot_limit: 3,
+            people_limit: 2,
             memory_snapshots: false,
             min_free_pct: 15,
             invite_days: 14,

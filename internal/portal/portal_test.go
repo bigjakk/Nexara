@@ -363,7 +363,7 @@ func TestEnabled(t *testing.T) {
 
 func TestLoadDefaults(t *testing.T) {
 	t.Parallel()
-	def := Defaults{SnapshotLimit: 3, MinFreePct: 15, InviteDays: 7}
+	def := Defaults{SnapshotLimit: 3, PeopleLimit: 5, MinFreePct: 15, InviteDays: 7}
 	tests := []struct {
 		name string
 		val  string
@@ -372,10 +372,11 @@ func TestLoadDefaults(t *testing.T) {
 		{"unset", "", def},
 		{"not an object", `[1]`, def},
 		{"all null", `{"snapshot_limit":null,"memory_snapshots":null,"min_free_pct":null,"invite_days":null}`, def},
-		{"partial override", `{"snapshot_limit":5,"memory_snapshots":true}`, Defaults{5, true, 15, 7}},
-		{"out of range falls back", `{"snapshot_limit":-1,"min_free_pct":100,"invite_days":0}`, def},
-		{"wrong type falls back", `{"snapshot_limit":"5","invite_days":2.5,"memory_snapshots":1}`, def},
-		{"zero limit is valid", `{"snapshot_limit":0}`, Defaults{0, false, 15, 7}},
+		{"partial override", `{"snapshot_limit":5,"memory_snapshots":true}`, Defaults{5, 5, true, 15, 7}},
+		{"out of range falls back", `{"snapshot_limit":-1,"people_limit":21,"min_free_pct":100,"invite_days":0}`, def},
+		{"wrong type falls back", `{"snapshot_limit":"5","people_limit":"9","invite_days":2.5,"memory_snapshots":1}`, def},
+		{"zero limit is valid", `{"snapshot_limit":0,"people_limit":0}`, Defaults{0, 0, false, 15, 7}},
+		{"people limit in range", `{"people_limit":20}`, Defaults{3, 20, false, 15, 7}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
