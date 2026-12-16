@@ -37,6 +37,8 @@ var auditReadsExemptFromScope = map[string]string{
 	// (internal/auth/rbac.go), so no scoped caller reaches either one.
 	"portal_accounts.sql.CountPortalInvitesSince":      "counts the caller's own portal_invite rows for the hourly cap and returns a number, never a row",
 	"portal_people.sql.CountPortalMachineInvitesSince": "counts one machine's portal_invite rows for the per-machine hourly cap and returns a number, never a row",
+	"portal_activity.sql.ListPortalActivity":           "a portal machine's own feed, pinned by the machine's cluster and VMID or id; portal routes are scoped by the machine, not RBAC",
+	"portal_activity.sql.CountPortalPasswordResets":    "counts one machine's reset attempts and returns a number; portal routes are scoped by the machine, not RBAC",
 	"audit_log.sql.ListDistinctAuditActions":           "global view:audit only; returns action names, not entries",
 	"audit_log.sql.ListDistinctAuditUsers":             "global view:audit only; returns user identities, not entries",
 

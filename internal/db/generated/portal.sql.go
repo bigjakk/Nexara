@@ -75,7 +75,7 @@ func (q *Queries) DetachPortalMachine(ctx context.Context, arg DetachPortalMachi
 
 const getPortalAccess = `-- name: GetPortalAccess :one
 
-SELECT m.id, m.cluster_id, m.vmid, m.guest_type, m.pve_uid, m.guest_first_seen, m.owner_id, m.snapshot_limit, m.memory_snapshots, m.suspended_at, m.review_needed_at, m.detached_at, m.created_by, m.created_at, m.updated_at, m.display_name, m.identity_confirmed_at, COALESCE(m.owner_id = $1::uuid, false)::boolean AS is_owner, mu.permissions AS member_permissions
+SELECT m.id, m.cluster_id, m.vmid, m.guest_type, m.pve_uid, m.guest_first_seen, m.owner_id, m.snapshot_limit, m.memory_snapshots, m.suspended_at, m.review_needed_at, m.detached_at, m.created_by, m.created_at, m.updated_at, m.display_name, m.identity_confirmed_at, m.tenure_started_at, COALESCE(m.owner_id = $1::uuid, false)::boolean AS is_owner, mu.permissions AS member_permissions
 FROM portal_machines m
 LEFT JOIN portal_machine_users mu ON mu.machine_id = m.id AND mu.user_id = $1::uuid
 WHERE m.id = $2::uuid
@@ -106,6 +106,7 @@ type GetPortalAccessRow struct {
 	UpdatedAt           time.Time          `json:"updated_at"`
 	DisplayName         string             `json:"display_name"`
 	IdentityConfirmedAt pgtype.Timestamptz `json:"identity_confirmed_at"`
+	TenureStartedAt     time.Time          `json:"tenure_started_at"`
 	IsOwner             bool               `json:"is_owner"`
 	MemberPermissions   []string           `json:"member_permissions"`
 }
@@ -136,6 +137,7 @@ func (q *Queries) GetPortalAccess(ctx context.Context, arg GetPortalAccessParams
 		&i.UpdatedAt,
 		&i.DisplayName,
 		&i.IdentityConfirmedAt,
+		&i.TenureStartedAt,
 		&i.IsOwner,
 		&i.MemberPermissions,
 	)
@@ -143,7 +145,7 @@ func (q *Queries) GetPortalAccess(ctx context.Context, arg GetPortalAccessParams
 }
 
 const listPortalMachinesForUser = `-- name: ListPortalMachinesForUser :many
-SELECT m.id, m.cluster_id, m.vmid, m.guest_type, m.pve_uid, m.guest_first_seen, m.owner_id, m.snapshot_limit, m.memory_snapshots, m.suspended_at, m.review_needed_at, m.detached_at, m.created_by, m.created_at, m.updated_at, m.display_name, m.identity_confirmed_at, COALESCE(m.owner_id = $1::uuid, false)::boolean AS is_owner, mu.permissions AS member_permissions
+SELECT m.id, m.cluster_id, m.vmid, m.guest_type, m.pve_uid, m.guest_first_seen, m.owner_id, m.snapshot_limit, m.memory_snapshots, m.suspended_at, m.review_needed_at, m.detached_at, m.created_by, m.created_at, m.updated_at, m.display_name, m.identity_confirmed_at, m.tenure_started_at, COALESCE(m.owner_id = $1::uuid, false)::boolean AS is_owner, mu.permissions AS member_permissions
 FROM portal_machines m
 LEFT JOIN portal_machine_users mu ON mu.machine_id = m.id AND mu.user_id = $1::uuid
 WHERE m.detached_at IS NULL
@@ -169,6 +171,7 @@ type ListPortalMachinesForUserRow struct {
 	UpdatedAt           time.Time          `json:"updated_at"`
 	DisplayName         string             `json:"display_name"`
 	IdentityConfirmedAt pgtype.Timestamptz `json:"identity_confirmed_at"`
+	TenureStartedAt     time.Time          `json:"tenure_started_at"`
 	IsOwner             bool               `json:"is_owner"`
 	MemberPermissions   []string           `json:"member_permissions"`
 }
@@ -200,6 +203,7 @@ func (q *Queries) ListPortalMachinesForUser(ctx context.Context, userID uuid.UUI
 			&i.UpdatedAt,
 			&i.DisplayName,
 			&i.IdentityConfirmedAt,
+			&i.TenureStartedAt,
 			&i.IsOwner,
 			&i.MemberPermissions,
 		); err != nil {

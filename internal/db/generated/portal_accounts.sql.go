@@ -320,7 +320,10 @@ func (q *Queries) SetInvitedAccountPassword(ctx context.Context, arg SetInvitedA
 }
 
 const setPortalMachineOwner = `-- name: SetPortalMachineOwner :execrows
-UPDATE portal_machines SET owner_id = $2 WHERE id = $1 AND detached_at IS NULL
+UPDATE portal_machines
+SET owner_id = $2,
+    tenure_started_at = CASE WHEN owner_id IS DISTINCT FROM $2 THEN now() ELSE tenure_started_at END
+WHERE id = $1 AND detached_at IS NULL
 `
 
 type SetPortalMachineOwnerParams struct {
@@ -328,6 +331,7 @@ type SetPortalMachineOwnerParams struct {
 	OwnerID pgtype.UUID `json:"owner_id"`
 }
 
+// A different owner starts a new tenure: activity and usage history begin there.
 func (q *Queries) SetPortalMachineOwner(ctx context.Context, arg SetPortalMachineOwnerParams) (int64, error) {
 	result, err := q.db.Exec(ctx, setPortalMachineOwner, arg.ID, arg.OwnerID)
 	if err != nil {

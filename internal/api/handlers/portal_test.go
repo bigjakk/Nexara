@@ -382,7 +382,7 @@ func TestPortalUsageAndHistory(t *testing.T) {
 			t.Parallel()
 			f := &portaltest.Directory{On: true}
 			id, m := f.Add()
-			m.Row.CreatedAt = portaltest.T0
+			m.Row.TenureStartedAt = portaltest.T0
 			for i := range tc.samples {
 				tc.samples[i].VmID = m.VM.ID
 			}
@@ -415,7 +415,7 @@ func TestPortalHistory(t *testing.T) {
 		{BucketTime: t1.Add(30 * time.Second), Cpu: 0.2, MemUsed: 2e9},
 		{BucketTime: t1, Cpu: 0.1, MemUsed: 1e9},
 	}}
-	m.Row.CreatedAt = t1
+	m.Row.TenureStartedAt = t1
 	app := portalApp(f, true, true, false, portal.MachineRead)
 	_, _, raw := portalGet(t, app, "/portal/machines/"+id.String())
 	if !f.HistoryNotBefore.Equal(t1) {

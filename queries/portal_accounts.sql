@@ -50,7 +50,11 @@ INSERT INTO account_setup_tokens (user_id, token_hash, purpose, expires_at, crea
 VALUES ($1, $2, 'invite', $3, $4);
 
 -- name: SetPortalMachineOwner :execrows
-UPDATE portal_machines SET owner_id = $2 WHERE id = $1 AND detached_at IS NULL;
+-- A different owner starts a new tenure: activity and usage history begin there.
+UPDATE portal_machines
+SET owner_id = $2,
+    tenure_started_at = CASE WHEN owner_id IS DISTINCT FROM $2 THEN now() ELSE tenure_started_at END
+WHERE id = $1 AND detached_at IS NULL;
 
 -- name: AddPortalMachineMember :execrows
 -- An existing member keeps what they hold: an invite never edits a person.

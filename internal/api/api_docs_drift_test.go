@@ -82,6 +82,8 @@ func newRouteStubServer(t *testing.T) *Server {
 		portalAdminHandler:     &handlers.PortalAdminHandler{},
 		portalStaffHandler:     &handlers.PortalStaffHandler{},
 		portalPowerHandler:     &handlers.PortalPowerHandler{},
+		portalActivityHandler:  &handlers.PortalActivityHandler{},
+		portalPasswordHandler:  &handlers.PortalPasswordHandler{},
 		portalConsoleHandler:   &handlers.PortalConsoleHandler{},
 		portalPeopleHandler:    &handlers.PortalPeopleHandler{},
 		passwordSetupHandler:   &handlers.PasswordSetupHandler{},

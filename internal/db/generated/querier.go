@@ -542,6 +542,10 @@ type Querier interface {
 	// vm_cluster_ids for a VM, container_cluster_ids for a container (NULL: every cluster).
 	CountPortalMachinesByUser(ctx context.Context, arg CountPortalMachinesByUserParams) ([]CountPortalMachinesByUserRow, error)
 	CountPortalMachinesForUser(ctx context.Context, userID uuid.UUID) (int64, error)
+	// A machine's password reset attempts since @since. The attempt row is written before
+	// Proxmox is asked, so a failure or a crash is counted too; the audit rows are the
+	// count, so it survives a restart and holds across replicas.
+	CountPortalPasswordResets(ctx context.Context, arg CountPortalPasswordResetsParams) (int64, error)
 	CountRecoveryCodes(ctx context.Context, userID uuid.UUID) (int64, error)
 	// CountResolvableFavorites is the user-facing half of the per-user bound: the
 	// number the "limit reached" message is about. The half that actually bounds the
@@ -2697,6 +2701,18 @@ type Querier interface {
 	// The prune keep-set is built from this plus the newest release, so a pin held
 	// by one cluster protects that ISO on every cluster.
 	ListPinnedVirtioWinVersions(ctx context.Context) ([]string, error)
+	// The portal's Activity feed and password reset limit (PORTAL-PLAN 7.6, 7.9).
+	// One machine's feed, newest first, from @after (exclusive unless @inclusive) up to the
+	// cursor (@before and @before_id: rows older than that time, or at it with a smaller id; a
+	// NULL @before_id makes the time alone the bound). Three bounded branches: the audit rows
+	// of the guest by (cluster_id, vmid) for the actions the caller lists (Nexara's own, and
+	// of @native_actions those Proxmox's task ingest filed for work done outside Nexara), the
+	// portal people rows of the machine, and the status changes no task explains. The caller
+	// passes limit + 1. Silent console previews are left out.
+	// via_portal and native say how to name the actor: a row written through the portal is its
+	// account's; a native row or any other with an account is the provider's. An account
+	// is never joined to a membership, so a deleted owner or a left member changes nothing.
+	ListPortalActivity(ctx context.Context, arg ListPortalActivityParams) ([]ListPortalActivityRow, error)
 	// Every active machine for the staff list, with what the identity check reads from the guest
 	// (the state is decided in Go by portal.Decide, which changes nothing). cluster_ids NULL: every
 	// cluster; otherwise only those.
@@ -3210,6 +3226,9 @@ type Querier interface {
 	// Serialises one inviter's invites for the transaction, so the hourly cap that
 	// follows counts every invite already committed.
 	LockPortalInviter(ctx context.Context, inviter string) error
+	// Serialises one machine's reset reservations across replicas until the transaction ends:
+	// the count that follows and the attempt row written after it are one step.
+	LockPortalPasswordResets(ctx context.Context, machineID uuid.UUID) error
 	MarkAlertNotificationSent(ctx context.Context, id uuid.UUID) error
 	// Changes to the cluster page's objects that reach no audit row (migrations/000119,
 	// 000120): a replication job edited in the Proxmox GUI, an OSD that went down, a
@@ -3729,6 +3748,7 @@ type Querier interface {
 	SetPBSSyncJobConfig(ctx context.Context, arg SetPBSSyncJobConfigParams) error
 	// SetPBSSyncJobConfig for a verify job.
 	SetPBSVerifyJobConfig(ctx context.Context, arg SetPBSVerifyJobConfigParams) error
+	// A different owner starts a new tenure: activity and usage history begin there.
 	SetPortalMachineOwner(ctx context.Context, arg SetPortalMachineOwnerParams) (int64, error)
 	SetRolePermissions(ctx context.Context, roleID uuid.UUID) error
 	SetTOTPSecret(ctx context.Context, arg SetTOTPSecretParams) error

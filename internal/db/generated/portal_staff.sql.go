@@ -148,7 +148,7 @@ func (q *Queries) DetachPortalMachineOfDestroyedGuest(ctx context.Context, arg D
 
 const getActivePortalMachineByGuest = `-- name: GetActivePortalMachineByGuest :one
 
-SELECT id, cluster_id, vmid, guest_type, pve_uid, guest_first_seen, owner_id, snapshot_limit, memory_snapshots, suspended_at, review_needed_at, detached_at, created_by, created_at, updated_at, display_name, identity_confirmed_at FROM portal_machines
+SELECT id, cluster_id, vmid, guest_type, pve_uid, guest_first_seen, owner_id, snapshot_limit, memory_snapshots, suspended_at, review_needed_at, detached_at, created_by, created_at, updated_at, display_name, identity_confirmed_at, tenure_started_at FROM portal_machines
 WHERE cluster_id = $1 AND vmid = $2 AND detached_at IS NULL
 `
 
@@ -179,6 +179,7 @@ func (q *Queries) GetActivePortalMachineByGuest(ctx context.Context, arg GetActi
 		&i.UpdatedAt,
 		&i.DisplayName,
 		&i.IdentityConfirmedAt,
+		&i.TenureStartedAt,
 	)
 	return i, err
 }
@@ -344,7 +345,7 @@ func (q *Queries) ListPortalMachineMembersForStaff(ctx context.Context, machineI
 }
 
 const lockActivePortalMachineByGuest = `-- name: LockActivePortalMachineByGuest :one
-SELECT id, cluster_id, vmid, guest_type, pve_uid, guest_first_seen, owner_id, snapshot_limit, memory_snapshots, suspended_at, review_needed_at, detached_at, created_by, created_at, updated_at, display_name, identity_confirmed_at FROM portal_machines
+SELECT id, cluster_id, vmid, guest_type, pve_uid, guest_first_seen, owner_id, snapshot_limit, memory_snapshots, suspended_at, review_needed_at, detached_at, created_by, created_at, updated_at, display_name, identity_confirmed_at, tenure_started_at FROM portal_machines
 WHERE cluster_id = $1 AND vmid = $2 AND detached_at IS NULL
 FOR UPDATE
 `
@@ -376,6 +377,7 @@ func (q *Queries) LockActivePortalMachineByGuest(ctx context.Context, arg LockAc
 		&i.UpdatedAt,
 		&i.DisplayName,
 		&i.IdentityConfirmedAt,
+		&i.TenureStartedAt,
 	)
 	return i, err
 }

@@ -1035,6 +1035,7 @@ type PortalMachine struct {
 	UpdatedAt           time.Time          `json:"updated_at"`
 	DisplayName         string             `json:"display_name"`
 	IdentityConfirmedAt pgtype.Timestamptz `json:"identity_confirmed_at"`
+	TenureStartedAt     time.Time          `json:"tenure_started_at"`
 }
 
 type PortalMachineUser struct {

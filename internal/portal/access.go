@@ -40,7 +40,7 @@ type Access struct {
 	Suspended   bool
 	State       State
 
-	HandedOverAt time.Time // when the record was made: no metric older than this is its guest's to show
+	HandedOverAt time.Time // when the current owner's tenure began: no metric or activity older than this is shown
 
 	SnapshotLimit   int  // the record's own limit
 	MemorySnapshots bool // whether the record allows snapshots with memory
@@ -123,7 +123,7 @@ func Load(ctx context.Context, q Querier, userID, machineID uuid.UUID) (Access, 
 		Suspended:   row.SuspendedAt.Valid,
 		State:       d.State,
 
-		HandedOverAt: row.CreatedAt,
+		HandedOverAt: row.TenureStartedAt,
 
 		SnapshotLimit:   int(row.SnapshotLimit),
 		MemorySnapshots: row.MemorySnapshots,
