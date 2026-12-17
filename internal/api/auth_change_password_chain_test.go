@@ -136,6 +136,10 @@ type chainDB struct {
 	// one is live — and liveErr, when set, is its answer to every question instead.
 	ended   map[uuid.UUID]bool
 	liveErr error
+	// notOwned is the sessions IsSessionOfUser answers are not the user's — every
+	// other one is — and ownErr, when set, is its answer to every question instead.
+	notOwned map[uuid.UUID]bool
+	ownErr   error
 	// keyStalls makes GetAPIKeyByHash a lookup that never answers: it waits for its
 	// context to end and fails with that.
 	keyStalls bool
@@ -211,6 +215,15 @@ func (f *chainDB) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 		ended := f.ended[uuid.UUID(sid.Bytes)]
 		f.mu.Unlock()
 		return structRow{struct{ Live bool }{sid.Valid && !ended}}
+	case "IsSessionOfUser":
+		// session_id, user_id
+		if f.ownErr != nil {
+			return failedRow{f.ownErr}
+		}
+		f.mu.Lock()
+		notOwned := f.notOwned[args[0].(uuid.UUID)]
+		f.mu.Unlock()
+		return structRow{struct{ Owned bool }{!notOwned}}
 	}
 	return failedRow{fmt.Errorf("unexpected QueryRow %s", name)}
 }

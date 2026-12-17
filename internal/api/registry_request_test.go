@@ -71,18 +71,22 @@ func (anyNodeLookup) GetNodeByClusterAndName(_ context.Context, arg db.GetNodeBy
 	return db.Node{ClusterID: arg.ClusterID, Name: arg.Name}, nil
 }
 
-// everySessionIsLive is the same stand-in for the liveness gates' question, whether
-// the caller's session is still live, for the tests that are not about a session
-// that has ended: it answers yes for any session named. mountRegistry refuses a nil
-// one when an endpoint is held to a live session, which every authenticated one is.
-// A session that has ended is the subject of registry_live_session_test.go and
-// newInteractiveHarness, through the real query.
-func everySessionIsLive() handlers.CredentialLiveness { return liveSessions{} }
+// everySessionIsLive is the same stand-in for the session gates' questions, whether
+// the caller's session is still live and whether it is the caller's at all, for the
+// tests that are not about a session that has ended: it answers yes for any session
+// named. mountRegistry refuses a nil one when an endpoint is authenticated. A session
+// that has ended, or that is not its user's, is the subject of
+// registry_live_session_test.go and newInteractiveHarness, through the real queries.
+func everySessionIsLive() handlers.SessionChecks { return liveSessions{} }
 
 type liveSessions struct{}
 
 func (liveSessions) IsConsoleCredentialLive(_ context.Context, arg db.IsConsoleCredentialLiveParams) (bool, error) {
 	return arg.SessionID.Valid, nil
+}
+
+func (liveSessions) IsSessionOfUser(_ context.Context, arg db.IsSessionOfUserParams) (bool, error) {
+	return arg.SessionID != uuid.Nil, nil
 }
 
 // newRegistryApp mounts es on a fresh app. auth is the authentication

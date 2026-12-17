@@ -329,6 +329,33 @@ func (q *Queries) IsConsoleCredentialLive(ctx context.Context, arg IsConsoleCred
 	return live, err
 }
 
+const isSessionOfUser = `-- name: IsSessionOfUser :one
+SELECT EXISTS (
+  SELECT 1 FROM sessions
+  WHERE id = $1
+    AND user_id = $2
+)
+`
+
+type IsSessionOfUserParams struct {
+	SessionID uuid.UUID `json:"session_id"`
+	UserID    uuid.UUID `json:"user_id"`
+}
+
+// Whether a session id names one of the user's sessions, live or ended. The owner's
+// remedies (Endpoint.AdmitsEndedSession: sign out everywhere, end one session, change
+// the password) admit a session that has ended, so they ask this rather than
+// IsConsoleCredentialLive: an access token naming a session its user never had was
+// not issued by a sign-in here. A revoked session keeps its row until it expires
+// (RevokeSession only flags it), and the hourly retention (DeleteExpiredSessions)
+// deletes only expired ones, so a session cut off by whoever stole it still answers.
+func (q *Queries) IsSessionOfUser(ctx context.Context, arg IsSessionOfUserParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isSessionOfUser, arg.SessionID, arg.UserID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const listUserSessions = `-- name: ListUserSessions :many
 SELECT id, user_id, token_hash, user_agent, ip_address, is_revoked, created_at, expires_at, last_used_at, device_name, device_type, device_id, user_role, previous_token_hash, rotated_at FROM sessions WHERE user_id = $1 AND is_revoked = false AND expires_at > now()
 ORDER BY created_at DESC

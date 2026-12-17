@@ -167,7 +167,10 @@ func (h *AuthHandler) RevokeSessionByID(c fiber.Ctx, p *apischema.Params) error 
 		clearRefreshCookie(c)
 	}
 
-	AuditLog(c, h.queries, h.eventPub, pgtype.UUID{}, "auth", sessionID.String(), "revoke_session", nil)
+	// Filed under the account, as logout and logout_all are, and never under the
+	// session's id: view:audit is held by every built-in Viewer, and a session id is
+	// what handlers.OwnSession checks a token's against.
+	AuditLog(c, h.queries, h.eventPub, pgtype.UUID{}, "auth", userID.String(), "revoke_session", nil)
 
 	return c.JSON(fiber.Map{"message": "Session revoked"})
 }

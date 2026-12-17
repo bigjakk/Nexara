@@ -1789,6 +1789,14 @@ type Querier interface {
 	// (the rows cascade away). A NULL id matches nothing; the caller refuses a
 	// credential naming both or neither (internal/ws/console_credential.go).
 	IsConsoleCredentialLive(ctx context.Context, arg IsConsoleCredentialLiveParams) (bool, error)
+	// Whether a session id names one of the user's sessions, live or ended. The owner's
+	// remedies (Endpoint.AdmitsEndedSession: sign out everywhere, end one session, change
+	// the password) admit a session that has ended, so they ask this rather than
+	// IsConsoleCredentialLive: an access token naming a session its user never had was
+	// not issued by a sign-in here. A revoked session keeps its row until it expires
+	// (RevokeSession only flags it), and the hourly retention (DeleteExpiredSessions)
+	// deletes only expired ones, so a session cut off by whoever stole it still answers.
+	IsSessionOfUser(ctx context.Context, arg IsSessionOfUserParams) (bool, error)
 	// A start, stop or migration of an HA-managed guest is two tasks: the request
 	// (hastart, hastop, hamigrate, harelocate), run by whoever asked, which only
 	// queues it with the HA manager and ends OK within a second whatever becomes of

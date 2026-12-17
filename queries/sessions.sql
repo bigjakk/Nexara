@@ -248,3 +248,17 @@ SELECT EXISTS (
       )
     )
 ) AS live;
+
+-- name: IsSessionOfUser :one
+-- Whether a session id names one of the user's sessions, live or ended. The owner's
+-- remedies (Endpoint.AdmitsEndedSession: sign out everywhere, end one session, change
+-- the password) admit a session that has ended, so they ask this rather than
+-- IsConsoleCredentialLive: an access token naming a session its user never had was
+-- not issued by a sign-in here. A revoked session keeps its row until it expires
+-- (RevokeSession only flags it), and the hourly retention (DeleteExpiredSessions)
+-- deletes only expired ones, so a session cut off by whoever stole it still answers.
+SELECT EXISTS (
+  SELECT 1 FROM sessions
+  WHERE id = sqlc.arg(session_id)
+    AND user_id = sqlc.arg(user_id)
+);

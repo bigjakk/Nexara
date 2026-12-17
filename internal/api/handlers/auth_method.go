@@ -65,6 +65,20 @@ type CredentialLiveness interface {
 	IsConsoleCredentialLive(ctx context.Context, arg db.IsConsoleCredentialLiveParams) (bool, error)
 }
 
+// SessionOwnership answers whether a session id names one of a user's sessions,
+// live or ended, by IsSessionOfUser (queries/sessions.sql). *db.Queries is one.
+type SessionOwnership interface {
+	IsSessionOfUser(ctx context.Context, arg db.IsSessionOfUserParams) (bool, error)
+}
+
+// SessionChecks is what the registry's session gates ask: whether a session is
+// live (every authenticated route) and whether it is its user's at all (the
+// owner's remedies, which admit one that has ended). *db.Queries is one.
+type SessionChecks interface {
+	CredentialLiveness
+	SessionOwnership
+}
+
 // sessionEndedMessage answers a request whose access token belongs to a session
 // that has ended, or names none, on a route that is held to a live one.
 const sessionEndedMessage = "Session has ended"
@@ -130,4 +144,38 @@ func LiveCredential(c fiber.Ctx, live CredentialLiveness) (auth.ConsoleCredentia
 		return auth.ConsoleCredential{}, errSessionEnded
 	}
 	return auth.ConsoleCredential{SessionID: sessionID}, nil
+}
+
+// OwnSession is the check of the owner's remedies (Endpoint.AdmitsEndedSession),
+// which admit a session that has ended: the session the access token names must be
+// one of its user's, live or not. authRequired asks nothing of an access token but
+// its signature, so without this a token signed with a leaked key could name any
+// user and any session id, sign that user out everywhere, and guess their password
+// with a fresh session, and so a fresh lockout budget (passwordLockoutSubject), for
+// every guess. A token that names no session, or one its user does not have, gets
+// 401 "Session has ended", as an ended session does elsewhere; a lookup that cannot
+// answer is a 503, and any other failure a 500, never a yes.
+func OwnSession(c fiber.Ctx, own SessionOwnership) error {
+	userID, _ := c.Locals("user_id").(uuid.UUID)
+	sessionID, _ := c.Locals(LocalsSessionID).(uuid.UUID)
+	if userID == uuid.Nil || sessionID == uuid.Nil {
+		return errNoSession
+	}
+	ctx, cancel := context.WithTimeout(c.Context(), authDBTimeout)
+	ok, err := own.IsSessionOfUser(ctx, db.IsSessionOfUserParams{SessionID: sessionID, UserID: userID})
+	cancel()
+	route := c.Route().Path
+	switch {
+	case isTransientDBError(err):
+		slog.Warn("the caller's session could not be looked up; answering 503", "route", route, "user_id", userID, "error", err)
+		return fiber.NewError(fiber.StatusServiceUnavailable, "Service temporarily unavailable")
+	case err != nil:
+		slog.Error("looking up the caller's session failed; answering 500", "route", route, "user_id", userID, "error", err)
+		return fiber.NewError(fiber.StatusInternalServerError, "Failed to check the session")
+	case !ok:
+		slog.Warn("refused, as the access token names a session its user does not have", "route", route,
+			"user_id", userID, "session_id", sessionID)
+		return errSessionEnded
+	}
+	return nil
 }

@@ -665,15 +665,19 @@ const interactiveOnlyMessage = "This action requires an interactive login sessio
 // The handler it returns is a closure of this named function, so the mounted chain
 // still names it ("interactiveOnlyGate.func1") and a guard can find it
 // (TestGuard_EveryInteractiveOnlyRouteMountsTheGateRightAfterAuthentication).
-func interactiveOnlyGate(live handlers.CredentialLiveness, endedAdmitted bool) fiber.Handler {
+func interactiveOnlyGate(sessions handlers.SessionChecks, endedAdmitted bool) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		if !handlers.AuthenticatedWithSession(c) {
 			return fiber.NewError(fiber.StatusForbidden, interactiveOnlyMessage)
 		}
-		if !endedAdmitted {
-			if _, err := handlers.LiveCredential(c, live); err != nil {
+		if endedAdmitted {
+			// The remedy admits a session that has ended, but only one of the token's
+			// own user (handlers.OwnSession).
+			if err := handlers.OwnSession(c, sessions); err != nil {
 				return err
 			}
+		} else if _, err := handlers.LiveCredential(c, sessions); err != nil {
+			return err
 		}
 		return c.Next()
 	}
@@ -782,12 +786,12 @@ func liveIfAuthenticated(live handlers.CredentialLiveness) fiber.Handler {
 // membership passes everyNodeIsAMember, which, like noAuth, says so.
 //
 // sessions answers whether a session is still live, for every authenticated
-// route (liveCredentialGate, and the InteractiveOnly gate), on the same terms:
-// it must not be nil when any authenticated endpoint does not admit an ended
-// session, because a gate with nothing to ask would have to admit an ended
-// session or refuse a live one. A test that is not about ended sessions passes
-// everySessionIsLive.
-func mountRegistry(router fiber.Router, reg *Registry, auth fiber.Handler, nodes handlers.NodeLookup, sessions handlers.CredentialLiveness) {
+// route (liveCredentialGate, and the InteractiveOnly gate), and whether it is its
+// user's at all, for the owner's remedies (handlers.OwnSession), on the same
+// terms: it must not be nil when any endpoint is authenticated, because a gate
+// with nothing to ask would have to admit what it should refuse or refuse what it
+// should admit. A test that is not about ended sessions passes everySessionIsLive.
+func mountRegistry(router fiber.Router, reg *Registry, auth fiber.Handler, nodes handlers.NodeLookup, sessions handlers.SessionChecks) {
 	if auth == nil {
 		panic("api: mountRegistry needs an authentication middleware; pass an explicit pass-through if that is really the intent")
 	}
@@ -799,9 +803,9 @@ func mountRegistry(router fiber.Router, reg *Registry, auth fiber.Handler, nodes
 				"which is checked against the cluster's nodes before its handler runs",
 				e.Method, e.Path, strings.Join(names, ", ")))
 		}
-		if sessions == nil && e.Permissions.authenticated() && e.AdmitsEndedSession == "" {
+		if sessions == nil && e.Permissions.authenticated() {
 			panic(fmt.Sprintf("api: mountRegistry needs a session check: %s %s is authenticated, which admits a session "+
-				"only while it is live", e.Method, e.Path))
+				"only while it is live, or, for an owner's remedy, only one of the token's own user", e.Method, e.Path))
 		}
 	}
 	liveOnly, endedAdmitted := interactiveOnlyGate(sessions, false), interactiveOnlyGate(sessions, true)

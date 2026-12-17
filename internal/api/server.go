@@ -38,11 +38,12 @@ type Server struct {
 	nodeLookup handlers.NodeLookup
 
 	// credentialLiveness answers whether a session is still live, for every
-	// authenticated route (liveCredentialGate, the InteractiveOnly gate).
-	// setupRoutes hands it to mountRegistry, which refuses to mount an
-	// authenticated route without one, and to the legacy groups. Set in New
-	// from queries, like nodeLookup and for the same reason.
-	credentialLiveness handlers.CredentialLiveness
+	// authenticated route (liveCredentialGate, the InteractiveOnly gate), and whether
+	// it is its user's at all, for the owner's remedies. setupRoutes hands it to
+	// mountRegistry, which refuses to mount an authenticated route without one, and
+	// to the legacy groups. Set in New from queries, like nodeLookup and for the
+	// same reason.
+	credentialLiveness handlers.SessionChecks
 
 	// apiKeyLookupTimeout, when set, replaces the bound on authenticateAPIKey's
 	// lookup (defaultAPIKeyLookupTimeout); only tests set it.

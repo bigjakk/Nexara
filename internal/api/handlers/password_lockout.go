@@ -38,8 +38,12 @@ import (
 // per account, the holder of one stolen session could spend it at will and keep the
 // owner's own change of password — the remedy for the theft — at 429. Per session
 // it costs the thief his own budget only, and he cannot open sessions of his own
-// without the password he is guessing. A token that names no session (issued before
-// tokens named their session) counts in the account's.
+// without the password he is guessing. Nor can he name one: change-password admits
+// a session that has ended, but only one of the token's own user (handlers.OwnSession),
+// so a token signed with a leaked key cannot bring a made-up session id, and a fresh
+// budget, to every guess. (Session ids are not published: the audit rows of a
+// sign-out name the account.) A token that names no session gets no further than
+// that check either.
 //
 // The rule: passwordLockoutThreshold wrong current passwords within
 // passwordLockoutWindow lock the session out of these TWO routes for

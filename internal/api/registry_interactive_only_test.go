@@ -672,8 +672,8 @@ func TestInteractiveOnly_AnAPIKeyIsRefusedOnEveryDeclaredRoute(t *testing.T) {
 // TestInteractiveOnly_ASessionThatHasEndedIsRefusedButByTheOwnersRemedies: an access token
 // outlives its session, and must not then mint a key or a second factor. Through the real
 // chain and the database's answer for the token's own session: 401 when it has ended, 503
-// when it cannot be checked — but the owner's remedies admit it, unasked. The live-session
-// control is TestInteractiveOnly_AnAPIKeyIsRefusedOnEveryDeclaredRoute's.
+// when it cannot be checked — but the owner's remedies admit it without asking whether it is
+// live. The live-session control is TestInteractiveOnly_AnAPIKeyIsRefusedOnEveryDeclaredRoute's.
 func TestInteractiveOnly_ASessionThatHasEndedIsRefusedButByTheOwnersRemedies(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -701,6 +701,45 @@ func TestInteractiveOnly_ASessionThatHasEndedIsRefusedButByTheOwnersRemedies(t *
 					}
 					continue
 				}
+				if resp.StatusCode != tc.status || env.Message != tc.message {
+					t.Errorf("%s: status = %d, message = %q; want %d %q", key, resp.StatusCode, env.Message, tc.status, tc.message)
+				}
+				if n := h.reachedCount(key); n != 0 {
+					t.Errorf("%s: the handler was reached %d times", key, n)
+				}
+			}
+		})
+	}
+}
+
+// TestInteractiveOnly_TheOwnersRemediesNeedASessionOfTheUser: the remedies admit a session
+// that has ended (above), but only one of the token's own user. authRequired asks an access
+// token for nothing but its signature, so a token signed with a leaked key could otherwise
+// sign anyone out, and guess their password with a fresh session id, and so a fresh lockout
+// budget, for each guess.
+func TestInteractiveOnly_TheOwnersRemediesNeedASessionOfTheUser(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		edit    func(*interactiveHarness)
+		status  int
+		message string
+	}{
+		{"a session its user does not have", func(h *interactiveHarness) { h.db.notOwned = map[uuid.UUID]bool{h.sessionID: true} },
+			http.StatusUnauthorized, "Session has ended"},
+		{"a session that cannot be looked up", func(h *interactiveHarness) { h.db.ownErr = context.DeadlineExceeded },
+			http.StatusServiceUnavailable, "Service temporarily unavailable"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newInteractiveHarness(t, nil)
+			tc.edit(h)
+			for _, r := range interactiveOnlyRoutes {
+				if !r.remedy {
+					continue
+				}
+				key := r.method + " " + r.path
+				resp, env := h.request(t, r.method, r.target, r.body, h.session)
 				if resp.StatusCode != tc.status || env.Message != tc.message {
 					t.Errorf("%s: status = %d, message = %q; want %d %q", key, resp.StatusCode, env.Message, tc.status, tc.message)
 				}
