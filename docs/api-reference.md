@@ -652,6 +652,11 @@ from the limiter middleware, not the API error handler: the body is the plain
 text `Too Many Requests` (`Content-Type: text/plain`), not the JSON error
 envelope documented above, with a `Retry-After` header. Requests that pass carry `X-RateLimit-*`.
 
+Each Nexara instance counts these budgets in its own memory. With several replicas behind a load
+balancer a client can get up to that many times each budget, and a restart starts the counts afresh.
+The lockouts are the exception: sign-in per account, the current password per session and the
+two-factor codes are kept in Redis and shared by every instance.
+
 | Scope | Budget | Applies to |
 |-------|--------|------------|
 | Auth | 15/min, one budget for all of them | `/auth/login`, `/auth/register`, `/auth/change-password`, `/auth/totp/setup`, `/auth/totp/setup/sso-step-up`, `/auth/totp/verify-login`, `DELETE /auth/totp`, `/auth/totp/recovery-codes/regenerate`, `/auth/oidc/authorize`, `/auth/oidc/callback` |
