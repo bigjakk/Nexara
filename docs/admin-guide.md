@@ -1033,7 +1033,7 @@ A handover names the guest by its cluster and VMID, and Nexara also remembers th
 
 - **Usage** — usage now (CPU, memory, disk and network rates) and CPU over the last hour, the machine's size and uptime, and its **Addresses**. A VM's addresses come from the guest agent; without it the page says to install it. A container's come from the container.
 - **Power** — **Start** (a paused machine resumes), **Shut down**, **Force off**, **Restart** and **Reset** (VMs only). Each asks for a confirmation except Start. Shut down and Restart ask the guest to act cleanly; Force off and Reset are like pulling the plug. Force off overrules a shutdown that is still pending where the node's Proxmox allows it. On a guest managed by [high availability](#high-availability) it does not, and is refused as *busy* until the shutdown ends. A paused machine answers only Start and Force off.
-- **Console** — a graphical console in the browser (noVNC) for VMs and containers. On a computer it connects by itself while the machine runs, stays connected while the person looks at the other tabs, and reconnects after the machine starts. **Open in new tab** moves it to a browser tab of its own. On a phone it waits for a tap and opens full screen. See [The Portal Console](#the-portal-console).
+- **Console** — a graphical console in the browser (noVNC) for VMs and containers. On a computer it connects by itself while the machine runs, stays connected while the person looks at the other tabs, and reconnects after the machine starts. **Open in new tab** moves it to a browser tab of its own. On a phone it waits for a tap and opens full screen. Once it is up, its bar has **Keys** (Ctrl+Alt+Del, Ctrl+Alt+F1–F12, Alt+Tab, Alt+F4, Print Screen, SysRq), **Paste** (typed on a US layout, reporting any character it cannot type), **Screenshot** and **Scale** or **Resize**, as the staff console has. See [The Portal Console](#the-portal-console).
 
 - **Leave this machine** — a person who was added can leave; the owner cannot.
 
@@ -1070,6 +1070,7 @@ Choosing a create, rollback, delete, update or user-delete permission also turns
 - A machine holds at most as many people besides its owner as its people limit says (set by your provider; 5 by default). Lowering the limit keeps everyone already there and refuses new invites. Each inviter may send 20 invites an hour and 50 a day, and so may each machine together; one address is mailed at most 3 invites a day across the whole install (mails staff send count toward those 3, but staff are not held to that cap); staff have a higher hourly allowance and no daily cap of their own. Past any limit the answer is the same "too many invites".
 - A person can **Leave this machine**.
 - The console permission on a container can be a **root shell with no login**: that is so when the container's console mode is `shell`; the default `tty` shows a login prompt. The dialog warns on every container, and an owner should grant it with that in mind.
+- The console permission is a keyboard on the machine. Its **Keys** menu sends Ctrl+Alt+Del, which restarts many Linux guests from their login prompt, so a person with the console can restart such a machine without the restart permission. Proxmox's own console works the same way, and Windows often asks for Ctrl+Alt+Del at sign-in.
 
 ### The Portal Console
 

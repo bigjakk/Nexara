@@ -1,11 +1,11 @@
 import type RFB from "@novnc/novnc";
 
 /**
- * Keyboard mapping for synthetic VNC input (the toolbar's paste dialog).
+ * Keyboard mapping for synthetic VNC input (the consoles' paste dialog).
  *
- * Kept out of the component tree deliberately: VNCToolbar needs
- * `typeTextIntoVnc` and VNCViewer renders VNCToolbar, so hosting the helper
- * in VNCViewer made those two modules import each other.
+ * Kept out of the component tree deliberately: the paste control needs
+ * `typeTextIntoVnc` and VNCViewer renders it, so hosting the helper in
+ * VNCViewer made those modules import each other.
  */
 
 /** X11 keysym for the left Shift modifier. */

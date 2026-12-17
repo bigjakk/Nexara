@@ -1,17 +1,29 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { Route, Routes } from "react-router-dom";
 import { renderWithProviders } from "@/test/test-utils";
 import { stubApi } from "@/test/fetch-stub";
 import { ALL_CONTROLS, detail } from "../portal.fixtures";
 import { PortalConsolePage } from "./PortalConsolePage";
 
-// The console has its own tests; here only which one the page runs.
-vi.mock("../components/PortalConsole", () => ({
-  PortalConsole: (p: { variant?: string; running: boolean }) => (
-    <p>{`console ${p.variant ?? "panel"} ${p.running ? "running" : "stopped"}`}</p>
-  ),
-}));
+// The console has its own tests; here only which one the page runs, and
+// that its controls get a place in the page's toolbar.
+vi.mock("../components/PortalConsole", async () => {
+  const { createPortal } = await import("react-dom");
+  return {
+    PortalConsole: (p: {
+      variant?: string;
+      running: boolean;
+      toolbarSlot?: HTMLElement | null;
+    }) => (
+      <>
+        <p>{`console ${p.variant ?? "panel"} ${p.running ? "running" : "stopped"}`}</p>
+        {p.toolbarSlot instanceof HTMLElement &&
+          createPortal(<span>console controls</span>, p.toolbarSlot)}
+      </>
+    ),
+  };
+});
 
 const M = "/api/v1/portal/machines/m1";
 
@@ -40,6 +52,9 @@ describe("PortalConsolePage", () => {
       await screen.findByRole("heading", { name: "linux01" }),
     ).toBeInTheDocument();
     expect(screen.getByText("console page running")).toBeInTheDocument();
+    expect(
+      await within(screen.getByRole("banner")).findByText("console controls"),
+    ).toBeInTheDocument();
     await waitFor(() => {
       expect(document.title).toMatch(/^Console: linux01 · /);
     });

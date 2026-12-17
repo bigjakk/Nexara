@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type RFB from "@novnc/novnc";
 import { renderWithProviders } from "@/test/test-utils";
 import { GUEST_ACTION_PERMISSIONS, grantPermissions } from "@/test/permissions";
 import { bodiesOf, stubApi } from "@/test/fetch-stub";
 import { makeVM } from "@/test/cluster.fixtures";
+import { FakeRfb } from "@/test/mocks";
 import type { ConsoleTab } from "../types/console";
 import { VNCToolbar } from "./VNCToolbar";
 
@@ -20,59 +21,26 @@ const TAB: ConsoleTab = {
   reconnectKey: 0,
 };
 
-// The console as the toolbar uses it for a paste: keys typed, and focus,
-// which noVNC gives its canvas.
-function fakeConsole() {
-  const canvas = document.createElement("canvas");
-  canvas.tabIndex = -1;
-  document.body.append(canvas);
-  const focus = vi.fn(() => {
-    canvas.focus();
-  });
-  const rfb = { focus, sendKey: vi.fn() } as unknown as RFB;
-  return { rfb, focus, canvas };
+function display() {
+  return new FakeRfb() as unknown as RFB;
 }
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  for (const canvas of document.querySelectorAll("canvas")) canvas.remove();
+  FakeRfb.made.length = 0;
 });
 
-async function openPaste() {
-  stubApi({});
-  const vnc = fakeConsole();
-  const user = userEvent.setup();
-  renderWithProviders(<VNCToolbar rfb={vnc.rfb} tab={TAB} />);
-  const paste = screen.getByRole("button", { name: "Paste text into console" });
-  await user.click(paste);
-  const dialog = await screen.findByRole("dialog");
-  return { user, paste, dialog, ...vnc };
-}
-
-describe("VNCToolbar — paste", () => {
-  // To go on typing into the guest. The dialog's focus trap undoes a focus()
-  // made while it is still open, so it is made as the dialog closes.
-  it("gives focus to the console once the text is sent", async () => {
-    const { user, dialog, canvas } = await openPaste();
-    await user.type(within(dialog).getByRole("textbox"), "ls");
-
-    await user.click(within(dialog).getByRole("button", { name: "Send" }));
-
-    await waitFor(() => {
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    });
-    expect(document.activeElement).toBe(canvas);
-  });
-
-  it("gives focus back to the Paste button when cancelled", async () => {
-    const { user, paste, dialog, focus } = await openPaste();
-
-    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
-
-    await waitFor(() => {
-      expect(document.activeElement).toBe(paste);
-    });
-    expect(focus).not.toHaveBeenCalled();
+describe("VNCToolbar — keys", () => {
+  // Keys, paste, screenshot and scale are ConsoleInputControls': here only
+  // that the toolbar hands them its console.
+  it("sends Ctrl+Alt+Del to its console", async () => {
+    stubApi({});
+    const rfb = new FakeRfb();
+    const user = userEvent.setup();
+    renderWithProviders(<VNCToolbar rfb={rfb as unknown as RFB} tab={TAB} />);
+    await user.click(screen.getByRole("button", { name: "Keys" }));
+    await user.click(screen.getByRole("menuitem", { name: "Ctrl+Alt+Del" }));
+    expect(rfb.sendCtrlAltDel).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -88,7 +56,7 @@ describe("VNCToolbar — power", () => {
     });
     renderWithProviders(
       <VNCToolbar
-        rfb={fakeConsole().rfb}
+        rfb={display()}
         tab={{ ...TAB, resourceId: "v1", kind: "vm" }}
       />,
     );
@@ -109,7 +77,7 @@ describe("VNCToolbar — power", () => {
     const user = userEvent.setup();
     renderWithProviders(
       <VNCToolbar
-        rfb={fakeConsole().rfb}
+        rfb={display()}
         tab={{ ...TAB, resourceId: "v1", kind: "vm" }}
       />,
     );
@@ -137,7 +105,7 @@ describe("VNCToolbar — media", () => {
     const user = userEvent.setup();
     renderWithProviders(
       <VNCToolbar
-        rfb={fakeConsole().rfb}
+        rfb={display()}
         tab={{ ...TAB, resourceId: "v1", kind: "vm" }}
       />,
     );

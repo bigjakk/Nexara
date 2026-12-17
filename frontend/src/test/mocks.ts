@@ -92,6 +92,9 @@ export class FakeRfb {
   resizeSession = true;
   focusOnClick = false;
   disconnect = vi.fn();
+  focus = vi.fn();
+  sendKey = vi.fn();
+  sendCtrlAltDel = vi.fn();
   private listeners = new Map<string, () => void>();
   constructor() {
     FakeRfb.made.push(this);

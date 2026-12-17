@@ -32,6 +32,7 @@ declare module "@novnc/novnc" {
     sendCtrlAltDel(): void;
     focus(): void;
     blur(): void;
+    toDataURL(type?: string, encoderOptions?: number): string;
     machineShutdown(): void;
     machineReboot(): void;
     machineReset(): void;

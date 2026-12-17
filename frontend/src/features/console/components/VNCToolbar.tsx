@@ -1,15 +1,9 @@
-import { Fragment, useCallback, useRef, useState } from "react";
+import { Fragment, useCallback, useState } from "react";
 import { createPortal } from "react-dom";
-import { toast } from "sonner";
 import {
-  Keyboard,
   Maximize2,
   Minimize2,
-  ClipboardPaste,
-  RectangleHorizontal,
-  Move,
   Power,
-  Camera,
   Info,
   ChevronDown,
   Disc,
@@ -48,44 +42,9 @@ import {
 } from "@/features/vms/lib/vm-config-parsers";
 import { useMountISO } from "../api/console-queries";
 import { ISOPickerDialog } from "./ISOPickerDialog";
-import { typeTextIntoVnc } from "../lib/vnc-keys";
+import { ConsoleInputControls } from "./ConsoleInputControls";
 import { guestState } from "@/lib/guest-state";
 import { useTranslation } from "react-i18next";
-
-// X11 keysyms
-const XK = {
-  Control_L: 0xffe3,
-  Alt_L: 0xffe9,
-  F1: 0xffbe,
-  Tab: 0xff09,
-  Print: 0xff61,
-  Sys_Req: 0xff15,
-  Super_L: 0xffeb,
-  F4: 0xffc1,
-} as const;
-
-function sendKeyCombo(rfb: RFB, keysyms: number[]) {
-  for (const k of keysyms) rfb.sendKey(k, null, true);
-  for (const k of [...keysyms].reverse()) rfb.sendKey(k, null, false);
-}
-
-/** How many distinct dropped characters to name in the paste warning. */
-const MAX_LISTED_UNMAPPED = 8;
-
-/**
- * Characters with no glyph of their own: control codes, format characters,
- * every kind of space (a non-breaking space pasted out of a web page is the
- * common case), and lone combining marks — printing one raw would show
- * nothing, or graft an accent onto the surrounding label text.
- */
-const NO_GLYPH = /^[\p{C}\p{Z}\p{M}]$/u;
-
-/** Renderable label for a dropped character. */
-function describeChar(ch: string): string {
-  if (!NO_GLYPH.test(ch)) return ch;
-  const cp = ch.codePointAt(0) ?? 0;
-  return `U+${cp.toString(16).toUpperCase().padStart(4, "0")}`;
-}
 
 interface VNCToolbarProps {
   rfb: RFB | null;
@@ -117,18 +76,12 @@ export function VNCToolbar({
   const windowMode = useConsoleSession((s) => s.windowMode);
   const setWindowMode = useConsoleSession((s) => s.setWindowMode);
   const isMaximized = windowMode === "maximized";
-  const [scaleMode, setScaleMode] = useState<"scale" | "resize">("scale");
-  const [pasteOpen, setPasteOpen] = useState(false);
   const [confirmAction, setConfirmAction] = useState<{
     action: VMAction;
     label: string;
   } | null>(null);
   const [infoOpen, setInfoOpen] = useState(false);
   const [isoPickerOpen, setIsoPickerOpen] = useState(false);
-  const pasteRef = useRef<HTMLTextAreaElement>(null);
-  // Set by Send: the paste dialog then closes back to the console, to go on
-  // typing into the guest, not to the Paste button that opened it.
-  const pasteSent = useRef(false);
 
   const hasResource = tab.resourceId !== undefined && tab.kind !== undefined;
   const vmKind = tab.kind ?? "vm";
@@ -231,59 +184,6 @@ export function VNCToolbar({
   const handleToggleMaximize = useCallback(() => {
     setWindowMode(isMaximized ? "floating" : "maximized");
   }, [isMaximized, setWindowMode]);
-
-  function handleSendPaste() {
-    const text = pasteRef.current?.value;
-    if (text && rfb) {
-      // Partial success is the right outcome here: everything on a US layout
-      // is typed, and the rest is reported rather than vanishing silently.
-      const unmapped = typeTextIntoVnc(rfb, text);
-      if (unmapped.length > 0) {
-        const distinct = [...new Set(unmapped)];
-        const listed = distinct
-          .slice(0, MAX_LISTED_UNMAPPED)
-          .map(describeChar)
-          .join(" ");
-        const more = distinct.length > MAX_LISTED_UNMAPPED ? " …" : "";
-        toast.warning(
-          t("vncToolbar.lengthCharacterSCouldNot", {
-            length: String(unmapped.length),
-          }),
-          {
-            description: t("vncToolbar.notAvailableOnAUS", { listed, more }),
-          },
-        );
-      }
-    }
-    pasteSent.current = true;
-    setPasteOpen(false);
-  }
-
-  function handleScreenshot() {
-    // noVNC renders into a canvas inside the container
-    const canvas = document.querySelector<HTMLCanvasElement>(
-      `[data-tab-id="${tab.id}"] canvas`,
-    );
-    if (!canvas) return;
-    const link = document.createElement("a");
-    const name = tab.label.replace(/[^a-zA-Z0-9-_]/g, "_");
-    link.download = `console-${name}-${new Date().toISOString().slice(0, 19)}.png`;
-    link.href = canvas.toDataURL("image/png");
-    link.click();
-  }
-
-  const handleScaleToggle = useCallback(() => {
-    if (!rfb) return;
-    if (scaleMode === "scale") {
-      rfb.scaleViewport = false;
-      rfb.resizeSession = true;
-      setScaleMode("resize");
-    } else {
-      rfb.scaleViewport = true;
-      rfb.resizeSession = false;
-      setScaleMode("scale");
-    }
-  }, [rfb, scaleMode]);
 
   // The words beside the icons show once the bar they sit in is wide enough:
   // sooner in a bar of their own than in one shared with the console's name.
@@ -404,128 +304,12 @@ export function VNCToolbar({
         </>
       )}
 
-      {/* Keyboard macros */}
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-label={t("vncToolbar.keys")}
-            title={t("vncToolbar.sendKeys")}
-            className={TOOL}
-          >
-            <Keyboard className="h-3.5 w-3.5" />
-            <span className={word}>{t("vncToolbar.keys")}</span>
-            <ChevronDown className="h-3 w-3 opacity-60" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="max-h-72 overflow-y-auto">
-          <DropdownMenuItem
-            onClick={() => {
-              rfb?.sendCtrlAltDel();
-            }}
-          >
-            {t("vncToolbar.ctrlAltDel")}
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          {Array.from({ length: 12 }, (_, i) => i + 1).map((n) => (
-            <DropdownMenuItem
-              key={`f${String(n)}`}
-              onClick={() => {
-                if (rfb)
-                  sendKeyCombo(rfb, [XK.Control_L, XK.Alt_L, XK.F1 + n - 1]);
-              }}
-            >
-              {t("vncToolbar.ctrlAltFN", { n: String(n) })}
-            </DropdownMenuItem>
-          ))}
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            onClick={() => {
-              if (rfb) sendKeyCombo(rfb, [XK.Alt_L, XK.Tab]);
-            }}
-          >
-            {t("vncToolbar.altTab")}
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onClick={() => {
-              if (rfb) sendKeyCombo(rfb, [XK.Alt_L, XK.F4]);
-            }}
-          >
-            {t("vncToolbar.altF4")}
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onClick={() => {
-              if (rfb) rfb.sendKey(XK.Print, null, true);
-              rfb?.sendKey(XK.Print, null, false);
-            }}
-          >
-            {t("vncToolbar.printScreen")}
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onClick={() => {
-              if (rfb) sendKeyCombo(rfb, [XK.Alt_L, XK.Sys_Req]);
-            }}
-          >
-            {t("vncToolbar.sysRq")}
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-
-      {/* Paste */}
-      <Button
-        variant="ghost"
-        size="sm"
-        aria-label={t("vncToolbar.pasteTextIntoConsole")}
-        title={t("vncToolbar.pasteTextIntoConsole")}
+      <ConsoleInputControls
+        rfb={rfb}
+        name={tab.label}
         className={TOOL}
-        onClick={() => {
-          setPasteOpen(true);
-        }}
-      >
-        <ClipboardPaste className="h-3.5 w-3.5" />
-        <span className={word}>{t("vncToolbar.paste")}</span>
-      </Button>
-
-      {/* Screenshot */}
-      <Button
-        variant="ghost"
-        size="sm"
-        aria-label={t("vncToolbar.screenshot")}
-        title={t("vncToolbar.screenshot")}
-        className={TOOL}
-        onClick={handleScreenshot}
-      >
-        <Camera className="h-3.5 w-3.5" />
-        <span className={word}>{t("vncToolbar.screenshot")}</span>
-      </Button>
-
-      {/* Scale toggle */}
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={handleScaleToggle}
-        aria-label={
-          scaleMode === "scale" ? t("vncToolbar.scale") : t("vncToolbar.resize")
-        }
-        title={
-          scaleMode === "scale"
-            ? t("vncToolbar.switchToResizeMode")
-            : t("vncToolbar.switchToScaleMode")
-        }
-        className={TOOL}
-      >
-        {scaleMode === "scale" ? (
-          <RectangleHorizontal className="h-3.5 w-3.5" />
-        ) : (
-          <Move className="h-3.5 w-3.5" />
-        )}
-        <span className={word}>
-          {scaleMode === "scale"
-            ? t("vncToolbar.scale")
-            : t("vncToolbar.resize")}
-        </span>
-      </Button>
+        wordClassName={word}
+      />
 
       {/* Connection info */}
       <Button
@@ -565,51 +349,6 @@ export function VNCToolbar({
 
   const dialogs = (
     <>
-      {/* Paste dialog */}
-      <Dialog open={pasteOpen} onOpenChange={setPasteOpen}>
-        <DialogContent
-          className="max-w-sm"
-          onCloseAutoFocus={(event) => {
-            // As the dialog closes, not in Send: while it is open its focus
-            // trap takes focus straight back from the console.
-            const sent = pasteSent.current;
-            pasteSent.current = false;
-            if (!sent || rfb === null) return;
-            event.preventDefault();
-            rfb.focus();
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>{t("vncToolbar.pasteIntoConsole")}</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-3">
-            <p className="text-sm text-muted-foreground">
-              {t("vncToolbar.pasteYourTextBelowThen")}
-            </p>
-            <textarea
-              ref={pasteRef}
-              placeholder={t("vncToolbar.ctrlVToPasteHere")}
-              className="h-24 w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-1 focus:ring-ring"
-              autoFocus
-            />
-            <div className="flex justify-end gap-2">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setPasteOpen(false);
-                }}
-              >
-                {t("vncToolbar.cancel")}
-              </Button>
-              <Button size="sm" onClick={handleSendPaste}>
-                {t("vncToolbar.send")}
-              </Button>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
-
       {/* Confirm dangerous action dialog */}
       <Dialog
         open={confirmAction !== null}

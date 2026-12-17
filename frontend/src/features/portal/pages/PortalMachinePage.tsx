@@ -227,6 +227,7 @@ export function PortalMachinePage({ tab = "overview" }: { tab?: MachineTab }) {
                   <Panel title={t("console.title")}>
                     <PortalConsole
                       machineId={m.id}
+                      name={m.name}
                       running={running}
                       wake={settled}
                       active={tab === "overview"}

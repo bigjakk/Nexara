@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { ExternalLink, Loader2, Monitor, X } from "lucide-react";
 import RFB from "@novnc/novnc";
 
 import { Button } from "@/components/ui/button";
 import { wsAuthProtocols } from "@/features/console/api/console-queries";
+import { ConsoleInputControls } from "@/features/console/components/ConsoleInputControls";
 import {
   ACCESS_REMOVED_CLOSE,
   consoleSessionEnded,
@@ -30,6 +32,16 @@ type Phase =
  * of its own. Either keeps it down until they open it here again.
  */
 type Hold = "closed" | "elsewhere" | null;
+
+/**
+ * A quiet control in a console's bar: as tall as the buttons beside it (the
+ * page's toolbar is slimmer), and a touch-sized icon on a phone.
+ */
+const TOOL =
+  "shrink-0 gap-1.5 text-[12.5px] font-normal text-muted-foreground hover:text-foreground";
+const TOOL_SIZE = "h-8 px-2";
+const PAGE_TOOL_SIZE = "h-7 px-2";
+const TOUCH_SIZE = "h-8 w-8 p-0";
 
 /** The phases a console that should be up dials again from by itself. */
 const REDIAL: readonly Phase[] = ["idle", "closed", "failed"];
@@ -70,6 +82,8 @@ function DownScreen({
 
 interface PortalConsoleProps {
   machineId: string;
+  /** The machine's name, for the screenshot's file. */
+  name?: string;
   /** Whether the machine is running: a console of a stopped one has nothing to show. */
   running: boolean;
   /** "panel" sits on the machine's page; "page" fills a browser tab of its own. */
@@ -78,6 +92,11 @@ interface PortalConsoleProps {
   wake?: number;
   /** Whether the panel is on screen: it dials by itself only once it has been. */
   active?: boolean;
+  /**
+   * Where a "page" console's controls go: its page's toolbar, null until that
+   * has mounted. A panel keeps them in its own bar.
+   */
+  toolbarSlot?: HTMLElement | null;
 }
 
 /**
@@ -93,10 +112,12 @@ interface PortalConsoleProps {
  */
 export function PortalConsole({
   machineId,
+  name = "",
   running,
   variant = "panel",
   wake = 0,
   active = true,
+  toolbarSlot = null,
 }: PortalConsoleProps) {
   const { t } = useTranslation("portal");
   const isMobile = useIsMobile();
@@ -104,6 +125,8 @@ export function PortalConsole({
   const containerRef = useRef<HTMLDivElement>(null);
   const [phase, setPhase] = useState<Phase>("idle");
   const [hold, setHold] = useState<Hold>(null);
+  // The connected display, for the controls (keys, paste…).
+  const [display, setDisplay] = useState<RFB | null>(null);
   // 0 is "not asked for"; each open or reconnect takes the next number.
   const [attempt, setAttempt] = useState(0);
   const page = variant === "page";
@@ -202,12 +225,14 @@ export function PortalConsole({
             next.addEventListener("disconnect", () => {
               if (closed || over) return;
               rfb = null;
+              setDisplay(null);
               setPhase("closed");
             });
             next.addEventListener("securityfailure", () => {
               if (!closed && !over) setPhase("failed");
             });
             rfb = next;
+            setDisplay(next);
           } else if (msg.type === "error" && !over) {
             setPhase(
               msg.code === TOO_MANY_CODE || TOO_MANY.test(msg.message ?? "")
@@ -229,6 +254,7 @@ export function PortalConsole({
       closed = true;
       if (rfb !== null) rfb.disconnect();
       else ws?.close();
+      setDisplay(null);
     };
   }, [machineId, attempt]);
 
@@ -245,6 +271,16 @@ export function PortalConsole({
 
   const live = phase === "connecting" || phase === "connected";
   const fullScreen = live && isMobile && !page;
+  // Keys, paste, screenshot and scale: only for a display that is up.
+  const controls = (className: string, wordClassName: string) =>
+    phase === "connected" && display !== null ? (
+      <ConsoleInputControls
+        rfb={display}
+        name={name}
+        className={className}
+        wordClassName={wordClassName}
+      />
+    ) : null;
   const failure =
     phase === "removed"
       ? t("console.removed")
@@ -273,8 +309,15 @@ export function PortalConsole({
   );
 
   if (page) {
+    const pageControls = controls(
+      cn(TOOL, isMobile ? TOUCH_SIZE : PAGE_TOOL_SIZE),
+      "hidden @3xl:inline",
+    );
     return (
       <div className="relative h-full w-full">
+        {toolbarSlot !== null &&
+          pageControls !== null &&
+          createPortal(pageControls, toolbarSlot)}
         {/* Mounted while live only, so a closed console leaves no stale canvas. */}
         {live && <div ref={containerRef} className="absolute inset-0" />}
         {phase === "connecting" && (
@@ -298,6 +341,10 @@ export function PortalConsole({
   // of the overview: the dark screen says why. The way back stays in the bar
   // below, the same button as Close, so a keyboard keeps its place.
   const screen = !live && !isMobile;
+  // Full screen, the controls sit in the bar above instead.
+  const barControls = fullScreen
+    ? null
+    : controls(cn(TOOL, TOOL_SIZE), "hidden @3xl:inline");
   const screenMessage =
     downMessage ?? (hold === "closed" ? t("console.disconnected") : null);
   return (
@@ -325,18 +372,23 @@ export function PortalConsole({
           )}
         >
           {fullScreen && (
-            <div className="flex shrink-0 items-center justify-between bg-background px-3 py-1.5">
-              <span className="text-sm">{t("console.title")}</span>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  stop("closed");
-                }}
-              >
-                <X className="h-4 w-4" />
-                {t("console.close")}
-              </Button>
+            <div className="flex shrink-0 items-center justify-between gap-2 bg-background px-3 py-1.5">
+              <span className="min-w-0 truncate text-sm">
+                {t("console.title")}
+              </span>
+              <div className="flex items-center gap-0.5">
+                {controls(cn(TOOL, TOUCH_SIZE), "hidden")}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    stop("closed");
+                  }}
+                >
+                  <X className="h-4 w-4" />
+                  {t("console.close")}
+                </Button>
+              </div>
             </div>
           )}
           <div ref={containerRef} className="h-full min-h-0 w-full flex-1" />
@@ -350,7 +402,7 @@ export function PortalConsole({
       )}
       {/* Full screen, the bar above holds the one Close: this copy is hidden from the a11y tree and the tab order. */}
       <div
-        className="flex flex-wrap items-center gap-2 empty:hidden"
+        className="@container flex flex-wrap items-center gap-2 empty:hidden"
         aria-hidden={fullScreen || undefined}
         inert={fullScreen}
       >
@@ -405,6 +457,9 @@ export function PortalConsole({
           <span className="text-xs text-muted-foreground">
             {t("console.notRunning")}
           </span>
+        )}
+        {barControls !== null && (
+          <div className="ml-auto flex items-center gap-0.5">{barControls}</div>
         )}
       </div>
     </div>

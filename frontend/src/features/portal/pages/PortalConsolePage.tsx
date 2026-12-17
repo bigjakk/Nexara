@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Loader2, Maximize, Minimize } from "lucide-react";
@@ -33,6 +33,8 @@ export function PortalConsolePage() {
   const fullscreen = useDocumentFullscreen();
   const brandingQuery = useLoadBranding();
   const appTitle = useBrandingStore((s) => s.appTitle);
+  // The console's controls (keys, paste…) join this page's toolbar here.
+  const [toolSlot, setToolSlot] = useState<HTMLDivElement | null>(null);
 
   // A 404 on a poll means access was removed or the machine detached: it is
   // gone. Any other failed poll keeps the last answer, and the open console.
@@ -74,8 +76,10 @@ export function PortalConsolePage() {
       body = (
         <PortalConsole
           machineId={m.id}
+          name={m.name}
           running={m.state === "running"}
           variant="page"
+          toolbarSlot={toolSlot}
         />
       );
     }
@@ -86,7 +90,7 @@ export function PortalConsolePage() {
     : t("console.fullscreen");
   return (
     <div className="flex h-screen flex-col bg-background supports-[height:100dvh]:h-dvh">
-      <header className="shrink-0 border-b bg-card">
+      <header className="@container shrink-0 border-b bg-card">
         <div className="flex min-h-11 items-center gap-x-4 px-3 py-1 sm:px-4">
           <h1 className="min-w-0 shrink truncate text-sm font-semibold">
             {name ?? t("console.title")}
@@ -96,23 +100,29 @@ export function PortalConsolePage() {
               {t(`state.${stateOf(m).key}`)}
             </span>
           )}
-          {fullscreen.supported && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="ml-auto h-7 shrink-0 gap-1.5 px-2 text-[12.5px] font-normal text-muted-foreground hover:text-foreground"
-              title={fullscreenLabel}
-              aria-label={fullscreenLabel}
-              onClick={fullscreen.toggle}
-            >
-              {fullscreen.active ? (
-                <Minimize className="h-3.5 w-3.5" />
-              ) : (
-                <Maximize className="h-3.5 w-3.5" />
-              )}
-              <span className="hidden sm:inline">{fullscreenLabel}</span>
-            </Button>
-          )}
+          <div className="ml-auto flex shrink-0 items-center gap-0.5">
+            <div
+              ref={setToolSlot}
+              className="flex items-center gap-0.5 empty:hidden"
+            />
+            {fullscreen.supported && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 shrink-0 gap-1.5 px-2 text-[12.5px] font-normal text-muted-foreground hover:text-foreground"
+                title={fullscreenLabel}
+                aria-label={fullscreenLabel}
+                onClick={fullscreen.toggle}
+              >
+                {fullscreen.active ? (
+                  <Minimize className="h-3.5 w-3.5" />
+                ) : (
+                  <Maximize className="h-3.5 w-3.5" />
+                )}
+                <span className="hidden @3xl:inline">{fullscreenLabel}</span>
+              </Button>
+            )}
+          </div>
         </div>
       </header>
       {/* The stage: flat and dark in both themes, as the staff console's. */}

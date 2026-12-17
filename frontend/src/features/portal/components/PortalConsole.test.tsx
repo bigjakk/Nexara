@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -44,6 +45,17 @@ function stubMint(over: Record<string, unknown> = {}) {
         ...over,
       },
     },
+  );
+}
+
+/** A console in a tab of its own, its controls in the page's toolbar. */
+function InItsOwnTab() {
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  return (
+    <>
+      <header ref={setSlot} />
+      <PortalConsole machineId="m1" running variant="page" toolbarSlot={slot} />
+    </>
   );
 }
 
@@ -163,6 +175,43 @@ describe("PortalConsole", () => {
       expect(sessionEndedSpy).toHaveBeenCalledTimes(1);
     });
   });
+
+  it.each([
+    [
+      "in its bar on a computer",
+      false,
+      <PortalConsole machineId="m1" running />,
+    ],
+    [
+      "above it, full screen on a phone",
+      true,
+      <PortalConsole machineId="m1" running />,
+    ],
+    ["in the toolbar of its own tab", false, <InItsOwnTab />],
+  ])(
+    "sends the keys a keyboard cannot once it is up, %s",
+    async (_n, phone, ui) => {
+      mobile = phone;
+      stubMint();
+      const user = userEvent.setup({ delay: null });
+      renderWithProviders(ui);
+      if (phone) {
+        await user.click(screen.getByRole("button", { name: "Open console" }));
+      }
+      await waitFor(() => {
+        expect(MockWebSocket.instances).toHaveLength(1);
+      });
+      expect(screen.queryByRole("button", { name: "Keys" })).toBeNull();
+
+      act(() => {
+        MockWebSocket.instances[0]?.deliverConnected();
+        FakeRfb.made[0]?.fire("connect");
+      });
+      await user.click(screen.getByRole("button", { name: "Keys" }));
+      await user.click(screen.getByRole("menuitem", { name: "Ctrl+Alt+Del" }));
+      expect(FakeRfb.made[0]?.sendCtrlAltDel).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("is not offered for a machine that is not running", () => {
     stubMint();
