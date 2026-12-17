@@ -370,8 +370,8 @@ func (s *epochStore) doExec(name string, args []any, remember func(func())) (pgc
 		delete(s.roles, args[0].(uuid.UUID))
 		return pgconn.NewCommandTag("DELETE 1"), nil
 	default:
-		if tag, ok := s.portalExec(name, args, remember); ok {
-			return tag, nil
+		if tag, ok, err := s.portalExec(name, args, remember); ok {
+			return tag, err
 		}
 		return pgconn.CommandTag{}, fmt.Errorf("unexpected Exec: %s", name)
 	}
@@ -659,7 +659,7 @@ func (s *epochStore) doQueryRow(name string, args []any, remember func(func())) 
 	}
 }
 
-func (s *epochStore) doQuery(name string, args []any) (pgx.Rows, error) {
+func (s *epochStore) doQuery(name string, args []any, remember func(func())) (pgx.Rows, error) {
 	defer s.afterHook(name)
 	switch name {
 	case "ListRecoveryCodes":
@@ -745,6 +745,9 @@ func (s *epochStore) doQuery(name string, args []any) (pgx.Rows, error) {
 		}
 		return &authFakeRows{items: items}, nil
 	default:
+		if rows, ok := s.portalQuery(name, args, remember); ok {
+			return rows, nil
+		}
 		return nil, fmt.Errorf("unexpected Query: %s", name)
 	}
 }
@@ -755,6 +758,8 @@ type epochOptions struct {
 	followUpTimeout time.Duration // and on each follow-up; 0 is the production bound
 	totp            bool          // wire the TOTP handler into the auth handler
 	noSessions      bool          // a UserHandler with no SessionManager
+	// engine, when set, answers every caller's permissions in place of the stub's.
+	engine permissionEngine
 }
 
 type epochApp struct {
@@ -903,6 +908,14 @@ func newEpochApp(t *testing.T, store *epochStore, opts epochOptions) *epochApp {
 		return c.Next()
 	})
 	installStubEngineMiddleware(app)
+	if opts.engine != nil {
+		app.Use(func(c fiber.Ctx) error {
+			if c.Locals("rbac_engine") != nil {
+				c.Locals("rbac_engine", opts.engine)
+			}
+			return c.Next()
+		})
+	}
 
 	app.Post("/auth/register", ah.Register)
 	app.Post("/auth/login", withRequestParams(t, authLoginMirror(), nil, ah.Login))

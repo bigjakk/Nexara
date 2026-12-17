@@ -63,7 +63,7 @@ var auditClusterExempt = map[string]string{
 	"api_keys.go.RevokeAll":                 "api_keys is user-owned; no cluster column",
 	"api_keys.go.AdminRevoke":               "api_keys is user-owned; no cluster column",
 	"users.go.Update":                       "users is install-global; no cluster column",
-	"users.go.Delete":                       "users is install-global; no cluster column",
+	"users_delete.go.auditUserDeleted":      "users is install-global; no cluster column (its machine rows carry theirs)",
 	"scheduler.go.RunPendingAccountCleanup": "users is install-global; no cluster column",
 	"password_setup.go.Setup":               "credential change for one user, by the person the link was sent to; install-global",
 	"portal_admin.go.UpdateSettings":        "the portal's install-wide settings, gated on global manage:portal",

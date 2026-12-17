@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	"github.com/bigjakk/nexara/internal/auth"
@@ -360,34 +362,143 @@ func TestAssignRoleAcknowledgesAPortalAccount(t *testing.T) {
 	}
 }
 
-// Deleting an account that owns a portal machine is a 409, not a 500; any other failure stays one.
+// Deleting a portal owner is refused with its machines; sent again with the refusal's confirm value it
+// detaches them and deletes the account in one transaction, unless what the account owns changed (the
+// pin, checked inside the transaction too) or the caller cannot see or manage one of them.
 func TestDeleteUserThatOwnsMachines(t *testing.T) {
 	t.Parallel()
+	c1, c2 := uuid.New(), uuid.New()
+	// grants: manage:portal and view:vm, each global (uuid.Nil) or on one cluster.
+	grants := func(manage, view uuid.UUID) *permsEngine {
+		perm := func(action, resource string, scope uuid.UUID) auth.ScopedPermission {
+			if scope == uuid.Nil {
+				return auth.ScopedPermission{Action: action, Resource: resource, ScopeType: "global"}
+			}
+			return auth.ScopedPermission{Action: action, Resource: resource, ScopeType: "cluster", ScopeID: scope.String()}
+		}
+		return &permsEngine{perms: []auth.ScopedPermission{perm("manage", "portal", manage), perm("view", "vm", view)}}
+	}
+	all := func(u uuid.UUID, ids []uuid.UUID) string { return ownedMachinesConfirm(u, ids) }
+	first := func(u uuid.UUID, ids []uuid.UUID) string { return ownedMachinesConfirm(u, ids[:1]) }
+	// handOverAfter hands the account another machine once the named statement has run: another
+	// request's handover committing in between.
+	handOverAfter := func(stmt string) func(*epochStore, uuid.UUID) {
+		return func(s *epochStore, owner uuid.UUID) {
+			done := false
+			s.after[stmt] = func(s *epochStore) {
+				if !done {
+					done = true
+					s.portal.owned = append(s.portal.owned, &fakeOwnedMachine{owner: owner, row: db.ListPortalMachinesOwnedByRow{
+						ID: uuid.New(), ClusterID: c1, Vmid: 103, GuestType: "qemu"}})
+				}
+			}
+		}
+	}
+	deletedMeanwhile := func(s *epochStore, owner uuid.UUID) {
+		s.after["GetUserByID"] = func(s *epochStore) { delete(s.users, owner) }
+	}
+	otherKindOnTheVMID := func(s *epochStore, _ uuid.UUID) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		m := &s.portal.owned[0].row
+		m.GuestRowType, m.GuestName, m.DisplayName = pgtype.Text{String: "lxc", Valid: true}, "linux10", "linux09"
+	}
 	for name, tc := range map[string]struct {
-		err  error
-		want int
+		machines    int       // the account owns one in c1, and a second in c2
+		manage      uuid.UUID // where the caller holds manage:portal and view:vm (uuid.Nil: everywhere)
+		view        uuid.UUID
+		confirm     func(uuid.UUID, []uuid.UUID) string
+		prep        func(*epochStore, uuid.UUID)
+		failOn      error
+		lostCommit  bool // the COMMIT lands and its answer is lost
+		want        int
+		listed      int    // machines the refusal lists
+		gated       bool   // and it carries a confirm value
+		firstName   string // the name the refusal gives the first machine
+		gone        bool   // the account is gone and owns no active machine afterwards
+		audited     bool   // user_deleted and a detach row per machine were written
+		unconfirmed bool   // and each says the outcome is unconfirmed
 	}{
-		"the owner check":    {&pgconn.PgError{Code: "23514", ConstraintName: "portal_machines_owner_or_detached"}, http.StatusConflict},
-		"another check":      {&pgconn.PgError{Code: "23514", ConstraintName: "something_else"}, http.StatusInternalServerError},
-		"a plain failure":    {errRaceBug, http.StatusInternalServerError},
-		"nothing in the way": {nil, http.StatusNoContent},
+		"nothing in the way":                   {want: http.StatusNoContent, gone: true, audited: true},
+		"another check":                        {failOn: &pgconn.PgError{Code: "23514", ConstraintName: "something_else"}, want: http.StatusInternalServerError},
+		"a plain failure":                      {failOn: errRaceBug, want: http.StatusInternalServerError},
+		"deleted by someone else meanwhile":    {prep: deletedMeanwhile, want: http.StatusNotFound, gone: true},
+		"the same, sent with a confirm":        {prep: deletedMeanwhile, confirm: all, want: http.StatusNotFound, gone: true},
+		"an owner is refused with a machine":   {machines: 1, want: http.StatusUnprocessableEntity, listed: 1, gated: true, firstName: "linux01"},
+		"the confirm detaches and deletes":     {machines: 1, confirm: all, want: http.StatusNoContent, gone: true, audited: true},
+		"a lost commit answer":                 {machines: 1, confirm: all, lostCommit: true, want: http.StatusServiceUnavailable, gone: true, audited: true, unconfirmed: true},
+		"a confirm for fewer machines":         {machines: 2, confirm: first, want: http.StatusUnprocessableEntity, listed: 2, gated: true},
+		"a handover before the detach":         {machines: 1, confirm: all, prep: handOverAfter("ListPortalMachinesOwnedBy"), want: http.StatusUnprocessableEntity, listed: 2, gated: true},
+		"a handover between detach and delete": {machines: 1, confirm: all, prep: handOverAfter("DetachPortalMachinesOwnedBy"), want: http.StatusUnprocessableEntity, listed: 2, gated: true},
+		"a machine the caller cannot manage":   {machines: 2, manage: c1, want: http.StatusUnprocessableEntity, listed: 1},
+		"nor one they cannot view, confirmed":  {machines: 2, view: c1, confirm: all, want: http.StatusUnprocessableEntity, listed: 1},
+		"another kind on the VMID is unnamed":  {machines: 1, prep: otherKindOnTheVMID, want: http.StatusUnprocessableEntity, listed: 1, gated: true, firstName: "linux09"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			u, admin := pendingUser("owner@example.com"), epochUser(t, epochAdminEmail, 0)
 			store := newEpochStore(u, admin)
-			if tc.err != nil {
-				store.failOn["DeleteUser"] = tc.err
+			var owned []uuid.UUID
+			for i, cluster := range []uuid.UUID{c1, c2}[:tc.machines] {
+				owned = append(owned, store.ownMachine(u.ID, cluster, int32(101+i), "linux0"+string(rune('1'+i))).ID)
 			}
-			a := newEpochApp(t, store, epochOptions{})
-			resp := a.send(t, http.MethodDelete, "/users/"+u.ID.String(), "", map[string]string{"X-Test-Acting-User": admin.ID.String()}, 20*time.Second)
+			if tc.failOn != nil {
+				store.failOn["DeleteUser"] = tc.failOn
+			}
+			if tc.lostCommit {
+				store.commitErr, store.commitLands = errRaceTransient, true
+			}
+			if tc.prep != nil {
+				tc.prep(store, u.ID)
+			}
+			a := newEpochApp(t, store, epochOptions{engine: grants(tc.manage, tc.view)})
+			path := "/users/" + u.ID.String()
+			if tc.confirm != nil {
+				path += "?detach_machines=" + tc.confirm(u.ID, owned)
+			}
+			resp := a.send(t, http.MethodDelete, path, "", map[string]string{"X-Test-Acting-User": admin.ID.String()}, 20*time.Second)
 			if resp.StatusCode != tc.want {
-				t.Errorf("status = %d, want %d", resp.StatusCode, tc.want)
+				t.Fatalf("status = %d, want %d", resp.StatusCode, tc.want)
 			}
-			if tc.want == http.StatusConflict {
-				if msg := messageOf(decodeObject(t, resp)); !strings.Contains(msg, "owns machines") {
-					t.Errorf("message = %q", msg)
+			active, exists := store.activeMachinesOf(u.ID), store.user(u.ID).ID != uuid.Nil
+			if tc.gone && (exists || len(active) != 0) {
+				t.Errorf("account still there %v, active machines %v; want it gone with its machines detached", exists, active)
+			}
+			if !tc.gone && (!exists || len(active) < tc.machines) {
+				t.Errorf("a refusal changed something: account there %v, active machines %v", exists, active)
+			}
+			var detachRows, unconfirmedRows int
+			for _, d := range store.auditDetailsWritten() {
+				if strings.Contains(d, `"reason":"owner_deleted"`) {
+					detachRows++
 				}
+				if strings.Contains(d, `"outcome":"unconfirmed"`) {
+					unconfirmedRows++
+				}
+			}
+			if deleted := slices.Contains(store.auditActions(), "user_deleted"); deleted != tc.audited || (tc.audited && detachRows != tc.machines) {
+				t.Errorf("audit = %v with %d detach rows; want user_deleted %v and %d", store.auditActions(), detachRows, tc.audited, tc.machines)
+			}
+			if tc.unconfirmed && unconfirmedRows != tc.machines+1 {
+				t.Errorf("%d rows say unconfirmed, want every one of %d", unconfirmedRows, tc.machines+1)
+			}
+			if tc.want == http.StatusUnprocessableEntity {
+				body := decodeObject(t, resp)
+				details, _ := body["details"].(map[string]any)
+				listed, _ := details["machines"].([]any)
+				confirm, gated := details["confirm"].(string)
+				if body["error"] != "owns_machines" || len(listed) != tc.listed || gated != tc.gated || details["hidden"] != !tc.gated {
+					t.Fatalf("refusal = %v, want owns_machines listing %d, a confirm value %v", body, tc.listed, tc.gated)
+				}
+				if gated && (confirm != ownedMachinesConfirm(u.ID, active) || details["acknowledge_field"] != "detach_machines") {
+					t.Errorf("confirm %q does not pin the %d machines the account owns now", confirm, len(active))
+				}
+				if first, _ := listed[0].(map[string]any); tc.firstName != "" && first["name"] != tc.firstName {
+					t.Errorf("first machine named %v, want %s", first["name"], tc.firstName)
+				}
+			}
+			if got := store.poolStatementsWhileTx(); len(got) != 0 {
+				t.Errorf("pool statements while the transaction was open: %v", got)
 			}
 		})
 	}

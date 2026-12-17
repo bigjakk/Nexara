@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/redis/go-redis/v9"
 
 	"testing"
@@ -36,6 +37,37 @@ type portalFakeState struct {
 	channels map[uuid.UUID]db.NotificationChannel
 	tokens   map[string]*fakeSetupToken // by token hash
 	machines map[uuid.UUID]int64        // active machines of an account
+	owned    []*fakeOwnedMachine        // portal_machines rows, for the delete of their owner
+}
+
+// fakeOwnedMachine is a portal_machines row as the delete of its owner reads it.
+type fakeOwnedMachine struct {
+	row      db.ListPortalMachinesOwnedByRow
+	owner    uuid.UUID
+	detached bool
+}
+
+// ownMachine gives the account a new active machine and returns its row.
+func (s *epochStore) ownMachine(owner, cluster uuid.UUID, vmid int32, name string) db.ListPortalMachinesOwnedByRow {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	row := db.ListPortalMachinesOwnedByRow{ID: uuid.New(), ClusterID: cluster, ClusterName: "cluster01", Vmid: vmid,
+		GuestType: "qemu", GuestName: name, GuestRowType: pgtype.Text{String: "qemu", Valid: true}}
+	s.portal.owned = append(s.portal.owned, &fakeOwnedMachine{row: row, owner: owner})
+	return row
+}
+
+// activeMachinesOf are the ids of the account's machines that are not detached.
+func (s *epochStore) activeMachinesOf(owner uuid.UUID) []uuid.UUID {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []uuid.UUID
+	for _, m := range s.portal.owned {
+		if m.owner == owner && !m.detached {
+			out = append(out, m.row.ID)
+		}
+	}
+	return out
 }
 
 func (s *epochStore) addSetupToken(hash string, user uuid.UUID, expires time.Time) {
@@ -83,24 +115,60 @@ func (s *epochStore) putChannel(id uuid.UUID, ch db.NotificationChannel) {
 // pending says whether an account is waiting for a first password, as CheckAccountSetupToken's join does.
 func pending(u *db.User) bool { return u.PasswordHash == "" && u.AuthSource == "local" }
 
-func (s *epochStore) portalExec(name string, args []any, remember func(func())) (pgconn.CommandTag, bool) {
+func (s *epochStore) portalExec(name string, args []any, remember func(func())) (pgconn.CommandTag, bool, error) {
 	switch name {
 	case "SetInvitedAccountPassword": // password_hash, id
 		u, ok := s.users[args[1].(uuid.UUID)]
 		if !ok || !pending(u) || !u.IsActive {
-			return pgconn.NewCommandTag("UPDATE 0"), true
+			return pgconn.NewCommandTag("UPDATE 0"), true, nil
 		}
 		before := *u
 		remember(func() { *u = before })
 		u.PasswordHash = args[0].(string)
-		return pgconn.NewCommandTag("UPDATE 1"), true
+		return pgconn.NewCommandTag("UPDATE 1"), true, nil
 	case "DeleteNotificationChannel":
-		return pgconn.NewCommandTag("DELETE 1"), true
+		return pgconn.NewCommandTag("DELETE 1"), true, nil
 	case "DeleteUser":
-		delete(s.users, args[0].(uuid.UUID))
-		return pgconn.NewCommandTag("DELETE 1"), true
+		// ON DELETE SET NULL, then portal_machines_owner_or_detached on an active machine.
+		id := args[0].(uuid.UUID)
+		for _, m := range s.portal.owned {
+			if m.owner == id && !m.detached {
+				return pgconn.CommandTag{}, true, &pgconn.PgError{Code: "23514", ConstraintName: "portal_machines_owner_or_detached"}
+			}
+		}
+		u, ok := s.users[id]
+		if !ok {
+			return pgconn.NewCommandTag("DELETE 0"), true, nil
+		}
+		remember(func() { s.users[id] = u })
+		delete(s.users, id)
+		return pgconn.NewCommandTag("DELETE 1"), true, nil
 	}
-	return pgconn.CommandTag{}, false
+	return pgconn.CommandTag{}, false, nil
+}
+
+// portalQuery answers the portal's :many statements of the owner delete, with the SQL's
+// predicate: the owner's machines that are not detached.
+func (s *epochStore) portalQuery(name string, args []any, remember func(func())) (pgx.Rows, bool) {
+	switch name {
+	case "ListPortalMachinesOwnedBy", "DetachPortalMachinesOwnedBy": // owner_id
+		owner := uuid.UUID(args[0].(pgtype.UUID).Bytes)
+		var items []any
+		for _, m := range s.portal.owned {
+			if m.owner != owner || m.detached {
+				continue
+			}
+			if name == "ListPortalMachinesOwnedBy" {
+				items = append(items, m.row)
+				continue
+			}
+			remember(func() { m.detached = false })
+			m.detached = true
+			items = append(items, db.DetachPortalMachinesOwnedByRow{ID: m.row.ID, ClusterID: m.row.ClusterID, Vmid: m.row.Vmid})
+		}
+		return &authFakeRows{items: items}, true
+	}
+	return nil, false
 }
 
 func (s *epochStore) portalQueryRow(name string, args []any, remember func(func())) (pgx.Row, bool) {
@@ -218,7 +286,9 @@ func (a *epochApp) mountPortalAccounts(t *testing.T, app *fiber.App, rdb *redis.
 		"acknowledge_portal_account": {Type: apischema.Boolean, Optional: true, Default: false},
 	}, []string{"user_id"}, rbacH.AssignUserRole))
 	app.Delete("/users/:id", withRequestParams(t, apischema.Properties{
-		"id": {Type: apischema.String, Format: "uuid", Source: apischema.SourcePath}}, []string{"id"}, a.users.Delete))
+		"id":              {Type: apischema.String, Format: "uuid", Source: apischema.SourcePath},
+		"detach_machines": {Type: apischema.String, Optional: true, MaxLength: apischema.Ptr(64)},
+	}, []string{"id"}, a.users.Delete))
 }
 
 var errTestSMTP = errors.New("535 authentication failed for mailer@mail.example.com")

@@ -24,17 +24,18 @@ import { MoreHorizontal, UserPlus } from "lucide-react";
 import {
   useUsers,
   useUpdateUser,
-  useDeleteUser,
   useResetSSOLink,
   useResetDirectoryLink,
 } from "../api/rbac-queries";
 import { useAdminResetTOTP } from "@/features/settings/api/totp-queries";
 import { RoleAssignDialog } from "../components/RoleAssignDialog";
 import { CreateUserDialog } from "../components/CreateUserDialog";
+import { DeleteUserDialog } from "../components/DeleteUserDialog";
 import { AdminNav } from "../components/AdminNav";
 import { SYSTEM_USER_ID } from "@/lib/constants";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useAuthStore } from "@/stores/auth-store";
+import type { UserListItem } from "@/types/api";
 
 const SOURCE_LABEL_KEYS: Record<string, "local" | "ldap" | "oidc"> = {
   local: "local",
@@ -54,12 +55,12 @@ export function UsersPage() {
   // (registry_rbac.go), which this page's manage:user guard does not give.
   const canManageRoles = usePermissions().hasGlobalPermission("manage", "role");
   const updateUser = useUpdateUser();
-  const deleteUser = useDeleteUser();
   const resetTotp = useAdminResetTOTP();
   const resetSSOLink = useResetSSOLink();
   const resetDirectoryLink = useResetDirectoryLink();
   const [roleDialogUserId, setRoleDialogUserId] = useState<string | null>(null);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<UserListItem | null>(null);
 
   if (isLoading) {
     return (
@@ -270,15 +271,7 @@ export function UsersPage() {
                             <DropdownMenuItem
                               className="text-destructive focus:text-destructive"
                               onClick={() => {
-                                if (
-                                  confirm(
-                                    t("deleteUserConfirm", {
-                                      email: user.email,
-                                    }),
-                                  )
-                                ) {
-                                  deleteUser.mutate(user.id);
-                                }
+                                setDeleteTarget(user);
                               }}
                             >
                               {t("deleteUser")}
@@ -298,6 +291,16 @@ export function UsersPage() {
           open={createDialogOpen}
           onOpenChange={setCreateDialogOpen}
         />
+
+        {deleteTarget && (
+          <DeleteUserDialog
+            key={deleteTarget.id}
+            user={deleteTarget}
+            onClose={() => {
+              setDeleteTarget(null);
+            }}
+          />
+        )}
 
         {roleDialogUserId && (
           <RoleAssignDialog

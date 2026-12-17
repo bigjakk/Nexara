@@ -213,7 +213,7 @@ func (s *raceStore) doQueryRow(name string, args []any, _ func(func())) pgx.Row 
 
 // doQuery answers the :many statements, applying the SQL's own predicate: ListUserSessions
 // returns the user's live sessions only.
-func (s *raceStore) doQuery(name string, args []any) (pgx.Rows, error) {
+func (s *raceStore) doQuery(name string, args []any, _ func(func())) (pgx.Rows, error) {
 	switch name {
 	case "GetUserPermissions":
 		if s.permsErr != nil {

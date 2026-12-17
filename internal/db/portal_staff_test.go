@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	gen "github.com/bigjakk/nexara/internal/db/generated"
@@ -251,6 +252,39 @@ func TestPortalStaffQueries(t *testing.T) {
 		arg := gen.MarkPortalMemberOpenedParams{MachineID: m1, UserID: other}
 		if a, b := rows(q.MarkPortalMemberOpened(ctx, arg)), rows(q.MarkPortalMemberOpened(ctx, arg)); a != 1 || b != 0 {
 			t.Errorf("stamps = %d then %d, want 1 then 0", a, b)
+		}
+	})
+
+	// Last: it deletes the owner. Guest 203's record is the owner's one active machine by now.
+	t.Run("an owner is deleted only with its machines detached in the same transaction", func(t *testing.T) {
+		var pgErr *pgconn.PgError
+		if _, err := q.DeleteUser(ctx, owner); !errors.As(err, &pgErr) || pgErr.ConstraintName != "portal_machines_owner_or_detached" {
+			t.Fatalf("deleting an owner of an active machine = %v, want the owner check's refusal", err)
+		}
+		ownerID := pgtype.UUID{Bytes: owner, Valid: true}
+		listed, err := q.ListPortalMachinesOwnedBy(ctx, ownerID)
+		if err != nil || len(listed) != 1 || listed[0].Vmid != 203 || listed[0].GuestRowType.Valid || listed[0].DisplayName != "linux03" {
+			t.Fatalf("listed = %+v (%v), want only guest 203's record, with no guest row", listed, err)
+		}
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		detached, err := q.WithTx(tx).DetachPortalMachinesOwnedBy(ctx, ownerID)
+		if err != nil || len(detached) != 1 || detached[0].ID != listed[0].ID {
+			t.Fatalf("detached = %+v (%v), want the listed record", detached, err)
+		}
+		if n, err := q.WithTx(tx).DeleteUser(ctx, owner); err != nil || n != 1 {
+			t.Fatalf("delete after the detach: %d rows, %v", n, err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		var kept bool
+		if err := pool.QueryRow(ctx, `SELECT detached_at IS NOT NULL AND owner_id IS NULL FROM portal_machines WHERE id = $1`,
+			listed[0].ID).Scan(&kept); err != nil || !kept {
+			t.Errorf("the record is kept, detached and without its owner: %v (%v)", kept, err)
 		}
 	})
 }

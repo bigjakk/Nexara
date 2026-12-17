@@ -113,5 +113,5 @@ SELECT count(*) FROM users WHERE id != '00000000-0000-0000-0000-000000000001';
 -- name: UpdateUserDisplayName :one
 UPDATE users SET display_name = $2, updated_at = now() WHERE id = $1 RETURNING *;
 
--- name: DeleteUser :exec
+-- name: DeleteUser :execrows
 DELETE FROM users WHERE id = $1;

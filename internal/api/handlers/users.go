@@ -12,9 +12,7 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
-	"github.com/jackc/pgerrcode"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -544,52 +542,6 @@ func (h *UserHandler) followUp(parent context.Context) (context.Context, context
 // event it publishes — under a follow-up deadline (see runFollowUp).
 func (h *UserHandler) withFollowUp(c fiber.Ctx, fn func()) {
 	runFollowUp(c, h.followUpDuration(), fn)
-}
-
-// portalOwnsMachinesKey is the check constraint (000177) that refuses to leave an active
-// portal machine without an owner.
-const portalOwnsMachinesKey = "portal_machines_owner_or_detached"
-
-const ownsMachinesMessage = "This account owns machines: hand them to someone else or detach them first"
-
-// Delete handles DELETE /api/v1/users/:id.
-func (h *UserHandler) Delete(c fiber.Ctx, p *apischema.Params) error {
-	id, err := parseParamUUID(p.String("id"))
-	if err != nil {
-		return err
-	}
-
-	if id == auth.SystemUserID {
-		return fiber.NewError(fiber.StatusForbidden, "Cannot delete the system account")
-	}
-
-	// Prevent self-deletion
-	callerID, _ := c.Locals("user_id").(uuid.UUID)
-	if callerID == id {
-		return fiber.NewError(fiber.StatusForbidden, "Cannot delete your own account")
-	}
-
-	user, err := h.queries.GetUserByID(c.Context(), id)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return fiber.NewError(fiber.StatusNotFound, "User not found")
-		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get user")
-	}
-
-	if err := h.queries.DeleteUser(c.Context(), id); err != nil {
-		// The check of 000177: an account that owns an active portal machine cannot go.
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == pgerrcode.CheckViolation && pgErr.ConstraintName == portalOwnsMachinesKey {
-			return slugError{err: fiber.NewError(fiber.StatusConflict, ownsMachinesMessage), slug: "owns_machines"}
-		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to delete user")
-	}
-
-	details, _ := json.Marshal(map[string]string{"email": user.Email})
-	AuditLog(c, h.queries, h.eventPub, pgtype.UUID{}, "user", id.String(), "user_deleted", details)
-
-	return c.SendStatus(fiber.StatusNoContent)
 }
 
 // errNotSSOLinked is a reset of an account that has no single sign-on link to reset.

@@ -58,7 +58,7 @@ func (r authFakeAuditRow) String() string {
 type authFakeModel interface {
 	doExec(name string, args []any, remember func(undo func())) (pgconn.CommandTag, error)
 	doQueryRow(name string, args []any, remember func(undo func())) pgx.Row
-	doQuery(name string, args []any) (pgx.Rows, error)
+	doQuery(name string, args []any, remember func(undo func())) (pgx.Rows, error)
 }
 
 // authFakeDB is the statement log, hooks and transaction accounting of a store.
@@ -148,8 +148,8 @@ func (d *authFakeDB) exec(ctx context.Context, sql string, args []any, tx *authF
 }
 
 func (d *authFakeDB) query(ctx context.Context, sql string, args []any, tx *authFakeTx) (rows pgx.Rows, err error) {
-	err = d.run(ctx, sql, args, tx, func(name string, _ func(func())) (e error) {
-		rows, e = d.model.doQuery(name, args)
+	err = d.run(ctx, sql, args, tx, func(name string, remember func(func())) (e error) {
+		rows, e = d.model.doQuery(name, args, remember)
 		return e
 	})
 	return rows, err
@@ -731,7 +731,9 @@ func (c *authCounter) doQueryRow(string, []any, func(func())) pgx.Row {
 	return authFakeScalar{value: c.n}
 }
 
-func (*authCounter) doQuery(string, []any) (pgx.Rows, error) { return &authFakeRows{}, nil }
+func (*authCounter) doQuery(string, []any, func(func())) (pgx.Rows, error) {
+	return &authFakeRows{}, nil
+}
 
 // TestAuthFakeDB_BehavesLikeThePostgresItStandsFor holds the stand-in both auth harnesses are
 // built on to pgx and Postgres where their tests lean on it: a check made against a stand-in

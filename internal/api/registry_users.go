@@ -113,11 +113,25 @@ func registerUserEndpoints(reg *Registry, h *handlers.UserHandler) {
 		Method: fiber.MethodDelete,
 		Path:   userScope + "/:id",
 		Description: "Delete a Nexara user account. A caller cannot delete their own account, and the " +
-			"system account cannot be deleted.",
+			"system account cannot be deleted. An account that owns active portal machines answers 422 " +
+			"owns_machines: details.machines lists those in clusters where the caller holds manage:portal and " +
+			"may view the guest's kind, details.hidden says it owns others, and details.confirm, given only " +
+			"when it owns no others, is the detach_machines value that deletes it. That delete detaches the " +
+			"machines (everyone on them loses portal access; the records and their history stay) and deletes " +
+			"the account in one transaction, each detach audited as portal_machine_detached with reason " +
+			"owner_deleted. Sent while the account owns other machines than the refusal listed, or one the " +
+			"caller cannot see or manage, it changes nothing and answers the refusal again with what the " +
+			"account owns now (409 when the machines changed during the delete and it owns none by then: send " +
+			"it again); an account that owns none by then is simply deleted. 404 when the account is gone.",
 		Group:       "User Management",
 		Permissions: globalCheck("manage", "user"),
-		Parameters:  apischema.Properties{"id": userIDParam},
-		Handler:     h.Delete,
+		Parameters: apischema.Properties{
+			"id": userIDParam,
+			"detach_machines": optString(64, "<confirm>", "The owns_machines refusal's details.confirm: detach "+
+				"the account's portal machines and delete it. Refused unless the account owns exactly the "+
+				"machines that refusal listed, or none by then."),
+		},
+		Handler: h.Delete,
 	})
 	reg.Register(Endpoint{
 		Method: fiber.MethodDelete,

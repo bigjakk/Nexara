@@ -960,7 +960,7 @@ type Querier interface {
 	DeleteStoragePoolsByName(ctx context.Context, arg DeleteStoragePoolsByNameParams) error
 	DeleteUpsLabelFeed(ctx context.Context, arg DeleteUpsLabelFeedParams) (UpsFeed, error)
 	DeleteUpsMetricsForServer(ctx context.Context, serverID uuid.UUID) error
-	DeleteUser(ctx context.Context, id uuid.UUID) error
+	DeleteUser(ctx context.Context, id uuid.UUID) (int64, error)
 	DeleteVMFolder(ctx context.Context, id uuid.UUID) error
 	// DeleteVMsAbsentFromCluster removes guests that are no longer present in the
 	// cluster configuration. The fast resource-sync loop feeds this from
@@ -1034,6 +1034,9 @@ type Querier interface {
 	// The collector's: a destroy task that started at started_at (the caller adds its clock-skew
 	// margin) ended the guest, so the active record of that VMID, if handed over before, ends too.
 	DetachPortalMachineOfDestroyedGuest(ctx context.Context, arg DetachPortalMachineOfDestroyedGuestParams) (uuid.UUID, error)
+	// The delete of an owner detaches its active machines in its own transaction, as
+	// portal_machines_owner_or_detached requires. The records and their history stay.
+	DetachPortalMachinesOwnedBy(ctx context.Context, ownerID pgtype.UUID) ([]DetachPortalMachinesOwnedByRow, error)
 	// DisableScheduledTaskForBadSchedule parks a task whose cron can never fire.
 	//
 	// Leaving it enabled is the busy loop: this table's due predicate counts NULL
@@ -2737,6 +2740,9 @@ type Querier interface {
 	ListPortalAdminMachines(ctx context.Context, clusterIds []uuid.UUID) ([]ListPortalAdminMachinesRow, error)
 	ListPortalMachineMembersForStaff(ctx context.Context, machineID uuid.UUID) ([]ListPortalMachineMembersForStaffRow, error)
 	ListPortalMachinesForUser(ctx context.Context, userID uuid.UUID) ([]ListPortalMachinesForUserRow, error)
+	// The active machines an account owns, named as the staff list names them: what the refusal to
+	// delete the account lists, and what a delete that detaches them was confirmed for.
+	ListPortalMachinesOwnedBy(ctx context.Context, ownerID pgtype.UUID) ([]ListPortalMachinesOwnedByRow, error)
 	// The members of a machine by address. first_opened_at says whether they have opened it yet.
 	ListPortalPeople(ctx context.Context, machineID uuid.UUID) ([]ListPortalPeopleRow, error)
 	// The machine's portal snapshots. created_by_email is the address of the account that took one

@@ -146,6 +146,40 @@ func (q *Queries) DetachPortalMachineOfDestroyedGuest(ctx context.Context, arg D
 	return id, err
 }
 
+const detachPortalMachinesOwnedBy = `-- name: DetachPortalMachinesOwnedBy :many
+UPDATE portal_machines SET detached_at = now()
+WHERE owner_id = $1 AND detached_at IS NULL
+RETURNING id, cluster_id, vmid
+`
+
+type DetachPortalMachinesOwnedByRow struct {
+	ID        uuid.UUID `json:"id"`
+	ClusterID uuid.UUID `json:"cluster_id"`
+	Vmid      int32     `json:"vmid"`
+}
+
+// The delete of an owner detaches its active machines in its own transaction, as
+// portal_machines_owner_or_detached requires. The records and their history stay.
+func (q *Queries) DetachPortalMachinesOwnedBy(ctx context.Context, ownerID pgtype.UUID) ([]DetachPortalMachinesOwnedByRow, error) {
+	rows, err := q.db.Query(ctx, detachPortalMachinesOwnedBy, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DetachPortalMachinesOwnedByRow{}
+	for rows.Next() {
+		var i DetachPortalMachinesOwnedByRow
+		if err := rows.Scan(&i.ID, &i.ClusterID, &i.Vmid); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getActivePortalMachineByGuest = `-- name: GetActivePortalMachineByGuest :one
 
 SELECT id, cluster_id, vmid, guest_type, pve_uid, guest_first_seen, owner_id, snapshot_limit, memory_snapshots, suspended_at, review_needed_at, detached_at, created_by, created_at, updated_at, display_name, identity_confirmed_at, tenure_started_at, people_limit FROM portal_machines
@@ -337,6 +371,58 @@ func (q *Queries) ListPortalMachineMembersForStaff(ctx context.Context, machineI
 			&i.DisplayName,
 			&i.Permissions,
 			&i.Pending,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPortalMachinesOwnedBy = `-- name: ListPortalMachinesOwnedBy :many
+SELECT m.id, m.cluster_id, c.name AS cluster_name, m.vmid, m.guest_type, m.display_name,
+       COALESCE(v.name, '')::text AS guest_name, v.type AS guest_row_type
+FROM portal_machines m
+JOIN clusters c ON c.id = m.cluster_id
+LEFT JOIN vms v ON v.cluster_id = m.cluster_id AND v.vmid = m.vmid
+WHERE m.owner_id = $1 AND m.detached_at IS NULL
+ORDER BY c.name, m.vmid
+`
+
+type ListPortalMachinesOwnedByRow struct {
+	ID           uuid.UUID   `json:"id"`
+	ClusterID    uuid.UUID   `json:"cluster_id"`
+	ClusterName  string      `json:"cluster_name"`
+	Vmid         int32       `json:"vmid"`
+	GuestType    string      `json:"guest_type"`
+	DisplayName  string      `json:"display_name"`
+	GuestName    string      `json:"guest_name"`
+	GuestRowType pgtype.Text `json:"guest_row_type"`
+}
+
+// The active machines an account owns, named as the staff list names them: what the refusal to
+// delete the account lists, and what a delete that detaches them was confirmed for.
+func (q *Queries) ListPortalMachinesOwnedBy(ctx context.Context, ownerID pgtype.UUID) ([]ListPortalMachinesOwnedByRow, error) {
+	rows, err := q.db.Query(ctx, listPortalMachinesOwnedBy, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPortalMachinesOwnedByRow{}
+	for rows.Next() {
+		var i ListPortalMachinesOwnedByRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ClusterID,
+			&i.ClusterName,
+			&i.Vmid,
+			&i.GuestType,
+			&i.DisplayName,
+			&i.GuestName,
+			&i.GuestRowType,
 		); err != nil {
 			return nil, err
 		}

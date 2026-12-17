@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api-client";
-import { apiPath } from "@/lib/api-path";
+import { apiPath, queryParams } from "@/lib/api-path";
 import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
 import type {
   RBACRole,
@@ -233,12 +233,33 @@ export function useResetDirectoryLink() {
   });
 }
 
+/**
+ * Deletes an account. `detachMachines` is the owns_machines refusal's confirm
+ * value: the delete then detaches the portal machines that refusal listed.
+ */
 export function useDeleteUser() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => apiClient.delete(apiPath`/api/v1/users/${id}`),
-    onSuccess: () => {
+    ...errorsHandledLocally,
+    mutationFn: ({ id, detachMachines }: DeleteUserRequest) =>
+      apiClient.delete(
+        apiPath`/api/v1/users/${id}?${queryParams({ detach_machines: detachMachines })}`,
+      ),
+    // Read again whatever the answer: a 404 means someone else deleted it.
+    onSettled: () => {
       void qc.invalidateQueries({ queryKey: ["admin", "users"] });
     },
+    onSuccess: (_data, { detachMachines }) => {
+      if (detachMachines !== undefined) {
+        // The portal's staff lists (features/portal-admin/api/portal-admin-queries.ts).
+        void qc.invalidateQueries({ queryKey: ["portal-admin", "machines"] });
+        void qc.invalidateQueries({ queryKey: ["guest-portal"] });
+      }
+    },
   });
+}
+
+export interface DeleteUserRequest {
+  id: string;
+  detachMachines?: string | undefined;
 }

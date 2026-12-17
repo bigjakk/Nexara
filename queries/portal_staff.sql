@@ -62,6 +62,24 @@ UPDATE portal_machines SET detached_at = now()
 WHERE cluster_id = $1 AND vmid = $2 AND detached_at IS NULL
 RETURNING id;
 
+-- name: ListPortalMachinesOwnedBy :many
+-- The active machines an account owns, named as the staff list names them: what the refusal to
+-- delete the account lists, and what a delete that detaches them was confirmed for.
+SELECT m.id, m.cluster_id, c.name AS cluster_name, m.vmid, m.guest_type, m.display_name,
+       COALESCE(v.name, '')::text AS guest_name, v.type AS guest_row_type
+FROM portal_machines m
+JOIN clusters c ON c.id = m.cluster_id
+LEFT JOIN vms v ON v.cluster_id = m.cluster_id AND v.vmid = m.vmid
+WHERE m.owner_id = $1 AND m.detached_at IS NULL
+ORDER BY c.name, m.vmid;
+
+-- name: DetachPortalMachinesOwnedBy :many
+-- The delete of an owner detaches its active machines in its own transaction, as
+-- portal_machines_owner_or_detached requires. The records and their history stay.
+UPDATE portal_machines SET detached_at = now()
+WHERE owner_id = $1 AND detached_at IS NULL
+RETURNING id, cluster_id, vmid;
+
 -- name: ListPortalMachineMembersForStaff :many
 SELECT mu.user_id, u.email, u.display_name, mu.permissions,
        (u.password_hash = '' AND u.auth_source = 'local')::boolean AS pending
