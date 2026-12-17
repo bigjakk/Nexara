@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 
@@ -35,9 +36,8 @@ const (
 	ownsHiddenMachinesMessage = "This account owns portal machines you cannot manage: someone who can must detach them or delete the account"
 	userNotFoundMessage       = "User not found"
 	machinesChangedMessage    = "The account's portal machines changed while it was being deleted: try again"
-	deleteNotDoneMessage      = "The account was NOT deleted and its machines were not detached."
-	deleteUnconfirmedMessage  = "The delete could not be confirmed: the account may be deleted and its machines detached, " +
-		"or not. Reload the list to see."
+	deleteNotDoneMessage      = "Failed to delete user: nothing was changed."
+	deleteUnconfirmedMessage  = "The delete could not be confirmed: it may have happened, or not. Reload the list to see."
 )
 
 // errMachinesChanged is a delete whose account no longer owns exactly the machines it was
@@ -54,10 +54,18 @@ type ownedMachineJSON struct {
 	Name        string    `json:"name"`
 }
 
+// accountRemoval is what a delete took with the account: the machines it owned, detached, and its
+// places on other people's machines.
+type accountRemoval struct {
+	detached []db.DetachPortalMachinesOwnedByRow
+	left     []db.RemovePortalMembershipsOfRow
+}
+
 // Delete handles DELETE /api/v1/users/:id. An account that owns active portal machines cannot
 // simply go (portal_machines_owner_or_detached refuses it): the answer is the owns_machines
 // gate listing them, and the delete sent again with the gate's confirm value as detach_machines
-// detaches them and deletes the account in one transaction.
+// detaches them and deletes the account in one transaction. Either way the account leaves the
+// machines it is a member of, each audited.
 func (h *UserHandler) Delete(c fiber.Ctx, p *apischema.Params) error {
 	id, err := parseParamUUID(p.String("id"))
 	if err != nil {
@@ -82,116 +90,121 @@ func (h *UserHandler) Delete(c fiber.Ctx, p *apischema.Params) error {
 		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get user")
 	}
 
+	var want []uuid.UUID // the machines the delete may detach: none without detach_machines
 	if p.Has(detachMachinesField) {
-		detached, unconfirmed, err := h.deleteDetachingMachines(c, user, p.String(detachMachinesField))
-		if err != nil && !unconfirmed {
+		if want, err = h.confirmedMachines(c, user, p.String(detachMachinesField)); err != nil {
 			return renderConfirmRequired(c, err)
 		}
-		h.auditUserDeleted(c, user, detached, unconfirmed)
-		if err != nil {
-			return err
-		}
-		return c.SendStatus(fiber.StatusNoContent)
 	}
-
-	n, err := h.queries.DeleteUser(c.Context(), id)
+	gone, unconfirmed, err := h.deleteAccount(c, user.ID, want)
+	if errors.Is(err, errMachinesChanged) {
+		return renderConfirmRequired(c, h.ownsMachinesRefusal(c, user.ID))
+	}
+	if err != nil && !unconfirmed {
+		return err
+	}
+	h.auditUserDeleted(c, user, gone, unconfirmed)
 	if err != nil {
-		if ownsMachinesViolation(err) {
-			return renderConfirmRequired(c, h.ownsMachinesRefusal(c, id))
-		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to delete user")
+		return err
 	}
-	if n == 0 { // deleted by someone else since it was read
-		return fiber.NewError(fiber.StatusNotFound, userNotFoundMessage)
-	}
-	h.auditUserDeleted(c, user, nil, false)
 	return c.SendStatus(fiber.StatusNoContent)
 }
 
-// deleteDetachingMachines deletes an account and detaches the active portal machines it owns, in
-// one transaction. confirm must be the owns_machines confirm value of the machines it owns now, and
-// the caller must see and manage each one (manage:portal, and view on its kind, at its cluster, as
-// the staff machine list shows them). Otherwise nothing changes and the answer is the refusal again,
-// with what the account owns now (no confirm value while it owns one the caller cannot see). An
-// account that owns none by now is simply deleted.
-func (h *UserHandler) deleteDetachingMachines(c fiber.Ctx, user db.User, confirm string) ([]db.DetachPortalMachinesOwnedByRow, bool, error) {
-	owner := pgtype.UUID{Bytes: user.ID, Valid: true}
-	owned, err := h.queries.ListPortalMachinesOwnedBy(c.Context(), owner)
+// confirmedMachines is what a delete sent with detach_machines detaches: the active machines the
+// account owns now, provided confirm is their owns_machines confirm value and the caller sees and
+// manages each one (manage:portal, and view on its kind, at its cluster, as the staff machine list
+// shows them). Otherwise the answer is the refusal again, with what the account owns now (no
+// confirm value while it owns one the caller cannot see).
+func (h *UserHandler) confirmedMachines(c fiber.Ctx, user db.User, confirm string) ([]uuid.UUID, error) {
+	owned, err := h.queries.ListPortalMachinesOwnedBy(c.Context(), pgtype.UUID{Bytes: user.ID, Valid: true})
 	if err != nil {
-		return nil, false, deleteNotDone("list the account's machines", user.ID, err)
+		return nil, deleteNotDone("list the account's machines", user.ID, err)
 	}
 	want := rowIDs(owned, func(m db.ListPortalMachinesOwnedByRow) uuid.UUID { return m.ID })
 	if len(owned) > 0 {
 		shown, err := portalMachinesShown(c, owned)
 		if err != nil {
-			return nil, false, err
+			return nil, err
 		}
 		// The hidden check comes first: no confirm value detaches a machine the caller cannot see.
 		if len(shown) < len(owned) || confirm != ownedMachinesConfirm(user.ID, want) {
-			return nil, false, ownsMachinesGate(user.ID, owned, shown)
+			return nil, ownsMachinesGate(user.ID, owned, shown)
 		}
 	}
-	detached, unconfirmed, err := h.detachAndDelete(c, user.ID, owner, want)
-	if errors.Is(err, errMachinesChanged) {
-		return nil, false, h.ownsMachinesRefusal(c, user.ID)
-	}
-	return detached, unconfirmed, err
+	return want, nil
 }
 
-// detachAndDelete detaches the account's active portal machines and deletes it in one transaction,
-// under the bound a deactivation has, provided the machines it detaches are exactly want: a
-// handover to or from the account since they were read is errMachinesChanged, and so is one to it
-// that lands before the delete (the check refuses that delete). unconfirmed is a COMMIT whose
-// answer was lost, so the delete may have happened.
-func (h *UserHandler) detachAndDelete(c fiber.Ctx, userID uuid.UUID, owner pgtype.UUID, want []uuid.UUID) (detached []db.DetachPortalMachinesOwnedByRow, unconfirmed bool, err error) {
+// deleteAccount deletes the account in one transaction. It first detaches the active machines the
+// account owns, which must be exactly want (none, for a delete sent without detach_machines): a
+// handover to or from the account since they were read is errMachinesChanged, and nothing changes.
+// It then locks the account, so that no invite or handover adds it anywhere from there on (both take
+// the machine, then the account, the order kept here), removes its places on active machines so that
+// each can be audited (the cascade would drop them unrecorded), and deletes it. An active machine it
+// owns by then is errMachinesChanged too: the owner check refuses the delete. The waits have the
+// bound a deactivation has, the connection by its deadline and each lock by lock_timeout; the work
+// has none, as the cascade through a long-lived account's history takes what it takes. unconfirmed
+// is a COMMIT whose answer was lost, so the delete may have happened.
+func (h *UserHandler) deleteAccount(c fiber.Ctx, userID uuid.UUID, want []uuid.UUID) (out accountRemoval, unconfirmed bool, err error) {
 	if h.pool == nil {
-		return nil, false, fiber.NewError(fiber.StatusInternalServerError, deleteNotDoneMessage)
+		return out, false, fiber.NewError(fiber.StatusInternalServerError, deleteNotDoneMessage)
 	}
 	d := h.dbTimeout
 	if d <= 0 {
 		d = authDBTimeout
 	}
-	ctx, cancel := context.WithTimeout(c.Context(), d)
-	defer cancel()
-
+	ctx := c.Context()
+	beginCtx, cancelBegin := context.WithTimeout(ctx, d)
 	// READ COMMITTED, as the other account transactions here pin it: each statement sees what
 	// committed before it, so the check sees a handover that landed after the detach.
-	tx, err := h.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	tx, err := h.pool.BeginTx(beginCtx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	cancelBegin()
 	if err != nil {
-		return nil, false, deleteNotDone("start the transaction", userID, err)
+		return out, false, deleteNotDone("start the transaction", userID, err)
 	}
 	defer releaseTx(tx, "delete user")()
 	qx := h.queries.WithTx(tx)
 
-	if detached, err = qx.DetachPortalMachinesOwnedBy(ctx, owner); err != nil {
-		return nil, false, deleteNotDone("detach the account's machines", userID, err)
+	if err := qx.SetLocalLockTimeout(ctx, fmt.Sprintf("%dms", max(d.Milliseconds(), 1))); err != nil {
+		return accountRemoval{}, false, deleteNotDone("bound the lock waits", userID, err)
 	}
-	got := rowIDs(detached, func(m db.DetachPortalMachinesOwnedByRow) uuid.UUID { return m.ID })
+	if out.detached, err = qx.DetachPortalMachinesOwnedBy(ctx, pgtype.UUID{Bytes: userID, Valid: true}); err != nil {
+		return accountRemoval{}, false, deleteNotDone("detach the account's machines", userID, err)
+	}
+	got := rowIDs(out.detached, func(m db.DetachPortalMachinesOwnedByRow) uuid.UUID { return m.ID })
 	if ownedMachinesConfirm(userID, got) != ownedMachinesConfirm(userID, want) {
-		return nil, false, errMachinesChanged
+		return accountRemoval{}, false, errMachinesChanged
+	}
+	if _, err := qx.LockUserForDelete(ctx, userID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) { // deleted by someone else since it was read: roll back
+			return accountRemoval{}, false, fiber.NewError(fiber.StatusNotFound, userNotFoundMessage)
+		}
+		return accountRemoval{}, false, deleteNotDone("lock the account", userID, err)
+	}
+	if out.left, err = qx.RemovePortalMembershipsOf(ctx, userID); err != nil {
+		return accountRemoval{}, false, deleteNotDone("take the account off its machines", userID, err)
 	}
 	n, err := qx.DeleteUser(ctx, userID)
 	if err != nil {
 		if ownsMachinesViolation(err) {
-			return nil, false, errMachinesChanged
+			return accountRemoval{}, false, errMachinesChanged
 		}
-		return nil, false, deleteNotDone("delete the account", userID, err)
+		return accountRemoval{}, false, deleteNotDone("delete the account", userID, err)
 	}
-	if n == 0 { // deleted by someone else since it was read: roll back
-		return nil, false, fiber.NewError(fiber.StatusNotFound, userNotFoundMessage)
+	if n == 0 {
+		return accountRemoval{}, false, fiber.NewError(fiber.StatusNotFound, userNotFoundMessage)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		if !commitOutcomeUnknown(err) {
-			return nil, false, deleteNotDone("commit the transaction", userID, err)
+			return accountRemoval{}, false, deleteNotDone("commit the transaction", userID, err)
 		}
-		slog.Error("delete user: the commit's outcome is UNCONFIRMED; the account may be deleted and its machines detached",
+		slog.Error("delete user: the commit's outcome is UNCONFIRMED; the account may be deleted, with its machines detached and its places removed",
 			"user_id", userID, "error", err)
 		if isTransientDBError(err) {
-			return detached, true, fiber.NewError(fiber.StatusServiceUnavailable, deleteUnconfirmedMessage)
+			return out, true, fiber.NewError(fiber.StatusServiceUnavailable, deleteUnconfirmedMessage)
 		}
-		return detached, true, fiber.NewError(fiber.StatusInternalServerError, deleteUnconfirmedMessage)
+		return out, true, fiber.NewError(fiber.StatusInternalServerError, deleteUnconfirmedMessage)
 	}
-	return detached, false, nil
+	return out, false, nil
 }
 
 // deleteNotDone answers a delete that changed nothing: 503 when the database was away
@@ -255,13 +268,8 @@ func portalMachinesShown(c fiber.Ctx, owned []db.ListPortalMachinesOwnedByRow) (
 		if !manage.PermitsCluster(m.ClusterID) || !view[kind].PermitsCluster(m.ClusterID) {
 			continue
 		}
-		// A guest of another kind on the VMID is not the caller's to name (they may view this kind only).
-		name := m.DisplayName
-		if m.GuestRowType.Valid && m.GuestRowType.String == m.GuestType {
-			name = m.GuestName
-		}
 		shown = append(shown, ownedMachineJSON{ID: m.ID, ClusterID: m.ClusterID, ClusterName: m.ClusterName,
-			Vmid: m.Vmid, Kind: kind, Name: name})
+			Vmid: m.Vmid, Kind: kind, Name: portalMachineName(m.GuestType, m.GuestRowType, m.GuestName, m.DisplayName)})
 	}
 	return shown, nil
 }
@@ -295,13 +303,17 @@ func ownsMachinesViolation(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == pgerrcode.CheckViolation && pgErr.ConstraintName == portalOwnsMachinesKey
 }
 
-// auditUserDeleted records a delete, then each machine it detached under its own cluster. Each row has
-// its own follow-up deadline: a slow database delays the answer rather than lose a row. Every row of a
+// auditUserDeleted records a delete, then, under each machine's cluster, each machine it detached and
+// each it took the account off (as staff Remove records a person, with the reason). Each row has its
+// own follow-up deadline: a slow database delays the answer rather than lose a row. Every row of a
 // delete that could not be confirmed says so.
-func (h *UserHandler) auditUserDeleted(c fiber.Ctx, user db.User, detached []db.DetachPortalMachinesOwnedByRow, unconfirmed bool) {
+func (h *UserHandler) auditUserDeleted(c fiber.Ctx, user db.User, gone accountRemoval, unconfirmed bool) {
 	details := map[string]any{"email": user.Email}
-	if len(detached) > 0 {
-		details["machines_detached"] = len(detached)
+	if len(gone.detached) > 0 {
+		details["machines_detached"] = len(gone.detached)
+	}
+	if len(gone.left) > 0 {
+		details["removed_from_machines"] = len(gone.left)
 	}
 	if unconfirmed {
 		details["outcome"] = "unconfirmed"
@@ -310,14 +322,21 @@ func (h *UserHandler) auditUserDeleted(c fiber.Ctx, user db.User, detached []db.
 	h.withFollowUp(c, func() {
 		AuditLog(c, h.queries, h.eventPub, pgtype.UUID{}, "user", user.ID.String(), "user_deleted", raw)
 	})
-	for _, m := range detached {
-		details := map[string]any{"machine_id": m.ID.String(), "vmid": m.Vmid, "reason": "owner_deleted"}
+	machineRow := func(machine, cluster uuid.UUID, action string, details map[string]any) {
+		details["machine_id"] = machine.String()
 		if unconfirmed {
 			details["outcome"] = "unconfirmed"
 		}
 		raw, _ := json.Marshal(details)
 		h.withFollowUp(c, func() {
-			AuditLog(c, h.queries, h.eventPub, ClusterUUID(m.ClusterID), "portal_machine", m.ID.String(), "portal_machine_detached", raw)
+			AuditLog(c, h.queries, h.eventPub, ClusterUUID(cluster), "portal_machine", machine.String(), action, raw)
 		})
+	}
+	for _, m := range gone.detached {
+		machineRow(m.ID, m.ClusterID, "portal_machine_detached", map[string]any{"vmid": m.Vmid, "reason": "owner_deleted"})
+	}
+	for _, m := range gone.left {
+		machineRow(m.MachineID, m.ClusterID, "portal_person_removed",
+			map[string]any{"vmid": m.Vmid, "user_id": user.ID.String(), "reason": "account_deleted"})
 	}
 }

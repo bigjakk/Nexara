@@ -545,6 +545,48 @@ func (q *Queries) RemovePortalMachineMember(ctx context.Context, arg RemovePorta
 	return result.RowsAffected(), nil
 }
 
+const removePortalMembershipsOf = `-- name: RemovePortalMembershipsOf :many
+WITH removed AS (
+    DELETE FROM portal_machine_users mu
+    USING portal_machines m
+    WHERE mu.machine_id = m.id AND mu.user_id = $1 AND m.detached_at IS NULL
+    RETURNING mu.machine_id
+)
+SELECT m.id AS machine_id, m.cluster_id, m.vmid
+FROM removed r
+JOIN portal_machines m ON m.id = r.machine_id
+ORDER BY m.cluster_id, m.vmid
+`
+
+type RemovePortalMembershipsOfRow struct {
+	MachineID uuid.UUID `json:"machine_id"`
+	ClusterID uuid.UUID `json:"cluster_id"`
+	Vmid      int32     `json:"vmid"`
+}
+
+// The delete of an account removes its places on active machines itself, so that each is
+// audited: the cascade would drop them unrecorded. A detached machine's places go with the
+// cascade, as they give no access.
+func (q *Queries) RemovePortalMembershipsOf(ctx context.Context, userID uuid.UUID) ([]RemovePortalMembershipsOfRow, error) {
+	rows, err := q.db.Query(ctx, removePortalMembershipsOf, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RemovePortalMembershipsOfRow{}
+	for rows.Next() {
+		var i RemovePortalMembershipsOfRow
+		if err := rows.Scan(&i.MachineID, &i.ClusterID, &i.Vmid); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const resumePortalMachine = `-- name: ResumePortalMachine :execrows
 UPDATE portal_machines SET suspended_at = NULL
 WHERE id = $1 AND detached_at IS NULL

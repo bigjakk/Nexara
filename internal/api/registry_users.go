@@ -122,7 +122,9 @@ func registerUserEndpoints(reg *Registry, h *handlers.UserHandler) {
 			"owner_deleted. Sent while the account owns other machines than the refusal listed, or one the " +
 			"caller cannot see or manage, it changes nothing and answers the refusal again with what the " +
 			"account owns now (409 when the machines changed during the delete and it owns none by then: send " +
-			"it again); an account that owns none by then is simply deleted. 404 when the account is gone.",
+			"it again); an account that owns none by then is simply deleted. Either way the account leaves the " +
+			"portal machines it is a member of, each audited as portal_person_removed with reason " +
+			"account_deleted. 404 when the account is gone.",
 		Group:       "User Management",
 		Permissions: globalCheck("manage", "user"),
 		Parameters: apischema.Properties{

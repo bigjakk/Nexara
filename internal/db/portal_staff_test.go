@@ -255,6 +255,51 @@ func TestPortalStaffQueries(t *testing.T) {
 		}
 	})
 
+	// other is on m1 (detached) and, from here, on guest 203's active record.
+	t.Run("a member's delete takes it off its active machines itself, and holds back an invite", func(t *testing.T) {
+		active, err := q.GetActivePortalMachineByGuest(ctx, gen.GetActivePortalMachineByGuestParams{ClusterID: c1, Vmid: 203})
+		if err != nil {
+			t.Fatal(err)
+		}
+		exec(`INSERT INTO portal_machine_users (machine_id, user_id, permissions) VALUES ($1, $2, '{}')`, active.ID, other)
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		if _, err := q.WithTx(tx).LockUserForDelete(ctx, other); err != nil {
+			t.Fatal(err)
+		}
+		// An invite's lookup of the account waits for the delete's lock; lock_timeout ends the wait here.
+		inv, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = inv.Exec(ctx, `SET LOCAL lock_timeout = '50ms'`)
+		if err == nil {
+			_, err = q.WithTx(inv).FindInviteeAccounts(ctx, "portal-staff-c@example.com")
+		}
+		_ = inv.Rollback(ctx)
+		var pgErr *pgconn.PgError
+		if !errors.As(err, &pgErr) || pgErr.Code != "55P03" {
+			t.Errorf("an invite of the account during its delete = %v, want it held back by the lock", err)
+		}
+		left, err := q.WithTx(tx).RemovePortalMembershipsOf(ctx, other)
+		if err != nil || len(left) != 1 || left[0].MachineID != active.ID || left[0].ClusterID != c1 || left[0].Vmid != 203 {
+			t.Fatalf("removed = %+v (%v), want only the place on the active record", left, err)
+		}
+		if n, err := q.WithTx(tx).DeleteUser(ctx, other); err != nil || n != 1 {
+			t.Fatalf("delete: %d rows, %v", n, err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		var places int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM portal_machine_users WHERE user_id = $1`, other).Scan(&places); err != nil || places != 0 {
+			t.Errorf("places left = %d (%v), want the detached machine's gone with the account", places, err)
+		}
+	})
+
 	// Last: it deletes the owner. Guest 203's record is the owner's one active machine by now.
 	t.Run("an owner is deleted only with its machines detached in the same transaction", func(t *testing.T) {
 		var pgErr *pgconn.PgError

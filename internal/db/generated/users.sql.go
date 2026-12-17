@@ -276,6 +276,20 @@ func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
 	return items, nil
 }
 
+const lockUserForDelete = `-- name: LockUserForDelete :one
+SELECT id FROM users WHERE id = $1 FOR UPDATE
+`
+
+// The account a delete is about to remove, locked until the delete commits. An invite or a
+// handover locks the account before it adds it (FindInviteeAccounts), so none can give it a
+// place on a machine between the delete's removal of its places and the delete itself.
+func (q *Queries) LockUserForDelete(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lockUserForDelete, id)
+	var id_2 uuid.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
 const updatePassword = `-- name: UpdatePassword :execrows
 UPDATE users
 SET password_hash = $1

@@ -80,6 +80,21 @@ UPDATE portal_machines SET detached_at = now()
 WHERE owner_id = $1 AND detached_at IS NULL
 RETURNING id, cluster_id, vmid;
 
+-- name: RemovePortalMembershipsOf :many
+-- The delete of an account removes its places on active machines itself, so that each is
+-- audited: the cascade would drop them unrecorded. A detached machine's places go with the
+-- cascade, as they give no access.
+WITH removed AS (
+    DELETE FROM portal_machine_users mu
+    USING portal_machines m
+    WHERE mu.machine_id = m.id AND mu.user_id = $1 AND m.detached_at IS NULL
+    RETURNING mu.machine_id
+)
+SELECT m.id AS machine_id, m.cluster_id, m.vmid
+FROM removed r
+JOIN portal_machines m ON m.id = r.machine_id
+ORDER BY m.cluster_id, m.vmid;
+
 -- name: ListPortalMachineMembersForStaff :many
 SELECT mu.user_id, u.email, u.display_name, mu.permissions,
        (u.password_hash = '' AND u.auth_source = 'local')::boolean AS pending

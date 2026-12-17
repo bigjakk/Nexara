@@ -3262,6 +3262,10 @@ type Querier interface {
 	// Serialises one machine's reset reservations across replicas until the transaction ends:
 	// the count that follows and the attempt row written after it are one step.
 	LockPortalPasswordResets(ctx context.Context, machineID uuid.UUID) error
+	// The account a delete is about to remove, locked until the delete commits. An invite or a
+	// handover locks the account before it adds it (FindInviteeAccounts), so none can give it a
+	// place on a machine between the delete's removal of its places and the delete itself.
+	LockUserForDelete(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
 	MarkAlertNotificationSent(ctx context.Context, id uuid.UUID) error
 	// Changes to the cluster page's objects that reach no audit row (migrations/000119,
 	// 000120): a replication job edited in the Proxmox GUI, an OSD that went down, a
@@ -3524,6 +3528,10 @@ type Querier interface {
 	RemoveAllPortalMachineMembers(ctx context.Context, machineID uuid.UUID) (int64, error)
 	RemoveFavorite(ctx context.Context, arg RemoveFavoriteParams) error
 	RemovePortalMachineMember(ctx context.Context, arg RemovePortalMachineMemberParams) (int64, error)
+	// The delete of an account removes its places on active machines itself, so that each is
+	// audited: the cascade would drop them unrecorded. A detached machine's places go with the
+	// cascade, as they give no access.
+	RemovePortalMembershipsOf(ctx context.Context, userID uuid.UUID) ([]RemovePortalMembershipsOfRow, error)
 	RemoveRolePermission(ctx context.Context, arg RemoveRolePermissionParams) error
 	RenameVMFolder(ctx context.Context, arg RenameVMFolderParams) (VmFolder, error)
 	// Moves the lease's end on, for the sync that holds it; 0 rows: it no longer does.

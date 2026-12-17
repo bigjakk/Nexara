@@ -38,6 +38,35 @@ type portalFakeState struct {
 	tokens   map[string]*fakeSetupToken // by token hash
 	machines map[uuid.UUID]int64        // active machines of an account
 	owned    []*fakeOwnedMachine        // portal_machines rows, for the delete of their owner
+	places   []*fakePlace               // portal_machine_users rows on active machines, for the delete of a member
+}
+
+// fakePlace is an account's place on someone else's active machine.
+type fakePlace struct {
+	row     db.RemovePortalMembershipsOfRow
+	user    uuid.UUID
+	removed bool
+}
+
+// placeOn puts the account on a new active machine of someone else's.
+func (s *epochStore) placeOn(user, cluster uuid.UUID, vmid int32) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	row := db.RemovePortalMembershipsOfRow{MachineID: uuid.New(), ClusterID: cluster, Vmid: vmid}
+	s.portal.places = append(s.portal.places, &fakePlace{row: row, user: user})
+}
+
+// placesOf counts the account's places that are still there.
+func (s *epochStore) placesOf(user uuid.UUID) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for _, p := range s.portal.places {
+		if p.user == user && !p.removed {
+			n++
+		}
+	}
+	return n
 }
 
 // fakeOwnedMachine is a portal_machines row as the delete of its owner reads it.
@@ -128,6 +157,8 @@ func (s *epochStore) portalExec(name string, args []any, remember func(func())) 
 		return pgconn.NewCommandTag("UPDATE 1"), true, nil
 	case "DeleteNotificationChannel":
 		return pgconn.NewCommandTag("DELETE 1"), true, nil
+	case "SetLocalLockTimeout":
+		return pgconn.NewCommandTag("SELECT 1"), true, nil
 	case "DeleteUser":
 		// ON DELETE SET NULL, then portal_machines_owner_or_detached on an active machine.
 		id := args[0].(uuid.UUID)
@@ -147,8 +178,8 @@ func (s *epochStore) portalExec(name string, args []any, remember func(func())) 
 	return pgconn.CommandTag{}, false, nil
 }
 
-// portalQuery answers the portal's :many statements of the owner delete, with the SQL's
-// predicate: the owner's machines that are not detached.
+// portalQuery answers the portal's :many statements of an account's delete, with the SQL's
+// predicates: the owner's machines that are not detached, and the account's places on active ones.
 func (s *epochStore) portalQuery(name string, args []any, remember func(func())) (pgx.Rows, bool) {
 	switch name {
 	case "ListPortalMachinesOwnedBy", "DetachPortalMachinesOwnedBy": // owner_id
@@ -165,6 +196,17 @@ func (s *epochStore) portalQuery(name string, args []any, remember func(func()))
 			remember(func() { m.detached = false })
 			m.detached = true
 			items = append(items, db.DetachPortalMachinesOwnedByRow{ID: m.row.ID, ClusterID: m.row.ClusterID, Vmid: m.row.Vmid})
+		}
+		return &authFakeRows{items: items}, true
+	case "RemovePortalMembershipsOf": // user_id
+		var items []any
+		for _, p := range s.portal.places {
+			if p.user != args[0].(uuid.UUID) || p.removed {
+				continue
+			}
+			remember(func() { p.removed = false })
+			p.removed = true
+			items = append(items, p.row)
 		}
 		return &authFakeRows{items: items}, true
 	}
@@ -221,6 +263,11 @@ func (s *epochStore) portalQueryRow(name string, args []any, remember func(func(
 		return authFakeScalar{value: s.portal.machines[args[0].(uuid.UUID)]}, true
 	case "CountUserRoleAssignments":
 		return authFakeScalar{value: int64(len(s.userRoles[args[0].(uuid.UUID)]))}, true
+	case "LockUserForDelete": // id
+		if _, ok := s.users[args[0].(uuid.UUID)]; ok {
+			return authFakeScalar{value: args[0].(uuid.UUID)}, true
+		}
+		return authFakeRow{err: pgx.ErrNoRows}, true
 	}
 	return nil, false
 }

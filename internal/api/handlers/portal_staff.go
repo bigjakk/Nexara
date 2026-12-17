@@ -222,6 +222,16 @@ func staffMachineState(rec portal.Record, g *portal.Guest) string {
 	}
 }
 
+// portalMachineName is the name a list shows staff for a machine: its guest's own when the guest on
+// the VMID is of the record's kind, else the name stored at handover. The lists check view on the
+// record's kind, and a guest of the other kind on the VMID is not this machine.
+func portalMachineName(guestType string, rowType pgtype.Text, guestName, displayName string) string {
+	if rowType.Valid && rowType.String == guestType {
+		return guestName
+	}
+	return displayName
+}
+
 func guestOf(vm *db.Vm) *portal.Guest {
 	if vm == nil {
 		return nil
@@ -566,7 +576,7 @@ func (h *PortalStaffHandler) guestKindOf(ctx context.Context, sc *staffCall, rec
 }
 
 // Get handles GET /clusters/:cluster_id/guests/:vmid/portal. view on the guest's kind is needed, for
-// the guest or the record that names it.
+// the guest or the record that names it, and on the record's too (requireRecordView).
 func (h *PortalStaffHandler) Get(c fiber.Ctx, p *apischema.Params) error {
 	sc, err := h.newCall(c, p)
 	if err != nil {
@@ -588,6 +598,9 @@ func (h *PortalStaffHandler) Get(c fiber.Ctx, p *apischema.Params) error {
 			return err
 		}
 	}
+	if err := requireRecordView(c, sc.clusterID, rec, kind); err != nil {
+		return err
+	}
 	if rec == nil {
 		d, derr := portal.LoadDefaults(c.Context(), h.q)
 		if derr != nil {
@@ -604,6 +617,17 @@ func (h *PortalStaffHandler) Get(c fiber.Ctx, p *apischema.Params) error {
 	}
 	out.Risks = h.risksForView(c, sc)
 	return c.JSON(out)
+}
+
+// requireRecordView is the check of a staff answer that shows a record. Its people and name are its
+// kind's, as the staff list shows them, so a guest of the other kind now on the VMID (reused outside
+// Nexara, before the identity check detaches the record) does not open them to a caller who may view
+// only that guest's kind.
+func requireRecordView(c fiber.Ctx, clusterID uuid.UUID, rec *db.PortalMachine, guestKindNow string) error {
+	if rec == nil || guestKind(rec.GuestType) == guestKindNow {
+		return nil
+	}
+	return requireHandoverPerms(c, clusterID, guestKind(rec.GuestType), "view")
 }
 
 // riskGuest is the guest row the risk check reads. A container with no row cannot be checked
@@ -854,6 +878,10 @@ func (h *PortalStaffHandler) Put(c fiber.Ctx, p *apischema.Params) error {
 	// Every change through here (the owner, any limit) needs what a handover needs: the caller sees
 	// the guest, and nobody grants through the portal what they do not hold.
 	if err := requireHandoverPerms(c, sc.clusterID, kind, handoverNeeds...); err != nil {
+		return err
+	}
+	// The answer shows the record, and a limit changes it.
+	if err := requireRecordView(c, sc.clusterID, rec, kind); err != nil {
 		return err
 	}
 	// The caller's own mistakes are answered only to a caller who may do this at all.
@@ -1245,10 +1273,7 @@ func (h *PortalStaffHandler) Machines(c fiber.Ctx, _ *apischema.Params) error {
 		if r.GuestRowType.Valid {
 			g = &portal.Guest{UID: r.GuestUid.String, CreatedAt: r.GuestCreatedAt.Time, Type: r.GuestRowType.String}
 		}
-		name := r.GuestName
-		if g == nil {
-			name = r.DisplayName
-		}
+		name := portalMachineName(r.GuestType, r.GuestRowType, r.GuestName, r.DisplayName)
 		kind := "vm"
 		if r.GuestType == "lxc" {
 			kind = "container"

@@ -528,6 +528,7 @@ From the Users page, administrators can:
 - **More > Reset 2FA** (offered for a user with 2FA on) — remove a user's TOTP enrollment if they lose access to their authenticator. It also signs the user out everywhere: every session ends, and a sign-in waiting for its code has to start again. The user's API keys are left as they are
 - **More > Delete user** — answers *Failed to delete user* for anyone who has created an alert rule, channel, maintenance window, report, rolling update or import, or acknowledged or resolved an alert, since those records name them. Deactivate such an account instead
 - Deleting the owner of a [portal](#self-service-portal) machine lists the machines it owns and offers **Detach and delete**: the machines are detached with the account (everyone on them loses portal access, the guests are not touched, and their history stays). It needs portal management, and view on the guest's kind, at each machine's cluster; when the account owns a machine you cannot manage, someone who can must detach it first. To keep a machine in the portal, change its owner first
+- Deleting any account also takes it off the portal machines it is a member of, as **Remove** on the guest's **Portal** tab would; each machine's history records it
 - Your own row has no **More** menu: the server refuses its resets and **Delete user** on your own account. Turn your own 2FA off with **Disable 2FA** instead
 
 There is no way to reset someone's password from the UI or API. See [Recovering from a Lost Admin Account](#recovering-from-a-lost-admin-account).
@@ -1012,7 +1013,7 @@ On the same tab:
 - **Limits** — **Snapshots allowed** (0 to 100), **People allowed** (0 to 20; 0 means the owner alone) and **Allow memory snapshots**.
 - **Suspend** and **Resume** — a suspended machine can still be looked at by its people, but nobody can change anything or open a console until you resume it. People can still be removed, and can still leave.
 - **Change owner** — the new owner is invited, and every person the old owner added loses access. The old owner's activity and usage stay out of the new owner's sight (see [Activity](#activity-and-what-a-new-owner-sees)).
-- **People** — each person with a status, **Invited** until they set a password, then **Active**. **Remove** takes a person away at once and closes any console they have open; the owner is changed rather than removed. **Resend invite** sends a fresh link and the earlier one stops working.
+- **People** — each person with a status, **Invited** until they set a password, then **Active**. **Remove** takes a person away at once and closes any console they have open; the owner is changed rather than removed. Deleting a person's account takes them off every machine the same way. **Resend invite** sends a fresh link and the earlier one stops working.
 - **Detach** — every person's access ends. The record and its history stay, and you can hand the guest over again. Deleting the owner's account detaches all of its machines the same way, after you confirm the list.
 
 The **Users** page marks accounts that own or belong to a portal machine with a **Portal** badge. Giving such an account its first role asks you to confirm, because the role also opens the admin side to a customer.

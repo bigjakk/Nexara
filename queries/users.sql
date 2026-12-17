@@ -113,5 +113,11 @@ SELECT count(*) FROM users WHERE id != '00000000-0000-0000-0000-000000000001';
 -- name: UpdateUserDisplayName :one
 UPDATE users SET display_name = $2, updated_at = now() WHERE id = $1 RETURNING *;
 
+-- name: LockUserForDelete :one
+-- The account a delete is about to remove, locked until the delete commits. An invite or a
+-- handover locks the account before it adds it (FindInviteeAccounts), so none can give it a
+-- place on a machine between the delete's removal of its places and the delete itself.
+SELECT id FROM users WHERE id = $1 FOR UPDATE;
+
 -- name: DeleteUser :execrows
 DELETE FROM users WHERE id = $1;

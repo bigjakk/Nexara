@@ -630,6 +630,17 @@ func TestPortalStaffGet(t *testing.T) {
 	if p, _ := people[0].(map[string]any); p["status"] != "invited" || len(p["permissions"].([]any)) != 2 {
 		t.Errorf("person = %v, want invited with two permissions", people[0])
 	}
+	// A container's record on a VMID that now holds a VM: its people need view on containers too.
+	w.machine.GuestType = "lxc"
+	for _, method := range []string{"GET", "PUT"} {
+		if status, _ := staffDo(t, app, w, method, "", "{}"); status != http.StatusForbidden {
+			t.Errorf("%s of the other kind's record with view on VMs only = %d, want 403", method, status)
+		}
+	}
+	both := append(staffGrants(""), auth.ScopedPermission{Action: "view", Resource: "container", ScopeType: "global"})
+	if status, _ := staffDo(t, staffApp(t, w, both...), w, "GET", "", ""); status != http.StatusOK {
+		t.Errorf("GET of the other kind's record with view on both = %d, want 200", status)
+	}
 }
 
 // The list answers only for the clusters where the caller holds manage:portal.
@@ -642,6 +653,9 @@ func TestPortalStaffMachinesList(t *testing.T) {
 			GuestName: "linux01", GuestUid: pgtype.Text{String: "uid-1", Valid: true}, GuestCreatedAt: pgtype.Timestamptz{Time: staffT0, Valid: true},
 			GuestRowType: pgtype.Text{String: "qemu", Valid: true}, OwnerEmail: "alice@example.com", OwnerPending: true, PeopleCount: 2},
 		{ID: uuid.New(), ClusterID: other, ClusterName: "cluster02", Vmid: 101, GuestType: "lxc", DisplayName: "linux02", OwnerEmail: "bob@example.com"},
+		// A VM's record whose VMID now holds a container.
+		{ID: uuid.New(), ClusterID: w.Cluster, ClusterName: "cluster01", Vmid: 102, GuestType: "qemu", PveUid: "uid-3", GuestFirstSeen: staffT0,
+			DisplayName: "linux10", GuestName: "linux09", GuestRowType: pgtype.Text{String: "lxc", Valid: true}, OwnerEmail: "alice@example.com"},
 	}
 	managePortal := auth.ScopedPermission{Action: "manage", Resource: "portal", ScopeType: "global"}
 	viewBoth := []auth.ScopedPermission{{Action: "view", Resource: "vm", ScopeType: "global"}, {Action: "view", Resource: "container", ScopeType: "global"}}
@@ -651,10 +665,10 @@ func TestPortalStaffMachinesList(t *testing.T) {
 		want  []string // vmids' states
 		ids   []uuid.UUID
 	}{
-		{"global", append(viewBoth, managePortal), []string{"available", "unavailable"}, nil},
-		{"one cluster", []auth.ScopedPermission{{Action: "manage", Resource: "portal", ScopeType: "cluster", ScopeID: w.Cluster.String()}, viewBoth[0], viewBoth[1]}, []string{"available"}, []uuid.UUID{w.Cluster}},
+		{"global", append(viewBoth, managePortal), []string{"available", "unavailable", "unavailable"}, nil},
+		{"one cluster", []auth.ScopedPermission{{Action: "manage", Resource: "portal", ScopeType: "cluster", ScopeID: w.Cluster.String()}, viewBoth[0], viewBoth[1]}, []string{"available", "unavailable"}, []uuid.UUID{w.Cluster}},
 		// A row shows only to a caller who may view its kind of guest in its cluster.
-		{"view of the vm kind only", []auth.ScopedPermission{managePortal, viewBoth[0]}, []string{"available"}, nil},
+		{"view of the vm kind only", []auth.ScopedPermission{managePortal, viewBoth[0]}, []string{"available", "unavailable"}, nil},
 		{"no view", []auth.ScopedPermission{managePortal}, nil, nil},
 		{"none", nil, nil, nil},
 	} {
@@ -684,6 +698,10 @@ func TestPortalStaffMachinesList(t *testing.T) {
 		}
 		if tc.name == "global" && (body.Items[0]["owner_status"] != "invited" || body.Items[0]["guest_name"] != "linux01" || body.Items[1]["kind"] != "container" || body.Items[1]["guest_name"] != "linux02") {
 			t.Errorf("rows = %v", body.Items)
+		}
+		// The container is not that machine, and this caller may view only VMs: the stored name.
+		if tc.name == "view of the vm kind only" && body.Items[1]["guest_name"] != "linux10" {
+			t.Errorf("rows = %v, want the record's stored name for VMID 102", body.Items)
 		}
 	}
 }

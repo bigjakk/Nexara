@@ -50,7 +50,8 @@ type UserHandler struct {
 	sessions *auth.SessionManager
 
 	// dbTimeout bounds the deciding database work of a deactivation — the
-	// transaction, begin to commit — and is authDBTimeout when zero.
+	// transaction, begin to commit — and the waits of a delete (for a connection,
+	// and each lock wait), and is authDBTimeout when zero.
 	// followUpTimeout bounds each follow-up of a decision that has been made (the
 	// RBAC cache, the audit row, the Redis cleanup) and is authFollowUpTimeout when
 	// zero. Fields rather than constants so a test can make starvation fail in
@@ -59,8 +60,8 @@ type UserHandler struct {
 	followUpTimeout time.Duration
 }
 
-// NewUserHandler creates a new user handler. pool is what a deactivation begins its
-// transaction on; passing nil is supported only for unit tests that never reach one.
+// NewUserHandler creates a new user handler. pool is what a deactivation and a delete begin
+// their transactions on; passing nil is supported only for unit tests that never reach one.
 func NewUserHandler(pool *pgxpool.Pool, queries *db.Queries, rbac *auth.RBACEngine, eventPub *events.Publisher, sessions *auth.SessionManager) *UserHandler {
 	h := &UserHandler{
 		queries:  queries,

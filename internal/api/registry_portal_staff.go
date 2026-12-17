@@ -33,7 +33,8 @@ func registerPortalStaffEndpoints(reg *Registry, h *handlers.PortalStaffHandler)
 
 	route(fiber.MethodGet, "", "Read a guest's portal handover: its owner and people (each with their real status, "+
 		"invited until they set a password), the machine's state, suspension and snapshot limits, and the identity "+
-		"check's two sides: what the record stored and the guest now on the VMID. Needs view on the guest's kind. A guest that is "+
+		"check's two sides: what the record stored and the guest now on the VMID. Needs view on the guest's kind, and on the "+
+		"record's when a guest of the other kind now holds the VMID. A guest that is "+
 		"not handed over answers handed_over false and the install's defaults for a handover. For a container, risks lists "+
 		"its host-level access (privileged, host_mount, device, raw_lxc), empty when none; it is left out when the "+
 		"configuration could not be read.", h.Get, nil)
@@ -43,7 +44,8 @@ func registerPortalStaffEndpoints(reg *Registry, h *handlers.PortalStaffHandler)
 		"record, the owner and the invite are one transaction: when the invite cannot be made, the record and the "+
 		"account are not written, and the email itself is sent after it commits. A handover, a new owner and "+
 		"confirm-identity also need view, execute, console, manage and delete on the guest's kind (vm or container) "+
-		"at the cluster: nobody hands over what they do not hold. The answer is the handover plus mail: sent, failed (the person is added, use Resend), skipped "+
+		"at the cluster: nobody hands over what they do not hold. Any change needs view on the record's kind as well, "+
+		"when a guest of the other kind now holds the VMID. The answer is the handover plus mail: sent, failed (the person is added, use Resend), skipped "+
 		"(the address already had a password and mail is not set up) or none (no email was involved). 404 when the "+
 		"guest is not in the cluster; 409 guest_is_template, or invites_not_set_up when a new address needs an "+
 		"invite and the portal address or mail channel is not set; 422 invalid_request with one message per field. "+

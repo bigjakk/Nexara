@@ -405,6 +405,7 @@ func TestDeleteUserThatOwnsMachines(t *testing.T) {
 	}
 	for name, tc := range map[string]struct {
 		machines    int       // the account owns one in c1, and a second in c2
+		places      int       // and is a member of this many other machines, in c1
 		manage      uuid.UUID // where the caller holds manage:portal and view:vm (uuid.Nil: everywhere)
 		view        uuid.UUID
 		confirm     func(uuid.UUID, []uuid.UUID) string
@@ -416,20 +417,21 @@ func TestDeleteUserThatOwnsMachines(t *testing.T) {
 		gated       bool   // and it carries a confirm value
 		firstName   string // the name the refusal gives the first machine
 		gone        bool   // the account is gone and owns no active machine afterwards
-		audited     bool   // user_deleted and a detach row per machine were written
+		audited     bool   // user_deleted, a detach row per machine and a removal row per place were written
 		unconfirmed bool   // and each says the outcome is unconfirmed
 	}{
 		"nothing in the way":                   {want: http.StatusNoContent, gone: true, audited: true},
+		"a member leaves its machines":         {places: 2, want: http.StatusNoContent, gone: true, audited: true},
 		"another check":                        {failOn: &pgconn.PgError{Code: "23514", ConstraintName: "something_else"}, want: http.StatusInternalServerError},
 		"a plain failure":                      {failOn: errRaceBug, want: http.StatusInternalServerError},
 		"deleted by someone else meanwhile":    {prep: deletedMeanwhile, want: http.StatusNotFound, gone: true},
 		"the same, sent with a confirm":        {prep: deletedMeanwhile, confirm: all, want: http.StatusNotFound, gone: true},
 		"an owner is refused with a machine":   {machines: 1, want: http.StatusUnprocessableEntity, listed: 1, gated: true, firstName: "linux01"},
-		"the confirm detaches and deletes":     {machines: 1, confirm: all, want: http.StatusNoContent, gone: true, audited: true},
-		"a lost commit answer":                 {machines: 1, confirm: all, lostCommit: true, want: http.StatusServiceUnavailable, gone: true, audited: true, unconfirmed: true},
+		"the confirm detaches and deletes":     {machines: 1, places: 1, confirm: all, want: http.StatusNoContent, gone: true, audited: true},
+		"a lost commit answer":                 {machines: 1, places: 1, confirm: all, lostCommit: true, want: http.StatusServiceUnavailable, gone: true, audited: true, unconfirmed: true},
 		"a confirm for fewer machines":         {machines: 2, confirm: first, want: http.StatusUnprocessableEntity, listed: 2, gated: true},
 		"a handover before the detach":         {machines: 1, confirm: all, prep: handOverAfter("ListPortalMachinesOwnedBy"), want: http.StatusUnprocessableEntity, listed: 2, gated: true},
-		"a handover between detach and delete": {machines: 1, confirm: all, prep: handOverAfter("DetachPortalMachinesOwnedBy"), want: http.StatusUnprocessableEntity, listed: 2, gated: true},
+		"a handover between detach and delete": {machines: 1, places: 1, confirm: all, prep: handOverAfter("DetachPortalMachinesOwnedBy"), want: http.StatusUnprocessableEntity, listed: 2, gated: true},
 		"a machine the caller cannot manage":   {machines: 2, manage: c1, want: http.StatusUnprocessableEntity, listed: 1},
 		"nor one they cannot view, confirmed":  {machines: 2, view: c1, confirm: all, want: http.StatusUnprocessableEntity, listed: 1},
 		"another kind on the VMID is unnamed":  {machines: 1, prep: otherKindOnTheVMID, want: http.StatusUnprocessableEntity, listed: 1, gated: true, firstName: "linux09"},
@@ -441,6 +443,9 @@ func TestDeleteUserThatOwnsMachines(t *testing.T) {
 			var owned []uuid.UUID
 			for i, cluster := range []uuid.UUID{c1, c2}[:tc.machines] {
 				owned = append(owned, store.ownMachine(u.ID, cluster, int32(101+i), "linux0"+string(rune('1'+i))).ID)
+			}
+			for i := range tc.places {
+				store.placeOn(u.ID, c1, int32(301+i))
 			}
 			if tc.failOn != nil {
 				store.failOn["DeleteUser"] = tc.failOn
@@ -460,27 +465,44 @@ func TestDeleteUserThatOwnsMachines(t *testing.T) {
 			if resp.StatusCode != tc.want {
 				t.Fatalf("status = %d, want %d", resp.StatusCode, tc.want)
 			}
-			active, exists := store.activeMachinesOf(u.ID), store.user(u.ID).ID != uuid.Nil
-			if tc.gone && (exists || len(active) != 0) {
-				t.Errorf("account still there %v, active machines %v; want it gone with its machines detached", exists, active)
+			active, places, exists := store.activeMachinesOf(u.ID), store.placesOf(u.ID), store.user(u.ID).ID != uuid.Nil
+			if tc.gone && (exists || len(active) != 0 || places != 0) {
+				t.Errorf("account still there %v, active machines %v, places %d; want it gone, off every machine", exists, active, places)
 			}
-			if !tc.gone && (!exists || len(active) < tc.machines) {
-				t.Errorf("a refusal changed something: account there %v, active machines %v", exists, active)
+			if !tc.gone && (!exists || len(active) < tc.machines || places != tc.places) {
+				t.Errorf("a refusal changed something: account there %v, active machines %v, places %d", exists, active, places)
 			}
-			var detachRows, unconfirmedRows int
+			var detachRows, personRows, unconfirmedRows int
 			for _, d := range store.auditDetailsWritten() {
 				if strings.Contains(d, `"reason":"owner_deleted"`) {
 					detachRows++
+				}
+				if strings.Contains(d, `"reason":"account_deleted"`) && strings.Contains(d, `"user_id":"`+u.ID.String()+`"`) {
+					personRows++
 				}
 				if strings.Contains(d, `"outcome":"unconfirmed"`) {
 					unconfirmedRows++
 				}
 			}
-			if deleted := slices.Contains(store.auditActions(), "user_deleted"); deleted != tc.audited || (tc.audited && detachRows != tc.machines) {
-				t.Errorf("audit = %v with %d detach rows; want user_deleted %v and %d", store.auditActions(), detachRows, tc.audited, tc.machines)
+			if deleted := slices.Contains(store.auditActions(), "user_deleted"); deleted != tc.audited ||
+				(tc.audited && (detachRows != tc.machines || personRows != tc.places)) {
+				t.Errorf("audit = %v with %d detach and %d removal rows; want user_deleted %v, %d and %d",
+					store.auditActions(), detachRows, personRows, tc.audited, tc.machines, tc.places)
 			}
-			if tc.unconfirmed && unconfirmedRows != tc.machines+1 {
-				t.Errorf("%d rows say unconfirmed, want every one of %d", unconfirmedRows, tc.machines+1)
+			if tc.unconfirmed && unconfirmedRows != tc.machines+tc.places+1 {
+				t.Errorf("%d rows say unconfirmed, want every one of %d", unconfirmedRows, tc.machines+tc.places+1)
+			}
+			// Lock waits bounded first; the machines, then the account, as an invite takes them; the places
+			// only once the account is held.
+			steps := []string{"SetLocalLockTimeout", "DetachPortalMachinesOwnedBy", "LockUserForDelete", "RemovePortalMembershipsOf", "DeleteUser"}
+			var order []string
+			for _, st := range store.statements() {
+				if slices.Contains(steps, st.name) {
+					order = append(order, st.name)
+				}
+			}
+			if tc.audited && !slices.Equal(order, steps) {
+				t.Errorf("statements %v, want %v", order, steps)
 			}
 			if tc.want == http.StatusUnprocessableEntity {
 				body := decodeObject(t, resp)
