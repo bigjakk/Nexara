@@ -997,11 +997,11 @@ Open **Admin > Portal**. It needs `manage:portal` installation-wide, which the b
 - **Defaults for new handovers** — the limits each handed-over machine starts with: **Snapshots allowed** (3), **People per machine** (5, 0 to 20), **Allow memory snapshots** (off), **Minimum free space** (15 percent) and **Invite lifetime** (7 days, 1 to 30). The snapshot limit, people limit and memory setting are copied onto a machine at handover, so changing them leaves machines already handed over as they are. The free-space floor is read at every snapshot request, so a change applies to every machine at once. The invite lifetime applies to links sent from then on.
 
 New people can be invited only when both the address and a mail channel are set; the page says which is missing. 
-The page also lists **Handed-over guests**: guest, cluster, owner, status, people and state, for the clusters where you hold `manage:portal`.
+The page also lists **Handed-over guests**: guest, cluster, owner, status, people and state, for the clusters where you hold `manage:portal`, showing only the kinds of guest you may view there.
 
 ### Handing a Machine Over
 
-Open a guest and choose its **Portal** tab. Handing over, changing the owner and confirming a machine's identity need `manage:portal` on the cluster and also view, execute, console, manage and delete on that kind of guest there: nobody hands over what they could not do themselves.
+Open a guest and choose its **Portal** tab. Handing over, changing the owner and confirming a machine's identity need `manage:portal` on the cluster and also view, execute, console, manage and delete on that kind of guest there: nobody hands over what they could not do themselves. Suspend, Resume, Detach, Remove and Resend invite need `manage:portal` and view on that kind of guest, so nobody acts on a machine they cannot see.
 
 1. Enter the **Owner's email** and the limits, and click **Hand over**.
 2. An address Nexara has not seen gets a new account and an email with a set-password link. An address that already has an account is added to the machine and notified. A template cannot be handed over.

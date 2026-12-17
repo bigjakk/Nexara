@@ -65,15 +65,17 @@ func registerPortalStaffEndpoints(reg *Registry, h *handlers.PortalStaffHandler)
 			"memory_snapshots": optTristateBool("Whether the owner may take snapshots that include memory."),
 			"acknowledge_risks": optTristateBool("Hand a container over although it carries host-level access (the container_risks refusal)."),
 		})
+	// Every action on a handed-over machine also needs view on its kind (requireMachineView).
+	const machineView = " Needs view on the machine's kind (vm or container) at the cluster as well."
 	route(fiber.MethodPost, "/suspend", "Suspend a handed-over machine: its people keep reading but cannot "+
-		"change anything until it is resumed. 404 when the guest is not handed over.", h.Suspend, nil)
-	route(fiber.MethodPost, "/resume", "Lift a suspension. 404 when the guest is not handed over.", h.Resume, nil)
+		"change anything until it is resumed. 404 when the guest is not handed over."+machineView, h.Suspend, nil)
+	route(fiber.MethodPost, "/resume", "Lift a suspension. 404 when the guest is not handed over."+machineView, h.Resume, nil)
 	route(fiber.MethodPost, "/confirm-identity", "Confirm that the guest now on this VMID is the machine that was handed "+
 		"over: the record takes its uid and first-seen time and leaves review. The body names the guest staff "+
 		"reviewed (GET's identity.current); 409 identity_changed when the guest now holding the VMID differs, is a "+
 		"template or is of another type, and 409 not_in_review when the machine's identity check is not waiting for "+
 		"it. Needs view, execute, console, manage and delete on the guest's kind at the cluster. A container with "+
-		"host-level access needs acknowledge_risks, as a handover does (422 container_risks, 503 when unreadable).", h.ConfirmIdentity,
+		"host-level access needs acknowledge_risks, as a handover does (422 container_risks, 503 when unreadable)."+machineView, h.ConfirmIdentity,
 		apischema.Properties{
 			"expected_uid": optString(256, "<string>", "The uid of the guest staff reviewed; empty when it has none."),
 			"acknowledge_risks": optTristateBool("Confirm a container although it carries host-level access (the container_risks refusal)."),
@@ -83,12 +85,12 @@ func registerPortalStaffEndpoints(reg *Registry, h *handlers.PortalStaffHandler)
 			},
 		})
 	route(fiber.MethodDelete, "", "Detach a handed-over machine: every person's access ends and the record and its "+
-		"history stay. 404 when the guest is not handed over.", h.Detach, nil)
+		"history stay. 404 when the guest is not handed over."+machineView, h.Detach, nil)
 	route(fiber.MethodDelete, "/users/:user_id", "Remove a person from a handed-over machine. The owner cannot be "+
-		"removed this way (409 is_owner): hand the machine to another owner instead.", h.RemovePerson, userParam)
+		"removed this way (409 is_owner): hand the machine to another owner instead."+machineView, h.RemovePerson, userParam)
 	route(fiber.MethodPost, "/users/:user_id/resend", "Send a fresh set-password link to a person who has not set a "+
 		"password yet (the earlier link stops working). Answers mail sent or failed. 409 not_invited when the "+
-		"account has a password already, invites_not_set_up when mail is not set up.", h.Resend, userParam)
+		"account has a password already, invites_not_set_up when mail is not set up."+machineView, h.Resend, userParam)
 
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,

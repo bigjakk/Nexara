@@ -627,7 +627,15 @@ func requireRecordView(c fiber.Ctx, clusterID uuid.UUID, rec *db.PortalMachine, 
 	if rec == nil || guestKind(rec.GuestType) == guestKindNow {
 		return nil
 	}
-	return requireHandoverPerms(c, clusterID, guestKind(rec.GuestType), "view")
+	return requireMachineView(c, clusterID, *rec)
+}
+
+// requireMachineView is the rule every staff action on a handed-over machine follows: the caller may
+// view the machine's kind in its cluster, as the staff lists show it to them, whatever guest holds the
+// VMID now. Without it a caller who may view only VMs could act on a container's machine by its VMID.
+func requireMachineView(c fiber.Ctx, clusterID uuid.UUID, rec db.PortalMachine) error {
+	kind := guestKind(rec.GuestType)
+	return requireGuestActionPerm(c, "view", kind, clusterID, "A "+kind+"'s portal")
 }
 
 // riskGuest is the guest row the risk check reads. A container with no row cannot be checked
@@ -952,9 +960,10 @@ func (h *PortalStaffHandler) Put(c fiber.Ctx, p *apischema.Params) error {
 	return c.JSON(out)
 }
 
-// change runs one staff action on the guest's active record: locked and acted on in one
-// transaction, its audit rows written once that has committed, answered 204. pre, when set, runs
-// first with the record read (nil when there is none) and may refuse.
+// change runs one staff action on the guest's active record: read and checked first (view on the
+// machine's kind, requireMachineView), then locked and acted on in one transaction, which refuses a
+// record other than the one checked; its audit rows are written once that has committed, answered 204.
+// pre, when set, runs after the check with the record read (nil when there is none) and may refuse.
 func (h *PortalStaffHandler) change(c fiber.Ctx, p *apischema.Params,
 	pre func(c fiber.Ctx, sc *staffCall, rec *db.PortalMachine) error,
 	act func(ctx context.Context, tx portalStaffTx, sc *staffCall, rec db.PortalMachine) error) error {
@@ -963,15 +972,19 @@ func (h *PortalStaffHandler) change(c fiber.Ctx, p *apischema.Params,
 		return err
 	}
 	ctx := c.Context()
-	if pre != nil {
-		existing, err := h.q.GetActivePortalMachineByGuest(ctx, db.GetActivePortalMachineByGuestParams{ClusterID: sc.clusterID, Vmid: sc.vmid})
-		var rec *db.PortalMachine
-		switch {
-		case err == nil:
-			rec = &existing
-		case !errors.Is(err, pgx.ErrNoRows):
-			return staffError(c, err)
+	existing, err := h.q.GetActivePortalMachineByGuest(ctx, db.GetActivePortalMachineByGuestParams{ClusterID: sc.clusterID, Vmid: sc.vmid})
+	var rec *db.PortalMachine
+	switch {
+	case err == nil:
+		rec = &existing
+		// Checked before the transaction opens: RBAC is not asked while it holds a connection.
+		if err := requireMachineView(c, sc.clusterID, existing); err != nil {
+			return err
 		}
+	case !errors.Is(err, pgx.ErrNoRows):
+		return staffError(c, err)
+	}
+	if pre != nil {
 		if err := pre(c, sc, rec); err != nil {
 			var refused *fiber.Error
 			if errors.As(err, &refused) {
@@ -982,14 +995,17 @@ func (h *PortalStaffHandler) change(c fiber.Ctx, p *apischema.Params,
 	}
 	if err := h.begin(ctx, func(tx portalStaffTx) error {
 		sc.rows = nil
-		rec, err := tx.LockActivePortalMachineByGuest(ctx, db.LockActivePortalMachineByGuestParams{ClusterID: sc.clusterID, Vmid: sc.vmid})
+		locked, err := tx.LockActivePortalMachineByGuest(ctx, db.LockActivePortalMachineByGuestParams{ClusterID: sc.clusterID, Vmid: sc.vmid})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errStaffNotHandedOver
 		}
 		if err != nil {
 			return fmt.Errorf("lock machine: %w", err)
 		}
-		return act(ctx, tx, sc, rec)
+		if rec == nil || locked.ID != rec.ID {
+			return errStaffConflict // handed over again since it was checked
+		}
+		return act(ctx, tx, sc, locked)
 	}); err != nil {
 		return staffError(c, err)
 	}
@@ -1140,6 +1156,9 @@ func (h *PortalStaffHandler) Resend(c fiber.Ctx, p *apischema.Params) error {
 	}
 	if err != nil {
 		return staffError(c, err)
+	}
+	if err := requireMachineView(c, sc.clusterID, rec); err != nil {
+		return err
 	}
 	target, err := h.q.GetUserByID(ctx, userID)
 	if errors.Is(err, pgx.ErrNoRows) {

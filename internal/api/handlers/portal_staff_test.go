@@ -567,7 +567,8 @@ func TestPortalStaffActions(t *testing.T) {
 			if tc.prep != nil {
 				suffix += tc.prep(w)
 			}
-			app := staffApp(t, w, staffGrants("")...)
+			// View on containers too: the confirm rows act on a container's record.
+			app := staffApp(t, w, append(staffGrants(""), viewContainers)...)
 			status, out := staffDo(t, app, w, tc.method, suffix, tc.body)
 			if status != tc.want || (tc.wantError != "" && out["error"] != tc.wantError) {
 				t.Fatalf("status = %d %v, want %d %s", status, out, tc.want, tc.wantError)
@@ -612,6 +613,56 @@ func TestPortalStaffActions(t *testing.T) {
 	}
 }
 
+var viewContainers = auth.ScopedPermission{Action: "view", Resource: "container", ScopeType: "global"}
+
+// Every action on a handed-over machine needs view on its kind, as the lists show it: a caller who may
+// view only VMs gets 403 on a container's machine and changes nothing; view on containers lets it through.
+func TestPortalStaffActionsNeedViewOnTheMachinesKind(t *testing.T) {
+	t.Parallel()
+	for _, a := range []struct{ name, method, suffix string }{
+		{"suspend", "POST", "/suspend"}, {"resume", "POST", "/resume"}, {"detach", "DELETE", ""},
+		{"remove a person", "DELETE", "/users/%s"}, {"resend", "POST", "/users/%s/resend"},
+	} {
+		for _, viewsContainers := range []bool{false, true} {
+			w := newStaffWorld()
+			w.handedOver()
+			vm := w.vms[staffVmid]
+			vm.Type, w.machine.GuestType = "lxc", "lxc"
+			w.vms[staffVmid] = vm
+			person := w.AddUser("bob@example.com", true)
+			w.Members[person] = []string{"control.start"}
+			grants := staffGrants("")
+			if viewsContainers {
+				grants = append(grants, viewContainers)
+			}
+			suffix := a.suffix
+			if strings.Contains(suffix, "%s") {
+				suffix = fmt.Sprintf(suffix, person)
+			}
+			status, _ := staffDo(t, staffApp(t, w, grants...), w, a.method, suffix, "")
+			if viewsContainers && (status < 200 || status > 299) {
+				t.Errorf("%s with view on containers = %d, want it done", a.name, status)
+			}
+			if !viewsContainers && (status != http.StatusForbidden || len(w.actions()) != 0 || len(w.Sent) != 0 ||
+				w.machine.SuspendedAt.Valid || w.machine.DetachedAt.Valid || len(w.Members) != 1) {
+				t.Errorf("%s with view on VMs only = %d, audit %v, mail %d, record %+v, people %d; want 403 and nothing changed",
+					a.name, status, w.actions(), len(w.Sent), w.machine, len(w.Members))
+			}
+		}
+	}
+	// The action is on the record checked: a container's record handed over in its place after the check is refused.
+	w := newStaffWorld()
+	w.handedOver()
+	w.beforeTx = func() {
+		swapped := *w.machine
+		swapped.ID, swapped.GuestType = uuid.New(), "lxc"
+		w.machine = &swapped
+	}
+	if status, _ := staffDo(t, staffApp(t, w, staffGrants("")...), w, "POST", "/suspend", ""); status != http.StatusConflict || w.machine.SuspendedAt.Valid {
+		t.Errorf("suspend of a record swapped in after the check = %d, suspended %v; want 409 and nothing changed", status, w.machine.SuspendedAt.Valid)
+	}
+}
+
 // GET shows the machine, its owner and people with their real status and the guest's state.
 func TestPortalStaffGet(t *testing.T) {
 	t.Parallel()
@@ -637,7 +688,7 @@ func TestPortalStaffGet(t *testing.T) {
 			t.Errorf("%s of the other kind's record with view on VMs only = %d, want 403", method, status)
 		}
 	}
-	both := append(staffGrants(""), auth.ScopedPermission{Action: "view", Resource: "container", ScopeType: "global"})
+	both := append(staffGrants(""), viewContainers)
 	if status, _ := staffDo(t, staffApp(t, w, both...), w, "GET", "", ""); status != http.StatusOK {
 		t.Errorf("GET of the other kind's record with view on both = %d, want 200", status)
 	}
