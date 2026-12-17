@@ -1,5 +1,11 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type RFB from "@novnc/novnc";
 import { renderWithProviders } from "@/test/test-utils";
@@ -104,4 +110,120 @@ describe("ConsoleInputControls — scale", () => {
     expect(rfb).toMatchObject({ scaleViewport: false, resizeSession: true });
     expect(screen.getByRole("button", { name: "Resize" })).toBeInTheDocument();
   });
+});
+
+describe("ConsoleInputControls — device keyboard", () => {
+  // jsdom matches no media query; a touch screen matches this one.
+  function touchScreen() {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn().mockImplementation((query: string) => ({
+        matches: query === "(pointer: coarse)",
+        media: query,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      })),
+    );
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ["without", false],
+    ["with", true],
+  ])("is offered %s a touch screen", (_n, touch) => {
+    if (touch) touchScreen();
+    renderWithProviders(controls(scaled()));
+    expect(
+      screen.queryByRole("button", { name: "Show keyboard" }) !== null,
+    ).toBe(touch);
+  });
+
+  // A phone reports text only as the field's new value; named keys come as
+  // keys. While it is up, a tap on the screen must not take the focus, and
+  // the full-screen consoles fit above it.
+  it("types what the device's keyboard enters into the console", async () => {
+    touchScreen();
+    vi.stubGlobal(
+      "visualViewport",
+      Object.assign(new EventTarget(), { height: 400 }),
+    );
+    const rfb = scaled();
+    rfb.focusOnClick = true;
+    const user = userEvent.setup();
+    renderWithProviders(controls(rfb));
+    const height = () =>
+      document.documentElement.style.getPropertyValue(
+        "--console-visible-height",
+      );
+
+    await user.click(screen.getByRole("button", { name: "Show keyboard" }));
+    const field = document.activeElement;
+    if (!(field instanceof HTMLTextAreaElement)) throw new Error("no field");
+    expect(rfb.focusOnClick).toBe(false);
+    expect(height()).toBe("400px");
+
+    fireEvent.change(field, { target: { value: `${field.value}ls` } });
+    fireEvent.change(field, { target: { value: field.value.slice(0, -1) } });
+    expect(fireEvent.keyDown(field, { key: "Enter" })).toBe(false);
+    // A hardware keyboard's shortcut goes to the guest with its modifier.
+    expect(
+      fireEvent.keyDown(field, { key: "c", code: "KeyC", ctrlKey: true }),
+    ).toBe(false);
+    expect(rfb.sendKey.mock.calls).toEqual([
+      [0x6c, "KeyL", true],
+      [0x6c, "KeyL", false],
+      [0x73, "KeyS", true],
+      [0x73, "KeyS", false],
+      [0xff08, "Backspace", true],
+      [0xff08, "Backspace", false],
+      [0xff0d, "Enter", true],
+      [0xff0d, "Enter", false],
+      [0xffe3, "ControlLeft", true],
+      [0x63, "KeyC", true],
+      [0x63, "KeyC", false],
+      [0xffe3, "ControlLeft", false],
+    ]);
+
+    await user.click(screen.getByRole("button", { name: "Hide keyboard" }));
+    expect(document.activeElement).not.toBe(field);
+    expect(rfb.focusOnClick).toBe(true);
+    expect(height()).toBe("");
+    // What was typed (a password at a login prompt) is not kept.
+    expect(field.value).toMatch(/^_+$/);
+  });
+
+  // Android's Back puts the keyboard away without taking the focus. A refill
+  // refocuses the field with the keyboard up, and may dip it: not a Back.
+  it.each([
+    ["after the keyboard covered it", 1, [0.5, 1], false],
+    ["when it was up as the field took focus", 0.5, [1], true],
+  ])(
+    "takes a whole screen as the keyboard put away only %s",
+    async (_n, start, steps, stillShown) => {
+      touchScreen();
+      const viewport = Object.assign(new EventTarget(), {
+        height: window.innerHeight * start,
+      });
+      vi.stubGlobal("visualViewport", viewport);
+      const user = userEvent.setup();
+      renderWithProviders(controls(scaled()));
+      await user.click(screen.getByRole("button", { name: "Show keyboard" }));
+
+      for (const step of steps) {
+        viewport.height = window.innerHeight * step;
+        act(() => {
+          viewport.dispatchEvent(new Event("resize"));
+        });
+      }
+
+      expect(
+        screen.getByRole("button", {
+          name: stillShown ? "Hide keyboard" : "Show keyboard",
+        }),
+      ).toBeInTheDocument();
+    },
+  );
 });

@@ -107,3 +107,50 @@ export function typeTextIntoVnc(rfb: RFB, text: string): string[] {
 
   return unmapped;
 }
+
+/**
+ * What the hidden field behind the on-screen keyboard holds before anything
+ * is typed: something for a Backspace to delete, or a phone sends none.
+ */
+export const KEYBOARD_PADDING = "_".repeat(99);
+
+// Made on first use, not as the app loads: a browser without it still runs
+// the app, and splits by code point instead.
+let graphemes: Intl.Segmenter | null | undefined;
+
+function characters(text: string): string[] {
+  graphemes ??= "Segmenter" in Intl ? new Intl.Segmenter() : null;
+  return graphemes === null
+    ? Array.from(text)
+    : Array.from(graphemes.segment(text), (part) => part.segment);
+}
+
+/**
+ * The keys one edit of that field stands for: a Backspace for each character
+ * it removed, then the text it added. A phone keyboard reports most keys only
+ * as the field's new value, and corrects whole words in place, so the change
+ * is read from the old and new values, as noVNC's own app reads it.
+ */
+export function keyboardEdit(
+  before: string,
+  after: string,
+): { backspaces: number; text: string } {
+  // By what a person sees as one character, not by UTF-16 unit: one
+  // Backspace deletes one emoji.
+  const was = characters(before);
+  const now = characters(after);
+  let added = now.length - was.length;
+  let backspaces = added < 0 ? -added : 0;
+  const shared = Math.min(was.length, now.length);
+  for (let i = 0; i < shared; i++) {
+    if (now[i] !== was[i]) {
+      added = now.length - i;
+      backspaces = was.length - i;
+      break;
+    }
+  }
+  return {
+    backspaces,
+    text: added > 0 ? now.slice(now.length - added).join("") : "",
+  };
+}

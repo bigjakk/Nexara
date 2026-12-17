@@ -408,7 +408,9 @@ function ConsoleSessionScreen({ tab }: { tab: ConsoleTab }) {
   );
 
   return (
-    <div className="flex h-screen flex-col bg-background supports-[height:100dvh]:h-dvh">
+    // Within what an on-screen keyboard leaves of the screen (set by
+    // ConsoleInputControls while it is up).
+    <div className="flex h-screen max-h-[var(--console-visible-height)] flex-col bg-background supports-[height:100dvh]:h-dvh">
       {/* One slim toolbar: what this console is and the state it is in on
           the left, what can be done to it on the right. */}
       <header className="@container shrink-0 border-b bg-card">

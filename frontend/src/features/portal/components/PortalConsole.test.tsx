@@ -22,7 +22,10 @@ vi.mock("@/features/console/lib/session-ended", async (importOriginal) => ({
 vi.mock("@novnc/novnc", async () => (await import("@/test/mocks")).rfbMock());
 
 let mobile = false;
-vi.mock("@/hooks/useIsMobile", () => ({ useIsMobile: () => mobile }));
+vi.mock("@/hooks/useIsMobile", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useIsMobile")>()),
+  useIsMobile: () => mobile,
+}));
 
 function setVisibility(value: string) {
   Object.defineProperty(document, "visibilityState", {

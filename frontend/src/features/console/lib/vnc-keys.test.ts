@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type RFB from "@novnc/novnc";
-import { typeTextIntoVnc } from "./vnc-keys";
+import { keyboardEdit, typeTextIntoVnc } from "./vnc-keys";
 
 const XK_SHIFT_L = 0xffe1;
 
@@ -212,5 +212,18 @@ describe("typeTextIntoVnc", () => {
 
     expect(typeTextIntoVnc(rfb, text)).toEqual(["é"]);
     expect(replayAsServer(calls)).toBe(text);
+  });
+});
+
+describe("keyboardEdit", () => {
+  it.each([
+    ["a key typed", "__ab", "__abc", 0, "c"],
+    ["a Backspace", "__abc", "__ab", 1, ""],
+    ["a word committed at once", "__", "__ls -la", 0, "ls -la"],
+    ["a word corrected in place", "__teh", "__the", 2, "he"],
+    ["Enter as text", "__ls", "__ls\n", 0, "\n"],
+    ["an emoji deleted", "__a\u{1F600}", "__a", 1, ""],
+  ])("reads %s", (_n, before, after, backspaces, text) => {
+    expect(keyboardEdit(before, after)).toEqual({ backspaces, text });
   });
 });

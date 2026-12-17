@@ -19,7 +19,10 @@ import { PortalMachinePage } from "./PortalMachinePage";
 // The real console in the real frame and routes: every dial mints an audited
 // token, so the mints are what a person's Activity would show.
 vi.mock("@novnc/novnc", async () => (await import("@/test/mocks")).rfbMock());
-vi.mock("@/hooks/useIsMobile", () => ({ useIsMobile: () => false }));
+vi.mock("@/hooks/useIsMobile", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useIsMobile")>()),
+  useIsMobile: () => false,
+}));
 
 const M = "/api/v1/portal/machines/m1";
 const MINT = `POST ${M}/console-token`;

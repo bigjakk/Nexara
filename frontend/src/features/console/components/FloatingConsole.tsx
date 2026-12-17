@@ -375,7 +375,14 @@ export function FloatingConsole() {
         // window is a precision-pointer UX, and at phone widths it would
         // cover the app anyway. The stored floating position/size is desktop
         // only.
-        { position: "fixed", inset: 0, zIndex: 50 }
+        // It stays within what an on-screen keyboard leaves of the screen
+        // (set by ConsoleInputControls while it is up).
+        {
+          position: "fixed",
+          inset: 0,
+          zIndex: 50,
+          maxHeight: "var(--console-visible-height)",
+        }
       : isMaximized
         ? { position: "fixed", inset: 16, zIndex: 40 }
         : {

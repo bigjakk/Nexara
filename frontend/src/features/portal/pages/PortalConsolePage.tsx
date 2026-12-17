@@ -89,7 +89,9 @@ export function PortalConsolePage() {
     ? t("console.exitFullscreen")
     : t("console.fullscreen");
   return (
-    <div className="flex h-screen flex-col bg-background supports-[height:100dvh]:h-dvh">
+    // Within what an on-screen keyboard leaves of the screen (set by
+    // ConsoleInputControls while it is up).
+    <div className="flex h-screen max-h-[var(--console-visible-height)] flex-col bg-background supports-[height:100dvh]:h-dvh">
       <header className="@container shrink-0 border-b bg-card">
         <div className="flex min-h-11 items-center gap-x-4 px-3 py-1 sm:px-4">
           <h1 className="min-w-0 shrink truncate text-sm font-semibold">

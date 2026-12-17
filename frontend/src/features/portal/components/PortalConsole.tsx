@@ -367,7 +367,9 @@ export function PortalConsole({
           className={cn(
             "relative overflow-hidden bg-black",
             fullScreen
-              ? "fixed inset-0 z-50 flex flex-col"
+              ? // Within what an on-screen keyboard leaves of the screen
+                // (set by ConsoleInputControls while it is up).
+                "fixed inset-0 z-50 flex max-h-[var(--console-visible-height)] flex-col"
               : "aspect-video w-full rounded-lg border",
           )}
         >
