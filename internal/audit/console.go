@@ -25,10 +25,15 @@ const ConsoleRefusalResource = "auth"
 // Why a console open was refused.
 const (
 	ConsoleRefusedPermission = "permission" // no console:<resource> on the cluster
-	ConsoleRefusedScope      = "scope"      // the token was minted for another console
-	ConsoleRefusedAccess     = "access"     // a portal console's access was gone when it opened
-	ConsoleRefusedLimit      = "limit"      // a portal console would pass the open-console caps
-	ConsoleRefusedReplay     = "replay"     // a single-use portal token was presented again, or could not be claimed
+	// ConsoleRefusedPermissionAtOpen: a signed console token reached its socket without
+	// its permission, so it was minted before the permission went (within its minute)
+	// or forged with a leaked key. Its own reason keeps it out of the mint's details
+	// and dedupe, which anyone can fill by asking for a console they may not open.
+	ConsoleRefusedPermissionAtOpen = "permission_at_open"
+	ConsoleRefusedScope            = "scope"  // the token was minted for another console
+	ConsoleRefusedAccess           = "access" // a portal console's access was gone when it opened
+	ConsoleRefusedLimit            = "limit"  // a portal console would pass the open-console caps
+	ConsoleRefusedReplay           = "replay" // a single-use portal token was presented again, or could not be claimed
 )
 
 // consoleRefusalEvery is how often one user's refusals for one cluster and

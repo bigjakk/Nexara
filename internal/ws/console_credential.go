@@ -151,6 +151,59 @@ func stillLive(conn *fiberWs.Conn, live liveCheck, logger *slog.Logger) bool {
 	return true
 }
 
+// stillAllowed asks allowed once, when a staff console opens, before anything is
+// looked up or a Proxmox ticket minted. The mint checked the permission and the
+// watcher asks again every credentialCheckEvery, but a token outlives the mint by
+// up to its minute, and one signed with a leaked key never met the mint at all:
+// either must not get a console until the first tick. A no is told as access
+// removed (3003, which the browser does not read as a sign-out) and filed through
+// refused; a check that could not be made refuses the console as any failure does.
+func stillAllowed(conn *fiberWs.Conn, allowed liveCheck, logger *slog.Logger, refused func()) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), credentialCheckTimeout)
+	held, err := allowed(ctx)
+	cancel()
+	switch {
+	case err != nil:
+		logger.Warn("console: could not check its permission; refusing it", "error", err)
+		writeRefusal(conn, checkFailedReason)
+		return false
+	case !held:
+		logger.Info("console: refusing it, as its user does not hold the console permission")
+		refused()
+		writeAccessRemoved(conn)
+		return false
+	}
+	return true
+}
+
+// auditConsolePermissionRefusal files a staff console refused at open for want of
+// its permission: audit.ConsoleOpenRefusal, one row a minute per user, cluster and
+// reason, the cluster and type the signed token's. The reason is its own
+// (ConsoleRefusedPermissionAtOpen), not the mint's, since such a token was stale or
+// forged. A PBS shell's row names no cluster or server, as the gate's refusals of
+// PBS tokens don't. Written on its own bounded context, so a socket already gone
+// does not lose the row. A failed write is logged; the refusal stands either way.
+func auditConsolePermissionRefusal(q *db.Queries, pub audit.Publisher, rdb *redis.Client, logger *slog.Logger,
+	userID uuid.UUID, scope *auth.ConsoleScope) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(context.Background()), portalAuditTimeout)
+	defer cancel()
+	cluster, details, write := audit.ConsoleOpenRefusal(ctx, q, rdb, userID, scope.ClusterID,
+		audit.ConsoleRefusedPermissionAtOpen, scope.Type)
+	if !write {
+		return
+	}
+	if err := audit.Write(ctx, q, pub, db.InsertAuditLogParams{
+		ClusterID:    cluster,
+		UserID:       pgtype.UUID{Bytes: userID, Valid: userID != uuid.Nil},
+		ResourceType: audit.ConsoleRefusalResource,
+		ResourceID:   userID.String(),
+		Action:       audit.ConsoleOpenRefused,
+		Details:      details,
+	}); err != nil {
+		logger.Warn("console: could not audit a console refused for its permission", "user_id", userID, "error", err)
+	}
+}
+
 // writeRefusal is the handlers' writeError, for refusals made here.
 func writeRefusal(conn *fiberWs.Conn, msg string) {
 	_ = conn.WriteMessage(fiberWs.TextMessage, []byte(`{"type":"error","message":`+strconv.Quote(msg)+`}`))
@@ -254,25 +307,40 @@ func consoleResource(scopeType string) string {
 	return ""
 }
 
-// consoleAllowed asks RBAC whether userID still holds console:<resource> on the
-// scope's cluster: what the console token was minted for. Then whether that
-// cluster is still there: a global grant holds on a deleted cluster's id, and
-// its console must close too. With no checker or queries, or a scope it cannot
-// name, it answers an error, never a yes.
-func consoleAllowed(check PermissionChecker, queries *db.Queries, userID uuid.UUID, scope *auth.ConsoleScope) liveCheck {
+// consolePermitted asks RBAC whether userID holds console:<resource> on the
+// scope's cluster: what the console token was minted for. It is what a console
+// asks when it opens (stillAllowed); whether the cluster is still there is the
+// handler's own lookup at that point, which answers "cluster not found". With no
+// checker, or a scope it cannot name, it answers an error, never a yes.
+func consolePermitted(check PermissionChecker, userID uuid.UUID, scope *auth.ConsoleScope) liveCheck {
 	return func(ctx context.Context) (bool, error) {
 		clusterID, err := uuid.Parse(scope.ClusterID)
 		resource := consoleResource(scope.Type)
 		switch {
-		case check == nil || queries == nil:
+		case check == nil:
 			return false, errors.New("no permission checker configured")
 		case err != nil || resource == "":
 			return false, fmt.Errorf("console scope names no permission: %q on %q", scope.Type, scope.ClusterID)
 		}
-		held, err := check(ctx, userID, "console", resource, "cluster", clusterID)
+		return check(ctx, userID, "console", resource, "cluster", clusterID)
+	}
+}
+
+// consoleAllowed is what an open console asks on every tick: consolePermitted,
+// then whether that cluster is still there, as a global grant holds on a deleted
+// cluster's id and its console must close too. With no checker or queries, or a
+// scope it cannot name, it answers an error, never a yes.
+func consoleAllowed(check PermissionChecker, queries *db.Queries, userID uuid.UUID, scope *auth.ConsoleScope) liveCheck {
+	permitted := consolePermitted(check, userID, scope)
+	return func(ctx context.Context) (bool, error) {
+		if queries == nil {
+			return false, errors.New("no permission checker configured")
+		}
+		held, err := permitted(ctx)
 		if err != nil || !held {
 			return held, err
 		}
+		clusterID := uuid.MustParse(scope.ClusterID) // consolePermitted refused one that does not parse
 		if _, err := queries.GetCluster(ctx, clusterID); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return false, nil

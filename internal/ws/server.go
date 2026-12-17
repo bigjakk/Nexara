@@ -125,10 +125,17 @@ func NewServer(hub *Hub, jwtSvc *auth.JWTService, logger *slog.Logger, pingInter
 	if s.queries == nil {
 		return nil, errors.New("ws server: no database configured to hold /ws hub sockets to their sign-in")
 	}
-	// An open console re-checks its console permission with the same checker the
-	// hub's subscribe gate uses (console_credential.go, consoleAllowed).
+	// A console asks its console permission when it opens and on every tick after,
+	// with the same checker the hub's subscribe gate uses (console_credential.go,
+	// consoleAllowed).
 	if s.consoleHandler != nil {
 		s.consoleHandler.checkPermission = s.permissionChecker()
+		if s.eventPub != nil {
+			s.consoleHandler.auditPub = s.eventPub
+		}
+		if s.redis != nil {
+			s.consoleHandler.rdb = s.redis
+		}
 	}
 	if s.vncHandler != nil {
 		s.vncHandler.checkPermission = s.permissionChecker()
@@ -334,7 +341,8 @@ func (s *Server) hubAuthMiddleware(c fiber.Ctx) error { return s.authenticate(c,
 // run the underlying RBAC check before issuing the scoped JWT, so this
 // middleware is the single chokepoint that enforces "WS upgrades are
 // authenticated only by short-lived single-purpose tokens". HandleConsole and
-// HandleVNC make no permission check of their own; everything rests on this.
+// HandleVNC still ask the console permission again when the socket opens
+// (stillAllowed) and every 5 seconds while it is open (watchCredential).
 //
 // consoleRoute says which of the two shapes the ROUTE demands. It is decided
 // by where the gate is mounted (mountGated), never by re-reading the path.

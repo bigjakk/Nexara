@@ -221,10 +221,11 @@ func TestConsoleGate_RealRoutesRefuseTheBypasses(t *testing.T) {
 	hub.Run()
 	t.Cleanup(hub.Stop)
 	server := newTestServer(t, hub, jwtSvc, logger, ServerConfig{
-		ConsoleHandler: NewConsoleHandler(queries, "unused", jwtSvc, logger),
-		VNCHandler:     NewVNCHandler(queries, "unused", jwtSvc, logger),
-		Queries:        queries,
-		EventPub:       pub,
+		ConsoleHandler:        NewConsoleHandler(queries, "unused", jwtSvc, logger),
+		VNCHandler:            NewVNCHandler(queries, "unused", jwtSvc, logger),
+		Queries:               queries,
+		EventPub:              pub,
+		TestPermissionChecker: everyPermissionHeld,
 	})
 	app := fiber.New()
 	server.RegisterRoutes(app)
@@ -407,9 +408,19 @@ func TestConsoleHandlers_ActOnTheValidatedScope(t *testing.T) {
 func gateHandlerFor(kind string, queries *db.Queries, jwtSvc *auth.JWTService, logger *slog.Logger) fiber.Handler {
 	cfg := wsConfigWithSubprotocol(nil)
 	if kind == "vnc" {
-		return fiberws.New(NewVNCHandler(queries, "unused", jwtSvc, logger).HandleVNC, cfg)
+		h := NewVNCHandler(queries, "unused", jwtSvc, logger)
+		h.checkPermission = everyPermissionHeld
+		return fiberws.New(h.HandleVNC, cfg)
 	}
-	return fiberws.New(NewConsoleHandler(queries, "unused", jwtSvc, logger).HandleConsole, cfg)
+	h := NewConsoleHandler(queries, "unused", jwtSvc, logger)
+	h.checkPermission = everyPermissionHeld
+	return fiberws.New(h.HandleConsole, cfg)
+}
+
+// everyPermissionHeld stands in for RBAC in the tests that are not about the console
+// permission, which a console asks for when it opens.
+func everyPermissionHeld(context.Context, uuid.UUID, string, string, string, uuid.UUID) (bool, error) {
+	return true, nil
 }
 
 // TestGuard_OnlyTheGateReadsTheRequest: outside the gate functions nothing in this package may

@@ -20,6 +20,7 @@ import (
 	gorillaws "github.com/gorilla/websocket"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/bigjakk/nexara/internal/audit"
 	"github.com/bigjakk/nexara/internal/auth"
 	"github.com/bigjakk/nexara/internal/crypto"
 	db "github.com/bigjakk/nexara/internal/db/generated"
@@ -336,6 +337,50 @@ func TestConsoleRelay_EndsWhenAPeerNeverAnswersTheClose(t *testing.T) {
 				}
 			default:
 				t.Error("Proxmox was never sent a Close; the relay leg ended without asking it to")
+			}
+		})
+	}
+}
+
+// TestConsoles_RefusedAtOpenWithoutThePermission: a staff console whose user does not
+// hold its console permission is refused when it opens, before Proxmox is asked for
+// anything, and closed 3003. The mint asks too, but a token outlives the mint by up to
+// its minute, and one signed with a leaked key never met it.
+func TestConsoles_RefusedAtOpenWithoutThePermission(t *testing.T) {
+	t.Parallel()
+	guest := func(scope auth.ConsoleScope) func(*testing.T, string) (auth.ConsoleScope, *sessionDB) {
+		return func(t *testing.T, apiURL string) (auth.ConsoleScope, *sessionDB) {
+			return scope, newSessionDB(t, scope, apiURL)
+		}
+	}
+	for _, tc := range []struct {
+		name, kind string
+		session    func(*testing.T, string) (auth.ConsoleScope, *sessionDB)
+	}{
+		{"node shell", "console", guest(auth.ConsoleScope{ClusterID: gateClusterA, Node: "pve-01", Type: "node_shell"})},
+		{"VM VNC", "vnc", guest(auth.ConsoleScope{ClusterID: gateClusterA, Node: "pve-01", VMID: 100, Type: "vm_vnc"})},
+		{"PBS shell", "console", newPBSShellSessionDB},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			pve := newFakeProxmox(t, func(c *gorillaws.Conn) { _, _, _ = c.ReadMessage() })
+			scope, sdb := tc.session(t, pve.srv.URL)
+			sdb.revoked.Store(true)
+
+			browser := openSessionWith(t, tc.kind, scope, sdb, credentialCheckEvery, "", testLogger())
+			_ = browser.SetReadDeadline(time.Now().Add(5 * time.Second))
+			if _, msg, err := browser.ReadMessage(); err != nil || !strings.Contains(string(msg), `"code":"access_removed"`) {
+				t.Fatalf("first message = %s (%v), want the access_removed error", msg, err)
+			}
+			if _, _, err := browser.ReadMessage(); !gorillaws.IsCloseError(err, closeAccessRemoved) {
+				t.Fatalf("then: %v, want a Close %d", err, closeAccessRemoved)
+			}
+			if got := pve.requests(); len(got) != 0 {
+				t.Errorf("Proxmox was sent %v; nothing may be asked of it for a console its user may not open", got)
+			}
+			if got := sdb.audited(); len(got) != 1 || !strings.Contains(got[0], audit.ConsoleOpenRefused) ||
+				!strings.Contains(got[0], audit.ConsoleRefusedPermissionAtOpen) {
+				t.Errorf("audited %q, want one %s row with reason %s", got, audit.ConsoleOpenRefused, audit.ConsoleRefusedPermissionAtOpen)
 			}
 		})
 	}

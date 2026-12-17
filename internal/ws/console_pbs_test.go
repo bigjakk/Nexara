@@ -18,15 +18,23 @@ import (
 // standalone server, re-checking the credential every checkEvery.
 func pbsShellSession(t *testing.T, pve *fakeProxmox, checkEvery time.Duration) (*gorillaws.Conn, *sessionDB) {
 	t.Helper()
+	scope, sdb := newPBSShellSessionDB(t, pve.srv.URL)
+	return openSessionWith(t, "console", scope, sdb, checkEvery, "", testLogger()), sdb
+}
+
+// newPBSShellSessionDB holds a standalone PBS server whose API is at apiURL, and
+// returns the scope of its shell.
+func newPBSShellSessionDB(t *testing.T, apiURL string) (auth.ConsoleScope, *sessionDB) {
+	t.Helper()
 	secret, err := crypto.Encrypt("fake-token-secret", sessionKey)
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := db.PbsServer{ID: uuid.New(), Name: "pbs01", ApiUrl: pve.srv.URL, TokenID: "nexara@pbs!token01", TokenSecretEncrypted: secret}
+	server := db.PbsServer{ID: uuid.New(), Name: "pbs01", ApiUrl: apiURL, TokenID: "nexara@pbs!token01", TokenSecretEncrypted: secret}
 	scope := auth.ConsoleScope{Node: "localhost", Type: "pbs_shell", PBSServerID: server.ID.String()}
-	sdb := newSessionDB(t, scope, pve.srv.URL)
+	sdb := newSessionDB(t, scope, apiURL)
 	sdb.pbs = &server
-	return openSessionWith(t, "console", scope, sdb, checkEvery, "", testLogger()), sdb
+	return scope, sdb
 }
 
 // A PBS shell asks the server for a ticket on PBS's paths, answers its

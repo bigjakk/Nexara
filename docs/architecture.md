@@ -459,7 +459,7 @@ An empty or all-zero cluster ID counts as no cluster. Audit entries ride rooms o
 
 ### Sockets are held to the sign-in that opened them
 
-A hub token and a console token name the session or API key that minted them; a token that names neither is refused, and the client asks for a fresh one. One watcher, `watchCredential` in `internal/ws/console_credential.go`, serves `/ws`, `/ws/console` and `/ws/vnc`. A socket whose session has already ended is refused at open. Every 5 seconds the watcher checks that the credential is still live and, for a console, that the user still holds the console permission on that cluster. On the same tick the hub re-checks every subscription with one permission load, and drops one that is no longer allowed with a `forbidden` message naming the channel.
+A hub token and a console token name the session or API key that minted them; a token that names neither is refused, and the client asks for a fresh one. One watcher, `watchCredential` in `internal/ws/console_credential.go`, serves `/ws`, `/ws/console` and `/ws/vnc`. A socket whose session has already ended is refused at open, and a staff console also asks for its console permission then, before Proxmox is asked for anything: the mint asked too, but a token outlives the mint by up to its minute. Every 5 seconds the watcher checks that the credential is still live and, for a console, that the user still holds the console permission on that cluster. On the same tick the hub re-checks every subscription with one permission load, and drops one that is no longer allowed with a `forbidden` message naming the channel.
 
 | Close code | Meaning | What the SPA does |
 |---|---|---|

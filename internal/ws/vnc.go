@@ -164,6 +164,11 @@ func (h *VNCHandler) scopeTarget(conn *fiberWs.Conn, scope *auth.ConsoleScope) (
 	if !admitted {
 		return vncTarget{}, false
 	}
+	if !stillAllowed(conn, consolePermitted(h.checkPermission, userID, scope), credLogger, func() {
+		auditConsolePermissionRefusal(h.queries, h.auditPub, h.rdb, credLogger, userID, scope)
+	}) {
+		return vncTarget{}, false
+	}
 	return vncTarget{
 		clusterID: clusterID, node: node, vmid: vmid, guestType: guestType, live: live,
 		allowed: consoleAllowed(h.checkPermission, h.queries, userID, scope), logger: logger, credLogger: credLogger,

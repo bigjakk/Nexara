@@ -13,7 +13,9 @@ import (
 
 	gorillaWs "github.com/gorilla/websocket"
 	"github.com/jackc/pgx/v5"
+	"github.com/redis/go-redis/v9"
 
+	"github.com/bigjakk/nexara/internal/audit"
 	"github.com/bigjakk/nexara/internal/auth"
 	"github.com/bigjakk/nexara/internal/crypto"
 	db "github.com/bigjakk/nexara/internal/db/generated"
@@ -50,9 +52,15 @@ type ConsoleHandler struct {
 	// checkEvery is how often an open console re-checks its credential
 	// (console_credential.go); tests shorten it.
 	checkEvery time.Duration
-	// checkPermission re-checks, on the same tick, that the user still holds the
-	// console permission (consoleAllowed). NewServer sets it; nil fails closed.
+	// checkPermission asks, when a console opens and on every tick after, whether the
+	// user holds the console permission (consoleAllowed). NewServer sets it; nil
+	// fails closed.
 	checkPermission PermissionChecker
+	// auditPub and rdb file a console refused at open for want of its permission
+	// (auditConsolePermissionRefusal); NewServer sets them. Without rdb every such
+	// refusal writes its row.
+	auditPub audit.Publisher
+	rdb      *redis.Client
 }
 
 // NewConsoleHandler creates a new ConsoleHandler.
@@ -146,6 +154,11 @@ func (h *ConsoleHandler) HandleConsole(conn *fiberWs.Conn) {
 
 	userID, live, credLogger, admitted := admitCredential(conn, h.queries, logger)
 	if !admitted {
+		return
+	}
+	if !stillAllowed(conn, consolePermitted(h.checkPermission, userID, scope), credLogger, func() {
+		auditConsolePermissionRefusal(h.queries, h.auditPub, h.rdb, credLogger, userID, scope)
+	}) {
 		return
 	}
 

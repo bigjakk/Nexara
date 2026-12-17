@@ -43,6 +43,12 @@ func (h *ConsoleHandler) handlePBSShell(conn *fiberWs.Conn, scope *auth.ConsoleS
 	if !admitted {
 		return
 	}
+	allowed := pbsShellAllowed(h.checkPermission, h.queries, userID, pbsID)
+	if !stillAllowed(conn, allowed, credLogger, func() {
+		auditConsolePermissionRefusal(h.queries, h.auditPub, h.rdb, credLogger, userID, scope)
+	}) {
+		return
+	}
 
 	ctx := context.Background()
 	pbsClient, err := h.pbsClientFor(ctx, pbsID)
@@ -84,7 +90,7 @@ func (h *ConsoleHandler) handlePBSShell(conn *fiberWs.Conn, scope *auth.ConsoleS
 	}
 	_ = conn.WriteMessage(fiberWs.TextMessage, []byte(`{"type":"connected"}`))
 
-	watch := watchRelay(live, pbsShellAllowed(h.checkPermission, h.queries, userID, pbsID), h.checkEvery, conn, pxConn, credLogger)
+	watch := watchRelay(live, allowed, h.checkEvery, conn, pxConn, credLogger)
 	defer watch.stop()
 	relayTerminal(conn, pxConn, true, watch, logger, func(err error) error {
 		return pbsClient.RedactConsoleError(err, ticket.Ticket)
