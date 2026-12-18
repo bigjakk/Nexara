@@ -17,24 +17,17 @@ import {
   usePortalPersonRemove,
   usePortalPersonSave,
 } from "../api/portal-people";
-import { isImpliedBy, PERMISSION_GROUPS } from "../lib/permissions";
+import { permissionSummary } from "../lib/permissions";
 import { PersonDialog } from "./PersonDialog";
-
-const CHECKBOXES = PERMISSION_GROUPS.flatMap((g) => g.permissions);
 
 function summary(
   m: PortalMember,
   t: TFunction<"portal">,
   kind: "vm" | "container",
 ): string {
-  if (m.is_owner) return t("perm.summaryAll");
-  const names = m.permissions
-    .filter((p) => CHECKBOXES.some((c) => c === p))
-    // A read that another box implies adds nothing to the line.
-    .filter((p) => !isImpliedBy(p, m.permissions))
-    .filter((p) => p !== "settings.password" || kind === "vm")
-    .map((p) => t(`perm.names.${p}`));
-  return names.length === 0 ? t("perm.summaryNone") : names.join(", ");
+  return m.is_owner
+    ? t("perm.summaryAll")
+    : permissionSummary(t, m.permissions, kind);
 }
 
 /** The people on the machine: invite, edit, remove, resend. */

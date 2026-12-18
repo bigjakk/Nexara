@@ -985,7 +985,7 @@ The portal lets a customer run their own machines, VMs and containers, without s
 
 There is one kind of account. A staff member is an account with an [RBAC](#rbac-setup) role; a customer is an account with none. Anyone, staff included, can own machines. An account that holds no role at all lands in the portal at sign-in, and a staff member who owns a machine finds **My machines** in the user menu.
 
-Each machine has one **owner**, who holds every portal permission, and up to a set number of **people** the owner adds (5 by default), each with the permissions the owner picked. This is the model of a game-server panel: the owner shares the machine, and nobody can pass on more than they hold.
+Each machine has one **owner**, who holds every portal permission, and up to a set number of **people** (5 by default) whom the owner or staff add, each with the permissions picked for them. This is the model of a game-server panel: the owner shares the machine, and nobody can pass on more than they hold.
 
 ### Turning It On
 
@@ -1001,11 +1001,11 @@ The page also lists **Handed-over guests**: guest, cluster, owner, status, peopl
 
 ### Handing a Machine Over
 
-Open a guest and choose its **Portal** tab. Handing over, changing the owner and confirming a machine's identity need `manage:portal` on the cluster and also view, execute, console, manage and delete on that kind of guest there: nobody hands over what they could not do themselves. Suspend, Resume, Detach, Remove and Resend invite need `manage:portal` and view on that kind of guest, so nobody acts on a machine they cannot see.
+Open a guest and choose its **Portal** tab. Handing over, adding a person, changing the owner and confirming a machine's identity need `manage:portal` on the cluster and also view, execute, console, manage and delete on that kind of guest there: nobody hands over what they could not do themselves. Suspend, Resume, Detach, Remove and Resend invite need `manage:portal` and view on that kind of guest, so nobody acts on a machine they cannot see.
 
 1. Enter the **Owner's email** and the limits, and click **Hand over**.
 2. An address Nexara has not seen gets a new account and an email with a set-password link. An address that already has an account is added to the machine and notified. A template cannot be handed over.
-3. A container that is privileged, mounts a folder of the host, passes a device through or has raw LXC settings is flagged on the tab. Handing it over, changing its owner or confirming it asks first: click **Hand over anyway** to acknowledge it, and the audit entry records which risks you acknowledged.
+3. A container that is privileged, mounts a folder of the host, passes a device through or has raw LXC settings is flagged on the tab. Handing it over, changing its owner, confirming it or giving someone its console asks first: click **Hand over anyway** (or **Add anyway**) to acknowledge it, and the audit entry records which risks you acknowledged.
 4. Staff see how the mail went: sent, failed (the person is added; use **Resend invite**), or skipped (the address already has a password and mail is not set up). A customer inviting someone is told the same thing whether or not the address had an account.
 
 On the same tab:
@@ -1013,7 +1013,7 @@ On the same tab:
 - **Limits** — **Snapshots allowed** (0 to 100), **People allowed** (0 to 20; 0 means the owner alone) and **Allow memory snapshots**.
 - **Suspend** and **Resume** — a suspended machine can still be looked at by its people, but nobody can change anything or open a console until you resume it. People can still be removed, and can still leave.
 - **Change owner** — the new owner is invited, and every person the old owner added loses access. The old owner's activity and usage stay out of the new owner's sight (see [Activity](#activity-and-what-a-new-owner-sees)).
-- **People** — each person with a status, **Invited** until they set a password, then **Active**. **Remove** takes a person away at once and closes any console they have open; the owner is changed rather than removed. Deleting a person's account takes them off every machine the same way. **Resend invite** sends a fresh link and the earlier one stops working.
+- **People** — each person with a status, **Invited** until they set a password, then **Active**, and what they may do. **Add person** adds someone with the permissions you tick and emails them as an owner's invite does; they count toward **People allowed**, so raise it first when the guest is full. **Remove** takes a person away at once and closes any console they have open; the owner is changed rather than removed. Deleting a person's account takes them off every machine the same way. **Resend invite** sends a fresh link and the earlier one stops working.
 - **Detach** — every person's access ends. The record and its history stay, and you can hand the guest over again. Deleting the owner's account detaches all of its machines the same way, after you confirm the list.
 
 The **Users** page marks accounts that own or belong to a portal machine with a **Portal** badge. Giving such an account its first role asks you to confirm, because the role also opens the admin side to a customer.
@@ -1054,7 +1054,7 @@ A person holding the snapshot read permission sees the machine's snapshots, who 
 
 ### People and Permissions
 
-The owner, and a member allowed to, invites people by email and chooses their permissions. Everyone on a machine can read it; the rest are boxes:
+The owner, a member allowed to, or staff on the guest's **Portal** tab, adds people by email and chooses their permissions. Everyone on a machine can read it; the rest are boxes:
 
 | Group | Permissions |
 |---|---|
@@ -1067,7 +1067,7 @@ The owner, and a member allowed to, invites people by email and chooses their pe
 Choosing a create, rollback, delete, update or user-delete permission also turns on its read permission. The rules:
 
 - Nobody grants a permission they do not hold, edits their own permissions, or edits someone who holds more than they do. Nobody edits the owner.
-- A machine holds at most as many people besides its owner as its people limit says (set by your provider; 5 by default). Lowering the limit keeps everyone already there and refuses new invites. Each inviter may send 20 invites an hour and 50 a day, and so may each machine together; one address is mailed at most 3 invites a day across the whole install (mails staff send count toward those 3, but staff are not held to that cap); staff have a higher hourly allowance and no daily cap of their own. Past any limit the answer is the same "too many invites".
+- A machine holds at most as many people besides its owner as its people limit says (set by your provider; 5 by default), whoever added them. Lowering the limit keeps everyone already there and refuses new invites. Each inviter may send 20 invites an hour and 50 a day, and so may each machine together; one address is mailed at most 3 invites a day across the whole install (mails staff send count toward those 3, but staff are not held to that cap); staff have a higher hourly allowance and no daily cap of their own. Past any limit the answer is the same "too many invites".
 - A person can **Leave this machine**.
 - The console permission on a container can be a **root shell with no login**: that is so when the container's console mode is `shell`; the default `tty` shows a login prompt. The dialog warns on every container, and an owner should grant it with that in mind.
 - The console permission is a keyboard on the machine. Its **Keys** menu sends Ctrl+Alt+Del, which restarts many Linux guests from their login prompt, so a person with the console can restart such a machine without the restart permission. Proxmox's own console works the same way, and Windows often asks for Ctrl+Alt+Del at sign-in.

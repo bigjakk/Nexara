@@ -220,6 +220,16 @@ func (w *staffWorld) sentTo() []string {
 // written reports whether anything reached an audit trail, in the transaction or after it.
 func (w *staffWorld) written() bool { return len(w.rows) != 0 || len(w.Audits) != 0 }
 
+// member is the id of the member the address names, and whether there is one.
+func (w *staffWorld) member(email string) (uuid.UUID, bool) {
+	for id := range w.Members {
+		if u, _ := w.GetUserByID(context.Background(), id); u.Email == email {
+			return id, true
+		}
+	}
+	return uuid.Nil, false
+}
+
 func (w *staffWorld) ownerEmail() string {
 	u, _ := w.GetUserByID(context.Background(), w.Owner)
 	return u.Email
@@ -266,6 +276,12 @@ func staffApp(t *testing.T, w *staffWorld, perms ...auth.ScopedPermission) *fibe
 	confirm := with(guest, apischema.Properties{"expected_uid": {Type: apischema.String, Optional: true}, "expected_created_at": {Type: apischema.String}, "acknowledge_risks": {Type: apischema.Boolean, Optional: true}})
 	app.Post(base+"/confirm-identity", withRequestParams(t, confirm, gp, h.ConfirmIdentity))
 	app.Delete(base, withRequestParams(t, guest, gp, h.Detach))
+	add := with(guest, apischema.Properties{
+		"email": {Type: apischema.String}, "permissions": {Type: apischema.Array, Items: &apischema.Property{Type: apischema.String}},
+		"expected_owner_id": {Type: apischema.String, Format: "uuid"},
+		"acknowledge_risks": {Type: apischema.Boolean, Optional: true},
+	})
+	app.Post(base+"/users", withRequestParams(t, add, gp, h.AddPerson))
 	app.Delete(base+"/users/:user_id", withRequestParams(t, with(guest, user), up, h.RemovePerson))
 	app.Post(base+"/users/:user_id/resend", withRequestParams(t, with(guest, user), up, h.Resend))
 	app.Get("/portal-admin/machines", withRequestParams(t, apischema.Properties{}, nil, h.Machines))
@@ -306,8 +322,10 @@ func (e *permsEngine) LoadUserPermissions(context.Context, uuid.UUID) (*auth.Use
 	return &auth.UserPermissions{Permissions: e.perms}, nil
 }
 
+// staffDo sends one request; "$OWNER" in the body is the machine's owner as the caller saw it.
 func staffDo(t *testing.T, app *fiber.App, w *staffWorld, method, suffix, body string) (int, map[string]any) {
 	t.Helper()
+	body = strings.ReplaceAll(body, "$OWNER", w.Owner.String())
 	req := httptest.NewRequest(method, "/clusters/"+w.Cluster.String()+"/guests/100/portal"+suffix, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
@@ -478,6 +496,7 @@ func TestPortalStaffActions(t *testing.T) {
 		prep                 func(w *staffWorld) (suffix string)
 		want                 int
 		wantError            string
+		wantField            string // the field a 422's details name
 		wantAudit            string
 		check                func(t *testing.T, w *staffWorld)
 	}{
@@ -539,6 +558,53 @@ func TestPortalStaffActions(t *testing.T) {
 		{name: "remove the owner", method: "DELETE", prep: func(w *staffWorld) string { return "/users/" + w.Owner.String() },
 			want: 409, wantError: "is_owner"},
 		{name: "remove a stranger", method: "DELETE", prep: func(w *staffWorld) string { return "/users/" + uuid.NewString() }, want: 404},
+		{name: "add a person", method: "POST", suffix: "/users", body: `{"email":"bob@example.com","permissions":["snapshot.create"],"expected_owner_id":"$OWNER"}`,
+			want: 200, wantAudit: "portal_person_added", check: func(t *testing.T, w *staffWorld) {
+				bob, ok := w.member("bob@example.com")
+				if !ok || !slices.Equal(w.Members[bob], []string{"snapshot.read", "snapshot.create"}) || len(w.Tokens) != 1 ||
+					!slices.Equal(w.sentTo(), []string{"bob@example.com"}) {
+					t.Errorf("members %v, tokens %d, mail %v; want bob added with the implied read, a link and its mail", w.Members, len(w.Tokens), w.sentTo())
+				}
+				if d := w.rows[0].details; !strings.Contains(d, `"user_id":"`+bob.String()+`"`) || strings.Contains(d, "bob@") {
+					t.Errorf("audit details %s: want the account's id and never the address", d)
+				}
+			}},
+		{name: "add the owner's address", method: "POST", suffix: "/users", body: `{"email":"Owner@Example.com","permissions":[],"expected_owner_id":"$OWNER"}`,
+			want: 409, wantError: "already_member", check: func(t *testing.T, w *staffWorld) {
+				if len(w.Members) != 0 || len(w.Sent) != 0 {
+					t.Error("the owner was added again or mailed")
+				}
+			}},
+		{name: "add past the people limit", method: "POST", suffix: "/users", body: `{"email":"carol@example.com","permissions":[],"expected_owner_id":"$OWNER"}`,
+			prep: func(w *staffWorld) string {
+				w.PeopleLimit = 1
+				w.Members[w.AddUser("bob@example.com", false)] = []string{"control.start"}
+				return ""
+			}, want: 409, wantError: "too_many_people", check: func(t *testing.T, w *staffWorld) {
+				if _, ok := w.member("carol@example.com"); ok || len(w.Members) != 1 || len(w.Sent) != 0 {
+					t.Error("a person was added past the limit")
+				}
+			}},
+		{name: "add with an unknown permission", method: "POST", suffix: "/users", body: `{"email":"bob@example.com","permissions":["machine.read"],"expected_owner_id":"$OWNER"}`,
+			want: 422, wantError: "invalid_request", wantField: "permissions"},
+		// The invite's refusal of an unusable account names the dialog's field, not the handover's owner_email.
+		{name: "add a deactivated account", method: "POST", suffix: "/users", body: `{"email":"dave@example.com","permissions":[],"expected_owner_id":"$OWNER"}`,
+			prep: func(w *staffWorld) string {
+				id := w.AddUser("dave@example.com", false)
+				for i := range w.Users {
+					if w.Users[i].ID == id {
+						w.Users[i].IsActive = false
+					}
+				}
+				return ""
+			}, want: 422, wantError: "invalid_request", wantField: "email"},
+		{name: "add for an owner the machine no longer has", method: "POST", suffix: "/users",
+			body: `{"email":"bob@example.com","permissions":[],"expected_owner_id":"00000000-0000-4000-8000-000000000001"}`,
+			want: 409, wantError: "conflict", check: func(t *testing.T, w *staffWorld) {
+				if len(w.Members) != 0 || len(w.Sent) != 0 || len(w.Audits) != 0 {
+					t.Error("a person meant for another owner was added, mailed or audited")
+				}
+			}},
 		{name: "resend to a person with no password yet", method: "POST", prep: func(w *staffWorld) string {
 			id := w.AddUser("bob@example.com", true)
 			w.Members[id] = []string{"control.start"}
@@ -573,6 +639,9 @@ func TestPortalStaffActions(t *testing.T) {
 			if status != tc.want || (tc.wantError != "" && out["error"] != tc.wantError) {
 				t.Fatalf("status = %d %v, want %d %s", status, out, tc.want, tc.wantError)
 			}
+			if details, _ := out["details"].(map[string]any); tc.wantField != "" && details[tc.wantField] == nil {
+				t.Errorf("details = %v, want one for %s", out["details"], tc.wantField)
+			}
 			wantAudit := []string{}
 			if tc.wantAudit != "" {
 				wantAudit = append(wantAudit, tc.wantAudit)
@@ -594,13 +663,14 @@ func TestPortalStaffActions(t *testing.T) {
 	}
 
 	// A guest that is not handed over answers 404 to every action, and GET its defaults.
-	for _, a := range []struct{ method, suffix string }{
-		{"POST", "/suspend"}, {"POST", "/resume"}, {"DELETE", ""},
-		{"DELETE", "/users/" + uuid.NewString()}, {"POST", "/users/" + uuid.NewString() + "/resend"},
+	for _, a := range []struct{ method, suffix, body string }{
+		{"POST", "/suspend", ""}, {"POST", "/resume", ""}, {"DELETE", "", ""},
+		{"DELETE", "/users/" + uuid.NewString(), ""}, {"POST", "/users/" + uuid.NewString() + "/resend", ""},
+		{"POST", "/users", `{"email":"bob@example.com","permissions":[],"expected_owner_id":"$OWNER"}`},
 	} {
 		w := newStaffWorld()
 		app := staffApp(t, w, staffGrants("")...)
-		if status, _ := staffDo(t, app, w, a.method, a.suffix, ""); status != http.StatusNotFound {
+		if status, _ := staffDo(t, app, w, a.method, a.suffix, a.body); status != http.StatusNotFound {
 			t.Errorf("%s %s on a guest not handed over = %d, want 404", a.method, a.suffix, status)
 		}
 	}
@@ -651,15 +721,19 @@ func TestPortalStaffActionsNeedViewOnTheMachinesKind(t *testing.T) {
 		}
 	}
 	// The action is on the record checked: a container's record handed over in its place after the check is refused.
-	w := newStaffWorld()
-	w.handedOver()
-	w.beforeTx = func() {
-		swapped := *w.machine
-		swapped.ID, swapped.GuestType = uuid.New(), "lxc"
-		w.machine = &swapped
-	}
-	if status, _ := staffDo(t, staffApp(t, w, staffGrants("")...), w, "POST", "/suspend", ""); status != http.StatusConflict || w.machine.SuspendedAt.Valid {
-		t.Errorf("suspend of a record swapped in after the check = %d, suspended %v; want 409 and nothing changed", status, w.machine.SuspendedAt.Valid)
+	for _, a := range []struct{ suffix, body string }{{"/suspend", ""}, {"/users", `{"email":"bob@example.com","permissions":[],"expected_owner_id":"$OWNER"}`}} {
+		w := newStaffWorld()
+		w.handedOver()
+		w.beforeTx = func() {
+			swapped := *w.machine
+			swapped.ID, swapped.GuestType = uuid.New(), "lxc"
+			w.machine = &swapped
+		}
+		if status, _ := staffDo(t, staffApp(t, w, staffGrants("")...), w, "POST", a.suffix, a.body); status != http.StatusConflict ||
+			w.machine.SuspendedAt.Valid || len(w.Members) != 0 || w.written() {
+			t.Errorf("POST %s on a record swapped in after the check = %d, suspended %v, people %d, audits %v; want 409 and nothing changed",
+				a.suffix, status, w.machine.SuspendedAt.Valid, len(w.Members), w.actions())
+		}
 	}
 }
 
@@ -869,6 +943,7 @@ func TestPortalStaffNeedsWhatItGrants(t *testing.T) {
 		{"a new handover", "PUT", "", `{"owner_email":"alice@example.com"}`, func(*staffWorld) {}, handoverNeeds},
 		{"a new owner", "PUT", "", `{"owner_email":"alice@example.com"}`, func(w *staffWorld) { w.handedOver() }, handoverNeeds},
 		{"a confirmation", "POST", "/confirm-identity", confirmBody("uid-1"), func(w *staffWorld) { w.handedOver(); inReview(w) }, handoverNeeds},
+		{"a person added", "POST", "/users", `{"email":"bob@example.com","permissions":[],"expected_owner_id":"$OWNER"}`, func(w *staffWorld) { w.handedOver() }, handoverNeeds},
 		{"a read", "GET", "", "", func(w *staffWorld) { w.handedOver() }, []string{"view"}},
 	}
 	for _, rt := range routes {
@@ -1099,6 +1174,25 @@ func TestPortalStaffContainerRisksOtherPaths(t *testing.T) {
 		body := `{"expected_uid":"uid-1","expected_created_at":"2026-01-02T03:04:05Z","acknowledge_risks":true}`
 		if status, out := staffDo(t, app, w, http.MethodPost, "/confirm-identity", body); status != 204 || !strings.Contains(w.rows[0].details, `"acknowledged_risks":["privileged"]`) {
 			t.Fatalf("status %d %v, audit %v", status, out, w.rows)
+		}
+	})
+	t.Run("adding a person asks only when they get the console, on the container's grants", func(t *testing.T) {
+		t.Parallel()
+		w, app := setup()
+		if status, out := staffDo(t, staffApp(t, w, staffGrants("")...), w, http.MethodPost, "/users", `{"email":"bob@example.com","permissions":[],"expected_owner_id":"$OWNER"}`); status != http.StatusForbidden {
+			t.Fatalf("with the VM grants alone: status %d %v, want 403", status, out)
+		}
+		// The answer is the mail alone: the staff view would show the guest now on the VMID unchecked.
+		if status, out := staffDo(t, app, w, http.MethodPost, "/users", `{"email":"bob@example.com","permissions":["control.start"],"expected_owner_id":"$OWNER"}`); status != 200 || w.ctReads != 0 || fmt.Sprint(out) != "map[mail:sent]" {
+			t.Fatalf("without the console: status %d %v, reads %d; want it added unread, answered with the mail alone", status, out, w.ctReads)
+		}
+		console := `{"email":"carol@example.com","permissions":["control.console"],"expected_owner_id":"$OWNER"`
+		if status, out := staffDo(t, app, w, http.MethodPost, "/users", console+"}"); status != 422 || out["error"] != "container_risks" || len(w.Members) != 1 {
+			t.Fatalf("status %d %v, people %d; want 422 container_risks and carol not added", status, out, len(w.Members))
+		}
+		if status, out := staffDo(t, app, w, http.MethodPost, "/users", console+`,"acknowledge_risks":true}`); status != 200 || len(w.Members) != 2 ||
+			!strings.Contains(w.rows[len(w.rows)-1].details, `"acknowledged_risks":["privileged"]`) {
+			t.Fatalf("status %d %v, audit %v; want carol added with the risks audited", status, out, w.rows)
 		}
 	})
 	t.Run("GET lists the risks, and survives an unreadable configuration", func(t *testing.T) {

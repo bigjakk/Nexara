@@ -7,6 +7,18 @@ import (
 	"github.com/bigjakk/nexara/internal/api/handlers"
 )
 
+// portalPermissionsParam is a person's portal permissions in a request body; refusals is what the
+// route answers for a list it refuses.
+func portalPermissionsParam(refusals string) apischema.Property {
+	return apischema.Property{
+		Type: apischema.Array, Typetext: "<permission>[,<permission>…]", MaxLength: apischema.Ptr(32),
+		Items: &apischema.Property{Type: apischema.String, MaxLength: apischema.Ptr(64)},
+		Description: "The portal permissions the person holds (control.console, control.start, control.stop, " +
+			"control.restart, snapshot.read, snapshot.create, snapshot.rollback, snapshot.delete, settings.password, " +
+			"user.read, user.create, user.update, user.delete, activity.read). The implied reads are added. " + refusals,
+	}
+}
+
 // registerPortalPeopleEndpoints declares a portal machine's people routes: what the machine's own
 // people see and do, never a staff name, node or cluster. The invite is the same service the
 // staff handover uses, with the same caps.
@@ -19,14 +31,8 @@ func registerPortalPeopleEndpoints(reg *Registry, h *handlers.PortalPeopleHandle
 		}
 		return out
 	}
-	permissions := apischema.Property{
-		Type: apischema.Array, Typetext: "<permission>[,<permission>…]", MaxLength: apischema.Ptr(32),
-		Items: &apischema.Property{Type: apischema.String, MaxLength: apischema.Ptr(64)},
-		Description: "The portal permissions the person holds (control.console, control.start, control.stop, " +
-			"control.restart, snapshot.read, snapshot.create, snapshot.rollback, snapshot.delete, settings.password, " +
-			"user.read, user.create, user.update, user.delete, activity.read). The implied reads are added. 422 " +
-			"invalid_permissions for any other string; 403 not_grantable for one the caller does not hold.",
-	}
+	permissions := portalPermissionsParam("422 invalid_permissions for any other string; 403 not_grantable for one " +
+		"the caller does not hold.")
 	const person = "A person is {id, email, is_owner, is_you, status (invited until they first open the machine, " +
 		"for a new and an existing account alike), permissions, can_manage (the caller may change or remove them)}. "
 

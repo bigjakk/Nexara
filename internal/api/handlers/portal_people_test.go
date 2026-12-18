@@ -130,16 +130,6 @@ func (w *peopleWorld) ListPortalPeople(context.Context, uuid.UUID) ([]db.ListPor
 	return out, nil
 }
 
-func (w *peopleWorld) PortalAddressIsOnMachine(_ context.Context, a db.PortalAddressIsOnMachineParams) (bool, error) {
-	for _, u := range w.Users {
-		_, member := w.Members[u.ID]
-		if strings.EqualFold(u.Email, a.Email) && (member || u.ID == w.Owner) {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
 func (w *peopleWorld) GetPortalMachineOwner(context.Context, uuid.UUID) (db.GetPortalMachineOwnerRow, error) {
 	if w.ownerErr != nil {
 		return db.GetPortalMachineOwnerRow{}, w.ownerErr

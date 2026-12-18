@@ -51,6 +51,7 @@ type portalStaffTx interface {
 	UpdatePortalMachineLimits(ctx context.Context, arg db.UpdatePortalMachineLimitsParams) (int64, error)
 	RemoveAllPortalMachineMembers(ctx context.Context, machineID uuid.UUID) (int64, error)
 	RemovePortalMachineMember(ctx context.Context, arg db.RemovePortalMachineMemberParams) (int64, error)
+	PortalAddressIsOnMachine(ctx context.Context, arg db.PortalAddressIsOnMachineParams) (bool, error)
 	SuspendPortalMachine(ctx context.Context, id uuid.UUID) (int64, error)
 	ResumePortalMachine(ctx context.Context, id uuid.UUID) (int64, error)
 	ConfirmPortalMachineIdentity(ctx context.Context, arg db.ConfirmPortalMachineIdentityParams) (int64, error)
@@ -58,7 +59,7 @@ type portalStaffTx interface {
 }
 
 // PortalStaffHandler is the staff side of one handed-over machine: hand it over, change
-// its owner and limits, suspend, resume, re-anchor, remove a person, resend an invite,
+// its owner and limits, suspend, resume, re-anchor, add or remove a person, resend an invite,
 // detach; and the install-wide list of machines. Every change is one transaction with its
 // audit row, and the handover is one with the invite it sends.
 type PortalStaffHandler struct {
@@ -361,6 +362,7 @@ var (
 	errStaffNotInvited      = errors.New("portal: the account already has a password")
 	errStaffIsOwner         = errors.New("portal: the account owns the machine")
 	errStaffNoPerson        = errors.New("portal: the person is not on the machine")
+	errStaffAlreadyOn       = errors.New("portal: the address is the owner's or a person's on the machine")
 	errStaffIdentityChanged = errors.New("portal: the guest on the VMID is not the one reviewed")
 	errStaffBadExpectedTime = errors.New("portal: expected_created_at is not a time")
 	errStaffConfigUnread    = errors.New("portal: the container's configuration could not be read")
@@ -394,6 +396,8 @@ func staffError(c fiber.Ctx, err error) error {
 		return portalFail(c, fiber.StatusConflict, "not_invited", "This person has already set a password.", nil)
 	case errors.Is(err, errStaffIsOwner):
 		return portalFail(c, fiber.StatusConflict, "is_owner", "This person owns the machine: change the owner instead.", nil)
+	case errors.Is(err, errStaffAlreadyOn):
+		return portalFail(c, fiber.StatusConflict, "already_member", "That person already has access to this machine.", nil)
 	case errors.Is(err, errStaffBadExpectedTime):
 		return portalFail(c, fiber.StatusUnprocessableEntity, "invalid_request", "Some of the fields are not valid.",
 			map[string]string{"expected_created_at": "must be a time like 2026-01-02T03:04:05Z"})
@@ -413,8 +417,8 @@ func staffError(c fiber.Ctx, err error) error {
 	case errors.Is(err, portal.ErrInvalidInvite):
 		return portalFail(c, fiber.StatusUnprocessableEntity, "invalid_request", "Some of the fields are not valid.",
 			map[string]string{"owner_email": "cannot be used for a portal account"})
-	case errors.Is(err, portal.ErrTooManyPeople):
-		return portalFail(c, fiber.StatusConflict, "too_many_people", "This machine already has the most people it can have.", nil)
+	case errors.Is(err, portal.ErrTooManyPeople): // staff count toward the limit too
+		return portalFail(c, fiber.StatusConflict, "too_many_people", "This machine has as many people as People allowed: raise it first.", nil)
 	case errors.Is(err, portal.ErrInviteRateLimited):
 		return portalFail(c, fiber.StatusTooManyRequests, "too_many_invites", "Too many invites in the last hour. Try again later.", nil)
 	}
@@ -1136,6 +1140,102 @@ func (h *PortalStaffHandler) RemovePerson(c fiber.Ctx, p *apischema.Params) erro
 		sc.owe(rec.ID, "portal_person_removed", map[string]any{"user_id": userID.String()})
 		return nil
 	})
+}
+
+// AddPerson handles POST …/portal/users: staff add a person with the permissions given, through the
+// invite an owner's goes through (portal.Invite, people limit included), in the transaction that holds
+// the record. It needs what a handover needs on the machine's kind: nobody grants through the portal
+// what they do not hold.
+func (h *PortalStaffHandler) AddPerson(c fiber.Ctx, p *apischema.Params) error {
+	sc, err := h.newCall(c, p)
+	if err != nil {
+		return err
+	}
+	ctx := c.Context()
+	rec, err := h.q.GetActivePortalMachineByGuest(ctx, db.GetActivePortalMachineByGuestParams{ClusterID: sc.clusterID, Vmid: sc.vmid})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return staffError(c, errStaffNotHandedOver)
+	}
+	if err != nil {
+		return staffError(c, err)
+	}
+	kind := guestKind(rec.GuestType)
+	if err := requireHandoverPerms(c, sc.clusterID, kind, handoverNeeds...); err != nil {
+		return err
+	}
+	expectedOwner, err := parseParamUUID(p.String("expected_owner_id"))
+	if err != nil {
+		return err
+	}
+	// The caller's own mistakes are answered only to a caller who may do this at all.
+	problems := map[string]string{}
+	email, err := portal.ParseInviteAddress(p.String("email"))
+	if err != nil {
+		problems["email"] = "must be an email address"
+	}
+	perms, err := permissionsOf(p)
+	if err != nil {
+		problems["permissions"] = "must be portal permissions"
+	}
+	if len(problems) > 0 {
+		return portalFail(c, fiber.StatusUnprocessableEntity, "invalid_request", "Some of the fields are not valid.", problems)
+	}
+	if h.mailer == nil {
+		return staffError(c, portal.ErrInvitesNotSetUp)
+	}
+	// The console of a container with host-level access is a path to the node, which a handover asks
+	// about first: so does giving it to one more person. Read before the transaction (a Proxmox call).
+	var acked []string
+	if kind == "container" && slices.Contains(perms, portal.ControlConsole) {
+		vm, ok, err := h.riskGuest(ctx, sc, kind)
+		if err != nil {
+			return staffError(c, err)
+		}
+		if ok {
+			ack, _ := p.OptBool("acknowledge_risks")
+			if acked, err = h.acknowledgedRisks(c, vm, ack); err != nil {
+				return staffError(c, err)
+			}
+		}
+	}
+	res, err := portal.Invite(ctx, h.inviteDeps(func(ctx context.Context, tx portalStaffTx) (bool, error) {
+		locked, err := tx.LockActivePortalMachineByGuest(ctx, db.LockActivePortalMachineByGuestParams{ClusterID: sc.clusterID, Vmid: sc.vmid})
+		if errors.Is(err, pgx.ErrNoRows) || err == nil && locked.ID != rec.ID {
+			return false, errStaffConflict
+		}
+		if err != nil {
+			return false, fmt.Errorf("lock machine: %w", err)
+		}
+		// A new owner starts with nobody: a person meant for the owner the caller saw is not added to the next one's.
+		if !locked.OwnerID.Valid || uuid.UUID(locked.OwnerID.Bytes) != expectedOwner {
+			return false, errStaffConflict
+		}
+		// An invite of someone already there edits nobody and would only mail them again.
+		on, err := tx.PortalAddressIsOnMachine(ctx, db.PortalAddressIsOnMachineParams{MachineID: rec.ID, Email: email})
+		if err != nil {
+			return false, fmt.Errorf("check address: %w", err)
+		}
+		if on {
+			return false, errStaffAlreadyOn
+		}
+		return true, nil
+	}), portal.InviteRequest{
+		InviterID: sc.caller, InviterIsStaff: true, MachineID: rec.ID, Email: email, Role: portal.RoleMember, Permissions: perms,
+	})
+	if errors.Is(err, portal.ErrInvalidInvite) {
+		return portalFail(c, fiber.StatusUnprocessableEntity, "invalid_request", "Some of the fields are not valid.",
+			map[string]string{"email": "cannot be used for a portal account"})
+	}
+	if err != nil {
+		return staffError(c, err)
+	}
+	extra := map[string]any{"user_id": res.UserID.String(), "permissions": portalStrings(perms)}
+	withAcknowledged(extra, acked)
+	sc.owe(rec.ID, "portal_person_added", extra)
+	h.flush(c, sc)
+	// Only the mail: the staff view also shows the guest now on the VMID, which GET shows only to a
+	// caller who may view its kind.
+	return c.JSON(fiber.Map{"mail": string(res.Mail)})
 }
 
 // Resend handles POST …/portal/users/:user_id/resend: a fresh set-password link for a person

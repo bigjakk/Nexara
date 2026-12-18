@@ -1589,6 +1589,15 @@ export interface UpdateStaffPortal {
   memory_snapshots?: boolean;
 }
 
+export interface AddStaffPortalPerson {
+  email: string;
+  permissions: string[];
+  /** The owner the tab showed: a new owner starts with nobody (409 conflict). */
+  expected_owner_id: string;
+  /** Give the console of a container although it carries host-level access. */
+  acknowledge_risks?: boolean;
+}
+
 export interface PortalDefaults {
   snapshot_limit: number;
   people_limit: number;

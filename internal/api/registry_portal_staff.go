@@ -86,6 +86,28 @@ func registerPortalStaffEndpoints(reg *Registry, h *handlers.PortalStaffHandler)
 		})
 	route(fiber.MethodDelete, "", "Detach a handed-over machine: every person's access ends and the record and its "+
 		"history stay. 404 when the guest is not handed over."+machineView, h.Detach, nil)
+	route(fiber.MethodPost, "/users", "Add a person to a handed-over machine with the portal permissions given, through "+
+		"the invite an owner's goes through: an address with no account gets one and an email with a set-password "+
+		"link, and an account that has one is added and notified. The person counts toward the machine's people limit "+
+		"(409 too_many_people: raise people_limit first). Needs view, execute, console, manage and delete on the "+
+		"machine's kind at the cluster, as a handover does: nobody grants through the portal what they do not hold. "+
+		"Giving the console of a container with host-level access needs acknowledge_risks (422 container_risks, 503 "+
+		"when its configuration cannot be read). Answers mail: sent, failed (the person is added, use Resend) or "+
+		"skipped (the address already had a password and mail is not set up). 404 when the guest is not handed "+
+		"over; 409 conflict when the machine's owner is no longer expected_owner_id, already_member when the "+
+		"address is the owner's or a person's on the machine, invites_not_set_up when the address needs a "+
+		"set-password link and the portal address or mail channel is not set; 422 invalid_request with one message "+
+		"per field; 429 too_many_invites.", h.AddPerson,
+		apischema.Properties{
+			"email":       {Type: apischema.String, MaxLength: apischema.Ptr(254), Typetext: "<email>", Description: "The person's email address."},
+			"permissions": portalPermissionsParam("422 invalid_request for any other string."),
+			"expected_owner_id": {
+				Type: apischema.String, Format: "uuid", Typetext: "<uuid>",
+				Description: "The owner the caller saw, as GET's owner.user_id gave it: a new owner starts with nobody.",
+			},
+			"acknowledge_risks": optTristateBool("Give the console of a container although it carries host-level access " +
+				"(the container_risks refusal)."),
+		})
 	route(fiber.MethodDelete, "/users/:user_id", "Remove a person from a handed-over machine. The owner cannot be "+
 		"removed this way (409 is_owner): hand the machine to another owner instead."+machineView, h.RemovePerson, userParam)
 	route(fiber.MethodPost, "/users/:user_id/resend", "Send a fresh set-password link to a person who has not set a "+

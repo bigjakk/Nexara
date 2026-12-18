@@ -8,6 +8,7 @@ import { describeError } from "@/lib/api-error";
 import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
 import { useRefreshInterval } from "@/lib/refresh-interval";
 import type {
+  AddStaffPortalPerson,
   PortalMachineRow,
   PortalMailOutcome,
   PortalSettings,
@@ -115,6 +116,24 @@ export function useDetachGuestPortal(clusterId: string, vmid: number) {
       apiClient.delete(
         apiPath`/api/v1/clusters/${clusterId}/guests/${vmid}/portal`,
       ),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: [GUEST_KEY, clusterId, vmid] });
+      void qc.invalidateQueries({ queryKey: MACHINES_KEY });
+    },
+  });
+}
+
+/** Staff add a person. The dialog shows a failure itself, so it opts out of the toast. */
+export function useAddPortalPerson(clusterId: string, vmid: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    ...errorsHandledLocally,
+    mutationFn: (body: AddStaffPortalPerson) =>
+      apiClient.post<{ mail: Exclude<PortalMailOutcome, "none"> }>(
+        apiPath`/api/v1/clusters/${clusterId}/guests/${vmid}/portal/users`,
+        body,
+      ),
+    // Also after a failure: a 409 means the tab is out of date.
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: [GUEST_KEY, clusterId, vmid] });
       void qc.invalidateQueries({ queryKey: MACHINES_KEY });

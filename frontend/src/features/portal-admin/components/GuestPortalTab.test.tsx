@@ -565,5 +565,124 @@ describe("GuestPortalTab - handed over", () => {
     expect(
       screen.getAllByRole("button", { name: "Change owner" }).at(0),
     ).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Add person" })).toBeNull();
+  });
+});
+
+describe("GuestPortalTab - adding a person", () => {
+  const USERS = `${PORTAL}/users`;
+
+  it("adds a person with the boxes ticked and says what the email did", async () => {
+    const api = stubApi(
+      { [PORTAL]: handedOver() },
+      { [`POST ${USERS}`]: { mail: "sent" } },
+    );
+    const user = userEvent.setup();
+    renderTab();
+    // The people there say what they hold, and the count reads against the limit.
+    expect(await screen.findByText("Start")).toBeInTheDocument();
+    expect(screen.getByText("1 of 5 allowed")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Add person" }));
+    const dialog = screen.getByRole("dialog");
+    await user.type(
+      within(dialog).getByLabelText("Email address"),
+      "carol@example.com",
+    );
+    await user.click(within(dialog).getByLabelText("Take snapshots"));
+    await user.click(within(dialog).getByRole("button", { name: "Add" }));
+
+    await waitFor(() => {
+      expect(api.writes()).toEqual([`POST ${USERS}`]);
+    });
+    expect(bodiesOf("POST", USERS)).toEqual([
+      {
+        email: "carol@example.com",
+        permissions: ["snapshot.create", "snapshot.read"],
+        expected_owner_id: "u-owner",
+      },
+    ]);
+    expect(await screen.findByRole("status")).toHaveTextContent("Invite sent.");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  // A container with host access: the refusal names the risks and Add anyway sends the flag.
+  it("asks before giving a risky container's console, then adds acknowledged", async () => {
+    grantPermissions(
+      "manage:portal",
+      ...["view", "execute", "console", "manage", "delete"].map(
+        (a) => `${a}:container`,
+      ),
+    );
+    let calls = 0;
+    const api = stubApi(
+      { [PORTAL]: handedOver() },
+      {
+        [`POST ${USERS}`]: () => {
+          calls += 1;
+          return new Response(
+            JSON.stringify(
+              calls === 1
+                ? {
+                    error: "container_risks",
+                    message: "server words",
+                    risks: ["privileged"],
+                  }
+                : { mail: "sent" },
+            ),
+            {
+              status: calls === 1 ? 422 : 200,
+              headers: { "Content-Type": "application/json" },
+            },
+          );
+        },
+      },
+    );
+    const user = userEvent.setup();
+    renderWithProviders(
+      <GuestPortalTab
+        clusterId="cluster-1"
+        vmid={100}
+        guestName="linux01"
+        kind="container"
+      />,
+    );
+    await user.click(await screen.findByRole("button", { name: "Add person" }));
+    const dialog = screen.getByRole("dialog");
+    await user.type(
+      within(dialog).getByLabelText("Email address"),
+      "carol@example.com",
+    );
+    await user.click(within(dialog).getByLabelText("Open the console"));
+    await user.click(within(dialog).getByRole("button", { name: "Add" }));
+    expect(
+      await within(dialog).findByText(/root inside it is root on the node/),
+    ).toBeInTheDocument();
+    await user.click(
+      within(dialog).getByRole("button", { name: "Add anyway" }),
+    );
+
+    await waitFor(() => {
+      expect(api.writes()).toEqual([`POST ${USERS}`, `POST ${USERS}`]);
+    });
+    const bodies = bodiesOf("POST", USERS);
+    expect(bodies[0]).not.toHaveProperty("acknowledge_risks");
+    expect(bodies[1]).toEqual({
+      email: "carol@example.com",
+      permissions: ["control.console"],
+      expected_owner_id: "u-owner",
+      acknowledge_risks: true,
+    });
+  });
+
+  it("holds Add person at the limit and says how to make room", async () => {
+    stubApi({ [PORTAL]: handedOver({ people_limit: 1 }) });
+    renderTab();
+    expect(
+      await screen.findByRole("button", { name: "Add person" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByText("Raise People allowed to add someone."),
+    ).toBeInTheDocument();
   });
 });

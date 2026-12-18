@@ -1,3 +1,5 @@
+import type { TFunction } from "i18next";
+
 /** The portal's checkbox permissions, in the groups the dialog shows. */
 export const PERMISSION_GROUPS = [
   {
@@ -52,4 +54,25 @@ export function isImpliedBy(
   chosen: readonly string[],
 ): boolean {
   return chosen.some((p) => IMPLIED[p] === permission);
+}
+
+const CHECKBOXES: readonly string[] = PERMISSION_GROUPS.flatMap(
+  (g) => g.permissions,
+);
+
+/**
+ * A person's permissions as one line: the boxes they hold, less a read another
+ * box implies and a password reset on a container (which has none).
+ */
+export function permissionSummary(
+  t: TFunction<"portal">,
+  permissions: readonly string[],
+  kind: "vm" | "container",
+): string {
+  const names = permissions
+    .filter((p) => CHECKBOXES.includes(p))
+    .filter((p) => !isImpliedBy(p, permissions))
+    .filter((p) => p !== "settings.password" || kind === "vm")
+    .map((p) => t(`perm.names.${p}`));
+  return names.length === 0 ? t("perm.summaryNone") : names.join(", ");
 }

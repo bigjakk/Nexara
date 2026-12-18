@@ -1,7 +1,6 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { Loader2 } from "lucide-react";
+import { Loader2, UserPlus } from "lucide-react";
 
 import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
 import { WarningCallout } from "@/components/WarningCallout";
@@ -12,10 +11,9 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Panel } from "@/components/page/Panel";
 import { QueryStateNotice } from "@/components/QueryStateNotice";
+import { permissionSummary } from "@/features/portal/lib/permissions";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { usePermissions } from "@/hooks/usePermissions";
-import { ApiClientError } from "@/lib/api-client";
-import { describeError } from "@/lib/api-error";
 import { formatDateTime } from "@/lib/format";
 import type {
   PortalAccountStatus,
@@ -33,8 +31,11 @@ import {
   useUpdateGuestPortal,
   type ExpectedIdentity,
 } from "../api/portal-admin-queries";
+import { riskCodesOf } from "../lib/container-risks";
 import { fieldErrorsOf, mailOutcomeKey } from "../lib/portal-mail";
+import { AddPersonDialog } from "./AddPersonDialog";
 import { FieldError } from "./FieldError";
+import { RiskLines, SaveError } from "./SaveError";
 
 interface GuestPortalTabProps {
   clusterId: string;
@@ -116,91 +117,6 @@ export function GuestPortalTab({
 function mailSentence(t: (key: string) => string, mail: StaffPortal["mail"]) {
   const key = mailOutcomeKey(mail);
   return key === null ? null : t(key);
-}
-
-const RISK_CODES = ["privileged", "host_mount", "device", "raw_lxc"];
-
-/** The risks a 422 container_risks names, or null for any other error. */
-function riskCodesOf(error: unknown): string[] | null {
-  if (!(error instanceof ApiClientError)) return null;
-  if (error.body.error !== "container_risks") return null;
-  return (error.body.risks ?? []).filter((r) => RISK_CODES.includes(r));
-}
-
-/** One plain sentence per risk a container carries to its customer. */
-function RiskLines({ risks }: { risks: string[] }) {
-  const { t } = useTranslation("portal-admin");
-  return (
-    <ul className="list-disc pl-5">
-      {risks
-        .filter((r) => RISK_CODES.includes(r))
-        .map((r) => (
-          <li key={r}>{t(`guest.risk.${r}`)}</li>
-        ))}
-    </ul>
-  );
-}
-
-/** What a refused handover or owner change says; the 409 points at the settings. */
-function SaveError({
-  error,
-  onAcknowledge,
-}: {
-  error: unknown;
-  /** Sends the refused request again, acknowledging a container's risks. */
-  onAcknowledge?: () => void;
-}) {
-  const { t } = useTranslation("portal-admin");
-  const { hasGlobalPermission } = usePermissions();
-  const risks = riskCodesOf(error);
-  if (risks !== null) {
-    return (
-      <WarningCallout title={t("guest.risksTitle")}>
-        <RiskLines risks={risks} />
-        {onAcknowledge !== undefined && (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className="mt-1.5"
-            onClick={onAcknowledge}
-          >
-            {t("guest.handOverAnyway")}
-          </Button>
-        )}
-      </WarningCallout>
-    );
-  }
-  // A 422 that names its fields shows them beside the fields instead.
-  if (Object.keys(fieldErrorsOf(error)).length > 0) return null;
-  const code = error instanceof ApiClientError ? error.body.error : "";
-  if (code === "too_many_invites" || code === "conflict") {
-    return (
-      <p role="alert" className="text-sm text-destructive">
-        {t(code === "conflict" ? "conflict" : "tooManyInvites")}
-      </p>
-    );
-  }
-  if (
-    error instanceof ApiClientError &&
-    error.body.error === "invites_not_set_up"
-  ) {
-    return (
-      <p role="alert" className="text-sm text-destructive">
-        {t("notSetUp")}{" "}
-        {hasGlobalPermission("manage", "portal") && (
-          <Link to="/admin/portal" className="underline">
-            {t("notSetUpLink")}
-          </Link>
-        )}
-      </p>
-    );
-  }
-  return (
-    <p role="alert" className="text-sm text-destructive">
-      {describeError(error)}
-    </p>
-  );
 }
 
 function HandoverForm({
@@ -441,9 +357,12 @@ function StatusBadge({ status }: { status: PortalAccountStatus }) {
 
 function PersonRow({
   person,
+  summary,
   actions,
 }: {
   person: PortalPerson;
+  /** What the person may do, as one line. */
+  summary?: string;
   actions: React.ReactNode;
 }) {
   return (
@@ -457,6 +376,11 @@ function PersonRow({
         {person.display_name !== "" && person.display_name !== person.email && (
           <div className="text-[12.5px] text-muted-foreground">
             {person.display_name}
+          </div>
+        )}
+        {summary !== undefined && (
+          <div className="break-words text-[12.5px] text-muted-foreground">
+            {summary}
           </div>
         )}
       </div>
@@ -475,7 +399,7 @@ function HandedOver({
   onNotice,
 }: {
   canGrant: boolean;
-  kind: string;
+  kind: "vm" | "container";
   clusterId: string;
   vmid: number;
   guestName: string;
@@ -483,6 +407,7 @@ function HandedOver({
   onNotice: (text: string | null) => void;
 }) {
   const { t } = useTranslation("portal-admin");
+  const { t: tPortal } = useTranslation("portal");
   const machine = portal.machine;
   const owner = portal.owner;
   const update = useUpdateGuestPortal(clusterId, vmid);
@@ -494,7 +419,9 @@ function HandedOver({
   const settle = useSaveOutcome();
 
   const [limit, setLimit] = useState(String(machine?.snapshot_limit ?? 0));
-  const [people, setPeople] = useState(String(machine?.people_limit ?? 0));
+  const [peopleText, setPeopleText] = useState(
+    String(machine?.people_limit ?? 0),
+  );
   const [memory, setMemory] = useState(machine?.memory_snapshots ?? false);
   const [newOwner, setNewOwner] = useState("");
   const [error, setError] = useState<unknown>(null);
@@ -511,12 +438,13 @@ function HandedOver({
     null,
   );
   const [pendingRemove, setPendingRemove] = useState<PortalPerson | null>(null);
+  const [adding, setAdding] = useState(false);
 
   if (!machine || !owner) return null;
 
   const fields = fieldErrorsOf(error);
   const limitValue = Number.parseInt(limit, 10);
-  const peopleValue = Number.parseInt(people, 10);
+  const peopleValue = Number.parseInt(peopleText, 10);
   const limitsValid =
     Number.isInteger(limitValue) &&
     limitValue >= 0 &&
@@ -526,6 +454,9 @@ function HandedOver({
     limitValue !== machine.snapshot_limit ||
     peopleValue !== machine.people_limit ||
     memory !== machine.memory_snapshots;
+  const people = portal.people ?? [];
+  // A lowered limit keeps everyone, so "over" is full too.
+  const full = people.length >= machine.people_limit;
 
   const save = (
     body: Parameters<typeof update.mutateAsync>[0],
@@ -678,17 +609,47 @@ function HandedOver({
           />
         </div>
 
-        <h3 className="mt-4 text-sm font-medium">{t("guest.people")}</h3>
-        {(portal.people ?? []).length === 0 ? (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-medium">
+            {t("guest.people")}
+            <span className="ml-2 font-normal text-muted-foreground">
+              {t("guest.peopleCount", {
+                count: people.length,
+                limit: machine.people_limit,
+              })}
+            </span>
+          </h3>
+          {canGrant && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={full}
+              onClick={() => {
+                onNotice(null);
+                setAdding(true);
+              }}
+            >
+              <UserPlus className="h-4 w-4" />
+              {t("guest.addPerson")}
+            </Button>
+          )}
+        </div>
+        {canGrant && full && (
+          <p className="pt-1 text-[13px] text-muted-foreground">
+            {t("guest.peopleFull")}
+          </p>
+        )}
+        {people.length === 0 ? (
           <p className="py-2 text-sm text-muted-foreground">
             {t("guest.noPeople")}
           </p>
         ) : (
           <div className="divide-y">
-            {(portal.people ?? []).map((p) => (
+            {people.map((p) => (
               <PersonRow
                 key={p.user_id}
                 person={p}
+                summary={permissionSummary(tPortal, p.permissions, kind)}
                 actions={
                   <>
                     {p.status === "invited" && (
@@ -733,10 +694,10 @@ function HandedOver({
           <LimitFields
             idPrefix="portal-limits"
             limit={limit}
-            people={people}
+            people={peopleText}
             memory={memory}
             onLimit={setLimit}
-            onPeople={setPeople}
+            onPeople={setPeopleText}
             onMemory={setMemory}
             errors={fields}
           />
@@ -854,6 +815,22 @@ function HandedOver({
         confirmLabel={t("guest.confirmIdentity")}
         destructive={false}
       />
+      {adding && (
+        <AddPersonDialog
+          clusterId={clusterId}
+          vmid={vmid}
+          guestName={guestName}
+          kind={kind}
+          ownerId={owner.user_id}
+          onClose={() => {
+            setAdding(false);
+          }}
+          onAdded={(mail) => {
+            setAdding(false);
+            onNotice(mailSentence(t, mail));
+          }}
+        />
+      )}
       <ConfirmDeleteDialog
         target={pendingRemove}
         onClose={() => {
