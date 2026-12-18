@@ -115,6 +115,7 @@ type Server struct {
 	portalConsoleHandler   *handlers.PortalConsoleHandler
 	portalPeopleHandler    *handlers.PortalPeopleHandler
 	portalBackupHandler    *handlers.PortalBackupStorageHandler
+	portalBackupList       *handlers.PortalBackupHandler
 	passwordSetupHandler   *handlers.PasswordSetupHandler
 	portalDirectory        handlers.PortalDirectory
 	rbacEngine             *auth.RBACEngine
@@ -545,6 +546,7 @@ func (s *Server) registerSettingsAndKeys(d *serverDeps) {
 		s.portalConsoleHandler = handlers.NewPortalConsoleHandler(d.queries, d.jwt, d.eventPub)
 		s.portalPeopleHandler = handlers.NewPortalPeopleHandler(d.pool, d.queries, d.eventPub, mailer)
 		s.portalBackupHandler = handlers.NewPortalBackupStorageHandler(d.pool, d.queries, d.eventPub)
+		s.portalBackupList = handlers.NewPortalBackupHandler(d.queries)
 		s.passwordSetupHandler = handlers.NewPasswordSetupHandler(d.pool, d.queries, d.eventPub)
 	}
 	s.apiDocsHandler = handlers.NewAPIDocsHandler()

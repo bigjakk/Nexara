@@ -1,6 +1,8 @@
 -- Automatic in-place upgrade — no manual steps, no operator action required.
 --
--- Purely additive: two new tables for the portal's own-backup restore.
+-- Purely additive: two new tables for the portal's own-backup restore, and one nullable column on
+-- pve_backup_listings (pbs_server_id: the PBS server a registered_pbs listing is tied to; NULL until the
+-- next archive pass fills it, which only delays the listing of such backups by one pass).
 -- portal_backup_storages is the backup storages staff offer to a cluster's
 -- handed-over machines (none until staff choose, so nothing shows).
 -- backup_facts caches what Nexara read from a backup's own config: no
@@ -42,3 +44,8 @@ CREATE TABLE IF NOT EXISTS backup_facts (
 
 CREATE INDEX IF NOT EXISTS idx_backup_facts_cluster_storage
     ON backup_facts (cluster_id, storage);
+CREATE INDEX IF NOT EXISTS idx_backup_facts_cluster_volid
+    ON backup_facts (cluster_id, volid);
+
+ALTER TABLE pve_backup_listings
+    ADD COLUMN IF NOT EXISTS pbs_server_id UUID REFERENCES pbs_servers(id) ON DELETE SET NULL;

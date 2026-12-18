@@ -1122,6 +1122,7 @@ type PveBackupListing struct {
 	ListedAt    pgtype.Timestamptz `json:"listed_at"`
 	CheckedAt   time.Time          `json:"checked_at"`
 	Namespace   string             `json:"namespace"`
+	PbsServerID pgtype.UUID        `json:"pbs_server_id"`
 }
 
 type RemovedCluster struct {

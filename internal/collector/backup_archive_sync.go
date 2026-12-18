@@ -78,6 +78,9 @@ func (s *Syncer) SyncAllBackupArchives(ctx context.Context) {
 			client, err := s.proxmoxClient(ctx, cluster)
 			if err == nil {
 				_, err = s.backupArchives.SyncCluster(ctx, client, cluster.ID)
+				// The portal's backup facts: this periodic pass only, so an operator's Refresh never waits on
+				// the reads and only the collector's leader makes them.
+				s.backupArchives.ReadFacts(ctx, client, cluster.ID)
 			}
 			if err != nil {
 				// Debug, not Warn: the slow loop reports reachability loudly.

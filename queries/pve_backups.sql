@@ -89,9 +89,9 @@ WHERE l.cluster_id = @cluster_id
 -- a pbs storage's (migrations/000165), the one namespace it reads.
 -- name: UpsertPVEBackupListing :exec
 INSERT INTO pve_backup_listings (cluster_id, storage, node, storage_type, datastore, namespace, state, visibility,
-                                 read_node, error, listed_at, checked_at)
+                                 read_node, error, pbs_server_id, listed_at, checked_at)
 VALUES (@cluster_id, @storage, @node, @storage_type, @datastore, @namespace, @state, @visibility, @read_node, @error,
-        CASE WHEN @state::text = 'listed' THEN now() END, now())
+        sqlc.narg('pbs_server_id')::uuid, CASE WHEN @state::text = 'listed' THEN now() END, now())
 ON CONFLICT (cluster_id, storage, node) DO UPDATE SET
     storage_type = EXCLUDED.storage_type,
     datastore = EXCLUDED.datastore,
@@ -101,6 +101,7 @@ ON CONFLICT (cluster_id, storage, node) DO UPDATE SET
                       ELSE EXCLUDED.visibility END,
     read_node = EXCLUDED.read_node,
     error = EXCLUDED.error,
+    pbs_server_id = EXCLUDED.pbs_server_id,
     listed_at = CASE WHEN EXCLUDED.state = 'listed' THEN now() ELSE pve_backup_listings.listed_at END,
     checked_at = now();
 

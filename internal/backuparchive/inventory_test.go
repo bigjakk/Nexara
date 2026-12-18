@@ -29,6 +29,15 @@ type fakeQueries struct {
 	archives map[[2]string]map[string]db.PveBackupArchive // (storage, node) → volid → row
 	listings map[[2]string]db.PveBackupListing
 	upserts  int // UpsertPVEBackupArchives calls
+
+	// What the facts tests set (facts_test.go).
+	pools   []db.StoragePool
+	servers []db.PbsServer
+	chosen  []string
+	vmids   []int32
+	tenure  time.Time                             // when every record's tenure began
+	pbs     []db.ListPortalBackupPBSCandidatesRow // answered as is: the SQL that derives them is not under test
+	facts   map[string]db.BackupFact              // by volid
 }
 
 func newFakeQueries() *fakeQueries {
@@ -36,6 +45,7 @@ func newFakeQueries() *fakeQueries {
 		nodes:    []db.Node{{ID: uuid.New(), Name: "pve-01", Status: "online"}},
 		archives: map[[2]string]map[string]db.PveBackupArchive{},
 		listings: map[[2]string]db.PveBackupListing{},
+		facts:    map[string]db.BackupFact{},
 	}
 }
 
@@ -44,10 +54,12 @@ func (q *fakeQueries) ListNodesByCluster(context.Context, uuid.UUID) ([]db.Node,
 }
 
 func (q *fakeQueries) ListStoragePoolsByCluster(context.Context, uuid.UUID) ([]db.StoragePool, error) {
-	return nil, nil
+	return q.pools, nil
 }
 
-func (q *fakeQueries) ListActivePBSServers(context.Context) ([]db.PbsServer, error) { return nil, nil }
+func (q *fakeQueries) ListActivePBSServers(context.Context) ([]db.PbsServer, error) {
+	return q.servers, nil
+}
 
 func (q *fakeQueries) ListPBSSnapshotDatastores(context.Context) ([]db.ListPBSSnapshotDatastoresRow, error) {
 	return nil, nil
@@ -205,6 +217,11 @@ func (c *stubClient) ListStorageConfigs(context.Context) ([]proxmox.StorageConfi
 	return c.configs, nil
 }
 
+// ExtractBackupConfig is overridden by the facts tests; the listing tests never read a config.
+func (c *stubClient) ExtractBackupConfig(context.Context, string, string) (string, error) {
+	return "", errors.New("not read in this test")
+}
+
 func (c *stubClient) GetEffectivePermissions(context.Context) (proxmox.AccessPermissions, error) {
 	return proxmox.AccessPermissions{"/": {"Datastore.Allocate": true}}, nil
 }
@@ -287,14 +304,14 @@ func TestPlanBackupListings(t *testing.T) {
 		// The storage's own name need not be its datastore's.
 		{"PBS whose server Nexara reads, in the root namespace",
 			proxmox.StorageConfig{Storage: "pbs-main", Type: "pbs", Content: "backup", Server: "pbs01.example.com", Datastore: "datastore01"}, nil,
-			[]plannedListing{{Storage: "pbs-main", Type: "pbs", Datastore: "datastore01", RegisteredPBS: true}}},
+			[]plannedListing{{Storage: "pbs-main", Type: "pbs", Datastore: "datastore01", RegisteredPBS: true, PBSServerID: registered.ID}}},
 		{"PBS tied to a server Nexara holds no snapshots of that datastore from",
 			proxmox.StorageConfig{Storage: "pbs-main", Type: "pbs", Content: "backup", Server: "pbs01.example.com", Datastore: "datastore02"}, nil,
 			[]plannedListing{{Storage: "pbs-main", Type: "pbs", Datastore: "datastore02", ReadNode: "pve-01"}}},
 		// A pbs storage reads exactly its own namespace.
 		{"PBS in a namespace Nexara holds snapshots of",
 			proxmox.StorageConfig{Storage: "pbs-main", Type: "pbs", Content: "backup", Server: "pbs01.example.com", Datastore: "datastore01", Namespace: "ns01"}, nil,
-			[]plannedListing{{Storage: "pbs-main", Type: "pbs", Datastore: "datastore01", Namespace: "ns01", RegisteredPBS: true}}},
+			[]plannedListing{{Storage: "pbs-main", Type: "pbs", Datastore: "datastore01", Namespace: "ns01", RegisteredPBS: true, PBSServerID: registered.ID}}},
 		{"PBS in a namespace Nexara holds no snapshots of",
 			proxmox.StorageConfig{Storage: "pbs-main", Type: "pbs", Content: "backup", Server: "pbs01.example.com", Datastore: "datastore01", Namespace: "tenant"}, nil,
 			[]plannedListing{{Storage: "pbs-main", Type: "pbs", Datastore: "datastore01", Namespace: "tenant", ReadNode: "pve-01"}}},

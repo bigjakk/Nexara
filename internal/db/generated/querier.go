@@ -710,6 +710,9 @@ type Querier interface {
 	DeactivateLDAPUserForDirectory(ctx context.Context, id uuid.UUID) (int64, error)
 	DeleteAlertRule(ctx context.Context, id uuid.UUID) error
 	DeleteAllRecoveryCodes(ctx context.Context, userID uuid.UUID) error
+	DeleteBackupFactsByIDs(ctx context.Context, arg DeleteBackupFactsByIDsParams) (int64, error)
+	// Drops what was read through a storage that now points elsewhere.
+	DeleteBackupFactsOfChangedStorage(ctx context.Context, arg DeleteBackupFactsOfChangedStorageParams) (int64, error)
 	DeleteCVENotificationConfigChannels(ctx context.Context, configID uuid.UUID) error
 	DeleteCVEScan(ctx context.Context, id uuid.UUID) error
 	// DeleteClusterAndScopedRoles removes a cluster and, in the same statement and so
@@ -1451,6 +1454,8 @@ type Querier interface {
 	// for an owner who is not also a member). No row for a detached machine or a
 	// user with no part in it, so the caller cannot tell the two apart.
 	GetPortalAccess(ctx context.Context, arg GetPortalAccessParams) (GetPortalAccessRow, error)
+	// What the listing needs of one active record. No row for a detached one.
+	GetPortalMachineBackupScope(ctx context.Context, machineID uuid.UUID) (GetPortalMachineBackupScopeRow, error)
 	// The machine an invite is for, locked for the transaction so the people cap
 	// cannot be passed by two invites at once. display_name is the name stored at
 	// handover (blank for a default Proxmox name); no row for a detached or unknown machine.
@@ -2027,6 +2032,13 @@ type Querier interface {
 	// a primary-key probe, and each UPID one on task_history's unique index or the
 	// archive's primary key. An entry with no task row is not returned.
 	ListAuditTaskOutcomes(ctx context.Context, ids []uuid.UUID) ([]ListAuditTaskOutcomesRow, error)
+	ListBackupFactsByVolids(ctx context.Context, arg ListBackupFactsByVolidsParams) ([]BackupFact, error)
+	// PBS snapshots a facts row of the cluster may stand for (same storage, time and size); the caller builds
+	// the volume id and matches it.
+	ListBackupFactsCandidatesInPBS(ctx context.Context, clusterID uuid.UUID) ([]ListBackupFactsCandidatesInPBSRow, error)
+	ListBackupFactsIDs(ctx context.Context, clusterID uuid.UUID) ([]uuid.UUID, error)
+	// The facts rows of a cluster whose backup an archive row still names.
+	ListBackupFactsInArchives(ctx context.Context, clusterID uuid.UUID) ([]uuid.UUID, error)
 	ListCVENotificationConfigChannels(ctx context.Context, configID uuid.UUID) ([]uuid.UUID, error)
 	ListCVEScanNodes(ctx context.Context, scanID uuid.UUID) ([]CveScanNode, error)
 	// Highest risk first: the order of the Risk column the vulnerability table
@@ -2744,6 +2756,17 @@ type Querier interface {
 	// (the state is decided in Go by portal.Decide, which changes nothing). cluster_ids NULL: every
 	// cluster; otherwise only those.
 	ListPortalAdminMachines(ctx context.Context, clusterIds []uuid.UUID) ([]ListPortalAdminMachinesRow, error)
+	// Candidates A: archives of these guests (scopes: [{vmid, since}], the unix time each tenure's backups start at) on
+	// chosen storages whose listing succeeded. node is empty for a
+	// shared storage.
+	ListPortalBackupArchiveCandidates(ctx context.Context, arg ListPortalBackupArchiveCandidatesParams) ([]ListPortalBackupArchiveCandidatesRow, error)
+	// Candidates B: VM snapshots of these guests on a datastore and namespace a chosen pbs storage of the
+	// cluster reads (its listing is registered_pbs), of the server that listing is tied to.
+	ListPortalBackupPBSCandidates(ctx context.Context, arg ListPortalBackupPBSCandidatesParams) ([]ListPortalBackupPBSCandidatesRow, error)
+	// The facts pass and the listing (internal/backuparchive/facts.go, handlers/portal_backups.go).
+	// The VMs of a cluster with an active portal record that knows its uid, and when each tenure began: the
+	// guests whose backups the facts pass reads.
+	ListPortalBackupRecords(ctx context.Context, clusterID uuid.UUID) ([]ListPortalBackupRecordsRow, error)
 	// The backup storages staff offer to a cluster's handed-over machines (migrations/000183).
 	// Every storage of the cluster whose content includes backup, once (storage_pools has a row per
 	// node), with whether staff chose it.
@@ -4075,6 +4098,8 @@ type Querier interface {
 	// writes the state again if the guest is still halted.
 	UpdateVMStatus(ctx context.Context, arg UpdateVMStatusParams) error
 	UpdateVeeamServer(ctx context.Context, arg UpdateVeeamServerParams) (VeeamServer, error)
+	// A read's outcome. attempts is the caller's count (0 for ok), next_try_at its backoff.
+	UpsertBackupFacts(ctx context.Context, arg UpsertBackupFactsParams) error
 	UpsertCVECache(ctx context.Context, arg UpsertCVECacheParams) error
 	// 4.8c: channel_ids array dropped; the join table
 	// cve_notification_config_channels is now the single source of truth.

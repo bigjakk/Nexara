@@ -293,6 +293,7 @@ type ProxmoxClient interface {
 	ListStorageConfigs(ctx context.Context) ([]proxmox.StorageConfig, error)
 	GetStorageContentByType(ctx context.Context, node, storage, content string) ([]proxmox.StorageContent, error)
 	GetEffectivePermissions(ctx context.Context) (proxmox.AccessPermissions, error)
+	ExtractBackupConfig(ctx context.Context, node, volume string) (string, error)
 	// The token's own expiry (token_expiry_sync.go)
 	GetOwnToken(ctx context.Context) (*proxmox.AccessToken, error)
 }

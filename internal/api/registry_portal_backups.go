@@ -19,11 +19,14 @@ func registerPortalBackupEndpoints(reg *Registry, h *handlers.PortalBackupStorag
 	reg.Register(Endpoint{
 		Method:      fiber.MethodGet,
 		Path:        portalBackupStoragesPath,
-		Description: "The cluster's backup-capable storages and which of them staff offer to the portal. " + shape,
+		Description: "The cluster's backup-capable storages and which of them staff offer to the portal; it also needs view:storage on the cluster. " + shape,
 		Group:       portalStaffGroup,
-		Permissions: clusterCheck("manage", "portal"),
-		Parameters:  clusterParams(nil),
-		Handler:     h.List,
+		Permissions: Permissions{AllOf: []Check{
+			{Action: "manage", Resource: "portal", Scope: ScopeCluster},
+			{Action: "view", Resource: "storage", Scope: ScopeCluster}, // it shows the storages' names
+		}},
+		Parameters: clusterParams(nil),
+		Handler:    h.List,
 	})
 	reg.Register(Endpoint{
 		Method: fiber.MethodPut,
@@ -47,5 +50,24 @@ func registerPortalBackupEndpoints(reg *Registry, h *handlers.PortalBackupStorag
 			},
 		}),
 		Handler: h.Put,
+	})
+}
+
+// registerPortalBackupListEndpoint declares the portal's list of a machine's own backups. It answers
+// an opaque id, a time, a size and a status: nothing of where a backup lives.
+func registerPortalBackupListEndpoint(reg *Registry, h *handlers.PortalBackupHandler, limiter fiber.Handler) {
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   pathPrefix + "portal/machines/:machine_id/backups",
+		Description: "The machine's own backups that can be offered for a restore, newest first, at most 100: each " +
+			"an opaque id, its time, its size in bytes and a status, available or unavailable (its last verification " +
+			"failed). Only backups on the storages staff offer, taken after this owner's tenure began and read as " +
+			"this machine's own are listed; a backup not read yet is only counted in checking_count. Made from what " +
+			"Nexara already holds: no Proxmox call. A machine whose identity is not known answers no backups and unavailable \"ask_provider\". Limited per user (its own bucket). An interactive session only: an API key gets 403.",
+		Group:       "Portal",
+		Permissions: Permissions{Portal: "backup.read"},
+		Parameters:  apischema.Properties{"machine_id": portalMachineIDParam},
+		Handler:     h.List,
+		RateLimiter: limiter,
 	})
 }

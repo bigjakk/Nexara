@@ -3,7 +3,7 @@
 // it names, its port, its certificate fingerprint, its datastore and namespace.
 //
 // A restore uses it to pick the storage it reads an archive through
-// (handlers.restoreStorage), the guest Backups tab to keep a snapshot to the
+// (handlers.restoreStorage, pbstie.ChooseStorage), the guest Backups tab to keep a snapshot to the
 // clusters that read its datastore, and the collector to leave out of its
 // archive inventory a storage whose snapshots it already reads from the PBS
 // server itself.

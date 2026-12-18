@@ -23,6 +23,7 @@ import (
 	"unicode"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/events"
@@ -72,6 +73,17 @@ type Queries interface {
 	DeletePVEBackupArchivesNotInSet(ctx context.Context, arg db.DeletePVEBackupArchivesNotInSetParams) (int64, error)
 	DeletePVEBackupArchivesOutsidePlan(ctx context.Context, arg db.DeletePVEBackupArchivesOutsidePlanParams) (int64, error)
 	DeletePVEBackupListingsOutsidePlan(ctx context.Context, arg db.DeletePVEBackupListingsOutsidePlanParams) (int64, error)
+
+	// The facts pass (facts.go).
+	CandidateQueries
+	ListChosenPortalBackupStorages(ctx context.Context, clusterID uuid.UUID) ([]string, error)
+	ListPortalBackupRecords(ctx context.Context, clusterID uuid.UUID) ([]db.ListPortalBackupRecordsRow, error)
+	DeleteBackupFactsOfChangedStorage(ctx context.Context, arg db.DeleteBackupFactsOfChangedStorageParams) (int64, error)
+	UpsertBackupFacts(ctx context.Context, arg db.UpsertBackupFactsParams) error
+	ListBackupFactsIDs(ctx context.Context, clusterID uuid.UUID) ([]uuid.UUID, error)
+	ListBackupFactsInArchives(ctx context.Context, clusterID uuid.UUID) ([]uuid.UUID, error)
+	ListBackupFactsCandidatesInPBS(ctx context.Context, clusterID uuid.UUID) ([]db.ListBackupFactsCandidatesInPBSRow, error)
+	DeleteBackupFactsByIDs(ctx context.Context, arg db.DeleteBackupFactsByIDsParams) (int64, error)
 }
 
 // Client is the slice of the Proxmox client a pass uses.
@@ -79,6 +91,7 @@ type Client interface {
 	ListStorageConfigs(ctx context.Context) ([]proxmox.StorageConfig, error)
 	GetStorageContentByType(ctx context.Context, node, storage, content string) ([]proxmox.StorageContent, error)
 	GetEffectivePermissions(ctx context.Context) (proxmox.AccessPermissions, error)
+	ExtractBackupConfig(ctx context.Context, node, volume string) (string, error)
 }
 
 // Publisher is told when a pass changed a cluster's inventory.
@@ -101,6 +114,10 @@ type Inventory struct {
 	// onWait, when set, hears a caller start waiting on a running pass, so a
 	// test can line callers up without sleeping.
 	onWait func()
+
+	// The facts pass's clock and bounds, which a test replaces.
+	now                  func() time.Time
+	factsRead, factsStep time.Duration
 }
 
 // clusterPasses is one cluster's pass bookkeeping.
@@ -117,7 +134,8 @@ type clusterPasses struct {
 // (the process's lifetime). Call it only from internal/app: a second instance
 // would let two passes over a cluster overlap.
 func NewInventory(base context.Context, queries Queries, pub Publisher, logger *slog.Logger) *Inventory {
-	return &Inventory{base: base, queries: queries, events: pub, logger: logger, passes: map[uuid.UUID]*clusterPasses{}}
+	return &Inventory{base: base, queries: queries, events: pub, logger: logger, passes: map[uuid.UUID]*clusterPasses{},
+		now: time.Now, factsRead: factsReadTimeout, factsStep: factsStepBudget}
 }
 
 // SyncCluster brings one cluster's archive inventory up to date and reports
@@ -208,6 +226,8 @@ type plannedListing struct {
 	// RegisteredPBS marks a pbs storage whose snapshots come from the PBS
 	// server itself (pbs_snapshots); it is not listed here.
 	RegisteredPBS bool
+	// PBSServerID is the registered server a RegisteredPBS listing is tied to.
+	PBSServerID uuid.UUID
 	// Unreadable is why the listing cannot be made this pass; empty when it
 	// can. Its archives are kept as the last listing left them.
 	Unreadable string
@@ -299,7 +319,7 @@ func planBackupListings(in listingInput) []plannedListing {
 			if srv, ok := pbstie.TiedServer(pbstie.StorageOf(cfg), in.PBSServers); ok &&
 				in.PBSDatastores[srv.ID][pbsPlace{cfg.Datastore, cfg.Namespace}] {
 				plan = append(plan, plannedListing{Storage: cfg.Storage, Type: cfg.Type, Datastore: datastore,
-					Namespace: namespace, RegisteredPBS: true})
+					Namespace: namespace, RegisteredPBS: true, PBSServerID: srv.ID})
 				continue
 			}
 		}
@@ -694,6 +714,7 @@ func (inv *Inventory) applyBackupListing(ctx context.Context, client Client, clu
 	if err := inv.queries.UpsertPVEBackupListing(ctx, db.UpsertPVEBackupListingParams{
 		ClusterID: clusterID, Storage: pl.Storage, Node: pl.Node, StorageType: pl.Type, Datastore: pl.Datastore,
 		Namespace: pl.Namespace, State: state, Visibility: visibility, ReadNode: pl.ReadNode, Error: reason,
+		PbsServerID:    pgtype.UUID{Bytes: pl.PBSServerID, Valid: pl.PBSServerID != uuid.Nil},
 		KeepVisibility: !permsRead,
 	}); err != nil {
 		return changed, fmt.Errorf("record the listing: %w", err)

@@ -525,7 +525,7 @@ func (q *Queries) ListPVEBackupArchivesForListing(ctx context.Context, arg ListP
 }
 
 const listPVEBackupListingsByCluster = `-- name: ListPVEBackupListingsByCluster :many
-SELECT cluster_id, storage, node, storage_type, datastore, state, visibility, read_node, error, listed_at, checked_at, namespace FROM pve_backup_listings
+SELECT cluster_id, storage, node, storage_type, datastore, state, visibility, read_node, error, listed_at, checked_at, namespace, pbs_server_id FROM pve_backup_listings
 WHERE cluster_id = $1
 ORDER BY storage, node
 `
@@ -552,6 +552,7 @@ func (q *Queries) ListPVEBackupListingsByCluster(ctx context.Context, clusterID 
 			&i.ListedAt,
 			&i.CheckedAt,
 			&i.Namespace,
+			&i.PbsServerID,
 		); err != nil {
 			return nil, err
 		}
@@ -718,34 +719,36 @@ func (q *Queries) UpsertPVEBackupArchives(ctx context.Context, arg UpsertPVEBack
 
 const upsertPVEBackupListing = `-- name: UpsertPVEBackupListing :exec
 INSERT INTO pve_backup_listings (cluster_id, storage, node, storage_type, datastore, namespace, state, visibility,
-                                 read_node, error, listed_at, checked_at)
+                                 read_node, error, pbs_server_id, listed_at, checked_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
-        CASE WHEN $7::text = 'listed' THEN now() END, now())
+        $11::uuid, CASE WHEN $7::text = 'listed' THEN now() END, now())
 ON CONFLICT (cluster_id, storage, node) DO UPDATE SET
     storage_type = EXCLUDED.storage_type,
     datastore = EXCLUDED.datastore,
     namespace = EXCLUDED.namespace,
     state = EXCLUDED.state,
-    visibility = CASE WHEN $11::boolean THEN pve_backup_listings.visibility
+    visibility = CASE WHEN $12::boolean THEN pve_backup_listings.visibility
                       ELSE EXCLUDED.visibility END,
     read_node = EXCLUDED.read_node,
     error = EXCLUDED.error,
+    pbs_server_id = EXCLUDED.pbs_server_id,
     listed_at = CASE WHEN EXCLUDED.state = 'listed' THEN now() ELSE pve_backup_listings.listed_at END,
     checked_at = now()
 `
 
 type UpsertPVEBackupListingParams struct {
-	ClusterID      uuid.UUID `json:"cluster_id"`
-	Storage        string    `json:"storage"`
-	Node           string    `json:"node"`
-	StorageType    string    `json:"storage_type"`
-	Datastore      string    `json:"datastore"`
-	Namespace      string    `json:"namespace"`
-	State          string    `json:"state"`
-	Visibility     string    `json:"visibility"`
-	ReadNode       string    `json:"read_node"`
-	Error          string    `json:"error"`
-	KeepVisibility bool      `json:"keep_visibility"`
+	ClusterID      uuid.UUID   `json:"cluster_id"`
+	Storage        string      `json:"storage"`
+	Node           string      `json:"node"`
+	StorageType    string      `json:"storage_type"`
+	Datastore      string      `json:"datastore"`
+	Namespace      string      `json:"namespace"`
+	State          string      `json:"state"`
+	Visibility     string      `json:"visibility"`
+	ReadNode       string      `json:"read_node"`
+	Error          string      `json:"error"`
+	PbsServerID    pgtype.UUID `json:"pbs_server_id"`
+	KeepVisibility bool        `json:"keep_visibility"`
 }
 
 // UpsertPVEBackupListing records one listing's outcome. listed_at moves only
@@ -765,6 +768,7 @@ func (q *Queries) UpsertPVEBackupListing(ctx context.Context, arg UpsertPVEBacku
 		arg.Visibility,
 		arg.ReadNode,
 		arg.Error,
+		arg.PbsServerID,
 		arg.KeepVisibility,
 	)
 	return err

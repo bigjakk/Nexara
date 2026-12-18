@@ -7,9 +7,49 @@ package db
 
 import (
 	"context"
+	"encoding/json"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+const deleteBackupFactsByIDs = `-- name: DeleteBackupFactsByIDs :execrows
+DELETE FROM backup_facts WHERE cluster_id = $1::uuid AND id = ANY ($2::uuid[])
+`
+
+type DeleteBackupFactsByIDsParams struct {
+	ClusterID uuid.UUID   `json:"cluster_id"`
+	Ids       []uuid.UUID `json:"ids"`
+}
+
+func (q *Queries) DeleteBackupFactsByIDs(ctx context.Context, arg DeleteBackupFactsByIDsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteBackupFactsByIDs, arg.ClusterID, arg.Ids)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteBackupFactsOfChangedStorage = `-- name: DeleteBackupFactsOfChangedStorage :execrows
+DELETE FROM backup_facts
+WHERE cluster_id = $1::uuid AND storage = $2 AND storage_digest <> $3
+`
+
+type DeleteBackupFactsOfChangedStorageParams struct {
+	ClusterID uuid.UUID `json:"cluster_id"`
+	Storage   string    `json:"storage"`
+	Digest    string    `json:"digest"`
+}
+
+// Drops what was read through a storage that now points elsewhere.
+func (q *Queries) DeleteBackupFactsOfChangedStorage(ctx context.Context, arg DeleteBackupFactsOfChangedStorageParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteBackupFactsOfChangedStorage, arg.ClusterID, arg.Storage, arg.Digest)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
 
 const deletePortalBackupStoragesNotIn = `-- name: DeletePortalBackupStoragesNotIn :many
 DELETE FROM portal_backup_storages
@@ -41,6 +81,34 @@ func (q *Queries) DeletePortalBackupStoragesNotIn(ctx context.Context, arg Delet
 		return nil, err
 	}
 	return items, nil
+}
+
+const getPortalMachineBackupScope = `-- name: GetPortalMachineBackupScope :one
+SELECT cluster_id, vmid, guest_type, pve_uid, tenure_started_at
+FROM portal_machines
+WHERE id = $1::uuid AND detached_at IS NULL
+`
+
+type GetPortalMachineBackupScopeRow struct {
+	ClusterID       uuid.UUID `json:"cluster_id"`
+	Vmid            int32     `json:"vmid"`
+	GuestType       string    `json:"guest_type"`
+	PveUid          string    `json:"pve_uid"`
+	TenureStartedAt time.Time `json:"tenure_started_at"`
+}
+
+// What the listing needs of one active record. No row for a detached one.
+func (q *Queries) GetPortalMachineBackupScope(ctx context.Context, machineID uuid.UUID) (GetPortalMachineBackupScopeRow, error) {
+	row := q.db.QueryRow(ctx, getPortalMachineBackupScope, machineID)
+	var i GetPortalMachineBackupScopeRow
+	err := row.Scan(
+		&i.ClusterID,
+		&i.Vmid,
+		&i.GuestType,
+		&i.PveUid,
+		&i.TenureStartedAt,
+	)
+	return i, err
 }
 
 const insertPortalBackupStorages = `-- name: InsertPortalBackupStorages :many
@@ -78,6 +146,149 @@ func (q *Queries) InsertPortalBackupStorages(ctx context.Context, arg InsertPort
 	return items, nil
 }
 
+const listBackupFactsByVolids = `-- name: ListBackupFactsByVolids :many
+SELECT id, cluster_id, node, storage, volid, ctime, size, storage_digest, state, uid, guest_type, template, facts, attempts, checked_at, next_try_at FROM backup_facts
+WHERE cluster_id = $1::uuid AND volid = ANY ($2::text[])
+`
+
+type ListBackupFactsByVolidsParams struct {
+	ClusterID uuid.UUID `json:"cluster_id"`
+	Volids    []string  `json:"volids"`
+}
+
+func (q *Queries) ListBackupFactsByVolids(ctx context.Context, arg ListBackupFactsByVolidsParams) ([]BackupFact, error) {
+	rows, err := q.db.Query(ctx, listBackupFactsByVolids, arg.ClusterID, arg.Volids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []BackupFact{}
+	for rows.Next() {
+		var i BackupFact
+		if err := rows.Scan(
+			&i.ID,
+			&i.ClusterID,
+			&i.Node,
+			&i.Storage,
+			&i.Volid,
+			&i.Ctime,
+			&i.Size,
+			&i.StorageDigest,
+			&i.State,
+			&i.Uid,
+			&i.GuestType,
+			&i.Template,
+			&i.Facts,
+			&i.Attempts,
+			&i.CheckedAt,
+			&i.NextTryAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listBackupFactsCandidatesInPBS = `-- name: ListBackupFactsCandidatesInPBS :many
+SELECT f.id, f.volid, s.backup_id, s.backup_time
+FROM backup_facts f
+JOIN pve_backup_listings l ON l.cluster_id = f.cluster_id AND l.storage = f.storage AND l.state = 'registered_pbs'
+JOIN pbs_snapshots s ON s.pbs_server_id = l.pbs_server_id AND s.datastore = l.datastore AND s.ns = l.namespace
+                    AND s.backup_type = 'vm'
+                    AND s.backup_time = f.ctime AND s.size = f.size
+WHERE f.cluster_id = $1::uuid AND f.node = ''
+`
+
+type ListBackupFactsCandidatesInPBSRow struct {
+	ID         uuid.UUID `json:"id"`
+	Volid      string    `json:"volid"`
+	BackupID   string    `json:"backup_id"`
+	BackupTime int64     `json:"backup_time"`
+}
+
+// PBS snapshots a facts row of the cluster may stand for (same storage, time and size); the caller builds
+// the volume id and matches it.
+func (q *Queries) ListBackupFactsCandidatesInPBS(ctx context.Context, clusterID uuid.UUID) ([]ListBackupFactsCandidatesInPBSRow, error) {
+	rows, err := q.db.Query(ctx, listBackupFactsCandidatesInPBS, clusterID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListBackupFactsCandidatesInPBSRow{}
+	for rows.Next() {
+		var i ListBackupFactsCandidatesInPBSRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Volid,
+			&i.BackupID,
+			&i.BackupTime,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listBackupFactsIDs = `-- name: ListBackupFactsIDs :many
+SELECT id FROM backup_facts WHERE cluster_id = $1::uuid
+`
+
+func (q *Queries) ListBackupFactsIDs(ctx context.Context, clusterID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listBackupFactsIDs, clusterID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listBackupFactsInArchives = `-- name: ListBackupFactsInArchives :many
+SELECT f.id FROM backup_facts f
+JOIN pve_backup_archives a ON a.cluster_id = f.cluster_id AND a.storage = f.storage AND a.node = f.node
+                          AND a.volid = f.volid AND a.ctime = f.ctime AND a.size = f.size
+WHERE f.cluster_id = $1::uuid
+`
+
+// The facts rows of a cluster whose backup an archive row still names.
+func (q *Queries) ListBackupFactsInArchives(ctx context.Context, clusterID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listBackupFactsInArchives, clusterID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listChosenPortalBackupStorages = `-- name: ListChosenPortalBackupStorages :many
 SELECT storage FROM portal_backup_storages
 WHERE cluster_id = $1::uuid
@@ -97,6 +308,165 @@ func (q *Queries) ListChosenPortalBackupStorages(ctx context.Context, clusterID 
 			return nil, err
 		}
 		items = append(items, storage)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPortalBackupArchiveCandidates = `-- name: ListPortalBackupArchiveCandidates :many
+SELECT a.vmid::int AS vmid, a.storage, a.node, a.volid, a.guest_type, a.size, a.ctime, a.verify_state,
+       l.read_node AS listed_through
+FROM pve_backup_archives a
+JOIN jsonb_to_recordset($1::jsonb) AS t(vmid int, since bigint) ON t.vmid = a.vmid
+JOIN pve_backup_listings l ON l.cluster_id = a.cluster_id AND l.storage = a.storage AND l.node = a.node
+WHERE a.cluster_id = $2::uuid
+  AND l.state = 'listed'
+  AND a.ctime >= t.since
+  AND a.storage = ANY ($3::text[])
+ORDER BY a.ctime DESC, a.volid
+`
+
+type ListPortalBackupArchiveCandidatesParams struct {
+	Scopes    json.RawMessage `json:"scopes"`
+	ClusterID uuid.UUID       `json:"cluster_id"`
+	Storages  []string        `json:"storages"`
+}
+
+type ListPortalBackupArchiveCandidatesRow struct {
+	Vmid          int32  `json:"vmid"`
+	Storage       string `json:"storage"`
+	Node          string `json:"node"`
+	Volid         string `json:"volid"`
+	GuestType     string `json:"guest_type"`
+	Size          int64  `json:"size"`
+	Ctime         int64  `json:"ctime"`
+	VerifyState   string `json:"verify_state"`
+	ListedThrough string `json:"listed_through"`
+}
+
+// Candidates A: archives of these guests (scopes: [{vmid, since}], the unix time each tenure's backups start at) on
+// chosen storages whose listing succeeded. node is empty for a
+// shared storage.
+func (q *Queries) ListPortalBackupArchiveCandidates(ctx context.Context, arg ListPortalBackupArchiveCandidatesParams) ([]ListPortalBackupArchiveCandidatesRow, error) {
+	rows, err := q.db.Query(ctx, listPortalBackupArchiveCandidates, arg.Scopes, arg.ClusterID, arg.Storages)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPortalBackupArchiveCandidatesRow{}
+	for rows.Next() {
+		var i ListPortalBackupArchiveCandidatesRow
+		if err := rows.Scan(
+			&i.Vmid,
+			&i.Storage,
+			&i.Node,
+			&i.Volid,
+			&i.GuestType,
+			&i.Size,
+			&i.Ctime,
+			&i.VerifyState,
+			&i.ListedThrough,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPortalBackupPBSCandidates = `-- name: ListPortalBackupPBSCandidates :many
+SELECT l.storage, l.datastore, l.namespace, s.pbs_server_id, s.backup_id, s.backup_time, s.size, s.verify_state
+FROM pve_backup_listings l
+JOIN pbs_snapshots s ON s.pbs_server_id = l.pbs_server_id AND s.datastore = l.datastore AND s.ns = l.namespace
+JOIN jsonb_to_recordset($1::jsonb) AS t(vmid int, since bigint) ON s.backup_id = t.vmid::text
+WHERE l.cluster_id = $2::uuid
+  AND l.state = 'registered_pbs' AND l.storage_type = 'pbs'
+  AND l.storage = ANY ($3::text[])
+  AND s.backup_type = 'vm' AND s.backup_time >= t.since
+ORDER BY s.backup_time DESC, l.storage
+`
+
+type ListPortalBackupPBSCandidatesParams struct {
+	Scopes    json.RawMessage `json:"scopes"`
+	ClusterID uuid.UUID       `json:"cluster_id"`
+	Storages  []string        `json:"storages"`
+}
+
+type ListPortalBackupPBSCandidatesRow struct {
+	Storage     string    `json:"storage"`
+	Datastore   string    `json:"datastore"`
+	Namespace   string    `json:"namespace"`
+	PbsServerID uuid.UUID `json:"pbs_server_id"`
+	BackupID    string    `json:"backup_id"`
+	BackupTime  int64     `json:"backup_time"`
+	Size        int64     `json:"size"`
+	VerifyState string    `json:"verify_state"`
+}
+
+// Candidates B: VM snapshots of these guests on a datastore and namespace a chosen pbs storage of the
+// cluster reads (its listing is registered_pbs), of the server that listing is tied to.
+func (q *Queries) ListPortalBackupPBSCandidates(ctx context.Context, arg ListPortalBackupPBSCandidatesParams) ([]ListPortalBackupPBSCandidatesRow, error) {
+	rows, err := q.db.Query(ctx, listPortalBackupPBSCandidates, arg.Scopes, arg.ClusterID, arg.Storages)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPortalBackupPBSCandidatesRow{}
+	for rows.Next() {
+		var i ListPortalBackupPBSCandidatesRow
+		if err := rows.Scan(
+			&i.Storage,
+			&i.Datastore,
+			&i.Namespace,
+			&i.PbsServerID,
+			&i.BackupID,
+			&i.BackupTime,
+			&i.Size,
+			&i.VerifyState,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPortalBackupRecords = `-- name: ListPortalBackupRecords :many
+
+SELECT vmid, tenure_started_at FROM portal_machines
+WHERE cluster_id = $1::uuid AND detached_at IS NULL AND guest_type = 'qemu' AND pve_uid <> ''
+ORDER BY vmid
+`
+
+type ListPortalBackupRecordsRow struct {
+	Vmid            int32     `json:"vmid"`
+	TenureStartedAt time.Time `json:"tenure_started_at"`
+}
+
+// The facts pass and the listing (internal/backuparchive/facts.go, handlers/portal_backups.go).
+// The VMs of a cluster with an active portal record that knows its uid, and when each tenure began: the
+// guests whose backups the facts pass reads.
+func (q *Queries) ListPortalBackupRecords(ctx context.Context, clusterID uuid.UUID) ([]ListPortalBackupRecordsRow, error) {
+	rows, err := q.db.Query(ctx, listPortalBackupRecords, clusterID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPortalBackupRecordsRow{}
+	for rows.Next() {
+		var i ListPortalBackupRecordsRow
+		if err := rows.Scan(&i.Vmid, &i.TenureStartedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -160,5 +530,55 @@ SELECT pg_advisory_xact_lock(hashtextextended('portal_backup_storages:' || $1::t
 // Serializes two changes of one cluster's set (released at commit).
 func (q *Queries) LockPortalBackupStorages(ctx context.Context, clusterID string) error {
 	_, err := q.db.Exec(ctx, lockPortalBackupStorages, clusterID)
+	return err
+}
+
+const upsertBackupFacts = `-- name: UpsertBackupFacts :exec
+INSERT INTO backup_facts (cluster_id, node, storage, volid, ctime, size, storage_digest, state, uid, guest_type,
+                          template, facts, attempts, checked_at, next_try_at)
+VALUES ($1::uuid, $2, $3, $4, $5, $6,
+        $7, $8, $9, $10, $11,
+        $12::jsonb, $13::int, now(), $14::timestamptz)
+ON CONFLICT (cluster_id, node, volid, ctime, size) DO UPDATE SET
+    storage = EXCLUDED.storage, storage_digest = EXCLUDED.storage_digest, state = EXCLUDED.state,
+    uid = EXCLUDED.uid, guest_type = EXCLUDED.guest_type, template = EXCLUDED.template, facts = EXCLUDED.facts,
+    attempts = EXCLUDED.attempts, checked_at = EXCLUDED.checked_at, next_try_at = EXCLUDED.next_try_at
+`
+
+type UpsertBackupFactsParams struct {
+	ClusterID     uuid.UUID          `json:"cluster_id"`
+	Node          string             `json:"node"`
+	Storage       string             `json:"storage"`
+	Volid         string             `json:"volid"`
+	Ctime         int64              `json:"ctime"`
+	Size          int64              `json:"size"`
+	StorageDigest string             `json:"storage_digest"`
+	State         string             `json:"state"`
+	Uid           string             `json:"uid"`
+	GuestType     string             `json:"guest_type"`
+	Template      bool               `json:"template"`
+	Facts         json.RawMessage    `json:"facts"`
+	Attempts      int32              `json:"attempts"`
+	NextTryAt     pgtype.Timestamptz `json:"next_try_at"`
+}
+
+// A read's outcome. attempts is the caller's count (0 for ok), next_try_at its backoff.
+func (q *Queries) UpsertBackupFacts(ctx context.Context, arg UpsertBackupFactsParams) error {
+	_, err := q.db.Exec(ctx, upsertBackupFacts,
+		arg.ClusterID,
+		arg.Node,
+		arg.Storage,
+		arg.Volid,
+		arg.Ctime,
+		arg.Size,
+		arg.StorageDigest,
+		arg.State,
+		arg.Uid,
+		arg.GuestType,
+		arg.Template,
+		arg.Facts,
+		arg.Attempts,
+		arg.NextTryAt,
+	)
 	return err
 }
