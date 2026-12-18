@@ -23,15 +23,17 @@ import (
 const portalClockSkew = 2 * time.Minute
 
 // portalHookTypes are the worker types the hook acts on.
-var portalHookTypes = map[string]bool{"qmdestroy": true, "vzdestroy": true, "qmrestore": true, "vzrestore": true}
+var portalHookTypes = map[string]bool{
+	"qmdestroy": true, "vzdestroy": true, "qmrestore": true, "vzrestore": true, "qmtemplate": true, "vztemplate": true,
+}
 
 // errPortalHook marks a failed hook, which ingest answers by holding its watermark back.
 var errPortalHook = errors.New("portal hook failed")
 
 // portalGuestTaskFinished keeps the portal's record of a guest true to what a finished task did
 // to it, whoever started the task (Nexara's own destroy, an import's cancel with delete_vm, a
-// force restore, or Proxmox's GUI): a completed destroy ends the handover of that VMID when it
-// started after the handover, and a completed restore puts a record handed over before it ended
+// force restore, or Proxmox's GUI): a completed destroy, or conversion to a template (which cannot
+// be handed over), ends the handover of that VMID when it started after the handover, and a completed restore puts a record handed over before it ended
 // in review until staff confirm it (an unknown end counts as now; a confirmation after the end
 // stands). Both fail closed: PVE 9.3 keeps the target's uid on an in-place restore, so this hook
 // is the only safeguard. It runs on q, the transaction of the task_history write it follows, so
@@ -68,10 +70,13 @@ func (s *Syncer) portalGuestTaskFinished(ctx context.Context, q SyncQueries, clu
 		action  string
 		reason  string
 	)
-	if taskType == "qmdestroy" || taskType == "vzdestroy" {
+	if taskType != "qmrestore" && taskType != "vzrestore" {
 		machine, err = q.DetachPortalMachineOfDestroyedGuest(ctx, db.DetachPortalMachineOfDestroyedGuestParams{
 			ClusterID: cluster.ID, Vmid: int32(vmid), StartedAt: startedAt.Add(portalClockSkew)}) //nolint:gosec // parsed as int32
 		action, reason = "portal_machine_detached", "destroyed"
+		if strings.HasSuffix(taskType, "template") {
+			reason = "template"
+		}
 	} else {
 		machine, err = q.MarkPortalMachineRestored(ctx, db.MarkPortalMachineRestoredParams{
 			ClusterID: cluster.ID, Vmid: int32(vmid), FinishedAt: finishedAt.Add(portalClockSkew)}) //nolint:gosec // parsed as int32

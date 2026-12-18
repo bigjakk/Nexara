@@ -145,7 +145,8 @@ WHERE machine_id = $1 AND user_id = $2 AND first_opened_at IS NULL;
 
 -- name: DetachPortalMachineOfDestroyedGuest :one
 -- The collector's: a destroy task that started at started_at (the caller adds its clock-skew
--- margin) ended the guest, so the active record of that VMID, if handed over before, ends too.
+-- margin) ended the guest, so the active record of that VMID, if handed over before, ends too. A
+-- conversion to a template ends it the same way: a template cannot be handed over.
 UPDATE portal_machines SET detached_at = now()
 WHERE cluster_id = $1 AND vmid = $2 AND detached_at IS NULL AND created_at <= sqlc.arg(started_at)::timestamptz
 RETURNING id;

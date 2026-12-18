@@ -1032,7 +1032,8 @@ type Querier interface {
 	// Staff's detach: access ends, the record and its history stay.
 	DetachPortalMachineByID(ctx context.Context, id uuid.UUID) (int64, error)
 	// The collector's: a destroy task that started at started_at (the caller adds its clock-skew
-	// margin) ended the guest, so the active record of that VMID, if handed over before, ends too.
+	// margin) ended the guest, so the active record of that VMID, if handed over before, ends too. A
+	// conversion to a template ends it the same way: a template cannot be handed over.
 	DetachPortalMachineOfDestroyedGuest(ctx context.Context, arg DetachPortalMachineOfDestroyedGuestParams) (uuid.UUID, error)
 	// The delete of an owner detaches its active machines in its own transaction, as
 	// portal_machines_owner_or_detached requires. The records and their history stay.

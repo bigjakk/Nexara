@@ -138,7 +138,8 @@ type DetachPortalMachineOfDestroyedGuestParams struct {
 }
 
 // The collector's: a destroy task that started at started_at (the caller adds its clock-skew
-// margin) ended the guest, so the active record of that VMID, if handed over before, ends too.
+// margin) ended the guest, so the active record of that VMID, if handed over before, ends too. A
+// conversion to a template ends it the same way: a template cannot be handed over.
 func (q *Queries) DetachPortalMachineOfDestroyedGuest(ctx context.Context, arg DetachPortalMachineOfDestroyedGuestParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, detachPortalMachineOfDestroyedGuest, arg.ClusterID, arg.Vmid, arg.StartedAt)
 	var id uuid.UUID

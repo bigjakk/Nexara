@@ -23,13 +23,30 @@ const MACHINES_KEY = ["portal-admin", "machines"] as const;
 
 // -- One guest's handover (the Portal tab) --
 
-export function useGuestPortal(clusterId: string, vmid: number) {
+/**
+ * A guest's portal handover. `templateWatch` makes it the guest page's read of
+ * a template, whose Portal tab shows only while a handover is still on it: off
+ * unless true, fresh each time it switches on (a conversion just happened), and
+ * polled until the collector has ended the handover.
+ */
+export function useGuestPortal(
+  clusterId: string,
+  vmid: number,
+  templateWatch?: boolean,
+) {
+  const interval = useRefreshInterval(10_000);
   return useQuery({
     queryKey: [GUEST_KEY, clusterId, vmid],
     queryFn: () =>
       apiClient.get<StaffPortal>(
         apiPath`/api/v1/clusters/${clusterId}/guests/${vmid}/portal`,
       ),
+    enabled: templateWatch ?? true,
+    ...(templateWatch === undefined ? {} : { staleTime: 0 }),
+    refetchInterval: (query) =>
+      templateWatch === true && query.state.data?.handed_over === true
+        ? interval
+        : false,
   });
 }
 

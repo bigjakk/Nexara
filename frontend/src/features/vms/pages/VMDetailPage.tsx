@@ -80,6 +80,7 @@ import { GuestBackupVerdict } from "../components/GuestBackupVerdict";
 import { PVEArchivePanel } from "../components/PVEArchivePanel";
 import { VeeamProtectionCard } from "../components/VeeamProtectionCard";
 import { GuestHistoryTab } from "../components/GuestHistoryTab";
+import { useGuestPortal } from "@/features/portal-admin/api/portal-admin-queries";
 import { GuestPortalTab } from "@/features/portal-admin/components/GuestPortalTab";
 import { GuestFirewallTab } from "../components/GuestFirewallTab";
 import { MonitorTab } from "../components/MonitorTab";
@@ -163,6 +164,17 @@ export function VMDetailPage() {
       : "overview";
   const isMobile = useIsMobile();
   const { data: vm, isLoading, error } = useVM(clusterId, vmId, kind);
+  // A template cannot be handed over (a conversion ends the handover), so its
+  // Portal tab shows only while one is still on it, for staff to detach: a
+  // conversion that failed half-way, or a template restored over the VMID.
+  const isTemplate = vm?.template === true;
+  const templatePortal = useGuestPortal(
+    clusterId,
+    vm?.vmid ?? 0,
+    canPortal && isTemplate,
+  );
+  const showPortal =
+    canPortal && (!isTemplate || templatePortal.data?.handed_over === true);
 
   const clusterMetrics = useClusterMetrics(clusterId);
   const liveMetric = clusterMetrics?.vmMetrics.get(vmId);
@@ -483,7 +495,12 @@ export function VMDetailPage() {
 
       {/* Tabs */}
       <Tabs
-        value={tab === "monitor" && vm.template ? "overview" : tab}
+        value={
+          (tab === "monitor" && vm.template) ||
+          (tab === "portal" && !showPortal)
+            ? "overview"
+            : tab
+        }
         onValueChange={setTab}
       >
         <TabsList>
@@ -518,7 +535,7 @@ export function VMDetailPage() {
               History
             </TabsTrigger>
           )}
-          {canPortal && <TabsTrigger value="portal">Portal</TabsTrigger>}
+          {showPortal && <TabsTrigger value="portal">Portal</TabsTrigger>}
         </TabsList>
 
         <TabsContent value="overview" className="mt-5">
@@ -752,7 +769,7 @@ export function VMDetailPage() {
           </TabsContent>
         )}
 
-        {canPortal && (
+        {showPortal && (
           <TabsContent value="portal" className="mt-4">
             <GuestPortalTab
               clusterId={clusterId}

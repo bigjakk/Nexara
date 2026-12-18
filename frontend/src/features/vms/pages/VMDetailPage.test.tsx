@@ -37,6 +37,20 @@ const mockVM: VMResponse = {
 let mockCurrentVM: VMResponse = mockVM;
 // What useGuestAgentInfo serves for the current test.
 let mockAgent: GuestAgentResponse = { running: false };
+// Whether the guest's portal read says it is handed over.
+let mockHandedOver = false;
+
+vi.mock(
+  "@/features/portal-admin/api/portal-admin-queries",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("@/features/portal-admin/api/portal-admin-queries")
+    >()),
+    useGuestPortal: (_c: string, _v: number, enabled = true) => ({
+      data: enabled ? { handed_over: mockHandedOver } : undefined,
+    }),
+  }),
+);
 
 vi.mock("@/features/tasks/api/tasks-queries", async (importOriginal) => ({
   ...(await importOriginal<
@@ -280,6 +294,7 @@ describe("VMDetailPage", () => {
     vi.clearAllMocks();
     mockCurrentVM = mockVM;
     mockAgent = { running: false };
+    mockHandedOver = false;
     grantPermissions(...GUEST_ACTION_PERMISSIONS);
   });
 
@@ -429,15 +444,24 @@ describe("VMDetailPage", () => {
     useAuthStore.setState({ user: null, permissions: [] });
   });
 
-  // Handing a guest over takes manage:portal on its cluster.
+  // Handing a guest over takes manage:portal on its cluster. A template cannot be handed over: its tab
+  // shows only while a handover is still on it, for staff to detach.
   it.each([
-    [["manage:portal"], true],
-    [["view:vm"], false],
-  ])("offers the Portal tab with %o: %s", (permissions, shown) => {
-    grantPermissions(...permissions);
-    renderPage();
-    expect(screen.queryByRole("tab", { name: "Portal" }) !== null).toBe(shown);
-  });
+    [["manage:portal"], false, false, true],
+    [["view:vm"], false, false, false],
+    [["manage:portal"], true, false, false],
+    [["manage:portal"], true, true, true],
+  ])(
+    "offers the Portal tab with %o, template=%s, handed over=%s: %s",
+    (permissions, template, handedOver, shown) => {
+      grantPermissions(...permissions);
+      mockHandedOver = handedOver;
+      renderPage("vm", { template, status: "stopped" });
+      expect(screen.queryByRole("tab", { name: "Portal" }) !== null).toBe(
+        shown,
+      );
+    },
+  );
 
   // The block-job route asks only view:vm; without the History tab, where
   // the live jobs sit, they show on the Overview, and never twice.

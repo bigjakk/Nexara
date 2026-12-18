@@ -1004,7 +1004,7 @@ The page also lists **Handed-over guests**: guest, cluster, owner, status, peopl
 Open a guest and choose its **Portal** tab. Handing over, adding a person, changing the owner and confirming a machine's identity need `manage:portal` on the cluster and also view, execute, console, manage and delete on that kind of guest there: nobody hands over what they could not do themselves. Suspend, Resume, Detach, Remove and Resend invite need `manage:portal` and view on that kind of guest, so nobody acts on a machine they cannot see.
 
 1. Enter the **Owner's email** and the limits, and click **Hand over**.
-2. An address Nexara has not seen gets a new account and an email with a set-password link. An address that already has an account is added to the machine and notified. A template cannot be handed over.
+2. An address Nexara has not seen gets a new account and an email with a set-password link. An address that already has an account is added to the machine and notified. A template cannot be handed over: its **Portal** tab shows only while a handover is still on it, so you can detach it.
 3. A container that is privileged, mounts a folder of the host, passes a device through or has raw LXC settings is flagged on the tab. Handing it over, changing its owner, confirming it or giving someone its console asks first: click **Hand over anyway** (or **Add anyway**) to acknowledge it, and the audit entry records which risks you acknowledged.
 4. Staff see how the mail went: sent, failed (the person is added; use **Resend invite**), or skipped (the address already has a password and mail is not set up). A customer inviting someone is told the same thing whether or not the address had an account.
 
@@ -1024,7 +1024,7 @@ A handover names the guest by its cluster and VMID, and Nexara also remembers th
 
 - A different kind of guest (a container where a VM was), or a different Proxmox identity, **detaches** the handover. The customer's access ends, the audit log says why, and you hand over again.
 - A guest that was restored over, or whose record cannot be matched, goes into **review**. The customer sees the machine as *being checked* and can do nothing but look. The Portal tab shows what was handed over and what is on the VMID now: if it is the same machine, click **Confirm it's the same machine**.
-- When a destroy or restore finishes, whoever started it, the handover ends (destroy) or goes to review (restore) as soon as Nexara records the task.
+- When a destroy, a conversion to a template or a restore finishes, whoever started it, the handover ends (destroy, conversion) or goes to review (restore) as soon as Nexara records the task.
 - A guest that cannot be read right now (a cluster that is down) is **Unavailable**: reads work, changes are refused until it is back.
 
 ### What the Customer Sees

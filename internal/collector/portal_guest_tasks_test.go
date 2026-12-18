@@ -3,6 +3,7 @@ package collector
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,8 +13,9 @@ import (
 	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
-// A finished destroy ends a handed-over VMID's record and a finished restore sends it to review,
-// whoever ran the task; a failed task, another worker type and a VMID nobody handed over do nothing.
+// A finished destroy or conversion to a template ends a handed-over VMID's record and a finished
+// restore sends it to review, whoever ran the task; a failed task, another worker type and a VMID
+// nobody handed over do nothing.
 func TestPortalGuestTaskFinished(t *testing.T) {
 	t.Parallel()
 	end := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
@@ -21,15 +23,17 @@ func TestPortalGuestTaskFinished(t *testing.T) {
 		task, status           string
 		handedOver             bool
 		wantDetach, wantReview int
-		wantAction             string
+		wantAction, wantReason string
 	}{
-		{"qmdestroy", "completed", true, 1, 0, "portal_machine_detached"},
-		{"vzdestroy", "completed", true, 1, 0, "portal_machine_detached"},
-		{"qmrestore", "completed", true, 0, 1, "portal_machine_review_needed"},
-		{"vzrestore", "completed", true, 0, 1, "portal_machine_review_needed"},
-		{"qmdestroy", "failed", true, 0, 0, ""},
-		{"qmstart", "completed", true, 0, 0, ""},
-		{"qmdestroy", "completed", false, 1, 0, ""},
+		{"qmdestroy", "completed", true, 1, 0, "portal_machine_detached", "destroyed"},
+		{"vzdestroy", "completed", true, 1, 0, "portal_machine_detached", "destroyed"},
+		{"qmtemplate", "completed", true, 1, 0, "portal_machine_detached", "template"},
+		{"vztemplate", "completed", true, 1, 0, "portal_machine_detached", "template"},
+		{"qmrestore", "completed", true, 0, 1, "portal_machine_review_needed", "restored"},
+		{"vzrestore", "completed", true, 0, 1, "portal_machine_review_needed", "restored"},
+		{"qmdestroy", "failed", true, 0, 0, "", ""},
+		{"qmstart", "completed", true, 0, 0, "", ""},
+		{"qmdestroy", "completed", false, 1, 0, "", ""},
 	} {
 		t.Run(tc.task+" "+tc.status, func(t *testing.T) {
 			t.Parallel()
@@ -57,8 +61,9 @@ func TestPortalGuestTaskFinished(t *testing.T) {
 				}
 				return
 			}
-			if len(rows) != 1 || rows[0].Action != tc.wantAction || !rows[0].ClusterID.Valid || rows[0].ClusterID.Bytes != cluster.ID {
-				t.Errorf("audit = %+v, want one %s with the cluster", rows, tc.wantAction)
+			if len(rows) != 1 || rows[0].Action != tc.wantAction || !rows[0].ClusterID.Valid || rows[0].ClusterID.Bytes != cluster.ID ||
+				!strings.Contains(string(rows[0].Details), `"reason":"`+tc.wantReason+`"`) {
+				t.Errorf("audit = %+v, want one %s with the cluster and reason %s", rows, tc.wantAction, tc.wantReason)
 			}
 		})
 	}
