@@ -4,7 +4,9 @@ import { apiClient } from "@/lib/api-client";
 import { renderWithProviders } from "@/test/test-utils";
 import { makeCluster, makeVM } from "@/test/cluster.fixtures";
 import { grantPermissions } from "@/test/permissions";
+import { setupUser } from "@/test/user";
 import { useSidebarStore } from "@/stores/sidebar-store";
+import { CreateResourceDialogs } from "./CreateResourceDialogs";
 import { VMTree } from "./VMTree";
 
 vi.mock("@/lib/api-client", async () =>
@@ -86,4 +88,49 @@ it("opens the cluster of the open guest", async () => {
       name: "Collapse cluster test-cluster",
     }),
   ).toHaveAttribute("aria-expanded", "true");
+});
+
+// A folder's menu offered no way to make a guest in it. Create VM and Create CT
+// there open the cluster's dialogs, which file the new guest into the folder;
+// an import is not offered, as nothing would be left to file it.
+it("creates a guest from a folder's menu, for that folder", async () => {
+  grantPermissions(
+    "view:vm",
+    "manage:vm",
+    "manage:container",
+    "manage:vm_import",
+    "manage:vm_folder",
+  );
+  vi.mocked(apiClient.list).mockImplementation((path: unknown) =>
+    Promise.resolve(String(path) === "/api/v1/clusters" ? [makeCluster()] : []),
+  );
+  vi.mocked(apiClient.get).mockResolvedValue({
+    folders: [
+      { id: "f1", cluster_id: "c1", parent_id: null, name: "folder01" },
+    ],
+    memberships: [],
+  });
+  useSidebarStore.setState({ expandedNodes: new Set(["vm-cluster:c1"]) });
+  const user = setupUser();
+  renderWithProviders(
+    <>
+      <VMTree />
+      <CreateResourceDialogs />
+    </>,
+  );
+
+  const offered = (name: string) =>
+    screen.queryByRole("menuitem", { name }) !== null;
+  fireEvent.contextMenu(
+    await screen.findByRole("button", {
+      name: "Collapse cluster test-cluster",
+    }),
+  );
+  expect(offered("Import VM")).toBe(true);
+  fireEvent.contextMenu(await screen.findByText("folder01"));
+  expect([offered("Create CT"), offered("Import VM")]).toEqual([true, false]);
+  await user.click(screen.getByRole("menuitem", { name: "Create VM" }));
+  expect(
+    await screen.findByRole("dialog", { name: "Create virtual machine" }),
+  ).toHaveAccessibleDescription(/, in folder01$/);
 });

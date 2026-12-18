@@ -1,12 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { apiClient } from "@/lib/api-client";
 import { renderWithProviders } from "@/test/test-utils";
+import { makeVM } from "@/test/cluster.fixtures";
 import { makeStorage } from "@/test/storage.fixtures";
 import type { StorageResponse } from "@/types/api";
 import type { StorageContentItem } from "@/features/storage/types/storage";
 import { useAuthStore } from "@/stores/auth-store";
+import { NEW_GUEST_LOOK_MS } from "../api/folder-queries";
 import { CreateCTDialog } from "./CreateCTDialog";
 
 vi.mock("@/lib/api-client", async () =>
@@ -61,10 +63,16 @@ function serve(
 /** Opens the dialog with General filled in and a template typed. */
 async function openWithTemplate(
   onOpenChange: (open: boolean) => void = () => undefined,
+  folder: { id: string; name: string } | null = null,
 ) {
   const user = userEvent.setup();
   renderWithProviders(
-    <CreateCTDialog open onOpenChange={onOpenChange} clusterId="cluster01" />,
+    <CreateCTDialog
+      open
+      onOpenChange={onOpenChange}
+      clusterId="cluster01"
+      folder={folder}
+    />,
   );
   await waitFor(() => {
     expect(screen.getByRole("button", { name: "Next" })).toBeEnabled();
@@ -159,6 +167,61 @@ describe("CreateCTDialog", () => {
       await screen.findByText("Task failed: unable to create CT"),
     ).toBeInTheDocument();
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
+  });
+
+  // From a folder's menu, the container is filed into the folder once its task
+  // has made it: closing the dialog while the task ran used to file nothing.
+  it("files the container into its folder, though closed while its task ran", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      serve();
+      const read = vi.mocked(apiClient.get).getMockImplementation();
+      const list = vi.mocked(apiClient.list).getMockImplementation();
+      let made = false;
+      vi.mocked(apiClient.get).mockImplementation((path: unknown) =>
+        String(path).includes("/tasks/")
+          ? Promise.resolve(
+              made
+                ? { status: "stopped", exit_status: "OK" }
+                : { status: "running", exit_status: "" },
+            )
+          : (read?.(path as never) ?? Promise.resolve([])),
+      );
+      // 100: the lowest free VMID, which the dialog offers when Proxmox has no
+      // suggestion.
+      vi.mocked(apiClient.list).mockImplementation((path: unknown) =>
+        made && String(path).endsWith("/vms")
+          ? Promise.resolve([makeVM({ id: "guest-02", vmid: 100 })])
+          : (list?.(path as never) ?? Promise.resolve([])),
+      );
+      vi.mocked(apiClient.post).mockResolvedValue({ upid: "UPID:pve-01:x" });
+      vi.mocked(apiClient.put).mockResolvedValue(null);
+      const onOpenChange = vi.fn<(open: boolean) => void>();
+      const user = await openWithTemplate(onOpenChange, {
+        id: "f1",
+        name: "folder01",
+      });
+      await user.click(screen.getByRole("button", { name: "Review" }));
+      await user.click(
+        screen.getByRole("button", { name: "Create container" }),
+      );
+      await screen.findByText(/^Task running/);
+      await user.click(screen.getByRole("button", { name: "Close" }));
+      expect(onOpenChange).toHaveBeenCalledWith(false);
+
+      made = true;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(NEW_GUEST_LOOK_MS);
+      });
+      await waitFor(() => {
+        expect(apiClient.put).toHaveBeenCalledWith(
+          "/api/v1/clusters/cluster01/vms/guest-02/folder",
+          { folder_id: "f1" },
+        );
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   // "Default" sent neither storage nor rootfs: Proxmox fell back to `local`,

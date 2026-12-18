@@ -115,12 +115,19 @@ export const PER_SESSION_STORES: Record<string, StoreProbe> = {
     dirty: () => {
       // Both halves: a dialog open on a cluster, and a request still waiting
       // for the cluster to be picked.
-      useCreateResourceStore.getState().request("vm", "cluster01");
+      useCreateResourceStore
+        .getState()
+        .request("vm", "cluster01", { id: "f1", name: "folder01" });
       useCreateResourceStore.getState().request("ct");
     },
     holdsData: () => {
       const s = useCreateResourceStore.getState();
-      return s.dialog !== null || s.clusterId !== "" || s.pendingType !== null;
+      return (
+        s.dialog !== null ||
+        s.clusterId !== "" ||
+        s.pendingType !== null ||
+        s.folder !== null
+      );
     },
   },
 };
@@ -153,5 +160,6 @@ export function emptyPerSessionStores(): void {
     dialog: null,
     clusterId: "",
     pendingType: null,
+    folder: null,
   });
 }

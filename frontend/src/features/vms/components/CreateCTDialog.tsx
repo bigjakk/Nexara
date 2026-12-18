@@ -28,7 +28,7 @@ import {
   useClusterVMs,
   useNodeBridges,
 } from "@/features/clusters/api/cluster-queries";
-import type { NodeResponse } from "@/types/api";
+import type { NodeResponse, VMFolder } from "@/types/api";
 import { useStorageContent } from "@/features/storage/api/storage-queries";
 import {
   useClusterVMIDs,
@@ -36,6 +36,7 @@ import {
   useCreateContainer,
   useResourcePools,
 } from "../api/vm-queries";
+import { useFileNewGuest } from "../api/folder-queries";
 import { usePrefillOnOpen } from "@/hooks/usePrefillOnOpen";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -70,6 +71,8 @@ interface CreateCTDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   clusterId: string;
+  /** The folder whose menu opened the dialog: the new CT is filed into it. */
+  folder?: Pick<VMFolder, "id" | "name"> | null;
 }
 
 type Step =
@@ -134,8 +137,10 @@ export function CreateCTDialog({
   open,
   onOpenChange,
   clusterId,
+  folder = null,
 }: CreateCTDialogProps) {
   const { t } = useTranslation("vms");
+  const fileNewGuest = useFileNewGuest();
   const { data: nodes } = useClusterNodes(clusterId);
   const { data: storageList, isPending: storagePending } =
     useClusterStorage(clusterId);
@@ -452,6 +457,11 @@ export function CreateCTDialog({
       });
     });
 
+    // From a folder's menu, the container is filed once its task has made it,
+    // open or closed as the dialog is by then.
+    const file = (data: { upid: string }) => {
+      if (folder) fileNewGuest(clusterId, data.upid, Number(vmid), folder);
+    };
     settle(
       createMutation.mutateAsync({
         clusterId,
@@ -482,7 +492,9 @@ export function CreateCTDialog({
         action: `Creating container ${hostname || vmid}`,
         onSuccess: (data) => {
           setUpid(data.upid);
+          file(data);
         },
+        onLateSuccess: file,
         onError: () => undefined, // shown below from the mutation's state
       },
     );
@@ -615,6 +627,7 @@ export function CreateCTDialog({
             CT {vmid || "—"}
             {hostname ? `, ${hostname}` : ""}
             {node ? `, on ${node}` : ""}
+            {folder ? `, in ${folder.name}` : ""}
           </DialogDescription>
         </DialogHeader>
 

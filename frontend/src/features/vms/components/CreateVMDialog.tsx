@@ -42,6 +42,7 @@ import {
   useCreateVM,
   useResourcePools,
 } from "../api/vm-queries";
+import { useFileNewGuest } from "../api/folder-queries";
 import { usePrefillOnOpen } from "@/hooks/usePrefillOnOpen";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import {
@@ -55,7 +56,7 @@ import {
 import { usePermissions } from "@/hooks/usePermissions";
 import { apiClient, sessionScope } from "@/lib/api-client";
 import { apiPath } from "@/lib/api-path";
-import type { NodeResponse, VMResponse } from "@/types/api";
+import type { NodeResponse, VMFolder, VMResponse } from "@/types/api";
 import { TaskProgressBanner } from "./TaskProgressBanner";
 import {
   osTypes,
@@ -113,6 +114,8 @@ interface CreateVMDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   clusterId: string;
+  /** The folder whose menu opened the dialog: the new VM is filed into it. */
+  folder?: Pick<VMFolder, "id" | "name"> | null;
 }
 
 interface DiskEntry {
@@ -175,10 +178,12 @@ export function CreateVMDialog({
   open,
   onOpenChange,
   clusterId,
+  folder = null,
 }: CreateVMDialogProps) {
   const { t } = useTranslation("vms");
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const fileNewGuest = useFileNewGuest();
   const { data: nodes } = useClusterNodes(clusterId);
   const { data: storageList, isPending: storagePending } =
     useClusterStorage(clusterId);
@@ -849,11 +854,18 @@ export function CreateVMDialog({
     if (tags) body.tags = tags;
     if (pool) body.pool = pool;
 
+    // From a folder's menu, the VM is filed once its task has made it,
+    // open or closed as the dialog is by then.
+    const file = (data: { upid: string }) => {
+      if (folder) fileNewGuest(clusterId, data.upid, Number(vmid), folder);
+    };
     settle(createMutation.mutateAsync({ clusterId, body }), {
       action: `Creating VM ${name || vmid}`,
       onSuccess: (data) => {
         setUpid(data.upid);
+        file(data);
       },
+      onLateSuccess: file,
       onError: () => undefined, // shown below from the mutation's state
     });
   }
@@ -1005,6 +1017,7 @@ export function CreateVMDialog({
             VM {vmid || "—"}
             {name ? `, ${name}` : ""}
             {node ? `, on ${node}` : ""}
+            {folder ? `, in ${folder.name}` : ""}
           </DialogDescription>
         </DialogHeader>
 

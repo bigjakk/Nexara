@@ -94,7 +94,10 @@ async function signInAs(user: User) {
 }
 
 /** Walks the wizard to the end, presses Create VM and waits for the poll to begin. */
-async function createsTheVM({ awaitSearch = true } = {}) {
+async function createsTheVM({
+  awaitSearch = true,
+  folder = null as { id: string; name: string } | null,
+} = {}) {
   const router = createMemoryRouter(
     [
       { path: "/login", element: <p>login page</p> },
@@ -108,6 +111,7 @@ async function createsTheVM({ awaitSearch = true } = {}) {
                 open
                 onOpenChange={onOpenChange}
                 clusterId={CLUSTER}
+                folder={folder}
               />
             ),
           },
@@ -278,6 +282,26 @@ describe("CreateVMDialog, looking for the VM it created", () => {
 
     expect(screen.getByLabelText("Name")).toHaveValue("linux02");
     expect(visited.filter((path) => path.startsWith("/inventory"))).toEqual([]);
+  });
+
+  // Opened from a folder's menu, it files the VM it finds into that folder.
+  it("files the VM into the folder it was opened from", async () => {
+    const filed: unknown[] = [];
+    server.routes[`PUT /api/v1/clusters/${CLUSTER}/vms/guest-01/folder`] = (
+      init,
+    ) => {
+      filed.push(
+        typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
+      );
+      return new Response(null, { status: 204 });
+    };
+    await signInAs(ADMIN);
+    await createsTheVM({ folder: { id: "f1", name: "folder01" } });
+    await theListAnswers();
+
+    await waitFor(() => {
+      expect(filed).toEqual([{ folder_id: "f1" }]);
+    });
   });
 
   it("control: navigates to the VM, and closes, when the session goes on", async () => {

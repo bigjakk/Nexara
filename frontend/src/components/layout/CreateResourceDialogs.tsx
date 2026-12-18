@@ -20,6 +20,7 @@ export function CreateResourceDialogs() {
   const dialog = useCreateResourceStore((s) => s.dialog);
   const clusterId = useCreateResourceStore((s) => s.clusterId);
   const pendingType = useCreateResourceStore((s) => s.pendingType);
+  const folder = useCreateResourceStore((s) => s.folder);
   const pickCluster = useCreateResourceStore((s) => s.pickCluster);
   const cancelPending = useCreateResourceStore((s) => s.cancelPending);
   const close = useCreateResourceStore((s) => s.close);
@@ -77,6 +78,7 @@ export function CreateResourceDialogs() {
           if (!o) close();
         }}
         clusterId={clusterId}
+        folder={folder}
       />
       <CreateCTDialog
         open={dialog === "ct"}
@@ -84,6 +86,7 @@ export function CreateResourceDialogs() {
           if (!o) close();
         }}
         clusterId={clusterId}
+        folder={folder}
       />
       <ImportVMDialog
         open={dialog === "import"}

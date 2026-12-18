@@ -10,6 +10,12 @@ export interface CreateActionDef {
   Icon: ComponentType<{ className?: string }>;
   /** What the action's create route declares: every one of them. */
   permissions: { action: string; resource: string }[];
+  /**
+   * Offered on a folder's menu as well, which files the new guest into the
+   * folder once its create task has succeeded (useFileNewGuest). Not an import:
+   * it can run for hours, past the half hour the filing waits for a task.
+   */
+  intoFolder?: true;
 }
 
 // Single source of truth for the create/import entry points. Add a new
@@ -23,6 +29,7 @@ export const createActions: CreateActionDef[] = [
     contextLabel: "Create VM",
     Icon: Monitor,
     permissions: [{ action: "manage", resource: "vm" }],
+    intoFolder: true,
   },
   {
     kind: "ct",
@@ -30,6 +37,7 @@ export const createActions: CreateActionDef[] = [
     contextLabel: "Create CT",
     Icon: Container,
     permissions: [{ action: "manage", resource: "container" }],
+    intoFolder: true,
   },
   {
     kind: "import",
@@ -58,8 +66,10 @@ export function useCreateAllowed(): (kind: CreateKind) => boolean {
   );
 }
 
-/** The create actions the signed-in user may run. */
-export function useVisibleCreateActions(): CreateActionDef[] {
+/** The create actions the signed-in user may run; on a folder, those it offers. */
+export function useVisibleCreateActions(onFolder = false): CreateActionDef[] {
   const allowed = useCreateAllowed();
-  return createActions.filter((a) => allowed(a.kind));
+  return createActions.filter(
+    (a) => allowed(a.kind) && (!onFolder || a.intoFolder === true),
+  );
 }

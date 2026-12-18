@@ -94,8 +94,8 @@ import { useVMContextMenuStore } from "@/stores/vm-context-menu-store";
  *                          issues from whoever signs in next.
  *   vm-context-menu-store  the target (a guest's name and node) and the dialog
  *                          open on it, which AppShell renders from the store.
- *   create-resource-store  the open create dialog and the cluster it targets,
- *                          rendered the same way.
+ *   create-resource-store  the open create dialog and the cluster and folder
+ *                          it targets, rendered the same way.
  *   history-drawer-store   the History drawer open and the object it is of —
  *                          its cluster, route and name — drawn by AppShell.
  *

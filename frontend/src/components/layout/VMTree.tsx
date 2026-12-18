@@ -37,6 +37,8 @@ import {
   type FolderNode,
 } from "@/features/vms/lib/folder-tree";
 import type { ClusterResponse, VMFolder, VMResponse } from "@/types/api";
+import { useVisibleCreateActions } from "./create-actions";
+import { CreateResourceContextItems } from "./create-resource-actions";
 import { openGuest } from "./open-guest";
 import {
   TreeChevron,
@@ -139,6 +141,7 @@ function FolderBranch({
   // Without view:vm_folder the detail route would just show Access denied —
   // keep the pre-navigation expand/collapse behavior for such roles.
   const canOpen = hasPermission("view", "vm_folder");
+  const canCreate = useVisibleCreateActions(true).length > 0;
 
   function handleDragOver(e: React.DragEvent) {
     // Filing a guest takes manage:vm_folder; without it nothing is dropped.
@@ -167,7 +170,8 @@ function FolderBranch({
   return (
     <div>
       <ContextMenu modal={false}>
-        {/* Every item on it takes manage:vm_folder. */}
+        {/* Every item on it takes manage:vm_folder: Create VM and Create CT
+            file the new guest into the folder. */}
         <ContextMenuTrigger
           asChild
           disabled={!hasPermission("manage", "vm_folder")}
@@ -216,6 +220,11 @@ function FolderBranch({
           </div>
         </ContextMenuTrigger>
         <ContextMenuContent className="w-44">
+          <CreateResourceContextItems
+            clusterId={clusterId}
+            folder={node.folder}
+          />
+          {canCreate && <ContextMenuSeparator />}
           <ContextMenuItem
             onClick={() => {
               onNewSubfolder(node.folder);
@@ -410,6 +419,7 @@ function VMClusterBranch({
   const location = useLocation();
   const { expandedNodes, toggleNode, expandNode } = useSidebarStore();
   const { hasPermission } = usePermissions();
+  const canCreate = useVisibleCreateActions().length > 0;
   const clusterKey = `vm-cluster:${cluster.id}`;
   const isExpanded = expandedNodes.has(clusterKey);
   const isActive = location.pathname === `/clusters/${cluster.id}`;
@@ -500,7 +510,9 @@ function VMClusterBranch({
 
   return (
     <ContextMenu modal={false}>
-      {/* New folder, its one item, takes manage:vm_folder. */}
+      {/* Off without manage:vm_folder, as each folder's menu is. Left on for a
+          role that may only create, it would open on that role's right-click
+          on a folder too, where its Create VM files nothing into the folder. */}
       <ContextMenuTrigger
         asChild
         disabled={!hasPermission("manage", "vm_folder")}
@@ -574,6 +586,8 @@ function VMClusterBranch({
         </div>
       </ContextMenuTrigger>
       <ContextMenuContent className="w-44">
+        <CreateResourceContextItems clusterId={cluster.id} />
+        {canCreate && <ContextMenuSeparator />}
         <ContextMenuItem
           onClick={() => {
             openCreateAt(null, cluster.name, cluster.id);
