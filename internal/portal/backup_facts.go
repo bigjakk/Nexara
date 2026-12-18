@@ -1,0 +1,168 @@
+package portal
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/bigjakk/nexara/internal/proxmox"
+)
+
+// FactsVersion is the layout of BackupFacts in backup_facts.facts. A row of another version is
+// read again, never interpreted.
+const FactsVersion = 1
+
+// Guest types as the portal's eligibility and checks know them. Only qemu is restorable this build.
+const (
+	GuestQemu = "qemu"
+	GuestLXC  = "lxc"
+)
+
+// BackupFacts is what the restore checks and the listing need of a backup's configuration, or of a
+// live one, with nothing of it left readable: values are hashes, and the raw text never arrives.
+type BackupFacts struct {
+	Version   int    `json:"v"`
+	UID       string `json:"uid"`
+	GuestType string `json:"guest_type"`
+	Template  bool   `json:"template"`
+	// Settings is key → SHA-256 of the normalized value, for every key that is not a drive, not
+	// ignored and not cipassword.
+	Settings map[string]string   `json:"settings"`
+	Disks    map[string]DiskFact `json:"disks"` // by drive key: scsi0, ide2, efidisk0, …
+	// CipasswordPresent is all that is kept of cipassword: a live read masks it, so only presence
+	// compares.
+	CipasswordPresent bool `json:"cipassword_present"`
+	// ConfigSHA256 is the hash of the backup's whole text, cipassword masked; empty for a live read.
+	ConfigSHA256 string `json:"config_sha256,omitempty"`
+}
+
+// DiskFact is one drive line.
+type DiskFact struct {
+	Size       int64  `json:"size"`                  // bytes, from size=; 0 when absent
+	Mapped     bool   `json:"mapped"`                // a #qmdump#map line names it (backups only)
+	MapStorage string `json:"map_storage,omitempty"` // the storage that line names; empty means "local"
+	Backup     bool   `json:"backup"`                // false for backup=0
+	CDROM      bool   `json:"cdrom"`                 // media=cdrom, not cloud-init
+	Volume     string `json:"volume,omitempty"`      // a CD-ROM's volume ("none" for an empty drive)
+	CloudInit  bool   `json:"cloudinit"`
+	Storage    string `json:"storage,omitempty"` // the storage of the volume: a cloud-init drive's, a disk's current
+	Path       bool   `json:"path"`              // an absolute path: a passthrough disk
+	OptionsSHA string `json:"options_sha256"`    // the options, volume and size= left out (a CD-ROM's volume kept)
+}
+
+var (
+	cloudInitFileRE = regexp.MustCompile(`[:/](?:vm-\d+-)?cloudinit(?:\.[a-z0-9]+)?$`)
+	sizeRE          = regexp.MustCompile(`^(\d+(?:\.\d+)?)([KMGT]?)$`)
+)
+
+func sha(s string) string {
+	h := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(h[:])
+}
+
+// pveBool reads a Proxmox boolean as the config file spells it.
+func pveBool(s string) bool {
+	switch strings.ToLower(s) {
+	case "1", "yes", "on", "true":
+		return true
+	}
+	return false
+}
+
+// parseSize reads a size= value ("32G", "528K", "4194304") as bytes, 0 when it is not one.
+func parseSize(s string) int64 {
+	m := sizeRE.FindStringSubmatch(s)
+	if m == nil {
+		return 0
+	}
+	n, err := strconv.ParseFloat(m[1], 64)
+	if err != nil {
+		return 0
+	}
+	mult := map[string]float64{"": 1, "K": 1 << 10, "M": 1 << 20, "G": 1 << 30, "T": 1 << 40}[m[2]]
+	return int64(n * mult)
+}
+
+// isDriveKey is a key whose value is a drive of a VM: unused volumes are not drives.
+func isDriveKey(k string) bool { return DiskKeyRE.MatchString(k) && !UnusedKeyRE.MatchString(k) }
+
+func driveFact(key, val string) DiskFact {
+	parts := strings.Split(val, ",")
+	file, opts := parts[0], map[string]string{}
+	for _, o := range parts[1:] {
+		k, v, _ := strings.Cut(o, "=")
+		opts[k] = v
+	}
+	bv, hasBackup := opts["backup"]
+	d := DiskFact{
+		Size:       parseSize(opts["size"]),
+		Backup:     !hasBackup || pveBool(bv),
+		CloudInit:  cloudInitFileRE.MatchString(file),
+		Path:       strings.HasPrefix(file, "/"),
+		OptionsSHA: sha(ConfigValue(key, val, KeepCDROMVolume)),
+	}
+	d.CDROM = opts["media"] == "cdrom" && !d.CloudInit
+	if d.CDROM {
+		d.Volume = file
+	}
+	if !d.Path {
+		if s, _, ok := strings.Cut(file, ":"); ok {
+			d.Storage = s
+		}
+	}
+	return d
+}
+
+// factsOf builds the facts of a configuration whose values are already text.
+func factsOf(settings map[string]string, guestType string) BackupFacts {
+	f := BackupFacts{
+		Version: FactsVersion, GuestType: guestType, Template: pveBool(settings["template"]),
+		Settings: map[string]string{}, Disks: map[string]DiskFact{},
+	}
+	for k, v := range settings {
+		switch {
+		case k == "cipassword":
+			f.CipasswordPresent = v != ""
+		case isDriveKey(k):
+			f.Disks[k] = driveFact(k, v)
+		case UnusedKeyRE.MatchString(k):
+		default:
+			if _, skip := ConfigIgnored[k]; !skip {
+				f.Settings[k] = sha(ConfigValue(k, v))
+			}
+		}
+	}
+	return f
+}
+
+// FactsFromConfig is the facts of a parsed backup configuration: the uid it carries, the drives
+// with the storages its map names, and the hashes of the rest. guestType is the inventory's.
+func FactsFromConfig(c BackupConfig, guestType string) BackupFacts {
+	settings := make(map[string]string, len(c.Settings))
+	for k, v := range c.Settings {
+		settings[k] = valueString(v)
+	}
+	f := factsOf(settings, guestType)
+	f.UID, f.Template, f.ConfigSHA256 = c.UID, c.Template, c.RawSHA256
+	for key, m := range c.DiskMap {
+		if d, ok := f.Disks[key]; ok {
+			d.Mapped, d.MapStorage = true, m.Storage
+			f.Disks[key] = d
+		}
+	}
+	return f
+}
+
+// FactsFromLive is the same facts of a live configuration read, normalized the same way. The live
+// read masks cipassword as "**********", which counts as present. Drives have no map.
+func FactsFromLive(cfg proxmox.VMConfig, guestType string) BackupFacts {
+	settings := make(map[string]string, len(cfg))
+	for k, v := range cfg {
+		settings[k] = valueString(v)
+	}
+	f := factsOf(settings, guestType)
+	f.UID = proxmox.GuestUID(settings["meta"])
+	return f
+}

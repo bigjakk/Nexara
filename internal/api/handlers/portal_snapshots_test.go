@@ -332,7 +332,7 @@ func TestPortalSnapshotRules(t *testing.T) {
 			{"a container's rootfs size only", ct, with(ct, "rootfs", "store01:subvol-1-disk-0,size=16G"), false},
 		}
 		for _, tc := range tests {
-			if got := portalConfigChanged(tc.snap, tc.view); got != tc.changed {
+			if got := portal.ConfigChanged(tc.snap, tc.view); got != tc.changed {
 				t.Errorf("%s: = %v, want %v", tc.name, got, tc.changed)
 			}
 		}
