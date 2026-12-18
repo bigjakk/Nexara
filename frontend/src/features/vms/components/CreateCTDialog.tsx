@@ -36,6 +36,7 @@ import {
   useCreateContainer,
   useResourcePools,
 } from "../api/vm-queries";
+import { usePrefillOnOpen } from "@/hooks/usePrefillOnOpen";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { usePermissions } from "@/hooks/usePermissions";
 import { TaskProgressBanner } from "./TaskProgressBanner";
@@ -310,14 +311,12 @@ export function CreateCTDialog({
   const [passwordConfirm, setPasswordConfirm] = useState("");
   const [sshKeys, setSshKeys] = useState("");
 
+  usePrefillOnOpen(open, suggestedVMID?.toString(), vmid, setVmid);
   useEffect(() => {
-    if (open && vmid === "" && suggestedVMID !== undefined) {
-      setVmid(String(suggestedVMID));
-    }
     if (open && node === "" && bestNode) {
       setNode(bestNode);
     }
-  }, [open, suggestedVMID, vmid, bestNode, node]);
+  }, [open, bestNode, node]);
 
   const isDuplicate = usedVMIDs ? usedVMIDs.has(Number(vmid)) : false;
   const stepIdx = steps.findIndex((s) => s.id === step);

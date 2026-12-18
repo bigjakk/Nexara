@@ -129,8 +129,7 @@ async function createsTheVM({ awaitSearch = true } = {}) {
   const user = userEvent.setup();
   await screen.findByRole("option", { name: /pve-01/ });
   await user.selectOptions(screen.getByLabelText("Node"), ["pve-01"]);
-  // The dialog offers the next free VMID and refills the field when it is
-  // emptied, so this one is set in a single change: it is a guest of its own.
+  // The VM the list answers with is 101, not the VMID the dialog suggests.
   fireEvent.change(screen.getByRole("spinbutton"), {
     target: { value: "101" },
   });

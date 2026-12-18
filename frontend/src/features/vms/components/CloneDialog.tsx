@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -16,6 +16,7 @@ import {
   useClusterVMIDs,
   useSuggestedVMID,
 } from "../api/vm-queries";
+import { usePrefillOnOpen } from "@/hooks/usePrefillOnOpen";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { CloneOptionFields } from "./CloneSnapshotField";
 import { useCloneSource } from "../lib/useCloneSource";
@@ -57,12 +58,7 @@ export function CloneDialog({
   const [name, setName] = useState("");
   const [target, setTarget] = useState("");
 
-  // Auto-populate VMID when dialog opens and data is available
-  useEffect(() => {
-    if (open && newId === "" && suggestedVMID !== undefined) {
-      setNewId(String(suggestedVMID));
-    }
-  }, [open, suggestedVMID, newId]);
+  usePrefillOnOpen(open, suggestedVMID?.toString(), newId, setNewId);
 
   const numericId = Number(newId);
   const isDuplicate = usedVMIDs ? usedVMIDs.has(numericId) : false;

@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field, NativeSelect } from "@/components/page/Field";
@@ -15,6 +15,7 @@ import {
   useClusterVMIDs,
   useSuggestedVMID,
 } from "../api/vm-queries";
+import { usePrefillOnOpen } from "@/hooks/usePrefillOnOpen";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { useClusterNodes } from "@/features/clusters/api/cluster-queries";
 import { TaskProgressBanner } from "./TaskProgressBanner";
@@ -61,15 +62,8 @@ export function DeployTemplateDialog({
   // one Proxmox clones to.
   const targetRefused = targetNode !== "" && !source.nodeAllowed(targetNode);
 
-  // Auto-fill VMID and name when dialog opens or when existingIds loads
-  useEffect(() => {
-    if (open && newId === "" && suggestedVMID !== undefined) {
-      setNewId(String(suggestedVMID));
-    }
-    if (open && newName === "") {
-      setNewName(`${templateName}-clone`);
-    }
-  }, [open, suggestedVMID, newId, newName, templateName]);
+  usePrefillOnOpen(open, suggestedVMID?.toString(), newId, setNewId);
+  usePrefillOnOpen(open, `${templateName}-clone`, newName, setNewName);
 
   function handleOpen(isOpen: boolean) {
     if (!isOpen) {

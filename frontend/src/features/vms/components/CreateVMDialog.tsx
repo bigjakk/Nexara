@@ -42,6 +42,7 @@ import {
   useCreateVM,
   useResourcePools,
 } from "../api/vm-queries";
+import { usePrefillOnOpen } from "@/hooks/usePrefillOnOpen";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import {
   isNodePVEAtLeast,
@@ -506,15 +507,13 @@ export function CreateVMDialog({
     return result;
   }, [rawMachineTypes]);
 
-  // Initialize defaults on open — use best available node
+  usePrefillOnOpen(open, suggestedVMID?.toString(), vmid, setVmid);
+  // Initialize the node on open — use best available node
   useEffect(() => {
-    if (open && vmid === "" && suggestedVMID !== undefined) {
-      setVmid(String(suggestedVMID));
-    }
     if (open && node === "" && bestNode) {
       setNode(bestNode);
     }
-  }, [open, suggestedVMID, vmid, bestNode, node]);
+  }, [open, bestNode, node]);
 
   // When bridges load, default to first active bridge
   useEffect(() => {
