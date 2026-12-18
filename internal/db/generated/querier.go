@@ -846,6 +846,8 @@ type Querier interface {
 	// it only after the cluster's storage configuration was read.
 	DeletePVEBackupArchivesOutsidePlan(ctx context.Context, arg DeletePVEBackupArchivesOutsidePlanParams) (int64, error)
 	DeletePVEBackupListingsOutsidePlan(ctx context.Context, arg DeletePVEBackupListingsOutsidePlanParams) (int64, error)
+	// Drops the chosen storages the new set no longer holds, and answers which.
+	DeletePortalBackupStoragesNotIn(ctx context.Context, arg DeletePortalBackupStoragesNotInParams) ([]string, error)
 	DeletePortalSnapshot(ctx context.Context, arg DeletePortalSnapshotParams) error
 	// The row count is the spend: two requests that matched the same code both send this,
 	// and only the one that deletes the row has used it (consumeRecoveryCode).
@@ -1745,6 +1747,8 @@ type Querier interface {
 	InsertPBSTaskHistory(ctx context.Context, arg InsertPBSTaskHistoryParams) error
 	// Zero rows: a snapshot of that name is already recorded.
 	InsertPendingPortalSnapshot(ctx context.Context, arg InsertPendingPortalSnapshotParams) (int64, error)
+	// Adds the storages not yet chosen, and answers which.
+	InsertPortalBackupStorages(ctx context.Context, arg InsertPortalBackupStoragesParams) ([]string, error)
 	InsertPortalMachine(ctx context.Context, arg InsertPortalMachineParams) error
 	InsertRecoveryCode(ctx context.Context, arg InsertRecoveryCodeParams) error
 	// Report Runs
@@ -2044,6 +2048,7 @@ type Querier interface {
 	ListCVEScanVulnsBySeverity(ctx context.Context, arg ListCVEScanVulnsBySeverityParams) ([]CveScanVuln, error)
 	ListCVEScanVulnsKEV(ctx context.Context, scanID uuid.UUID) ([]CveScanVuln, error)
 	ListCVEScans(ctx context.Context, arg ListCVEScansParams) ([]CveScan, error)
+	ListChosenPortalBackupStorages(ctx context.Context, clusterID uuid.UUID) ([]string, error)
 	ListCleanupPendingJobsForCluster(ctx context.Context, clusterID uuid.UUID) ([]RollingUpdateJob, error)
 	// The clusters whose API URL answers with another cluster's name, for the
 	// clusters API's health issues.
@@ -2739,6 +2744,10 @@ type Querier interface {
 	// (the state is decided in Go by portal.Decide, which changes nothing). cluster_ids NULL: every
 	// cluster; otherwise only those.
 	ListPortalAdminMachines(ctx context.Context, clusterIds []uuid.UUID) ([]ListPortalAdminMachinesRow, error)
+	// The backup storages staff offer to a cluster's handed-over machines (migrations/000183).
+	// Every storage of the cluster whose content includes backup, once (storage_pools has a row per
+	// node), with whether staff chose it.
+	ListPortalBackupStorageChoices(ctx context.Context, clusterID uuid.UUID) ([]ListPortalBackupStorageChoicesRow, error)
 	ListPortalMachineMembersForStaff(ctx context.Context, machineID uuid.UUID) ([]ListPortalMachineMembersForStaffRow, error)
 	ListPortalMachinesForUser(ctx context.Context, userID uuid.UUID) ([]ListPortalMachinesForUserRow, error)
 	// The active machines an account owns, named as the staff list names them: what the refusal to
@@ -3251,6 +3260,8 @@ type Querier interface {
 	// "NXFL").
 	LockClusterFolders(ctx context.Context, clusterID uuid.UUID) error
 	LockPBSServerForUpdate(ctx context.Context, id uuid.UUID) (PbsServer, error)
+	// Serializes two changes of one cluster's set (released at commit).
+	LockPortalBackupStorages(ctx context.Context, clusterID string) error
 	// Self-service portal accounts and invites (migrations/000177). Tokens are
 	// stored as their SHA-256 only (auth.HashToken) and are never selected back.
 	// Serialises one inviter's invites for the transaction, so the hourly cap that

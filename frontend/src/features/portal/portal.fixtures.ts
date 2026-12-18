@@ -60,6 +60,8 @@ export const ALL_PERMISSIONS = [
   "snapshot.create",
   "snapshot.rollback",
   "snapshot.delete",
+  "backup.read",
+  "backup.restore",
   "settings.password",
   "user.read",
   "user.create",

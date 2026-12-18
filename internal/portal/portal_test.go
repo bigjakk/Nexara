@@ -31,8 +31,8 @@ func ps(s ...string) []Permission {
 
 func TestNormalize(t *testing.T) {
 	t.Parallel()
-	if got := len(Checkbox()); got != 14 {
-		t.Fatalf("Checkbox has %d entries, want 14", got)
+	if got := len(Checkbox()); got != 16 {
+		t.Fatalf("Checkbox has %d entries, want 16", got)
 	}
 	tests := []struct {
 		name    string
@@ -43,6 +43,7 @@ func TestNormalize(t *testing.T) {
 		{"empty", nil, []Permission{}, false},
 		{"dedupe and order", ps("control.stop", "control.start", "control.stop"), ps("control.start", "control.stop"), false},
 		{"snapshot implies read", ps("snapshot.delete"), ps("snapshot.read", "snapshot.delete"), false},
+		{"restore implies backup read", ps("backup.restore"), ps("backup.read", "backup.restore"), false},
 		{"user implies read", ps("user.update", "activity.read"), ps("user.read", "user.update", "activity.read"), false},
 		{"unknown", ps("control.fly"), nil, true},
 		{"machine.read is not a checkbox", ps("machine.read"), nil, true},
@@ -158,6 +159,7 @@ func TestAllow(t *testing.T) {
 		{"zero Access holds nothing", Access{IsOwner: true, State: Available}, MachineRead, ErrForbidden},
 		{"suspended write", with(member, Available, true), ControlStart, ErrSuspended},
 		{"suspended read", with(member, Available, true), SnapshotRead, nil},
+		{"suspended backup read", with(owner, Available, true), BackupRead, nil},
 		{"unavailable write", with(owner, Unavailable, false), ControlStop, ErrUnavailable},
 		{"review needed write", with(owner, ReviewNeeded, false), ControlStop, ErrUnavailable},
 		{"removing a person on a suspended, unavailable machine", with(owner, Unavailable, true), UserDelete, nil},

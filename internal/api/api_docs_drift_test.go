@@ -87,6 +87,7 @@ func newRouteStubServer(t *testing.T) *Server {
 		portalSnapshotHandler:  &handlers.PortalSnapshotHandler{},
 		portalConsoleHandler:   &handlers.PortalConsoleHandler{},
 		portalPeopleHandler:    &handlers.PortalPeopleHandler{},
+		portalBackupHandler:    &handlers.PortalBackupStorageHandler{},
 		passwordSetupHandler:   &handlers.PasswordSetupHandler{},
 		// No Redis here: the ticket service answers 503, which is all a sweep needs of it.
 		downloadTickets: handlers.NewDownloadTickets(nil, nil, nil),

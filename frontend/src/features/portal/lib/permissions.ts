@@ -20,6 +20,7 @@ export const PERMISSION_GROUPS = [
       "snapshot.delete",
     ],
   },
+  { group: "backups", permissions: ["backup.read", "backup.restore"] },
   { group: "settings", permissions: ["settings.password"] },
   {
     group: "users",
@@ -33,6 +34,7 @@ const IMPLIED: Record<string, string> = {
   "snapshot.create": "snapshot.read",
   "snapshot.rollback": "snapshot.read",
   "snapshot.delete": "snapshot.read",
+  "backup.restore": "backup.read",
   "user.create": "user.read",
   "user.update": "user.read",
   "user.delete": "user.read",

@@ -281,7 +281,7 @@ func TestPortalPeopleList(t *testing.T) {
 			if !slices.Equal(lines, tc.want) || got.Limit != 5 || got.Ready != tc.ready {
 				t.Errorf("people %q limit %d ready %v, want %q 5 %v", lines, got.Limit, got.Ready, tc.want, tc.ready)
 			}
-			if got.Items[0].Permissions == nil || len(got.Items[0].Permissions) != 14 {
+			if got.Items[0].Permissions == nil || len(got.Items[0].Permissions) != 16 {
 				t.Errorf("the owner holds every checkbox permission, got %v", got.Items[0].Permissions)
 			}
 			if leaks := peopleLeaks(raw); len(leaks) > 0 {

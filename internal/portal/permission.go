@@ -30,6 +30,9 @@ const (
 	SnapshotRollback Permission = "snapshot.rollback"
 	SnapshotDelete   Permission = "snapshot.delete"
 
+	BackupRead    Permission = "backup.read"
+	BackupRestore Permission = "backup.restore"
+
 	SettingsPassword Permission = "settings.password"
 
 	UserRead   Permission = "user.read"
@@ -43,12 +46,13 @@ const (
 var checkbox = []Permission{
 	ControlConsole, ControlStart, ControlStop, ControlRestart,
 	SnapshotRead, SnapshotCreate, SnapshotRollback, SnapshotDelete,
+	BackupRead, BackupRestore,
 	SettingsPassword,
 	UserRead, UserCreate, UserUpdate, UserDelete,
 	ActivityRead,
 }
 
-// Checkbox returns the 14 permissions a person can be given, in the order of
+// Checkbox returns the 16 permissions a person can be given, in the order of
 // the permissions table of PORTAL-PLAN.md §5.
 func Checkbox() []Permission { return slices.Clone(checkbox) }
 
@@ -60,7 +64,7 @@ func Known(p Permission) bool { return p == MachineRead || slices.Contains(check
 // unavailable machine.
 func IsRead(p Permission) bool {
 	switch p {
-	case MachineRead, SnapshotRead, UserRead, ActivityRead:
+	case MachineRead, SnapshotRead, BackupRead, UserRead, ActivityRead:
 		return true
 	}
 	return false
@@ -70,6 +74,8 @@ func implied(p Permission) Permission {
 	switch p {
 	case SnapshotCreate, SnapshotRollback, SnapshotDelete:
 		return SnapshotRead
+	case BackupRestore:
+		return BackupRead
 	case UserCreate, UserUpdate, UserDelete:
 		return UserRead
 	}

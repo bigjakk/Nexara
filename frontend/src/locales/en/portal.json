@@ -135,6 +135,7 @@
     "groups": {
       "control": "Control",
       "snapshots": "Snapshots",
+      "backups": "Backups",
       "settings": "Settings",
       "users": "Users",
       "activity": "Activity"
@@ -148,6 +149,8 @@
       "snapshot.create": "Take snapshots",
       "snapshot.rollback": "Roll back",
       "snapshot.delete": "Delete snapshots",
+      "backup.read": "See backups",
+      "backup.restore": "Restore backups (replaces everything on the machine)",
       "settings.password": "Reset passwords",
       "user.read": "See people",
       "user.create": "Invite people",

@@ -106,6 +106,25 @@ type AuditLog struct {
 	Routine      bool            `json:"routine"`
 }
 
+type BackupFact struct {
+	ID            uuid.UUID          `json:"id"`
+	ClusterID     uuid.UUID          `json:"cluster_id"`
+	Node          string             `json:"node"`
+	Storage       string             `json:"storage"`
+	Volid         string             `json:"volid"`
+	Ctime         int64              `json:"ctime"`
+	Size          int64              `json:"size"`
+	StorageDigest string             `json:"storage_digest"`
+	State         string             `json:"state"`
+	Uid           string             `json:"uid"`
+	GuestType     string             `json:"guest_type"`
+	Template      bool               `json:"template"`
+	Facts         json.RawMessage    `json:"facts"`
+	Attempts      int32              `json:"attempts"`
+	CheckedAt     time.Time          `json:"checked_at"`
+	NextTryAt     pgtype.Timestamptz `json:"next_try_at"`
+}
+
 type BackupJobLog struct {
 	Upid       string    `json:"upid"`
 	LogRead    string    `json:"log_read"`
@@ -1015,6 +1034,13 @@ type Permission struct {
 	Action      string    `json:"action"`
 	Resource    string    `json:"resource"`
 	Description string    `json:"description"`
+}
+
+type PortalBackupStorage struct {
+	ClusterID uuid.UUID   `json:"cluster_id"`
+	Storage   string      `json:"storage"`
+	CreatedBy pgtype.UUID `json:"created_by"`
+	CreatedAt time.Time   `json:"created_at"`
 }
 
 type PortalMachine struct {

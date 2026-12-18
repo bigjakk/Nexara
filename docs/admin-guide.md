@@ -1060,11 +1060,12 @@ The owner, a member allowed to, or staff on the guest's **Portal** tab, adds peo
 |---|---|
 | Control | portal control.console, control.start, control.stop (shut down and force off), control.restart (restart and reset) |
 | Snapshots | portal snapshot.read, snapshot.create, snapshot.rollback, snapshot.delete |
+| Backups | portal backup.read, backup.restore (replaces everything on the machine) |
 | Settings | portal settings.password |
 | Users | portal user.read, user.create, user.update, user.delete |
 | Activity | portal activity.read |
 
-Choosing a create, rollback, delete, update or user-delete permission also turns on its read permission. The rules:
+Choosing a create, rollback, delete, restore, update or user-delete permission also turns on its read permission. The rules:
 
 - Nobody grants a permission they do not hold, edits their own permissions, or edits someone who holds more than they do. Nobody edits the owner.
 - A machine holds at most as many people besides its owner as its people limit says (set by your provider; 5 by default), whoever added them. Lowering the limit keeps everyone already there and refuses new invites. Each inviter may send 20 invites an hour and 50 a day, and so may each machine together; one address is mailed at most 3 invites a day across the whole install (mails staff send count toward those 3, but staff are not held to that cap); staff have a higher hourly allowance and no daily cap of their own. Past any limit the answer is the same "too many invites".

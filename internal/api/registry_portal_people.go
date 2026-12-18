@@ -14,7 +14,7 @@ func portalPermissionsParam(refusals string) apischema.Property {
 		Type: apischema.Array, Typetext: "<permission>[,<permission>…]", MaxLength: apischema.Ptr(32),
 		Items: &apischema.Property{Type: apischema.String, MaxLength: apischema.Ptr(64)},
 		Description: "The portal permissions the person holds (control.console, control.start, control.stop, " +
-			"control.restart, snapshot.read, snapshot.create, snapshot.rollback, snapshot.delete, settings.password, " +
+			"control.restart, snapshot.read, snapshot.create, snapshot.rollback, snapshot.delete, backup.read, backup.restore, settings.password, " +
 			"user.read, user.create, user.update, user.delete, activity.read). The implied reads are added. " + refusals,
 	}
 }
