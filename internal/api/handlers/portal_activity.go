@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
+	"github.com/bigjakk/nexara/internal/auth"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/portal"
 	"github.com/bigjakk/nexara/internal/safeconv"
@@ -30,6 +31,7 @@ var portalActivityActions = map[string]string{
 	"portal_member_add": "person.add", "portal_member_update": "person.update",
 	"portal_member_remove": "person.remove", "portal_member_leave": "person.leave",
 	"backup_restored": "backup.restore",
+	"backup_created":  "backup.create", "backup_deleted": "backup.delete", "backup_skipped": "backup.skip",
 }
 
 // portalActivityFailed are the actions a failed attempt is filed under: the same words, outcome failed.
@@ -39,6 +41,7 @@ var portalActivityFailed = map[string]string{
 	"portal_password_reset_failed": "password.reset",
 	"snapshot_create_failed":       "snapshot.create", "snapshot_rollback_failed": "snapshot.rollback", "snapshot_delete_failed": "snapshot.delete",
 	"backup_restored_failed": "backup.restore",
+	"backup_created_failed":  "backup.create", "backup_deleted_failed": "backup.delete",
 }
 
 // portalNativeActions are the power actions read from rows Proxmox's own task ingest filed
@@ -159,6 +162,8 @@ func portalActivityEventOf(r db.ListPortalActivityRow, caller uuid.UUID) (portal
 	case r.Native:
 		ev.Actor = "provider"
 	case !r.UserID.Valid:
+	case r.ViaPortal && r.UserID.Bytes == auth.SystemUserID: // the schedule and rotation: never a person's address
+		ev.Actor = "system"
 	case r.ViaPortal && r.UserID.Bytes == caller:
 		ev.Actor = "you"
 	case r.ViaPortal:
@@ -174,8 +179,9 @@ func portalActivityEventOf(r db.ListPortalActivityRow, caller uuid.UUID) (portal
 	switch ev.Action {
 	case "snapshot.create", "snapshot.rollback", "snapshot.delete":
 		subject = portalName(r.SnapName)
-	case "backup.restore":
-		// Only a portal restore records its backup's time; a staff restore (the provider's row) has none.
+	case "backup.restore", "backup.delete", "backup.skip":
+		// A restore or delete records its backup's time (a staff restore, the provider's row, has none); a
+		// skipped run records the time it was due.
 		subject = r.BackupTime
 	case "person.add", "person.update", "person.remove":
 		subject = portal.DisplayAddress(r.TargetEmail)

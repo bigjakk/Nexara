@@ -71,7 +71,7 @@ func NewMachine(id uuid.UUID) *Machine {
 	return &Machine{
 		Row: db.GetPortalAccessRow{
 			ID: id, ClusterID: ClusterID, Vmid: Vmid, GuestType: "qemu", PveUid: "uid-1",
-			GuestFirstSeen: T0, IsOwner: true, SnapshotLimit: 3, PeopleLimit: 5, MemorySnapshots: true, RestoreLimit: 3,
+			GuestFirstSeen: T0, IsOwner: true, SnapshotLimit: 3, PeopleLimit: 5, MemorySnapshots: true, RestoreLimit: 3, BackupLimit: 3,
 		},
 		VM: &db.Vm{
 			ID: uuid.New(), ClusterID: ClusterID, NodeID: NodeID, Vmid: Vmid, Name: "linux01", Type: "qemu", Status: "running",

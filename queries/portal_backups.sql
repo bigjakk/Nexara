@@ -8,16 +8,17 @@ WITH live AS (
     SELECT sp.storage::text AS storage,
            max(sp.type)::text AS type,
            bool_or(sp.shared)::boolean AS shared,
-           bool_or(pbs.storage IS NOT NULL)::boolean AS chosen
+           bool_or(pbs.storage IS NOT NULL)::boolean AS chosen,
+           bool_or(COALESCE(pbs.portal_target, false))::boolean AS target
     FROM storage_pools sp
     LEFT JOIN portal_backup_storages pbs ON pbs.cluster_id = sp.cluster_id AND pbs.storage = sp.storage
     WHERE sp.cluster_id = sqlc.arg(cluster_id)::uuid
       AND 'backup' = ANY (string_to_array(replace(sp.content, ' ', ''), ','))
     GROUP BY sp.storage
 )
-SELECT live.storage, live.type, live.shared, live.chosen, false::boolean AS missing FROM live
+SELECT live.storage, live.type, live.shared, live.chosen, live.target, false::boolean AS missing FROM live
 UNION ALL
-SELECT pbs.storage::text, ''::text, false::boolean, true::boolean, true::boolean
+SELECT pbs.storage::text, ''::text, false::boolean, true::boolean, pbs.portal_target, true::boolean
 FROM portal_backup_storages pbs
 WHERE pbs.cluster_id = sqlc.arg(cluster_id)::uuid
   AND NOT EXISTS (SELECT 1 FROM live WHERE live.storage = pbs.storage)

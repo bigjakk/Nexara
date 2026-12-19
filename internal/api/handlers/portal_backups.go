@@ -14,6 +14,7 @@ import (
 	"github.com/bigjakk/nexara/internal/backuparchive"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/portal"
+	"github.com/bigjakk/nexara/internal/portalbackup"
 )
 
 // portalBackupStore is what the listing reads. *db.Queries satisfies it.
@@ -26,12 +27,21 @@ type portalBackupStore interface {
 	CountPortalRestoresToday(ctx context.Context, machineID uuid.UUID) (int32, error)
 }
 
-// PortalBackupHandler serves a machine's own backups (PORTAL-BACKUP-RESTORE-PLAN.md §7, §8.1).
-type PortalBackupHandler struct{ q portalBackupStore }
+// PortalBackupHandler serves a machine's own backups (PORTAL-BACKUP-RESTORE-PLAN.md §7, §8.1). eng
+// supplies the origin of each backup and the summary of the machine's own; without one (no Proxmox
+// client cache) the list is the restore's alone.
+type PortalBackupHandler struct {
+	q   portalBackupMadeStore
+	eng portalBackupEngine
+}
 
 // NewPortalBackupHandler creates the handler over the database.
-func NewPortalBackupHandler(queries *db.Queries) *PortalBackupHandler {
-	return &PortalBackupHandler{q: queries}
+func NewPortalBackupHandler(queries *db.Queries, eng *portalbackup.Engine) *PortalBackupHandler {
+	h := &PortalBackupHandler{q: queries}
+	if eng != nil { // a nil *Engine in the interface would not compare equal to nil
+		h.eng = eng
+	}
+	return h
 }
 
 // portalBackup is all a portal user learns of a backup: an opaque id, when it was taken, how big
@@ -41,6 +51,9 @@ type portalBackup struct {
 	Time   string    `json:"time"`
 	Size   int64     `json:"size"`
 	Status string    `json:"status"`
+	// Origin is who made it: you, member, schedule or provider (a backup made in the portal is marked
+	// only while a record of it, verified, holds).
+	Origin string `json:"origin,omitempty"`
 }
 
 // portalBackupSet is the machine's backups as the listing and a restore both see them: the same
@@ -118,6 +131,13 @@ func (h *PortalBackupHandler) List(c fiber.Ctx, _ *apischema.Params) error {
 	if err != nil {
 		return err
 	}
+	if h.eng != nil {
+		own, oerr := ownBackups(ctx, h.eng, h.q, a, set)
+		if oerr != nil {
+			return portalBackupUnavailable("reading the machine's own backups", oerr)
+		}
+		answer["own_backups"] = own
+	}
 	if set.Empty {
 		return c.JSON(answer)
 	}
@@ -125,9 +145,27 @@ func (h *PortalBackupHandler) List(c fiber.Ctx, _ *apischema.Params) error {
 		answer["unavailable"] = "ask_provider"
 		return c.JSON(answer)
 	}
+	var marks map[portalbackup.MarkKey]portalbackup.Mark
+	if h.eng != nil {
+		keys := make([]portalbackup.MarkKey, 0, len(set.Res.Backups))
+		for _, b := range set.Res.Backups {
+			keys = append(keys, portalBackupMarkKey(set.Facts[b.Key]))
+		}
+		userID, _ := c.Locals("user_id").(uuid.UUID)
+		if marks, err = h.eng.Marks(ctx, a.MachineID, userID, keys); err != nil {
+			return portalBackupUnavailable("reading the backups' origins", err)
+		}
+	}
 	out := make([]portalBackup, 0, len(set.Res.Backups))
 	for _, b := range set.Res.Backups {
-		out = append(out, portalBackup{ID: set.Facts[b.Key].ID, Time: b.Time.UTC().Format(time.RFC3339), Size: b.Size, Status: string(b.Status)})
+		pb := portalBackup{ID: set.Facts[b.Key].ID, Time: b.Time.UTC().Format(time.RFC3339), Size: b.Size, Status: string(b.Status)}
+		if m, ok := marks[portalBackupMarkKey(set.Facts[b.Key])]; ok {
+			pb.Origin = m.Origin
+			if m.Deleting {
+				pb.Status = "deleting"
+			}
+		}
+		out = append(out, pb)
 	}
 	answer["backups"], answer["checking_count"] = out, set.Res.CheckingCount
 	return c.JSON(answer)

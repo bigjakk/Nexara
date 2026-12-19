@@ -63,7 +63,10 @@ VALUES ($1, $2, 'invite', $3, $4);
 -- A different owner starts a new tenure: activity and usage history begin there.
 UPDATE portal_machines
 SET owner_id = $2,
-    tenure_started_at = CASE WHEN owner_id IS DISTINCT FROM $2 THEN now() ELSE tenure_started_at END
+    tenure_started_at = CASE WHEN owner_id IS DISTINCT FROM $2 THEN now() ELSE tenure_started_at END,
+    -- the previous owner's schedule does not carry over to the new one
+    backup_schedule = CASE WHEN owner_id IS DISTINCT FROM $2 THEN '' ELSE backup_schedule END,
+    backup_next_at = CASE WHEN owner_id IS DISTINCT FROM $2 THEN NULL ELSE backup_next_at END
 WHERE id = $1 AND detached_at IS NULL;
 
 -- name: AddPortalMachineMember :execrows

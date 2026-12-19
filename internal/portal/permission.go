@@ -31,7 +31,9 @@ const (
 	SnapshotDelete   Permission = "snapshot.delete"
 
 	BackupRead    Permission = "backup.read"
+	BackupCreate  Permission = "backup.create"
 	BackupRestore Permission = "backup.restore"
+	BackupDelete  Permission = "backup.delete"
 
 	SettingsPassword Permission = "settings.password"
 
@@ -46,13 +48,13 @@ const (
 var checkbox = []Permission{
 	ControlConsole, ControlStart, ControlStop, ControlRestart,
 	SnapshotRead, SnapshotCreate, SnapshotRollback, SnapshotDelete,
-	BackupRead, BackupRestore,
+	BackupRead, BackupCreate, BackupRestore, BackupDelete,
 	SettingsPassword,
 	UserRead, UserCreate, UserUpdate, UserDelete,
 	ActivityRead,
 }
 
-// Checkbox returns the 16 permissions a person can be given, in the order of
+// Checkbox returns the 18 permissions a person can be given, in the order of
 // the permissions table of PORTAL-PLAN.md §5.
 func Checkbox() []Permission { return slices.Clone(checkbox) }
 
@@ -74,7 +76,7 @@ func implied(p Permission) Permission {
 	switch p {
 	case SnapshotCreate, SnapshotRollback, SnapshotDelete:
 		return SnapshotRead
-	case BackupRestore:
+	case BackupCreate, BackupRestore, BackupDelete:
 		return BackupRead
 	case UserCreate, UserUpdate, UserDelete:
 		return UserRead

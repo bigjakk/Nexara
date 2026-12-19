@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
+	"github.com/bigjakk/nexara/internal/auth"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/portal"
 	"github.com/bigjakk/nexara/internal/portal/portaltest"
@@ -64,6 +65,18 @@ func TestPortalActivityEventOf(t *testing.T) {
 			RecordedOutcome: "refused", BackupTime: "2026-12-18T01:00:04Z"}, "backup.restore", "failed", "you", "", "2026-12-18T01:00:04Z", false},
 		{"a staff restore is the provider's and has no time", db.ListPortalActivityRow{Kind: "audit", Action: "backup_restored", UserID: user(other), TaskStatus: "completed"},
 			"backup.restore", "ok", "provider", "", "", false},
+		{"a backup made by a person of the machine", db.ListPortalActivityRow{Kind: "audit", Action: "backup_created", UserID: user(other), ViaPortal: true,
+			ActorEmail: "dave@example.com", TaskStatus: "completed"}, "backup.create", "ok", "member", "dave@example.com", "", false},
+		{"a scheduled backup is the system's, never an address", db.ListPortalActivityRow{Kind: "audit", Action: "backup_created", UserID: user(auth.SystemUserID), ViaPortal: true,
+			ActorEmail: "system@nexara.local"}, "backup.create", "ok", "system", "", "", false},
+		{"a backup that did not start", db.ListPortalActivityRow{Kind: "audit", Action: "backup_created_failed", UserID: user(caller), ViaPortal: true, RecordedOutcome: "refused"},
+			"backup.create", "failed", "you", "", "", false},
+		{"a delete names the backup's time", db.ListPortalActivityRow{Kind: "audit", Action: "backup_deleted", UserID: user(auth.SystemUserID), ViaPortal: true,
+			BackupTime: "2026-12-18T01:00:04Z", TaskStatus: "completed"}, "backup.delete", "ok", "system", "", "2026-12-18T01:00:04Z", false},
+		{"a failed delete", db.ListPortalActivityRow{Kind: "audit", Action: "backup_deleted_failed", UserID: user(caller), ViaPortal: true, BackupTime: "2026-12-18T01:00:04Z"},
+			"backup.delete", "failed", "you", "", "2026-12-18T01:00:04Z", false},
+		{"a skipped run names the time it was due", db.ListPortalActivityRow{Kind: "audit", Action: "backup_skipped", UserID: user(auth.SystemUserID), ViaPortal: true,
+			BackupTime: "2026-12-19T03:07:00Z"}, "backup.skip", "ok", "system", "", "2026-12-19T03:07:00Z", false},
 		{"password", db.ListPortalActivityRow{Kind: "audit", Action: "portal_password_reset_failed", UserID: user(caller), ViaPortal: true}, "password.reset", "failed", "you", "", "", false},
 		{"an admin password reset is the provider's", db.ListPortalActivityRow{Kind: "audit", Action: "agent_set_user_password", UserID: user(other)},
 			"password.reset", "ok", "provider", "", "", false},

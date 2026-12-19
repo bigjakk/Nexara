@@ -11,6 +11,7 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	db "github.com/bigjakk/nexara/internal/db/generated"
@@ -24,6 +25,28 @@ type fakeBackupStore struct {
 	archives []db.ListPortalBackupArchiveCandidatesRow
 	facts    []db.BackupFact
 	today    int32 // restores of the machine that reached running in the last day
+
+	// The customer-made backups' side: the machine's schedule row, the target storage ("" for none)
+	// and what the schedule's PUT saved.
+	state    db.GetPortalMachineBackupStateRow
+	target   string
+	schedule []db.SetPortalMachineBackupScheduleParams
+}
+
+func (f *fakeBackupStore) GetPortalMachineBackupState(context.Context, uuid.UUID) (db.GetPortalMachineBackupStateRow, error) {
+	return f.state, nil
+}
+
+func (f *fakeBackupStore) GetPortalBackupTarget(context.Context, uuid.UUID) (string, error) {
+	if f.target == "" {
+		return "", pgx.ErrNoRows
+	}
+	return f.target, nil
+}
+
+func (f *fakeBackupStore) SetPortalMachineBackupSchedule(_ context.Context, a db.SetPortalMachineBackupScheduleParams) (int64, error) {
+	f.schedule = append(f.schedule, a)
+	return 1, nil
 }
 
 func (f *fakeBackupStore) CountPortalRestoresToday(context.Context, uuid.UUID) (int32, error) {

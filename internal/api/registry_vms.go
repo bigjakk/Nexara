@@ -173,14 +173,18 @@ func (s *Server) buildRegistry() *Registry {
 	if s.portalBackupHandler != nil {
 		registerPortalBackupEndpoints(reg, s.portalBackupHandler)
 	}
+	listLimiter := portalUserLimiter("portal-backups") // the listing and the schedule's read share one bucket
 	if s.portalBackupList != nil {
-		registerPortalBackupListEndpoint(reg, s.portalBackupList, portalUserLimiter("portal-backups"))
+		registerPortalBackupListEndpoint(reg, s.portalBackupList, listLimiter)
 	}
 	if s.portalRestoreStaff != nil {
 		registerPortalRestoreStaffEndpoints(reg, s.portalRestoreStaff)
 	}
 	if s.portalRestoreHandler != nil {
 		registerPortalRestoreEndpoints(reg, s.portalRestoreHandler, s.portalRestoreLimiter())
+	}
+	if s.portalBackupMade != nil {
+		registerPortalBackupMadeEndpoints(reg, s.portalBackupMade, s.portalBackupLimiter(), listLimiter)
 	}
 	if s.passwordSetupHandler != nil {
 		registerPasswordSetupEndpoints(reg, s.passwordSetupHandler)

@@ -51,6 +51,7 @@ type portalStaffTx interface {
 	InsertPortalMachine(ctx context.Context, arg db.InsertPortalMachineParams) error
 	UpdatePortalMachineLimits(ctx context.Context, arg db.UpdatePortalMachineLimitsParams) (int64, error)
 	SetPortalMachineRestoreLimit(ctx context.Context, arg db.SetPortalMachineRestoreLimitParams) (int64, error)
+	SetPortalMachineBackupLimit(ctx context.Context, arg db.SetPortalMachineBackupLimitParams) (int64, error)
 	HasOpenPortalRestore(ctx context.Context, machineID uuid.UUID) (bool, error)
 	RemoveAllPortalMachineMembers(ctx context.Context, machineID uuid.UUID) (int64, error)
 	RemovePortalMachineMember(ctx context.Context, arg db.RemovePortalMachineMemberParams) (int64, error)
@@ -152,6 +153,13 @@ type staffMachineJSON struct {
 	PeopleLimit     int       `json:"people_limit"`
 	MemorySnapshots bool      `json:"memory_snapshots"`
 	RestoreLimit    int       `json:"restore_limit"`
+	// BackupLimit is the customer-made backups kept; the schedule is the customer's (read-only here), in UTC,
+	// weekday 0 being Sunday, BackupNextAt null when it is off.
+	BackupLimit    int     `json:"backup_limit"`
+	BackupSchedule string  `json:"backup_schedule"`
+	BackupWeekday  int     `json:"backup_weekday"`
+	BackupHour     int     `json:"backup_hour"`
+	BackupNextAt   *string `json:"backup_next_at"`
 	// RestoreAttentionAt is when a restore left the machine needing staff (null when none does).
 	RestoreAttentionAt *string `json:"restore_attention_at"`
 	CreatedAt          string  `json:"created_at"`
@@ -218,6 +226,7 @@ type staffNotHandedOverJSON struct {
 		PeopleLimit     int  `json:"people_limit"`
 		MemorySnapshots bool `json:"memory_snapshots"`
 		RestoreLimit    int  `json:"restore_limit"`
+		BackupLimit     int  `json:"backup_limit"`
 	} `json:"defaults"`
 	Risks *[]string `json:"risks,omitempty"`
 }
@@ -276,10 +285,15 @@ func portalStaffView(ctx context.Context, q portalStaffRead, m db.PortalMachine)
 	out.Machine = staffMachineJSON{
 		ID: m.ID, Name: m.DisplayName, Suspended: m.SuspendedAt.Valid,
 		SnapshotLimit: int(m.SnapshotLimit), PeopleLimit: int(m.PeopleLimit), MemorySnapshots: m.MemorySnapshots, CreatedAt: m.CreatedAt.Format(time.RFC3339),
-		RestoreLimit: int(m.RestoreLimit),
+		RestoreLimit: int(m.RestoreLimit), BackupLimit: int(m.BackupLimit), BackupSchedule: portalScheduleName(m.BackupSchedule),
+		BackupWeekday: int(m.BackupWeekday), BackupHour: int(m.BackupHour),
 		State: staffMachineState(portal.Record{
 			PveUID: m.PveUid, GuestFirstSeen: m.GuestFirstSeen, GuestType: m.GuestType, ReviewNeeded: m.ReviewNeededAt.Valid,
 		}, guestOf(vm)),
+	}
+	if m.BackupNextAt.Valid {
+		t := m.BackupNextAt.Time.UTC().Format(time.RFC3339)
+		out.Machine.BackupNextAt = &t
 	}
 	if m.RestoreAttentionAt.Valid {
 		t := m.RestoreAttentionAt.Time.UTC().Format(time.RFC3339)
@@ -672,7 +686,7 @@ func (h *PortalStaffHandler) Get(c fiber.Ctx, p *apischema.Params) error {
 		}
 		var out staffNotHandedOverJSON
 		out.Defaults.SnapshotLimit, out.Defaults.PeopleLimit, out.Defaults.MemorySnapshots = d.SnapshotLimit, d.PeopleLimit, d.MemorySnapshots
-		out.Defaults.RestoreLimit = d.RestoreLimit
+		out.Defaults.RestoreLimit, out.Defaults.BackupLimit = d.RestoreLimit, d.BackupLimit
 		out.Risks = h.risksForView(c, sc)
 		return c.JSON(out)
 	}
@@ -744,6 +758,7 @@ type handover struct {
 	ownerEmail string
 	limit      *int32
 	restore    *int32 // the own-backup restores a day
+	backup     *int32 // the customer-made backups kept
 	people     *int32
 	memory     *bool
 	defaults   portal.Defaults
@@ -807,7 +822,14 @@ func (h *PortalStaffHandler) prelude(ctx context.Context, tx portalStaffTx, sc *
 		if _, err := tx.SetPortalMachineRestoreLimit(ctx, db.SetPortalMachineRestoreLimitParams{ID: ho.machineID, RestoreLimit: restore}); err != nil {
 			return false, fmt.Errorf("set restore limit: %w", err)
 		}
-		extra := map[string]any{"snapshot_limit": limit, "people_limit": people, "memory_snapshots": memory, "restore_limit": restore}
+		backup := int32(ho.defaults.BackupLimit) //nolint:gosec // 0..20, checked by LoadDefaults
+		if ho.backup != nil {
+			backup = *ho.backup
+		}
+		if _, err := tx.SetPortalMachineBackupLimit(ctx, db.SetPortalMachineBackupLimitParams{ID: ho.machineID, BackupLimit: backup}); err != nil {
+			return false, fmt.Errorf("set backup limit: %w", err)
+		}
+		extra := map[string]any{"snapshot_limit": limit, "people_limit": people, "memory_snapshots": memory, "restore_limit": restore, "backup_limit": backup}
 		withAcknowledged(extra, ho.acked)
 		sc.owe(ho.machineID, "portal_handover", extra)
 		ho.invited = true
@@ -850,7 +872,7 @@ func (h *PortalStaffHandler) prelude(ctx context.Context, tx portalStaffTx, sc *
 			invite = true
 		}
 	}
-	if ho.limit != nil || ho.people != nil || ho.memory != nil || ho.restore != nil {
+	if ho.limit != nil || ho.people != nil || ho.memory != nil || ho.restore != nil || ho.backup != nil {
 		arg := db.UpdatePortalMachineLimitsParams{ID: rec.ID}
 		extra := map[string]any{}
 		if ho.limit != nil {
@@ -880,6 +902,15 @@ func (h *PortalStaffHandler) prelude(ctx context.Context, tx portalStaffTx, sc *
 				return false, errStaffConflict
 			}
 			extra["restore_limit"] = *ho.restore
+		}
+		if ho.backup != nil {
+			if n, err = tx.SetPortalMachineBackupLimit(ctx, db.SetPortalMachineBackupLimitParams{ID: rec.ID, BackupLimit: *ho.backup}); err != nil {
+				return false, fmt.Errorf("set backup limit: %w", err)
+			}
+			if n == 0 {
+				return false, errStaffConflict
+			}
+			extra["backup_limit"] = *ho.backup
 		}
 		sc.owe(rec.ID, "portal_limits_update", extra)
 	}
@@ -952,6 +983,14 @@ func (h *PortalStaffHandler) Put(c fiber.Ctx, p *apischema.Params) error {
 		} else {
 			n := int32(v) //nolint:gosec // 0..10, checked above
 			ho.restore = &n
+		}
+	}
+	if v, ok := p.OptInt("backup_limit"); ok {
+		if v < 0 || v > portal.MaxBackupLimit {
+			problems["backup_limit"] = fmt.Sprintf("must be a whole number from 0 to %d", portal.MaxBackupLimit)
+		} else {
+			n := int32(v) //nolint:gosec // 0..20, checked above
+			ho.backup = &n
 		}
 	}
 	if v, ok := p.OptInt("people_limit"); ok {

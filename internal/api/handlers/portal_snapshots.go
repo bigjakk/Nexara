@@ -6,9 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
-	"net"
 	"slices"
 	"strings"
 	"sync"
@@ -601,15 +599,6 @@ func portalSnapshotDescription(s string) string {
 	return strings.TrimSpace(s)
 }
 
-// portalDispatchAmbiguous reports whether a failed dispatch may still have reached Proxmox: the
-// request timed out or the connection dropped, as opposed to Proxmox answering no.
-func portalDispatchAmbiguous(err error) bool {
-	var ne net.Error
-	return errors.Is(err, proxmox.ErrConnectionFailed) || // a reset after the request was sent looks like a dial failure
-		errors.Is(err, proxmox.ErrNoAnswerInTime) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) ||
-		errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.As(err, &ne) && ne.Timeout()
-}
-
 // reservedSnapshotNameError refuses a snapshot name the portal keeps for itself: it tells the
 // portal's snapshots from the provider's by that prefix alone.
 func reservedSnapshotNameError(name string) error {
@@ -963,7 +952,7 @@ func (h *PortalSnapshotHandler) Create(c fiber.Ctx, p *apischema.Params) error {
 	})
 	if err != nil {
 		slog.Warn("portal snapshots: the snapshot could not be taken", "machine_id", a.MachineID, "error", err)
-		if portalDispatchAmbiguous(err) {
+		if portal.DispatchAmbiguous(err) {
 			// The request may have reached Proxmox: the row stays, and a listing settles it.
 			return portalSnapshotFailure(err)
 		}

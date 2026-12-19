@@ -55,6 +55,10 @@ type portalDefaultsJSON struct {
 	RestoreLimit       int `json:"restore_limit"`
 	RestoreConcurrency int `json:"restore_concurrency"`
 	RestoreBWLimit     int `json:"restore_bwlimit"`
+	// BackupLimit and BackupConcurrency are the customer-made backups': a machine's backups kept, and
+	// the portal backups open on a cluster at once.
+	BackupLimit       int `json:"backup_limit"`
+	BackupConcurrency int `json:"backup_concurrency"`
 }
 
 func portalDefaultsFrom(d portal.Defaults) portalDefaultsJSON {
@@ -62,6 +66,7 @@ func portalDefaultsFrom(d portal.Defaults) portalDefaultsJSON {
 		SnapshotLimit: d.SnapshotLimit, PeopleLimit: d.PeopleLimit, MemorySnapshots: d.MemorySnapshots,
 		MinFreePct: d.MinFreePct, InviteDays: d.InviteDays,
 		RestoreLimit: d.RestoreLimit, RestoreConcurrency: d.RestoreConcurrency, RestoreBWLimit: d.RestoreBWLimit,
+		BackupLimit: d.BackupLimit, BackupConcurrency: d.BackupConcurrency,
 	}
 }
 
@@ -162,6 +167,10 @@ func defaultsFromObject(obj map[string]any, base portal.Defaults) (merged portal
 			ranged(key, v, 0, portal.MaxRestoreLimit, &base.RestoreLimit)
 		case "restore_concurrency":
 			ranged(key, v, portal.MinRestoreConcurrency, portal.MaxRestoreConcurrency, &base.RestoreConcurrency)
+		case "backup_limit":
+			ranged(key, v, 0, portal.MaxBackupLimit, &base.BackupLimit)
+		case "backup_concurrency":
+			ranged(key, v, portal.MinBackupConcurrency, portal.MaxBackupConcurrency, &base.BackupConcurrency)
 		case "restore_bwlimit":
 			ranged(key, v, 0, portal.MaxRestoreBWLimit, &base.RestoreBWLimit)
 		case "memory_snapshots":

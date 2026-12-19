@@ -28,6 +28,9 @@ type portalBackupStorageRead interface {
 // portalBackupStorageTx is what a change of the set does inside its one transaction.
 type portalBackupStorageTx interface {
 	portalBackupStorageRead
+	GetPortalBackupTarget(ctx context.Context, clusterID uuid.UUID) (string, error)
+	ClearPortalBackupTarget(ctx context.Context, clusterID uuid.UUID) error
+	SetPortalBackupTarget(ctx context.Context, arg db.SetPortalBackupTargetParams) error
 	LockPortalBackupStorages(ctx context.Context, clusterID string) error
 	DeletePortalBackupStoragesNotIn(ctx context.Context, arg db.DeletePortalBackupStoragesNotInParams) ([]string, error)
 	InsertPortalBackupStorages(ctx context.Context, arg db.InsertPortalBackupStoragesParams) ([]string, error)
@@ -76,6 +79,8 @@ type portalBackupStorageJSON struct {
 	Type    string `json:"type"`
 	Shared  bool   `json:"shared"`
 	Chosen  bool   `json:"chosen"`
+	// Target is the storage customer-made backups go to: at most one per cluster, and a chosen one.
+	Target bool `json:"target"`
 	// Missing: chosen, but no longer a backup storage of the cluster; staff can untick it.
 	Missing bool `json:"missing"`
 }
@@ -83,7 +88,7 @@ type portalBackupStorageJSON struct {
 func portalBackupStorageItems(rows []db.ListPortalBackupStorageChoicesRow) []portalBackupStorageJSON {
 	out := make([]portalBackupStorageJSON, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, portalBackupStorageJSON{Storage: r.Storage, Type: r.Type, Shared: r.Shared, Chosen: r.Chosen, Missing: r.Missing})
+		out = append(out, portalBackupStorageJSON{Storage: r.Storage, Type: r.Type, Shared: r.Shared, Chosen: r.Chosen, Target: r.Target, Missing: r.Missing})
 	}
 	return out
 }
@@ -123,7 +128,15 @@ func (h *PortalBackupStorageHandler) Put(c fiber.Ctx, p *apischema.Params) error
 	if want == nil {
 		want = []string{} // a nil array is SQL NULL: "keep none" would delete nothing
 	}
+	// target: "" clears it, a name sets it (it must be one of the storages sent), an absent key keeps it.
+	target, targetSent := p.OptString("target")
+	target = strings.TrimSpace(target)
+	if targetSent && target != "" && !slices.Contains(want, target) {
+		return portalFail(c, fiber.StatusUnprocessableEntity, "invalid_target",
+			"The target is not one of the chosen storages: "+target, nil)
+	}
 	var added, removed []string
+	var oldTarget, newTarget string
 	var rows []db.ListPortalBackupStorageChoicesRow
 	err = h.begin(c.Context(), func(tx portalBackupStorageTx) error {
 		ctx := c.Context()
@@ -146,8 +159,28 @@ func (h *PortalBackupStorageHandler) Put(c fiber.Ctx, p *apischema.Params) error
 		if removed, err = tx.DeletePortalBackupStoragesNotIn(ctx, db.DeletePortalBackupStoragesNotInParams{ClusterID: clusterID, Keep: want}); err != nil {
 			return fmt.Errorf("drop backup storages: %w", err)
 		}
+		if oldTarget, err = tx.GetPortalBackupTarget(ctx, clusterID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("read the target: %w", err)
+		}
+		newTarget = oldTarget
+		if targetSent {
+			newTarget = target
+		}
+		if !slices.Contains(want, newTarget) { // a kept target that left the set goes with it
+			newTarget = ""
+		}
 		if added, err = tx.InsertPortalBackupStorages(ctx, db.InsertPortalBackupStoragesParams{ClusterID: clusterID, CreatedBy: caller, Storages: want}); err != nil {
 			return fmt.Errorf("add backup storages: %w", err)
+		}
+		if newTarget != oldTarget {
+			if err := tx.ClearPortalBackupTarget(ctx, clusterID); err != nil {
+				return fmt.Errorf("clear the target: %w", err)
+			}
+		}
+		if newTarget != "" && newTarget != oldTarget {
+			if err := tx.SetPortalBackupTarget(ctx, db.SetPortalBackupTargetParams{ClusterID: clusterID, Target: newTarget}); err != nil {
+				return fmt.Errorf("set the target: %w", err)
+			}
 		}
 		if rows, err = tx.ListPortalBackupStorageChoices(ctx, clusterID); err != nil {
 			return fmt.Errorf("list backup storages: %w", err)
@@ -162,10 +195,10 @@ func (h *PortalBackupStorageHandler) Put(c fiber.Ctx, p *apischema.Params) error
 	if err != nil {
 		return err
 	}
-	if len(added)+len(removed) > 0 {
+	if len(added)+len(removed) > 0 || newTarget != oldTarget {
 		slices.Sort(added)
 		slices.Sort(removed)
-		raw, mErr := json.Marshal(map[string]any{"added": nonNil(added), "removed": nonNil(removed)})
+		raw, mErr := json.Marshal(map[string]any{"added": nonNil(added), "removed": nonNil(removed), "target": newTarget})
 		if mErr == nil {
 			h.record(c, clusterID, raw)
 		}

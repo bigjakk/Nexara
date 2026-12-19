@@ -29,6 +29,9 @@ type Querier interface {
 	// Once: only a record that has no uid yet takes one, and only if it still
 	// holds the guest_first_seen that Decide compared.
 	AdoptPortalMachineUID(ctx context.Context, arg AdoptPortalMachineUIDParams) (int64, error)
+	// Moves a schedule on from the slot that was due, NULL when it is off now. Compare-and-set on the slot:
+	// another replica, or a staff or customer change of the schedule, that moved it first wins.
+	AdvancePortalBackupNext(ctx context.Context, arg AdvancePortalBackupNextParams) (int64, error)
 	// Moves a restore from one open state to the next. The compare-and-set on state is what lets
 	// several replicas run the engine: the loser gets no row.
 	AdvancePortalRestore(ctx context.Context, arg AdvancePortalRestoreParams) (uuid.UUID, error)
@@ -120,6 +123,8 @@ type Querier interface {
 	// it started, although the orchestrator records the task only once Proxmox
 	// has answered. Its heartbeat starts here (BeatMigrationJob).
 	ClaimMigrationJob(ctx context.Context, id uuid.UUID) (int64, error)
+	// present -> deleting, for the machine's current tenure only. No row: it is not present any more.
+	ClaimPortalBackupDelete(ctx context.Context, arg ClaimPortalBackupDeleteParams) (uuid.UUID, error)
 	// ClassifyClusterObjectChanges decides, once, whether something on record
 	// explains each settled change, and which audit row does (explained_by). A change
 	// is explained only by an audit row whose action does what changed, for each
@@ -397,6 +402,9 @@ type Querier interface {
 	// An administrator's reset of one SSO account's link: its next sign-in links again by
 	// address. 0 rows: not an SSO account, or not linked.
 	ClearOIDCIdentity(ctx context.Context, id uuid.UUID) (int64, error)
+	// First half of a change of target: the unique index allows one target a cluster and is checked row by row,
+	// so the old one goes before the new one is set.
+	ClearPortalBackupTarget(ctx context.Context, clusterID uuid.UUID) error
 	ClearTOTPSecret(ctx context.Context, id uuid.UUID) error
 	// ClearVirtioWinStableFlag reasserts the flag after a catalog refresh, so the
 	// partial index on is_stable only ever matches the row the source just named.
@@ -530,12 +538,19 @@ type Querier interface {
 	// id with no "!" is compared whole, as split_part did.
 	CountClustersSharingBootstrapUser(ctx context.Context, arg CountClustersSharingBootstrapUserParams) (int64, error)
 	CountCompletedNodes(ctx context.Context, jobID uuid.UUID) (CountCompletedNodesRow, error)
+	CountDeletingPortalBackupsOfMachine(ctx context.Context, machineID uuid.UUID) (int64, error)
 	// Firewall edits staff made on the guest through Nexara after @since: the audit rows of its
 	// rules, options, aliases, IP sets and entries (filed under vm/<vmid>, or vm/<vmid>/<name>).
 	CountGuestFirewallChangesSince(ctx context.Context, arg CountGuestFirewallChangesSinceParams) (int64, error)
 	CountGuestToolsInFlightForCluster(ctx context.Context, clusterID uuid.UUID) (int64, error)
+	// Back up now's daily cap: the requests of the last day, whatever became of them.
+	CountManualPortalBackupsSince(ctx context.Context, arg CountManualPortalBackupsSinceParams) (int64, error)
 	CountNodeStatusesByCluster(ctx context.Context) ([]CountNodeStatusesByClusterRow, error)
 	CountNotificationDLQByState(ctx context.Context, hiddenMetrics []string) (CountNotificationDLQByStateRow, error)
+	CountOpenPortalBackupsOfCluster(ctx context.Context, clusterID uuid.UUID) (int64, error)
+	CountOpenPortalBackupsOfMachine(ctx context.Context, machineID uuid.UUID) (int64, error)
+	// As HasOpenPortalRestore: a 'checking' claim a crashed request left behind (10 minutes) is not open.
+	CountOpenPortalRestoresOfMachine(ctx context.Context, machineID uuid.UUID) (int64, error)
 	// The invite mails the accounts an address names were sent since the cut-off, from the
 	// portal_invite rows each invite and resend writes (details.invitee_id), whoever sent them and on
 	// whatever machine: the per-address cap. The address matches ignoring case for any script (a cap may over-match, unlike the account rule); no row
@@ -860,6 +875,8 @@ type Querier interface {
 	// it only after the cluster's storage configuration was read.
 	DeletePVEBackupArchivesOutsidePlan(ctx context.Context, arg DeletePVEBackupArchivesOutsidePlanParams) (int64, error)
 	DeletePVEBackupListingsOutsidePlan(ctx context.Context, arg DeletePVEBackupListingsOutsidePlanParams) (int64, error)
+	// Gives a claim back when the call was refused or never made. Only a claim with no task.
+	DeletePortalBackupClaim(ctx context.Context, id uuid.UUID) (int64, error)
 	// Drops the chosen storages the new set no longer holds, and answers which.
 	DeletePortalBackupStoragesNotIn(ctx context.Context, arg DeletePortalBackupStoragesNotInParams) ([]string, error)
 	// A claim that came to nothing (a refusal, or Proxmox said no): never a row that holds a task.
@@ -1103,6 +1120,8 @@ type Querier interface {
 	// ListLapsedMigrationJobs' test again, at the write: a job whose instance has
 	// stamped it since it was listed is left running.
 	FailLapsedMigrationJob(ctx context.Context, arg FailLapsedMigrationJobParams) (int64, error)
+	// Ends a backup that will not be present: compare-and-set on its state.
+	FailPortalBackup(ctx context.Context, arg FailPortalBackupParams) (uuid.UUID, error)
 	FailRollingUpdateJob(ctx context.Context, arg FailRollingUpdateJobParams) (int64, error)
 	FailRollingUpdateNode(ctx context.Context, arg FailRollingUpdateNodeParams) (int64, error)
 	// FailStaleCVEScans abandons scans stuck in running/pending — a panic, hard
@@ -1138,6 +1157,9 @@ type Querier interface {
 	// not stop a DELETE that already holds its own snapshot; the cleanup's second
 	// statement re-checks everything after the locks are held.)
 	FindInviteeAccounts(ctx context.Context, email string) ([]FindInviteeAccountsRow, error)
+	// The current-tenure present or deleting row of the machine that names the volume, for a route that
+	// resolved the listing's backup to its place. No row: not made in the portal.
+	FindPortalBackupByVolume(ctx context.Context, arg FindPortalBackupByVolumeParams) (FindPortalBackupByVolumeRow, error)
 	// FinishGuestToolsUpdate records a terminal outcome and clears the borrowed
 	// CD-ROM bookkeeping, which the reconciler has restored by this point.
 	FinishGuestToolsUpdate(ctx context.Context, arg FinishGuestToolsUpdateParams) error
@@ -1361,6 +1383,9 @@ type Querier interface {
 	// replica's sync and a restart all count (scheduledSyncRoutine).
 	// idx_audit_log_resource_created serves it.
 	GetLastLDAPSyncFailure(ctx context.Context, configID string) (string, error)
+	// The slot the machine's newest scheduled backup row of the current tenure answered (any state that still exists): slot to slot,
+	// so a run claimed late (queued behind the cluster's cap) does not shorten the next gap.
+	GetLastScheduledPortalBackupDue(ctx context.Context, machineID uuid.UUID) (time.Time, error)
 	// GetLatestAlertForRule backs the engine's dedup/transition/resolve logic.
 	// The node param MUST be sqlc.narg (nullable pgtype.UUID): with a plain @
 	// param sqlc generates non-nullable uuid.UUID, and pgx encodes uuid.Nil as
@@ -1422,6 +1447,8 @@ type Querier interface {
 	GetNotificationDLQ(ctx context.Context, id uuid.UUID) (NotificationDlq, error)
 	GetNutServer(ctx context.Context, id uuid.UUID) (NutServer, error)
 	GetOIDCConfig(ctx context.Context, id uuid.UUID) (OidcConfig, error)
+	// The machine's open backup, for the listing's summary.
+	GetOpenPortalBackupOfMachine(ctx context.Context, machineID uuid.UUID) (GetOpenPortalBackupOfMachineRow, error)
 	// Downsampled in the database, deliberately. The raw hypertable holds one row
 	// per datastore per PBS sync — every METRICS_COLLECT_INTERVAL, but no more
 	// often than every 30s — so a 7-day window runs to some twenty thousand rows
@@ -1474,8 +1501,18 @@ type Querier interface {
 	// for an owner who is not also a member). No row for a detached machine or a
 	// user with no part in it, so the caller cannot tell the two apart.
 	GetPortalAccess(ctx context.Context, arg GetPortalAccessParams) (GetPortalAccessRow, error)
+	// What of the machine's own backups a restore claim must wait for: a portal backup open on the machine,
+	// and whether the chosen backup is itself being deleted.
+	GetPortalBackupBlocksRestore(ctx context.Context, arg GetPortalBackupBlocksRestoreParams) (GetPortalBackupBlocksRestoreRow, error)
+	// One row of a machine with whether its facts vouch for it (as ListPortalBackupsOfMachine reads them)
+	// and whether it is of the machine's current tenure.
+	GetPortalBackupForDelete(ctx context.Context, arg GetPortalBackupForDeleteParams) (GetPortalBackupForDeleteRow, error)
+	// The storage customer backups go to on the cluster; no row: none chosen.
+	GetPortalBackupTarget(ctx context.Context, clusterID uuid.UUID) (string, error)
 	// What the listing needs of one active record. No row for a detached one.
 	GetPortalMachineBackupScope(ctx context.Context, machineID uuid.UUID) (GetPortalMachineBackupScopeRow, error)
+	// The same, read without the lock.
+	GetPortalMachineBackupState(ctx context.Context, machineID uuid.UUID) (GetPortalMachineBackupStateRow, error)
 	// The machine an invite is for, locked for the transaction so the people cap
 	// cannot be passed by two invites at once. display_name is the name stored at
 	// handover (blank for a default Proxmox name); no row for a detached or unknown machine.
@@ -1556,6 +1593,8 @@ type Querier interface {
 	GetSetting(ctx context.Context, arg GetSettingParams) (Setting, error)
 	GetStableVirtioWinRelease(ctx context.Context) (VirtioWinRelease, error)
 	GetStoragePool(ctx context.Context, id uuid.UUID) (StoragePool, error)
+	// The storage's row on one node: what the free-space floor reads.
+	GetStoragePoolOnNode(ctx context.Context, arg GetStoragePoolOnNodeParams) (StoragePool, error)
 	GetTaskByUpid(ctx context.Context, upid string) (TaskHistory, error)
 	GetTaskSyncState(ctx context.Context, clusterID uuid.UUID) (int64, error)
 	// One device with its server. Absent devices are still readable by id, so a
@@ -1783,6 +1822,8 @@ type Querier interface {
 	InsertPBSTaskHistory(ctx context.Context, arg InsertPBSTaskHistoryParams) error
 	// Zero rows: a snapshot of that name is already recorded.
 	InsertPendingPortalSnapshot(ctx context.Context, arg InsertPendingPortalSnapshotParams) (int64, error)
+	// The claim: a 'starting' row holding the machine's one open slot until the call is made.
+	InsertPortalBackupClaim(ctx context.Context, arg InsertPortalBackupClaimParams) (PortalBackup, error)
 	// Adds the storages not yet chosen, and answers which.
 	InsertPortalBackupStorages(ctx context.Context, arg InsertPortalBackupStoragesParams) ([]string, error)
 	InsertPortalMachine(ctx context.Context, arg InsertPortalMachineParams) error
@@ -2188,6 +2229,8 @@ type Querier interface {
 	ListDirectoryConfigsUsingRole(ctx context.Context, roleID uuid.UUID) ([]ListDirectoryConfigsUsingRoleRow, error)
 	ListDistinctAuditActions(ctx context.Context) ([]string, error)
 	ListDistinctAuditUsers(ctx context.Context) ([]ListDistinctAuditUsersRow, error)
+	// The machines whose schedule has a run due, oldest first.
+	ListDuePortalBackupMachines(ctx context.Context, now time.Time) ([]ListDuePortalBackupMachinesRow, error)
 	ListDueReportSchedules(ctx context.Context) ([]ReportSchedule, error)
 	// ListDueVirtioWinConfigs returns the opted-in clusters whose next check has
 	// come round. NULL is "due now": that is what a fresh row, a just-enabled
@@ -2277,6 +2320,9 @@ type Querier interface {
 	ListFiringUnacknowledged(ctx context.Context) ([]AlertHistory, error)
 	// No row-level tiebreak, for the reasons noted on ListSettingsByScope above.
 	ListGlobalSettings(ctx context.Context) ([]Setting, error)
+	// Present rows unchanged since `before` whose backup neither inventory lists any more, on a storage whose
+	// listing is healthy (a listing that failed keeps its archive rows, and one that is missing proves nothing).
+	ListGonePortalBackups(ctx context.Context, before time.Time) ([]uuid.UUID, error)
 	// ListGuestBackupRuns is each guest's newest backup runs that ended, newest
 	// first, at most 10 a guest and none older than @since. A run is a vzdump task
 	// of that one guest (task_history, or task_history_archive once it has been
@@ -2745,6 +2791,8 @@ type Querier interface {
 	ListNutServers(ctx context.Context) ([]NutServer, error)
 	ListOIDCConfigs(ctx context.Context) ([]OidcConfig, error)
 	ListOIDCUsers(ctx context.Context) ([]ListOIDCUsersRow, error)
+	// Every backup that still needs the engine's eye, oldest first, with the machine it belongs to.
+	ListOpenPortalBackups(ctx context.Context) ([]ListOpenPortalBackupsRow, error)
 	// The portal own-backup restore's finalize engine, the collector's hook and staff Resolve
 	// (PORTAL-BACKUP-RESTORE-PLAN.md §8.4, §8.9; migration 000184).
 	// Every restore that still needs the engine's eye, oldest first, with the machine's guest. A
@@ -2802,6 +2850,11 @@ type Querier interface {
 	// chosen storages whose listing succeeded. node is empty for a
 	// shared storage.
 	ListPortalBackupArchiveCandidates(ctx context.Context, arg ListPortalBackupArchiveCandidatesParams) ([]ListPortalBackupArchiveCandidatesRow, error)
+	// The backups of one guest on one storage whose notes are exactly what the portal's vzdump writes: the
+	// only ones that can be the portal's. An archive answers node and volid; a snapshot of a registered PBS
+	// storage (its comment is the notes' first line) answers backup_id and backup_time, and the caller
+	// builds the volume id.
+	ListPortalBackupNotedVolumes(ctx context.Context, arg ListPortalBackupNotedVolumesParams) ([]ListPortalBackupNotedVolumesRow, error)
 	// Candidates B: VM snapshots of these guests on a datastore and namespace a chosen pbs storage of the
 	// cluster reads (its listing is registered_pbs), of the server that listing is tied to.
 	ListPortalBackupPBSCandidates(ctx context.Context, arg ListPortalBackupPBSCandidatesParams) ([]ListPortalBackupPBSCandidatesRow, error)
@@ -2814,6 +2867,12 @@ type Querier interface {
 	// node), with whether staff chose it; then each chosen storage that is no longer one (gone, or its
 	// content lost backup), flagged missing, so staff can see and drop it.
 	ListPortalBackupStorageChoices(ctx context.Context, clusterID uuid.UUID) ([]ListPortalBackupStorageChoicesRow, error)
+	// The volumes of a storage that a present or deleting row already names: a backup is one row's at a time.
+	ListPortalBackupVolumesInUse(ctx context.Context, arg ListPortalBackupVolumesInUseParams) ([]ListPortalBackupVolumesInUseRow, error)
+	// The machine's current-tenure backups in the given states whose facts say what the row claims: read
+	// ok, the record's uid, a VM. A row the facts cannot vouch for is not portal-made as far as the count,
+	// rotation, delete and the listing's marks are concerned. Oldest first.
+	ListPortalBackupsOfMachine(ctx context.Context, arg ListPortalBackupsOfMachineParams) ([]ListPortalBackupsOfMachineRow, error)
 	ListPortalMachineMembersForStaff(ctx context.Context, machineID uuid.UUID) ([]ListPortalMachineMembersForStaffRow, error)
 	ListPortalMachinesForUser(ctx context.Context, userID uuid.UUID) ([]ListPortalMachinesForUserRow, error)
 	// The active machines an account owns, named as the staff list names them: what the refusal to
@@ -3086,6 +3145,9 @@ type Querier interface {
 	// keep failing; then newest first, so a job that just ended is read in the
 	// pass after it ends.
 	ListUnreadBackupJobs(ctx context.Context, arg ListUnreadBackupJobsParams) ([]ListUnreadBackupJobsRow, error)
+	// The present backups whose rotation has not finished, with their machine's limit. The facts check of
+	// ListPortalBackupsOfMachine applies to the row itself too: an unverified one is never rotated for.
+	ListUnrotatedPortalBackups(ctx context.Context) ([]ListUnrotatedPortalBackupsRow, error)
 	// Every login of every present device.
 	ListUpsClients(ctx context.Context) ([]UpsClient, error)
 	// One UPS's newest runs, with who ran each.
@@ -3328,6 +3390,8 @@ type Querier interface {
 	// "NXFL").
 	LockClusterFolders(ctx context.Context, clusterID uuid.UUID) error
 	LockPBSServerForUpdate(ctx context.Context, id uuid.UUID) (PbsServer, error)
+	// Serializes the concurrency check of one cluster's claims (released at commit).
+	LockPortalBackupCluster(ctx context.Context, clusterID string) error
 	// Serializes two changes of one cluster's set (released at commit).
 	LockPortalBackupStorages(ctx context.Context, clusterID string) error
 	// Self-service portal accounts and invites (migrations/000177). Tokens are
@@ -3335,6 +3399,10 @@ type Querier interface {
 	// Serialises one inviter's invites for the transaction, so the hourly cap that
 	// follows counts every invite already committed.
 	LockPortalInviter(ctx context.Context, inviter string) error
+	// Backups customers make through the portal (migration 000185, portal_backups): the claim's caps, the
+	// engine's reconcile, rotation, delete and the scheduler (internal/portalbackup).
+	// The row lock that serializes the caps of one machine, with what the claim and the delete need of it.
+	LockPortalMachineForBackup(ctx context.Context, machineID uuid.UUID) (LockPortalMachineForBackupRow, error)
 	// The claim's first step: the active record, locked until the claim commits.
 	LockPortalMachineForRestore(ctx context.Context, machineID uuid.UUID) (LockPortalMachineForRestoreRow, error)
 	// Snapshots taken through the self-service portal (migrations/000177, portal_snapshots).
@@ -3377,6 +3445,9 @@ type Querier interface {
 	// on the PBS, and its window starts here. Only syncPBSServer calls it, after a
 	// listing whose every row was written.
 	MarkPBSJobBaseline(ctx context.Context, arg MarkPBSJobBaselineParams) error
+	MarkPortalBackupGone(ctx context.Context, id uuid.UUID) (int64, error)
+	// A finished backup, matched to its volume in the inventory.
+	MarkPortalBackupPresent(ctx context.Context, arg MarkPortalBackupPresentParams) (uuid.UUID, error)
 	// The collector's: a restore that ended at finished_at (the caller adds its clock-skew margin)
 	// replaced what sat on the VMID, so the active record, if handed over before it ended, waits for
 	// staff to confirm it. A restore that ended before staff's latest confirmation was seen by that check.
@@ -3700,6 +3771,8 @@ type Querier interface {
 	// that the server's old mapping was revoked (or never made), which keeps a
 	// newly discovered cluster from being mapped automatically.
 	RetireVeeamPlaceholders(ctx context.Context, veeamServerID uuid.UUID) (int64, error)
+	// A delete that did not happen: back to present.
+	RevertPortalBackupDelete(ctx context.Context, id uuid.UUID) (int64, error)
 	RevokeAPIKey(ctx context.Context, id uuid.UUID) error
 	RevokeAllUserAPIKeys(ctx context.Context, userID uuid.UUID) error
 	RevokeAllUserRoles(ctx context.Context, userID uuid.UUID) error
@@ -3813,6 +3886,8 @@ type Querier interface {
 	// LockClusterFolders' among them — so requests queued behind a long change to
 	// a cluster's tree give their connections back instead of holding the pool.
 	SetLocalLockTimeout(ctx context.Context, timeout string) error
+	// Gives up the rotation of every present backup of the machine (a rotation delete's task failed).
+	SetMachinePortalBackupsRotated(ctx context.Context, machineID uuid.UUID) (int64, error)
 	SetMigrationJobStarted(ctx context.Context, arg SetMigrationJobStartedParams) error
 	// The wait's start is kept across ticks (COALESCE) for the time limit.
 	SetNodeCephWait(ctx context.Context, arg SetNodeCephWaitParams) error
@@ -3888,6 +3963,14 @@ type Querier interface {
 	SetPBSSyncJobConfig(ctx context.Context, arg SetPBSSyncJobConfigParams) error
 	// SetPBSSyncJobConfig for a verify job.
 	SetPBSVerifyJobConfig(ctx context.Context, arg SetPBSVerifyJobConfigParams) error
+	SetPortalBackupDeleteUPID(ctx context.Context, arg SetPortalBackupDeleteUPIDParams) (int64, error)
+	SetPortalBackupRotated(ctx context.Context, id uuid.UUID) (int64, error)
+	SetPortalBackupRunning(ctx context.Context, arg SetPortalBackupRunningParams) (uuid.UUID, error)
+	// The one chosen storage customer backups go to ('' sets none), after ClearPortalBackupTarget.
+	SetPortalBackupTarget(ctx context.Context, arg SetPortalBackupTargetParams) error
+	SetPortalMachineBackupLimit(ctx context.Context, arg SetPortalMachineBackupLimitParams) (int64, error)
+	// The customer's schedule and its next run (NULL when off).
+	SetPortalMachineBackupSchedule(ctx context.Context, arg SetPortalMachineBackupScheduleParams) (int64, error)
 	// A different owner starts a new tenure: activity and usage history begin there.
 	SetPortalMachineOwner(ctx context.Context, arg SetPortalMachineOwnerParams) (int64, error)
 	SetPortalMachineRestoreLimit(ctx context.Context, arg SetPortalMachineRestoreLimitParams) (int64, error)
@@ -3971,6 +4054,8 @@ type Querier interface {
 	// index on unfinished (cluster, storage, version) can reject a concurrent
 	// duplicate; the UPID only exists after that call returns.
 	SetVirtioWinDownloadUPID(ctx context.Context, arg SetVirtioWinDownloadUPIDParams) error
+	// deleting -> deleted: its task finished, or the backup is gone (failure 'gone').
+	SettlePortalBackupDeleted(ctx context.Context, arg SettlePortalBackupDeletedParams) (int64, error)
 	// Ends a restore: its final state ('done' or 'failed') and outcome, by the same compare-and-set.
 	SettlePortalRestore(ctx context.Context, arg SettlePortalRestoreParams) (uuid.UUID, error)
 	// SettlePortalRestore and the machine's flag in one statement, so nothing can lose the flag between them.

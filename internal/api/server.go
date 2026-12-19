@@ -118,6 +118,7 @@ type Server struct {
 	portalBackupList       *handlers.PortalBackupHandler
 	portalRestoreStaff     *handlers.PortalRestoreStaffHandler
 	portalRestoreHandler   *handlers.PortalRestoreHandler
+	portalBackupMade       *handlers.PortalBackupMadeHandler
 	passwordSetupHandler   *handlers.PasswordSetupHandler
 	portalDirectory        handlers.PortalDirectory
 	rbacEngine             *auth.RBACEngine
@@ -549,7 +550,10 @@ func (s *Server) registerSettingsAndKeys(d *serverDeps) {
 		s.portalConsoleHandler = handlers.NewPortalConsoleHandler(d.queries, d.jwt, d.eventPub)
 		s.portalPeopleHandler = handlers.NewPortalPeopleHandler(d.pool, d.queries, d.eventPub, mailer)
 		s.portalBackupHandler = handlers.NewPortalBackupStorageHandler(d.pool, d.queries, d.eventPub)
-		s.portalBackupList = handlers.NewPortalBackupHandler(d.queries)
+		s.portalBackupList = handlers.NewPortalBackupHandler(d.queries, d.app.PortalBackups)
+		if d.app.PortalBackups != nil { // the engine needs the Proxmox client cache
+			s.portalBackupMade = handlers.NewPortalBackupMadeHandler(d.queries, d.app.PortalBackups, d.eventPub)
+		}
 		s.portalRestoreStaff = handlers.NewPortalRestoreStaffHandler(d.queries, d.eventPub, d.encryptionKey)
 		s.passwordSetupHandler = handlers.NewPasswordSetupHandler(d.pool, d.queries, d.eventPub)
 	}

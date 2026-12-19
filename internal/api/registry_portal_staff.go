@@ -33,14 +33,14 @@ func registerPortalStaffEndpoints(reg *Registry, h *handlers.PortalStaffHandler)
 
 	route(fiber.MethodGet, "", "Read a guest's portal handover: its owner and people (each with their real status, "+
 		"invited until they set a password), the machine's state, suspension and snapshot limits, and the identity "+
-		"check's two sides: what the record stored and the guest now on the VMID, the restore limit, the machine's last 5 own-backup restores "+
+		"check's two sides: what the record stored and the guest now on the VMID, the restore limit, the backup limit and the customer's backup schedule (backup_schedule, backup_weekday and backup_hour in UTC, backup_next_at; read-only), the machine's last 5 own-backup restores "+
 		"(id, state, outcome, backup_time, created_at, finished_at, volid) and restore_attention_at, set while a restore left the machine needing staff. Needs view on the guest's kind, and on the "+
 		"record's when a guest of the other kind now holds the VMID. A guest that is "+
-		"not handed over answers handed_over false and the install's defaults for a handover (restore_limit among them). For a container, risks lists "+
+		"not handed over answers handed_over false and the install's defaults for a handover (restore_limit and backup_limit among them). For a container, risks lists "+
 		"its host-level access (privileged, host_mount, device, raw_lxc), empty when none; it is left out when the "+
 		"configuration could not be read.", h.Get, nil)
 	route(fiber.MethodPut, "", "Hand a guest over, change its owner, or change its limits. The first handover needs "+
-		"owner_email; an omitted limit (snapshot, people or restore) takes the install default on a new handover and stays as it is after. A "+
+		"owner_email; an omitted limit (snapshot, people, restore or backup) takes the install default on a new handover and stays as it is after. A "+
 		"different owner_email makes that person the owner and removes every person the old owner had added. The "+
 		"record, the owner and the invite are one transaction: when the invite cannot be made, the record and the "+
 		"account are not written, and the email itself is sent after it commits. A handover, a new owner and "+
@@ -67,7 +67,11 @@ func registerPortalStaffEndpoints(reg *Registry, h *handlers.PortalStaffHandler)
 				Type: apischema.Integer, Optional: true, Typetext: "<integer>",
 				Description: "The most own-backup restores the machine may start in a day, 0 to 10; 0 turns them off for it. Out of range answers 422.",
 			},
-			"memory_snapshots": optTristateBool("Whether the owner may take snapshots that include memory."),
+			"backup_limit": {
+				Type: apischema.Integer, Optional: true, Typetext: "<integer>",
+				Description: "The most backups made in the portal the machine keeps (the oldest is replaced past it), 0 to 20; 0 turns them off for it. Out of range answers 422.",
+			},
+			"memory_snapshots":  optTristateBool("Whether the owner may take snapshots that include memory."),
 			"acknowledge_risks": optTristateBool("Hand a container over although it carries host-level access (the container_risks refusal)."),
 		})
 	// Every action on a handed-over machine also needs view on its kind (requireMachineView).
@@ -82,7 +86,7 @@ func registerPortalStaffEndpoints(reg *Registry, h *handlers.PortalStaffHandler)
 		"it. Needs view, execute, console, manage and delete on the guest's kind at the cluster. A container with "+
 		"host-level access needs acknowledge_risks, as a handover does (422 container_risks, 503 when unreadable)."+machineView, h.ConfirmIdentity,
 		apischema.Properties{
-			"expected_uid": optString(256, "<string>", "The uid of the guest staff reviewed; empty when it has none."),
+			"expected_uid":      optString(256, "<string>", "The uid of the guest staff reviewed; empty when it has none."),
 			"acknowledge_risks": optTristateBool("Confirm a container although it carries host-level access (the container_risks refusal)."),
 			"expected_created_at": {
 				Type: apischema.String, Typetext: "<datetime>", MaxLength: apischema.Ptr(64),

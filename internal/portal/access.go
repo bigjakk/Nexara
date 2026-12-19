@@ -61,6 +61,7 @@ type Access struct {
 	PeopleLimit     int  // the most people besides the owner
 	MemorySnapshots bool // whether the record allows snapshots with memory
 	RestoreLimit    int  // the record's restores a day; 0 turns them off
+	BackupLimit     int  // the backups made in the portal it keeps; 0 turns them off
 	// RestoreAttention is set while a restore left the machine needing staff (restore_attention_at).
 	RestoreAttention bool
 
@@ -163,6 +164,7 @@ func Load(ctx context.Context, q Querier, userID, machineID uuid.UUID) (Access, 
 		PeopleLimit:      int(row.PeopleLimit),
 		MemorySnapshots:  row.MemorySnapshots,
 		RestoreLimit:     int(row.RestoreLimit),
+		BackupLimit:      int(row.BackupLimit),
 		RestoreAttention: row.RestoreAttentionAt.Valid,
 		loaded:           true,
 	}

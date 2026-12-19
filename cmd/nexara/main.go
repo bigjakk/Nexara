@@ -1085,6 +1085,26 @@ func runScheduler(ctx context.Context, cfg *config.Config, application *app.App,
 			{name: "guest_tools_reconcile", every: 60 * time.Second, run: sched.RunGuestToolsReconcile},
 			{name: "ldap_sync", every: 1 * time.Minute, run: ldapSync, note: "the config's Sync Interval, default 60m"},
 		}
+		// The portal's customer-made backups: the schedule starts what is due (a minute apart is the
+		// resolution of the schedule), and the reconcile settles what was started, from the database.
+		if pb := application.PortalBackups; pb != nil {
+			engines = append(engines,
+				struct {
+					name       string
+					every      time.Duration
+					run        func(context.Context)
+					perCluster bool
+					note       string
+				}{name: "portal_backup_schedule", every: 60 * time.Second, run: pb.RunSchedules},
+				struct {
+					name       string
+					every      time.Duration
+					run        func(context.Context)
+					perCluster bool
+					note       string
+				}{name: "portal_backup_reconcile", every: 15 * time.Second, run: pb.RunReconcile},
+			)
+		}
 
 		intervals := make([]any, 0, 2*len(engines))
 		for _, e := range engines {

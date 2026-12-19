@@ -44,6 +44,11 @@ const (
 	MaxRestoreConcurrency = 10
 	// MaxRestoreBWLimit is what a restore's bandwidth limit may be in KiB/s: any whole number from 0.
 	MaxRestoreBWLimit = math.MaxInt32
+	// MaxBackupLimit is the ceiling of a machine's customer-made backups kept; the open backups per
+	// cluster at once are 1 to MaxBackupConcurrency.
+	MaxBackupLimit       = 20
+	MinBackupConcurrency = 1
+	MaxBackupConcurrency = 10
 )
 
 // Defaults are copied onto a machine at handover.
@@ -59,6 +64,10 @@ type Defaults struct {
 	RestoreLimit       int
 	RestoreConcurrency int
 	RestoreBWLimit     int
+	// BackupLimit is a machine's customer-made backups kept (0 turns them off for it), BackupConcurrency
+	// the portal backups open on one cluster at once.
+	BackupLimit       int
+	BackupConcurrency int
 }
 
 // global reads one shared-scope row. Each caller builds the params itself so
@@ -95,7 +104,7 @@ func Enabled(ctx context.Context, q SettingsQuerier) (bool, error) {
 // field the stored value has and that is in range laid over them.
 func LoadDefaults(ctx context.Context, q SettingsQuerier) (Defaults, error) {
 	d := Defaults{SnapshotLimit: 3, PeopleLimit: 5, MemorySnapshots: false, MinFreePct: 15, InviteDays: 7,
-		RestoreLimit: 3, RestoreConcurrency: 2}
+		RestoreLimit: 3, RestoreConcurrency: 2, BackupLimit: 3, BackupConcurrency: 2}
 	raw, ok, err := global(ctx, q, db.GetSettingParams{Key: KeyDefaults, Scope: "global", ScopeID: pgtype.UUID{}})
 	if err != nil || !ok {
 		return d, err
@@ -119,6 +128,8 @@ func LoadDefaults(ctx context.Context, q SettingsQuerier) (Defaults, error) {
 	setInt("restore_limit", &d.RestoreLimit, 0, MaxRestoreLimit)
 	setInt("restore_concurrency", &d.RestoreConcurrency, MinRestoreConcurrency, MaxRestoreConcurrency)
 	setInt("restore_bwlimit", &d.RestoreBWLimit, 0, MaxRestoreBWLimit)
+	setInt("backup_limit", &d.BackupLimit, 0, MaxBackupLimit)
+	setInt("backup_concurrency", &d.BackupConcurrency, MinBackupConcurrency, MaxBackupConcurrency)
 	var mem *bool
 	if json.Unmarshal(m["memory_snapshots"], &mem) == nil && mem != nil {
 		d.MemorySnapshots = *mem
@@ -288,6 +299,8 @@ func SaveSettings(ctx context.Context, w SettingsWriter, u SettingsUpdate) error
 			"restore_limit":       u.Defaults.RestoreLimit,
 			"restore_concurrency": u.Defaults.RestoreConcurrency,
 			"restore_bwlimit":     u.Defaults.RestoreBWLimit,
+			"backup_limit":        u.Defaults.BackupLimit,
+			"backup_concurrency":  u.Defaults.BackupConcurrency,
 		}
 		if err := put(db.UpsertSettingParams{Key: KeyDefaults, Scope: "global", ScopeID: pgtype.UUID{}}, d); err != nil {
 			return err

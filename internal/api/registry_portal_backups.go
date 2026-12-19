@@ -16,8 +16,8 @@ const portalBackupStoragesPath = clusterScope + "/portal/backup-storages"
 // registerPortalBackupEndpoints declares the staff choice of the backup storages the portal offers
 // for a cluster's handed-over machines.
 func registerPortalBackupEndpoints(reg *Registry, h *handlers.PortalBackupStorageHandler) {
-	const shape = "Each entry is {storage, type, shared, chosen, missing}: every storage of the cluster whose content " +
-		"includes backup, once, and whether staff offer it to the portal; a chosen storage that is no longer a backup storage of the cluster is also listed, with missing true. Nothing shows to a portal user until a " +
+	const shape = "Each entry is {storage, type, shared, chosen, target, missing}: every storage of the cluster whose content " +
+		"includes backup, once, whether staff offer it to the portal, and whether it is the target the customers' own backups are made on (one at most, a chosen one); a chosen storage that is no longer a backup storage of the cluster is also listed, with missing true. Nothing shows to a portal user until a " +
 		"storage is chosen."
 	storageID := apischema.StdOption("storage-id")
 	reg.Register(Endpoint{
@@ -36,7 +36,7 @@ func registerPortalBackupEndpoints(reg *Registry, h *handlers.PortalBackupStorag
 		Method: fiber.MethodPut,
 		Path:   portalBackupStoragesPath,
 		Description: "Set the backup storages offered to the portal: the set becomes exactly the names sent, in one " +
-			"transaction (an empty list offers none). A name that is not a backup-capable storage of this cluster " +
+			"transaction (an empty list offers none). target is the one chosen storage customers' own backups are made on: \"\" for none, else one of the names sent, otherwise 422 invalid_target; left out it stays as it is (and goes if its storage leaves the set); without a target no customer can make a backup on the cluster. A name that is not a backup-capable storage of this cluster " +
 			"answers 422 invalid_storages naming those names, and nothing changes; a chosen storage that is no longer a " +
 			"backup storage of the cluster (missing in the list) can be kept or dropped. A restore overwrites a machine, so " +
 			"this also needs manage:backup and delete:vm on the cluster. Audited as portal_backup_storages_update with " +
@@ -52,6 +52,10 @@ func registerPortalBackupEndpoints(reg *Registry, h *handlers.PortalBackupStorag
 				Type: apischema.Array, Typetext: "<storage>[,<storage>…]", MaxLength: apischema.Ptr(64),
 				Items:       &storageID,
 				Description: "The storage ids to offer; an empty list offers none.",
+			},
+			"target": {
+				Type: apischema.String, Optional: true, Typetext: "<storage>", MaxLength: apischema.Ptr(64),
+				Description: "The storage customers' own backups are made on: one of storages, or an empty string for none.",
 			},
 		}),
 		Handler: h.Put,
@@ -105,7 +109,7 @@ func registerPortalRestoreEndpoints(reg *Registry, h *handlers.PortalRestoreHand
 	}
 	machine := apischema.Properties{"machine_id": portalMachineIDParam, "backup_id": backupID}
 	const refusals = "404 backup_not_found (not one of this machine's listed backups now); 409 machine_running, " +
-		"machine_busy, restore_running, changed_since_backup (the provider changed the machine since the backup), " +
+		"machine_busy (also while a backup of the machine is open), restore_running, backup_deleting (the chosen backup is being deleted), changed_since_backup (the provider changed the machine since the backup), " +
 		"provider_snapshots, needs_provider (a case only the provider can restore, or restores are off for the " +
 		"machine), unavailable_now, backup_unavailable, machine_suspended or machine_unavailable; 429 " +
 		"too_many_restores (the machine's restores a day) or restores_busy (another restore of the owner's, or " +

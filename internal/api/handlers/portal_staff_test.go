@@ -160,6 +160,11 @@ func (w *staffWorld) SetPortalMachineRestoreLimit(_ context.Context, a db.SetPor
 	return 1, nil
 }
 
+func (w *staffWorld) SetPortalMachineBackupLimit(_ context.Context, a db.SetPortalMachineBackupLimitParams) (int64, error) {
+	w.machine.BackupLimit = a.BackupLimit
+	return 1, nil
+}
+
 func (w *staffWorld) InsertPortalMachine(_ context.Context, a db.InsertPortalMachineParams) error {
 	w.machine = &db.PortalMachine{
 		ID: a.ID, ClusterID: a.ClusterID, Vmid: a.Vmid, GuestType: a.GuestType, PveUid: a.PveUid, GuestFirstSeen: a.GuestFirstSeen,
@@ -280,6 +285,7 @@ func staffApp(t *testing.T, w *staffWorld, perms ...auth.ScopedPermission) *fibe
 		"snapshot_limit":   {Type: apischema.Integer, Optional: true},
 		"people_limit":     {Type: apischema.Integer, Optional: true},
 		"restore_limit":    {Type: apischema.Integer, Optional: true},
+		"backup_limit":     {Type: apischema.Integer, Optional: true},
 		"memory_snapshots": {Type: apischema.Boolean, Optional: true},
 		"acknowledge_risks": {Type: apischema.Boolean, Optional: true},
 	}
@@ -373,7 +379,7 @@ func TestPortalStaffPut(t *testing.T) {
 		{name: "first handover to a new address", body: `{"owner_email":"alice@example.com"}`, want: 200, wantMail: "sent",
 			wantAudit: []string{"portal_handover"}, check: func(t *testing.T, w *staffWorld) {
 				if w.machine == nil || w.ownerEmail() != "alice@example.com" || w.machine.DisplayName != "" || w.machine.SnapshotLimit != 3 || w.machine.PeopleLimit != 5 ||
-					w.machine.PveUid != "uid-1" || !w.machine.GuestFirstSeen.Equal(staffT0) || w.machine.GuestType != "qemu" || w.machine.RestoreLimit != 3 {
+					w.machine.PveUid != "uid-1" || !w.machine.GuestFirstSeen.Equal(staffT0) || w.machine.GuestType != "qemu" || w.machine.RestoreLimit != 3 || w.machine.BackupLimit != 3 {
 					t.Errorf("record = %+v", w.machine)
 				}
 				if len(w.Tokens) != 1 || !slices.Equal(w.sentTo(), []string{"alice@example.com"}) {
@@ -411,6 +417,13 @@ func TestPortalStaffPut(t *testing.T) {
 		{name: "a limit out of range", body: `{"owner_email":"alice@example.com","snapshot_limit":101}`, want: 422, wantError: "invalid_request", wantDetail: "snapshot_limit"},
 		{name: "a people limit out of range", body: `{"owner_email":"alice@example.com","people_limit":21}`, want: 422, wantError: "invalid_request", wantDetail: "people_limit"},
 		{name: "a restore limit out of range", body: `{"owner_email":"alice@example.com","restore_limit":11}`, want: 422, wantError: "invalid_request", wantDetail: "restore_limit"},
+		{name: "a backup limit out of range", body: `{"owner_email":"alice@example.com","backup_limit":21}`, want: 422, wantError: "invalid_request", wantDetail: "backup_limit"},
+		{name: "a backup limit alone", prep: func(w *staffWorld) { w.handedOver() }, body: `{"backup_limit":0}`, want: 200, wantMail: "none",
+			wantAudit: []string{"portal_limits_update"}, check: func(t *testing.T, w *staffWorld) {
+				if w.machine.BackupLimit != 0 || w.machine.SnapshotLimit != 3 || !strings.Contains(w.rows[0].details, `"backup_limit":0`) {
+					t.Errorf("record %+v, audit %s", w.machine, w.rows[0].details)
+				}
+			}},
 		{name: "a restore limit alone", prep: func(w *staffWorld) { w.handedOver() }, body: `{"restore_limit":9}`, want: 200, wantMail: "none",
 			wantAudit: []string{"portal_limits_update"}, check: func(t *testing.T, w *staffWorld) {
 				if w.machine.RestoreLimit != 9 || w.machine.SnapshotLimit != 3 || !strings.Contains(w.rows[0].details, `"restore_limit":9`) {
@@ -712,7 +725,7 @@ func TestPortalStaffActions(t *testing.T) {
 	app := staffApp(t, w, staffGrants("")...)
 	status, out := staffDo(t, app, w, "GET", "", "")
 	d, _ := out["defaults"].(map[string]any)
-	if status != 200 || out["handed_over"] != false || d["snapshot_limit"] != float64(3) || d["people_limit"] != float64(5) || d["memory_snapshots"] != false {
+	if status != 200 || out["handed_over"] != false || d["snapshot_limit"] != float64(3) || d["people_limit"] != float64(5) || d["memory_snapshots"] != false || d["backup_limit"] != float64(3) {
 		t.Errorf("GET on a guest not handed over = %d %v", status, out)
 	}
 }
@@ -790,10 +803,15 @@ func TestPortalStaffGet(t *testing.T) {
 		t.Errorf("person = %v, want invited with two permissions", people[0])
 	}
 	// The restore limit, the attention flag and the last restores (five at most, newest first).
+	if machine["backup_schedule"] != "off" { // the portal's name for no schedule, not ""
+		t.Errorf("a machine with no schedule: %v", machine["backup_schedule"])
+	}
 	if machine["restore_limit"] != float64(0) || machine["restore_attention_at"] != nil || len(out["restores"].([]any)) != 0 {
 		t.Errorf("a machine with no restore: %v, restores %v", machine, out["restores"])
 	}
 	w.machine.RestoreLimit = 4
+	w.machine.BackupLimit, w.machine.BackupSchedule, w.machine.BackupHour = 5, "daily", 3
+	w.machine.BackupNextAt = pgtype.Timestamptz{Time: staffT0, Valid: true}
 	w.machine.RestoreAttentionAt = pgtype.Timestamptz{Time: staffT0, Valid: true}
 	for i := range 7 {
 		w.restores = append(w.restores, db.ListRecentPortalRestoresRow{ID: uuid.New(), State: "failed", Outcome: "failed_empty", Volid: fmt.Sprintf("store01:backup/vzdump-qemu-100-%d.vma.zst", i), BackupTime: staffT0, CreatedAt: staffT0})
@@ -802,7 +820,8 @@ func TestPortalStaffGet(t *testing.T) {
 	machine, _ = out["machine"].(map[string]any)
 	first, _ := out["restores"].([]any)[0].(map[string]any)
 	if machine["restore_limit"] != float64(4) || machine["restore_attention_at"] != staffT0.Format(time.RFC3339) || len(out["restores"].([]any)) != 5 ||
-		first["outcome"] != "failed_empty" || first["finished_at"] != nil {
+		first["outcome"] != "failed_empty" || first["finished_at"] != nil ||
+		machine["backup_limit"] != float64(5) || machine["backup_schedule"] != "daily" || machine["backup_hour"] != float64(3) || machine["backup_next_at"] != staffT0.Format(time.RFC3339) {
 		t.Errorf("GET = %v, want the limit, the flag and 5 restores", out)
 	}
 	// The volume id names a storage: only a caller who may view the cluster's storage sees it.

@@ -536,6 +536,12 @@ type fakeClaimTx struct {
 	gone     bool
 	insertEr error
 	log      []string
+	blocks   db.GetPortalBackupBlocksRestoreRow // a portal backup open on the machine, or the chosen one deleting
+}
+
+func (f *fakeClaimTx) GetPortalBackupBlocksRestore(context.Context, db.GetPortalBackupBlocksRestoreParams) (db.GetPortalBackupBlocksRestoreRow, error) {
+	f.log = append(f.log, "backups")
+	return f.blocks, nil
 }
 
 func (f *fakeClaimTx) LockPortalMachineForRestore(context.Context, uuid.UUID) (db.LockPortalMachineForRestoreRow, error) {
@@ -582,6 +588,9 @@ func TestClaimPortalRestore(t *testing.T) {
 		{"this machine has one open", fakeClaimTx{limit: 3, slots: db.CountPortalRestoreSlotsRow{MachineOpen: 1, OwnerOpen: 1}}, codeRestoreRunning, reasonOpenRestore},
 		{"the machine waits for staff", fakeClaimTx{limit: 3, flagged: true}, portal.CodeNeedsProvider, reasonNeedsAttention},
 		{"this machine has one open and is flagged", fakeClaimTx{limit: 3, flagged: true, slots: db.CountPortalRestoreSlotsRow{MachineOpen: 1}}, codeRestoreRunning, reasonOpenRestore},
+		{"a portal backup is open on the machine", fakeClaimTx{limit: 3, blocks: db.GetPortalBackupBlocksRestoreRow{BackupOpen: true}}, portal.CodeMachineBusy, reasonBackupOpen},
+		{"the chosen backup is being deleted", fakeClaimTx{limit: 3, blocks: db.GetPortalBackupBlocksRestoreRow{BackupDeleting: true}}, codeBackupDeleting, reasonBackupDeleting},
+		{"a restore open wins over a backup open", fakeClaimTx{limit: 3, blocks: db.GetPortalBackupBlocksRestoreRow{BackupOpen: true}, slots: db.CountPortalRestoreSlotsRow{MachineOpen: 1}}, codeRestoreRunning, reasonOpenRestore},
 		{"the owner has another open", fakeClaimTx{limit: 3, slots: db.CountPortalRestoreSlotsRow{OwnerOpen: 1}}, codeRestoresBusy, reasonOwnerBusy},
 		{"restores off", fakeClaimTx{limit: 0}, portal.CodeNeedsProvider, reasonRestoresOff},
 		{"the day's limit", fakeClaimTx{limit: 3, slots: db.CountPortalRestoreSlotsRow{Today: 3}}, codeTooManyRestores, reasonDayLimit},
@@ -642,7 +651,7 @@ func TestPortalRestoreAnswersAreTheFixedTable(t *testing.T) {
 	want := map[portal.Code]int{
 		"backup_not_found": 404, "machine_running": 409, "machine_busy": 409, "restore_running": 409, "changed_since_backup": 409,
 		"provider_snapshots": 409, "needs_provider": 409, "unavailable_now": 409, "backup_unavailable": 409, "confirm_mismatch": 422,
-		"too_many_restores": 429, "restores_busy": 429, "check_failed": 503,
+		"too_many_restores": 429, "restores_busy": 429, "check_failed": 503, "backup_deleting": 409,
 	}
 	if len(portalRestoreAnswers) != len(want) {
 		t.Errorf("%d answers, want the table's %d", len(portalRestoreAnswers), len(want))

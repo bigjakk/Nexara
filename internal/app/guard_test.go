@@ -25,6 +25,8 @@ var bannedConstructors = map[string]map[string]bool{
 	"github.com/bigjakk/nexara/internal/proxmox":       {"NewClientCache": true},
 	// A second inventory would let two passes over a cluster overlap.
 	"github.com/bigjakk/nexara/internal/backuparchive": {"NewInventory": true},
+	// The portal backups engine is one instance: the API routes and the leader loops share it.
+	"github.com/bigjakk/nexara/internal/portalbackup": {"New": true},
 }
 
 // guardedDirs are the trees that must not construct domain services. Engine

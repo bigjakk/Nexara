@@ -37,6 +37,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 
+	"github.com/bigjakk/nexara/internal/audit"
 	"github.com/bigjakk/nexara/internal/auth"
 	"github.com/bigjakk/nexara/internal/backuparchive"
 	"github.com/bigjakk/nexara/internal/config"
@@ -46,6 +47,7 @@ import (
 	"github.com/bigjakk/nexara/internal/guesttools"
 	"github.com/bigjakk/nexara/internal/nodememory"
 	"github.com/bigjakk/nexara/internal/notifications"
+	"github.com/bigjakk/nexara/internal/portalbackup"
 	"github.com/bigjakk/nexara/internal/proxmox"
 	"github.com/bigjakk/nexara/internal/reports"
 	"github.com/bigjakk/nexara/internal/rolling"
@@ -94,6 +96,9 @@ type App struct {
 	// BackupArchives is the one archive inventory: the collector's passes and
 	// an operator's Refresh share it, so passes over a cluster never overlap.
 	BackupArchives *backuparchive.Inventory
+	// PortalBackups is the portal's customer-made backups engine: the API's routes and the leader's
+	// schedule and reconcile loops share this one. Nil without a Proxmox client cache.
+	PortalBackups *portalbackup.Engine
 }
 
 // New builds every singleton in dependency order. shutdownCtx is the
@@ -192,6 +197,22 @@ func New(shutdownCtx context.Context, cfg *config.Config, pool *pgxpool.Pool, rd
 			return rolling.RunNodeCommandLimited(ctx, queries, encKey, clusterID, nodeName, command, nodememory.MaxOutput)
 		}, a.Queries, cfg.NodeMemoryReadInterval, logger.With("component", "node-memory"), a.EventPub)
 		a.BackupArchives = backuparchive.NewInventory(shutdownCtx, a.Queries, a.EventPub, logger.With("component", "backup-archives"))
+
+		if a.ProxmoxCache != nil && pool != nil {
+			cache := a.ProxmoxCache
+			var pub audit.Publisher
+			if a.EventPub != nil { // a nil *events.Publisher in the interface would not compare equal to nil
+				pub = a.EventPub
+			}
+			a.PortalBackups = portalbackup.New(a.Queries, portalbackup.PoolTx(pool, a.Queries), portalbackup.NewSettings(a.Queries),
+				func(ctx context.Context, id uuid.UUID) (portalbackup.Client, error) {
+					c, err := cache.Get(ctx, id)
+					if err != nil {
+						return nil, err
+					}
+					return c, nil
+				}, pub, logger.With("component", "portal-backups"))
+		}
 
 		// Nil-safe on every setter; a keyless or DB-less install simply leaves
 		// the engines building clients per call.

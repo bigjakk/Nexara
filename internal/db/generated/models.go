@@ -1036,11 +1036,39 @@ type Permission struct {
 	Description string    `json:"description"`
 }
 
+type PortalBackup struct {
+	ID          uuid.UUID          `json:"id"`
+	MachineID   uuid.UUID          `json:"machine_id"`
+	ClusterID   uuid.UUID          `json:"cluster_id"`
+	Vmid        int32              `json:"vmid"`
+	Node        string             `json:"node"`
+	Storage     string             `json:"storage"`
+	KeyNode     string             `json:"key_node"`
+	Volid       string             `json:"volid"`
+	Ctime       int64              `json:"ctime"`
+	Size        int64              `json:"size"`
+	Scheduled   bool               `json:"scheduled"`
+	DueAt       pgtype.Timestamptz `json:"due_at"`
+	CreatedBy   pgtype.UUID        `json:"created_by"`
+	State       string             `json:"state"`
+	Failure     string             `json:"failure"`
+	Rotated     bool               `json:"rotated"`
+	Upid        string             `json:"upid"`
+	DeleteUpid  string             `json:"delete_upid"`
+	DeletedBy   pgtype.UUID        `json:"deleted_by"`
+	CreatedAt   time.Time          `json:"created_at"`
+	UpdatedAt   time.Time          `json:"updated_at"`
+	TaskEndedAt pgtype.Timestamptz `json:"task_ended_at"`
+	PresentAt   pgtype.Timestamptz `json:"present_at"`
+	DeletedAt   pgtype.Timestamptz `json:"deleted_at"`
+}
+
 type PortalBackupStorage struct {
-	ClusterID uuid.UUID   `json:"cluster_id"`
-	Storage   string      `json:"storage"`
-	CreatedBy pgtype.UUID `json:"created_by"`
-	CreatedAt time.Time   `json:"created_at"`
+	ClusterID    uuid.UUID   `json:"cluster_id"`
+	Storage      string      `json:"storage"`
+	CreatedBy    pgtype.UUID `json:"created_by"`
+	CreatedAt    time.Time   `json:"created_at"`
+	PortalTarget bool        `json:"portal_target"`
 }
 
 type PortalMachine struct {
@@ -1065,6 +1093,11 @@ type PortalMachine struct {
 	PeopleLimit         int32              `json:"people_limit"`
 	RestoreLimit        int32              `json:"restore_limit"`
 	RestoreAttentionAt  pgtype.Timestamptz `json:"restore_attention_at"`
+	BackupLimit         int32              `json:"backup_limit"`
+	BackupSchedule      string             `json:"backup_schedule"`
+	BackupWeekday       int16              `json:"backup_weekday"`
+	BackupHour          int16              `json:"backup_hour"`
+	BackupNextAt        pgtype.Timestamptz `json:"backup_next_at"`
 }
 
 type PortalMachineUser struct {

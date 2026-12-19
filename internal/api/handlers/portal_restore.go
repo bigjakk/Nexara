@@ -56,6 +56,7 @@ var portalRestoreAnswers = map[portal.Code]struct {
 	codeConfirmMismatch:           {fiber.StatusUnprocessableEntity, "The typed name does not match"},
 	codeTooManyRestores:           {fiber.StatusTooManyRequests, "You have reached the day's limit of restores for this machine"},
 	codeRestoresBusy:              {fiber.StatusTooManyRequests, "Restores are busy right now: try again later"},
+	codeBackupDeleting:            {fiber.StatusConflict, "This backup is being deleted"},
 	portal.CodeCheckFailed:        {fiber.StatusServiceUnavailable, "Something could not be read: try again later"},
 }
 
@@ -65,6 +66,8 @@ const (
 	codeConfirmMismatch portal.Code = "confirm_mismatch"
 	codeTooManyRestores portal.Code = "too_many_restores"
 	codeRestoresBusy    portal.Code = "restores_busy"
+	// codeBackupDeleting: the chosen backup is a portal-made one whose delete is under way.
+	codeBackupDeleting portal.Code = "backup_deleting"
 )
 
 // portalRestoreRefusal is the one fixed answer of a code.
@@ -102,10 +105,11 @@ const (
 	reasonNeedsAttention  = "restore_needs_attention"
 	reasonFirewallDiffers = "firewall_differs_from_prior"
 	reasonOwnerBusy       = "owner_restore_open"
+	reasonBackupOpen      = "portal_backup_open"
+	reasonBackupDeleting  = "backup_being_deleted"
 	reasonRestoresOff     = "restores_off"
 	reasonDayLimit        = "day_limit"
 	reasonClusterBusy     = "cluster_cap"
-	reasonConfirm         = "confirm_mismatch"
 	reasonBackupGone      = "backup_not_found"
 	reasonVerifyFailed    = "verification_failed"
 	reasonBackupChanged   = "backup_config_changed"
@@ -118,13 +122,16 @@ const (
 
 // portalRestoreClaim is what a claim needs.
 type portalRestoreClaim struct {
-	MachineID   uuid.UUID
-	UserID      uuid.UUID
-	BackupID    uuid.UUID
-	BackupTime  time.Time
-	Volid       string
-	Node        string
-	Concurrency int // the install's cap on open portal restores per cluster
+	MachineID  uuid.UUID
+	UserID     uuid.UUID
+	BackupID   uuid.UUID
+	BackupTime time.Time
+	Volid      string
+	Node       string
+	// Storage and KeyNode place the chosen backup as the portal's own backups are keyed: a restore
+	// refuses while it is being deleted.
+	Storage, KeyNode string
+	Concurrency      int // the install's cap on open portal restores per cluster
 }
 
 // portalClaim is a claim's outcome: the new row, or the refusal.
@@ -305,6 +312,7 @@ type portalClaimTx interface {
 	DeleteStalePortalRestoreClaims(ctx context.Context, clusterID uuid.UUID) (int64, error)
 	CountPortalRestoreSlots(ctx context.Context, arg db.CountPortalRestoreSlotsParams) (db.CountPortalRestoreSlotsRow, error)
 	InsertPortalRestoreClaim(ctx context.Context, arg db.InsertPortalRestoreClaimParams) (uuid.UUID, error)
+	GetPortalBackupBlocksRestore(ctx context.Context, arg db.GetPortalBackupBlocksRestoreParams) (db.GetPortalBackupBlocksRestoreRow, error)
 }
 
 // claimPortalRestore decides the caps in the plan's order and inserts the checking row. It is the
@@ -334,11 +342,20 @@ func claimPortalRestore(ctx context.Context, q portalClaimTx, in portalRestoreCl
 	if err != nil {
 		return portalClaim{}, fmt.Errorf("count restores: %w", err)
 	}
+	blocks, err := q.GetPortalBackupBlocksRestore(ctx, db.GetPortalBackupBlocksRestoreParams{
+		MachineID: m.ID, Storage: in.Storage, KeyNode: in.KeyNode, Volid: in.Volid})
+	if err != nil {
+		return portalClaim{}, fmt.Errorf("read the machine's own backups: %w", err)
+	}
 	switch {
 	case n.MachineOpen > 0:
 		return portalClaim{Code: codeRestoreRunning, Reason: reasonOpenRestore}, nil
 	case m.NeedsProvider:
 		return portalClaim{Code: portal.CodeNeedsProvider, Reason: reasonNeedsAttention}, nil
+	case blocks.BackupOpen: // a backup and a restore never run on a machine at once
+		return portalClaim{Code: portal.CodeMachineBusy, Reason: reasonBackupOpen}, nil
+	case blocks.BackupDeleting:
+		return portalClaim{Code: codeBackupDeleting, Reason: reasonBackupDeleting}, nil
 	case n.OwnerOpen > 0:
 		return portalClaim{Code: codeRestoresBusy, Reason: reasonOwnerBusy}, nil
 	case m.RestoreLimit == 0:
@@ -620,7 +637,8 @@ func (h *PortalRestoreHandler) run(c fiber.Ctx, backupParam, confirmName string,
 	if restore {
 		cl, err := h.store.Claim(ctx, portalRestoreClaim{
 			MachineID: a.MachineID, UserID: userID, BackupID: backupID, BackupTime: r.backup.Time,
-			Volid: r.backup.Key.Volid, Node: r.set.Node.Name, Concurrency: defaults.RestoreConcurrency,
+			Volid: r.backup.Key.Volid, Node: r.set.Node.Name, Storage: r.fact.Storage, KeyNode: r.fact.Node,
+			Concurrency: defaults.RestoreConcurrency,
 		})
 		if err != nil {
 			slog.Error("portal restore: the claim failed", "machine_id", a.MachineID, "error", err)
@@ -792,7 +810,7 @@ func (h *PortalRestoreHandler) dispatch(r *restoreRun, live liveRead, dec portal
 	wctx := context.WithoutCancel(ctx)
 	if err != nil {
 		slog.Warn("portal restore: the restore could not be sent", "machine_id", r.a.MachineID, "error", err)
-		if portalDispatchAmbiguous(err) {
+		if portal.DispatchAmbiguous(err) {
 			// The call may have reached Proxmox: the row stays dispatching and the engine settles it.
 			return c.Status(fiber.StatusAccepted).JSON(h.accepted(id, "dispatching", r.backup.Time))
 		}

@@ -31,8 +31,8 @@ func ps(s ...string) []Permission {
 
 func TestNormalize(t *testing.T) {
 	t.Parallel()
-	if got := len(Checkbox()); got != 16 {
-		t.Fatalf("Checkbox has %d entries, want 16", got)
+	if got := len(Checkbox()); got != 18 {
+		t.Fatalf("Checkbox has %d entries, want 18", got)
 	}
 	tests := []struct {
 		name    string
@@ -44,6 +44,7 @@ func TestNormalize(t *testing.T) {
 		{"dedupe and order", ps("control.stop", "control.start", "control.stop"), ps("control.start", "control.stop"), false},
 		{"snapshot implies read", ps("snapshot.delete"), ps("snapshot.read", "snapshot.delete"), false},
 		{"restore implies backup read", ps("backup.restore"), ps("backup.read", "backup.restore"), false},
+		{"create and delete imply backup read", ps("backup.delete", "backup.create"), ps("backup.read", "backup.create", "backup.delete"), false},
 		{"user implies read", ps("user.update", "activity.read"), ps("user.read", "user.update", "activity.read"), false},
 		{"unknown", ps("control.fly"), nil, true},
 		{"machine.read is not a checkbox", ps("machine.read"), nil, true},
@@ -410,7 +411,7 @@ func TestEnabled(t *testing.T) {
 
 func TestLoadDefaults(t *testing.T) {
 	t.Parallel()
-	def := Defaults{SnapshotLimit: 3, PeopleLimit: 5, MinFreePct: 15, InviteDays: 7, RestoreLimit: 3, RestoreConcurrency: 2}
+	def := Defaults{SnapshotLimit: 3, PeopleLimit: 5, MinFreePct: 15, InviteDays: 7, RestoreLimit: 3, RestoreConcurrency: 2, BackupLimit: 3, BackupConcurrency: 2}
 	tests := []struct {
 		name string
 		val  string
@@ -419,12 +420,14 @@ func TestLoadDefaults(t *testing.T) {
 		{"unset", "", def},
 		{"not an object", `[1]`, def},
 		{"all null", `{"snapshot_limit":null,"memory_snapshots":null,"min_free_pct":null,"invite_days":null}`, def},
-		{"partial override", `{"snapshot_limit":5,"memory_snapshots":true}`, Defaults{5, 5, true, 15, 7, 3, 2, 0}},
+		{"partial override", `{"snapshot_limit":5,"memory_snapshots":true}`, Defaults{5, 5, true, 15, 7, 3, 2, 0, 3, 2}},
 		{"out of range falls back", `{"snapshot_limit":-1,"people_limit":21,"min_free_pct":100,"invite_days":0}`, def},
 		{"wrong type falls back", `{"snapshot_limit":"5","people_limit":"9","invite_days":2.5,"memory_snapshots":1}`, def},
-		{"zero limit is valid", `{"snapshot_limit":0,"people_limit":0}`, Defaults{0, 0, false, 15, 7, 3, 2, 0}},
-		{"people limit in range", `{"people_limit":20}`, Defaults{3, 20, false, 15, 7, 3, 2, 0}},
-		{"restore values read", `{"restore_limit":0,"restore_concurrency":10,"restore_bwlimit":4096}`, Defaults{3, 5, false, 15, 7, 0, 10, 4096}},
+		{"zero limit is valid", `{"snapshot_limit":0,"people_limit":0}`, Defaults{0, 0, false, 15, 7, 3, 2, 0, 3, 2}},
+		{"people limit in range", `{"people_limit":20}`, Defaults{3, 20, false, 15, 7, 3, 2, 0, 3, 2}},
+		{"restore values read", `{"restore_limit":0,"restore_concurrency":10,"restore_bwlimit":4096}`, Defaults{3, 5, false, 15, 7, 0, 10, 4096, 3, 2}},
+		{"backup values read", `{"backup_limit":20,"backup_concurrency":10}`, Defaults{3, 5, false, 15, 7, 3, 2, 0, 20, 10}},
+		{"backup values out of range fall back", `{"backup_limit":21,"backup_concurrency":0}`, def},
 		{"restore values out of range fall back", `{"restore_limit":11,"restore_concurrency":0,"restore_bwlimit":-1}`, def},
 	}
 	for _, tc := range tests {
