@@ -35,6 +35,7 @@ import { riskCodesOf } from "../lib/container-risks";
 import { fieldErrorsOf, mailOutcomeKey } from "../lib/portal-mail";
 import { AddPersonDialog } from "./AddPersonDialog";
 import { FieldError } from "./FieldError";
+import { RestoresPanel } from "./RestoresPanel";
 import { RiskLines, SaveError } from "./SaveError";
 
 interface GuestPortalTabProps {
@@ -145,6 +146,7 @@ function HandoverForm({
   const [limit, setLimit] = useState<string | null>(null);
   const [people, setPeople] = useState<string | null>(null);
   const [memory, setMemory] = useState<boolean | null>(null);
+  const [restores, setRestores] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [pending, setPending] = useState<string | null>(null);
   // The request a container_risks refusal turned down, with the inputs it was made from: Hand over
@@ -160,6 +162,9 @@ function HandoverForm({
   const peopleText =
     people ?? (defaults === undefined ? "" : String(defaults.people_limit));
   const memoryOn = memory ?? defaults?.memory_snapshots ?? false;
+  const restoresText =
+    restores ?? (defaults === undefined ? "" : String(defaults.restore_limit));
+  const restoresValue = Number.parseInt(restoresText, 10);
   const limitValue = Number.parseInt(limitText, 10);
   const peopleValue = Number.parseInt(peopleText, 10);
   const valid =
@@ -168,9 +173,16 @@ function HandoverForm({
     Number.isInteger(limitValue) &&
     limitValue >= 0 &&
     Number.isInteger(peopleValue) &&
-    peopleValue >= 0;
+    peopleValue >= 0 &&
+    restoresInRange(restoresValue);
 
-  const inputsKey = JSON.stringify([email, limitText, peopleText, memoryOn]);
+  const inputsKey = JSON.stringify([
+    email,
+    limitText,
+    peopleText,
+    memoryOn,
+    restoresText,
+  ]);
   const submit = (body: UpdateStaffPortal) => {
     setError(null);
     setRefused(null);
@@ -191,6 +203,7 @@ function HandoverForm({
       snapshot_limit: limitValue,
       people_limit: peopleValue,
       memory_snapshots: memoryOn,
+      restore_limit: restoresValue,
     });
   };
   // A risk refusal says nothing about inputs that have changed since.
@@ -236,9 +249,11 @@ function HandoverForm({
           limit={limitText}
           people={peopleText}
           memory={memoryOn}
+          restores={restoresText}
           onLimit={setLimit}
           onPeople={setPeople}
           onMemory={setMemory}
+          onRestores={setRestores}
           errors={fields}
         />
         {!canGrant && (
@@ -280,14 +295,18 @@ function HandoverForm({
   );
 }
 
+const restoresInRange = (n: number) => Number.isInteger(n) && n >= 0 && n <= 10;
+
 function LimitFields({
   idPrefix,
   limit,
   people,
   memory,
+  restores,
   onLimit,
   onPeople,
   onMemory,
+  onRestores,
   errors,
 }: {
   errors: Record<string, string>;
@@ -295,9 +314,11 @@ function LimitFields({
   limit: string;
   people: string;
   memory: boolean;
+  restores: string;
   onLimit: (v: string) => void;
   onPeople: (v: string) => void;
   onMemory: (v: boolean) => void;
+  onRestores: (v: string) => void;
 }) {
   const { t } = useTranslation("portal-admin");
   return (
@@ -330,6 +351,23 @@ function LimitFields({
           }}
         />
         <FieldError message={errors["people_limit"]} />
+      </div>
+      <div className="space-y-2">
+        <Label htmlFor={`${idPrefix}-restores`}>
+          {t("guest.restoreLimit")}
+        </Label>
+        <Input
+          id={`${idPrefix}-restores`}
+          type="number"
+          min={0}
+          max={10}
+          className="w-28"
+          value={restores}
+          onChange={(e) => {
+            onRestores(e.target.value);
+          }}
+        />
+        <FieldError message={errors["restore_limit"]} />
       </div>
       <div className="flex items-center gap-2 pb-2">
         <Switch
@@ -423,6 +461,9 @@ function HandedOver({
     String(machine?.people_limit ?? 0),
   );
   const [memory, setMemory] = useState(machine?.memory_snapshots ?? false);
+  const [restoresText, setRestoresText] = useState(
+    String(machine?.restore_limit ?? 0),
+  );
   const [newOwner, setNewOwner] = useState("");
   const [error, setError] = useState<unknown>(null);
   const [pendingOwner, setPendingOwner] = useState<string | null>(null);
@@ -445,12 +486,15 @@ function HandedOver({
   const fields = fieldErrorsOf(error);
   const limitValue = Number.parseInt(limit, 10);
   const peopleValue = Number.parseInt(peopleText, 10);
+  const restoresValue = Number.parseInt(restoresText, 10);
   const limitsValid =
     Number.isInteger(limitValue) &&
     limitValue >= 0 &&
     Number.isInteger(peopleValue) &&
-    peopleValue >= 0;
+    peopleValue >= 0 &&
+    restoresInRange(restoresValue);
   const limitsChanged =
+    restoresValue !== machine.restore_limit ||
     limitValue !== machine.snapshot_limit ||
     peopleValue !== machine.people_limit ||
     memory !== machine.memory_snapshots;
@@ -696,9 +740,11 @@ function HandedOver({
             limit={limit}
             people={peopleText}
             memory={memory}
+            restores={restoresText}
             onLimit={setLimit}
             onPeople={setPeopleText}
             onMemory={setMemory}
+            onRestores={setRestoresText}
             errors={fields}
           />
           <Button
@@ -709,6 +755,7 @@ function HandedOver({
                   snapshot_limit: limitValue,
                   people_limit: peopleValue,
                   memory_snapshots: memory,
+                  restore_limit: restoresValue,
                 },
                 () => undefined,
               );
@@ -718,6 +765,13 @@ function HandedOver({
           </Button>
         </div>
       </Panel>
+
+      <RestoresPanel
+        clusterId={clusterId}
+        vmid={vmid}
+        kind={kind}
+        portal={portal}
+      />
 
       <Panel title={t("guest.changeOwner")}>
         <form

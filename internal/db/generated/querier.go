@@ -2811,7 +2811,8 @@ type Querier interface {
 	ListPortalBackupRecords(ctx context.Context, clusterID uuid.UUID) ([]ListPortalBackupRecordsRow, error)
 	// The backup storages staff offer to a cluster's handed-over machines (migrations/000183).
 	// Every storage of the cluster whose content includes backup, once (storage_pools has a row per
-	// node), with whether staff chose it.
+	// node), with whether staff chose it; then each chosen storage that is no longer one (gone, or its
+	// content lost backup), flagged missing, so staff can see and drop it.
 	ListPortalBackupStorageChoices(ctx context.Context, clusterID uuid.UUID) ([]ListPortalBackupStorageChoicesRow, error)
 	ListPortalMachineMembersForStaff(ctx context.Context, machineID uuid.UUID) ([]ListPortalMachineMembersForStaffRow, error)
 	ListPortalMachinesForUser(ctx context.Context, userID uuid.UUID) ([]ListPortalMachinesForUserRow, error)

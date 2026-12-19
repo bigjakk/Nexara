@@ -76,12 +76,14 @@ type portalBackupStorageJSON struct {
 	Type    string `json:"type"`
 	Shared  bool   `json:"shared"`
 	Chosen  bool   `json:"chosen"`
+	// Missing: chosen, but no longer a backup storage of the cluster; staff can untick it.
+	Missing bool `json:"missing"`
 }
 
 func portalBackupStorageItems(rows []db.ListPortalBackupStorageChoicesRow) []portalBackupStorageJSON {
 	out := make([]portalBackupStorageJSON, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, portalBackupStorageJSON{Storage: r.Storage, Type: r.Type, Shared: r.Shared, Chosen: r.Chosen})
+		out = append(out, portalBackupStorageJSON{Storage: r.Storage, Type: r.Type, Shared: r.Shared, Chosen: r.Chosen, Missing: r.Missing})
 	}
 	return out
 }

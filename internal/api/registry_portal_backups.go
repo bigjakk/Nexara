@@ -16,8 +16,8 @@ const portalBackupStoragesPath = clusterScope + "/portal/backup-storages"
 // registerPortalBackupEndpoints declares the staff choice of the backup storages the portal offers
 // for a cluster's handed-over machines.
 func registerPortalBackupEndpoints(reg *Registry, h *handlers.PortalBackupStorageHandler) {
-	const shape = "Each entry is {storage, type, shared, chosen}: every storage of the cluster whose content " +
-		"includes backup, once, and whether staff offer it to the portal. Nothing shows to a portal user until a " +
+	const shape = "Each entry is {storage, type, shared, chosen, missing}: every storage of the cluster whose content " +
+		"includes backup, once, and whether staff offer it to the portal; a chosen storage that is no longer a backup storage of the cluster is also listed, with missing true. Nothing shows to a portal user until a " +
 		"storage is chosen."
 	storageID := apischema.StdOption("storage-id")
 	reg.Register(Endpoint{
@@ -37,7 +37,8 @@ func registerPortalBackupEndpoints(reg *Registry, h *handlers.PortalBackupStorag
 		Path:   portalBackupStoragesPath,
 		Description: "Set the backup storages offered to the portal: the set becomes exactly the names sent, in one " +
 			"transaction (an empty list offers none). A name that is not a backup-capable storage of this cluster " +
-			"answers 422 invalid_storages naming those names, and nothing changes. A restore overwrites a machine, so " +
+			"answers 422 invalid_storages naming those names, and nothing changes; a chosen storage that is no longer a " +
+			"backup storage of the cluster (missing in the list) can be kept or dropped. A restore overwrites a machine, so " +
 			"this also needs manage:backup and delete:vm on the cluster. Audited as portal_backup_storages_update with " +
 			"the names added and removed. " + shape,
 		Group: portalStaffGroup,

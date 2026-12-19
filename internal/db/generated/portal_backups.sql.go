@@ -476,16 +476,24 @@ func (q *Queries) ListPortalBackupRecords(ctx context.Context, clusterID uuid.UU
 
 const listPortalBackupStorageChoices = `-- name: ListPortalBackupStorageChoices :many
 
-SELECT sp.storage::text AS storage,
-       max(sp.type)::text AS type,
-       bool_or(sp.shared)::boolean AS shared,
-       bool_or(pbs.storage IS NOT NULL)::boolean AS chosen
-FROM storage_pools sp
-LEFT JOIN portal_backup_storages pbs ON pbs.cluster_id = sp.cluster_id AND pbs.storage = sp.storage
-WHERE sp.cluster_id = $1::uuid
-  AND 'backup' = ANY (string_to_array(replace(sp.content, ' ', ''), ','))
-GROUP BY sp.storage
-ORDER BY sp.storage
+WITH live AS (
+    SELECT sp.storage::text AS storage,
+           max(sp.type)::text AS type,
+           bool_or(sp.shared)::boolean AS shared,
+           bool_or(pbs.storage IS NOT NULL)::boolean AS chosen
+    FROM storage_pools sp
+    LEFT JOIN portal_backup_storages pbs ON pbs.cluster_id = sp.cluster_id AND pbs.storage = sp.storage
+    WHERE sp.cluster_id = $1::uuid
+      AND 'backup' = ANY (string_to_array(replace(sp.content, ' ', ''), ','))
+    GROUP BY sp.storage
+)
+SELECT live.storage, live.type, live.shared, live.chosen, false::boolean AS missing FROM live
+UNION ALL
+SELECT pbs.storage::text, ''::text, false::boolean, true::boolean, true::boolean
+FROM portal_backup_storages pbs
+WHERE pbs.cluster_id = $1::uuid
+  AND NOT EXISTS (SELECT 1 FROM live WHERE live.storage = pbs.storage)
+ORDER BY 1
 `
 
 type ListPortalBackupStorageChoicesRow struct {
@@ -493,11 +501,13 @@ type ListPortalBackupStorageChoicesRow struct {
 	Type    string `json:"type"`
 	Shared  bool   `json:"shared"`
 	Chosen  bool   `json:"chosen"`
+	Missing bool   `json:"missing"`
 }
 
 // The backup storages staff offer to a cluster's handed-over machines (migrations/000183).
 // Every storage of the cluster whose content includes backup, once (storage_pools has a row per
-// node), with whether staff chose it.
+// node), with whether staff chose it; then each chosen storage that is no longer one (gone, or its
+// content lost backup), flagged missing, so staff can see and drop it.
 func (q *Queries) ListPortalBackupStorageChoices(ctx context.Context, clusterID uuid.UUID) ([]ListPortalBackupStorageChoicesRow, error) {
 	rows, err := q.db.Query(ctx, listPortalBackupStorageChoices, clusterID)
 	if err != nil {
@@ -512,6 +522,7 @@ func (q *Queries) ListPortalBackupStorageChoices(ctx context.Context, clusterID 
 			&i.Type,
 			&i.Shared,
 			&i.Chosen,
+			&i.Missing,
 		); err != nil {
 			return nil, err
 		}

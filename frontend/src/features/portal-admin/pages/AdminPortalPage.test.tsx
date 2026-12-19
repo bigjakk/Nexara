@@ -9,6 +9,7 @@ import type { PortalSettings } from "@/types/api";
 import { AdminPortalPage } from "./AdminPortalPage";
 
 const SETTINGS = "/api/v1/portal-admin/settings";
+const STORAGES = "/api/v1/clusters/c1/portal/backup-storages";
 
 const settings: PortalSettings = {
   enabled: false,
@@ -50,6 +51,7 @@ const machine = {
   people_count: 2,
   state: "review_needed",
   suspended: true,
+  restore_attention_at: "2026-12-11T10:05:00Z",
 };
 
 function stub(writes: Record<string, unknown> = {}) {
@@ -62,6 +64,18 @@ function stub(writes: Record<string, unknown> = {}) {
         channel("c", "email", false),
       ]),
       "/api/v1/portal-admin/machines": listOf([machine]),
+      "/api/v1/clusters": listOf([{ id: "c1", name: "cluster01" }]),
+      [STORAGES]: listOf([
+        { storage: "store01", type: "dir", shared: true, chosen: true },
+        { storage: "store02", type: "pbs", shared: false, chosen: false },
+        {
+          storage: "store09",
+          type: "",
+          shared: false,
+          chosen: true,
+          missing: true,
+        },
+      ]),
     },
     writes,
   );
@@ -87,6 +101,7 @@ describe("AdminPortalPage", () => {
     expect(within(row).getByText("Invited")).toBeInTheDocument();
     expect(within(row).getByText("Needs review")).toBeInTheDocument();
     expect(within(row).getByText("Suspended")).toBeInTheDocument();
+    expect(within(row).getByText("Needs attention")).toBeInTheDocument();
   });
 
   it("offers only enabled email channels, and saves the access settings", async () => {
@@ -228,6 +243,15 @@ describe("AdminPortalPage", () => {
     const people = screen.getByLabelText("People per machine");
     await user.clear(people);
     await user.type(people, "2");
+    const restores = screen.getByLabelText("Restores a day");
+    await user.clear(restores);
+    await user.type(restores, "4");
+    const atOnce = screen.getByLabelText("Restores at once per cluster");
+    await user.clear(atOnce);
+    await user.type(atOnce, "5");
+    const bw = screen.getByLabelText("Restore bandwidth limit");
+    await user.clear(bw);
+    await user.type(bw, "51200");
     await user.click(
       screen.getAllByRole("button", { name: "Save" }).at(1) as HTMLElement,
     );
@@ -240,10 +264,47 @@ describe("AdminPortalPage", () => {
             memory_snapshots: false,
             min_free_pct: 15,
             invite_days: 14,
+            restore_limit: 4,
+            restore_concurrency: 5,
+            restore_bwlimit: 51200,
           },
         },
       ]);
     });
+  });
+
+  it("lists a cluster's backup storages, warns about a missing one and saves the ticks", async () => {
+    grantPermissions("manage:portal", "manage:backup", "delete:vm");
+    stub({ [`PUT ${STORAGES}`]: listOf([]) });
+    const user = userEvent.setup();
+    renderWithProviders(<AdminPortalPage />);
+    expect(
+      await screen.findByText("Backups customers can restore"),
+    ).toBeInTheDocument();
+    expect(await screen.findByLabelText("store01")).toBeChecked();
+    expect(screen.getByText("dir · shared")).toBeInTheDocument();
+    expect(screen.getByText("pbs · on one node")).toBeInTheDocument();
+    expect(
+      screen.getByText("No longer a backup storage of this cluster"),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("store09")).toBeChecked();
+    await user.click(screen.getByLabelText("store09"));
+    await user.click(screen.getByLabelText("store02"));
+    await user.click(
+      screen.getAllByRole("button", { name: "Save" }).at(-1) as HTMLElement,
+    );
+    await waitFor(() => {
+      expect(bodiesOf("PUT", STORAGES)).toEqual([
+        { storages: ["store01", "store02"] },
+      ]);
+    });
+  });
+
+  it("offers Save on the storages only to a caller who holds all three grants", async () => {
+    stub();
+    renderWithProviders(<AdminPortalPage />);
+    await screen.findByLabelText("store01");
+    expect(screen.getAllByRole("button", { name: "Save" })).toHaveLength(2);
   });
 
   // 409 and 502 are the two answers the test mail has besides success.

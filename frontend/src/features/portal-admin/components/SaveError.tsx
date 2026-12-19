@@ -59,10 +59,19 @@ export function SaveError({
   // A 422 that names its fields shows them beside the fields instead.
   if (Object.keys(fieldErrorsOf(error)).length > 0) return null;
   const code = error instanceof ApiClientError ? error.body.error : "";
-  if (code === "too_many_invites" || code === "conflict") {
+  if (
+    code === "too_many_invites" ||
+    code === "conflict" ||
+    code === "restore_running"
+  ) {
+    const key = {
+      too_many_invites: "tooManyInvites",
+      conflict: "conflict",
+      restore_running: "guest.restoreRunningOwner",
+    }[code];
     return (
       <p role="alert" className="text-sm text-destructive">
-        {t(code === "conflict" ? "conflict" : "tooManyInvites")}
+        {t(key)}
       </p>
     );
   }

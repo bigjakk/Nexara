@@ -28,6 +28,11 @@ func (w *backupStorageWorld) ListPortalBackupStorageChoices(context.Context, uui
 	for _, s := range w.capable {
 		rows = append(rows, db.ListPortalBackupStorageChoicesRow{Storage: s, Type: "dir", Chosen: slices.Contains(w.chosen, s)})
 	}
+	for _, s := range w.chosen { // a chosen storage that left, as the query's second branch answers it
+		if !slices.Contains(w.capable, s) {
+			rows = append(rows, db.ListPortalBackupStorageChoicesRow{Storage: s, Chosen: true, Missing: true})
+		}
+	}
 	return rows, nil
 }
 
@@ -149,9 +154,52 @@ func TestPortalBackupStoragesList(t *testing.T) {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	raw, _ := io.ReadAll(resp.Body)
-	want := `{"items":[{"storage":"store01","type":"dir","shared":false,"chosen":false},` +
-		`{"storage":"store02","type":"dir","shared":false,"chosen":true}],"total":2}`
+	want := `{"items":[{"storage":"store01","type":"dir","shared":false,"chosen":false,"missing":false},` +
+		`{"storage":"store02","type":"dir","shared":false,"chosen":true,"missing":false}],"total":2}`
 	if string(raw) != want {
 		t.Fatalf("got %s, want %s", raw, want)
+	}
+}
+
+// A chosen storage that left the cluster is listed as missing; the PUT may keep or drop it, and a new unknown name is refused.
+func TestPortalBackupStoragesMissing(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		body       string
+		want       int
+		wantChosen []string
+	}{
+		{name: "keeps it", body: `{"storages":["store01","store09"]}`, want: 200, wantChosen: []string{"store01", "store09"}},
+		{name: "drops it", body: `{"storages":["store01"]}`, want: 200, wantChosen: []string{"store01"}},
+		{name: "a new unknown name is refused", body: `{"storages":["store09","store10"]}`, want: 422, wantChosen: []string{"store01", "store09"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			w := &backupStorageWorld{capable: []string{"store01"}, chosen: []string{"store01", "store09"}}
+			app := backupStorageApp(t, w)
+			url := "/c/" + uuid.NewString() + "/backup-storages"
+			resp, err := app.Test(httptest.NewRequest("GET", url, nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, _ := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			if !strings.Contains(string(raw), `{"storage":"store09","type":"","shared":false,"chosen":true,"missing":true}`) {
+				t.Fatalf("GET does not list the missing storage: %s", raw)
+			}
+			req := httptest.NewRequest("PUT", url, strings.NewReader(tc.body))
+			req.Header.Set("Content-Type", "application/json")
+			resp, err = app.Test(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = resp.Body.Close()
+			slices.Sort(w.chosen)
+			if resp.StatusCode != tc.want || !slices.Equal(w.chosen, tc.wantChosen) {
+				t.Fatalf("status %d chosen %v, want %d %v", resp.StatusCode, w.chosen, tc.want, tc.wantChosen)
+			}
+		})
 	}
 }

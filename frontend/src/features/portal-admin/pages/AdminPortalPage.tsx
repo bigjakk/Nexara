@@ -38,6 +38,7 @@ import { describeError } from "@/lib/api-error";
 import type { PortalSettings } from "@/types/api";
 import { fieldErrorsOf } from "../lib/portal-mail";
 import { FieldError } from "../components/FieldError";
+import { BackupStoragesSection } from "../components/BackupStoragesSection";
 import { ConfirmRequiredWarning } from "@/components/ConfirmRequiredWarning";
 import {
   confirmRequiredFromError,
@@ -75,6 +76,7 @@ export function AdminPortalPage() {
           <>
             <AccessSection settings={settings.data} />
             <DefaultsSection settings={settings.data} />
+            <BackupStoragesSection />
           </>
         )}
         <MachinesTable />
@@ -300,19 +302,39 @@ function DefaultsSection({ settings }: { settings: PortalSettings }) {
   const [memory, setMemory] = useState(d.memory_snapshots);
   const [minFree, setMinFree] = useState(String(d.min_free_pct));
   const [days, setDays] = useState(String(d.invite_days));
+  const [restoreLimit, setRestoreLimit] = useState(String(d.restore_limit));
+  const [restoreAtOnce, setRestoreAtOnce] = useState(
+    String(d.restore_concurrency),
+  );
+  const [restoreBw, setRestoreBw] = useState(String(d.restore_bwlimit));
   const [error, setError] = useState<unknown>(null);
   const fields = fieldErrorsOf(error);
 
-  const numbers = [limit, minFree, days, people].map((v) =>
-    Number.parseInt(v, 10),
-  );
-  const valid = numbers.every((n) => Number.isInteger(n) && n >= 0);
+  const numbers = [
+    limit,
+    minFree,
+    days,
+    people,
+    restoreLimit,
+    restoreAtOnce,
+    restoreBw,
+  ].map((v) => Number.parseInt(v, 10));
+  const inRange = (n: number | undefined, min: number, max: number) =>
+    n !== undefined && Number.isInteger(n) && n >= min && n <= max;
+  const valid =
+    numbers.slice(0, 4).every((n) => Number.isInteger(n) && n >= 0) &&
+    inRange(numbers[4], 0, 10) &&
+    inRange(numbers[5], 1, 10) &&
+    inRange(numbers[6], 0, Number.MAX_SAFE_INTEGER);
   const dirty =
     limit !== String(d.snapshot_limit) ||
     people !== String(d.people_limit) ||
     memory !== d.memory_snapshots ||
     minFree !== String(d.min_free_pct) ||
-    days !== String(d.invite_days);
+    days !== String(d.invite_days) ||
+    restoreLimit !== String(d.restore_limit) ||
+    restoreAtOnce !== String(d.restore_concurrency) ||
+    restoreBw !== String(d.restore_bwlimit);
 
   const save = () => {
     setError(null);
@@ -324,6 +346,9 @@ function DefaultsSection({ settings }: { settings: PortalSettings }) {
           memory_snapshots: memory,
           min_free_pct: numbers[1] ?? 0,
           invite_days: numbers[2] ?? 0,
+          restore_limit: numbers[4] ?? 0,
+          restore_concurrency: numbers[5] ?? 1,
+          restore_bwlimit: numbers[6] ?? 0,
         },
       }),
       {
@@ -334,6 +359,9 @@ function DefaultsSection({ settings }: { settings: PortalSettings }) {
           setMemory(data.defaults.memory_snapshots);
           setMinFree(String(data.defaults.min_free_pct));
           setDays(String(data.defaults.invite_days));
+          setRestoreLimit(String(data.defaults.restore_limit));
+          setRestoreAtOnce(String(data.defaults.restore_concurrency));
+          setRestoreBw(String(data.defaults.restore_bwlimit));
         },
         onError: setError,
       },
@@ -347,12 +375,15 @@ function DefaultsSection({ settings }: { settings: PortalSettings }) {
     set: (v: string) => void,
     field: string,
     hint?: string,
+    min = 0,
+    max?: number,
   ) => (
     <SettingRow label={label} description={hint} htmlFor={id}>
       <Input
         id={id}
         type="number"
-        min={0}
+        min={min}
+        max={max}
         className="w-28"
         value={value}
         onChange={(e) => {
@@ -402,6 +433,34 @@ function DefaultsSection({ settings }: { settings: PortalSettings }) {
         days,
         setDays,
         "invite_days",
+      )}
+      {number(
+        "portal-def-restores",
+        t("page.restoreLimit"),
+        restoreLimit,
+        setRestoreLimit,
+        "restore_limit",
+        t("page.restoreLimitHint"),
+        0,
+        10,
+      )}
+      {number(
+        "portal-def-restore-open",
+        t("page.restoreConcurrency"),
+        restoreAtOnce,
+        setRestoreAtOnce,
+        "restore_concurrency",
+        undefined,
+        1,
+        10,
+      )}
+      {number(
+        "portal-def-restore-bw",
+        t("page.restoreBwlimit"),
+        restoreBw,
+        setRestoreBw,
+        "restore_bwlimit",
+        t("page.restoreBwlimitHint"),
       )}
       <SettingsFooter>
         {error !== null && Object.keys(fields).length === 0 && (
@@ -483,6 +542,11 @@ function MachinesTable() {
                   >
                     {t(`state.${m.state}`)}
                   </Badge>
+                  {m.restore_attention_at != null && (
+                    <Badge variant="warning" className="ml-1.5">
+                      {t("needsAttention")}
+                    </Badge>
+                  )}
                   {m.suspended && (
                     <Badge variant="secondary" className="ml-1.5">
                       {t("state.suspended")}

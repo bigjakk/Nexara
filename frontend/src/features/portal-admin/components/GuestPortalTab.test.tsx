@@ -5,7 +5,7 @@ import { renderWithProviders } from "@/test/test-utils";
 import { bodiesOf, stubApi } from "@/test/fetch-stub";
 import { grantPermissions } from "@/test/permissions";
 import { useAuthStore } from "@/stores/auth-store";
-import type { StaffPortal } from "@/types/api";
+import type { StaffPortal, StaffPortalRestore } from "@/types/api";
 import { toast } from "sonner";
 import { GuestPortalTab } from "./GuestPortalTab";
 
@@ -133,6 +133,7 @@ describe("GuestPortalTab - not handed over", () => {
         snapshot_limit: 5,
         people_limit: 4,
         memory_snapshots: true,
+        restore_limit: 3,
       },
     ]);
     // The defaults come on the guest's own read: no settings request.
@@ -435,12 +436,50 @@ describe("GuestPortalTab - handed over", () => {
     const people = screen.getByLabelText("People allowed");
     await user.clear(people);
     await user.type(people, "0");
+    const restores = screen.getByLabelText("Restores a day");
+    await user.clear(restores);
+    await user.type(restores, "6");
     await user.click(screen.getByRole("button", { name: "Save limits" }));
     await waitFor(() => {
       expect(bodiesOf("PUT", PORTAL)).toEqual([
-        { snapshot_limit: 8, people_limit: 0, memory_snapshots: false },
+        {
+          snapshot_limit: 8,
+          people_limit: 0,
+          memory_snapshots: false,
+          restore_limit: 6,
+        },
       ]);
     });
+  });
+
+  it("says so when an owner change meets an open restore", async () => {
+    stubApi(
+      { [PORTAL]: handedOver() },
+      {
+        [`PUT ${PORTAL}`]: () =>
+          new Response(
+            JSON.stringify({ error: "restore_running", message: "x" }),
+            { status: 409, headers: { "Content-Type": "application/json" } },
+          ),
+      },
+    );
+    const user = userEvent.setup();
+    renderTab();
+    await user.type(
+      await screen.findByLabelText("New owner's email"),
+      "carol@example.com",
+    );
+    await user.click(
+      screen.getAllByRole("button", { name: "Change owner" })[0] as HTMLElement,
+    );
+    await user.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", {
+        name: "Change owner",
+      }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "A restore is running on this machine",
+    );
   });
 
   // Each of these loses someone their access, so it asks first and sends
@@ -690,6 +729,140 @@ describe("GuestPortalTab - adding a person", () => {
     ).toBeDisabled();
     expect(
       screen.getByText("Raise People allowed to add someone."),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("GuestPortalTab - restores", () => {
+  const restore = (
+    over: Partial<StaffPortalRestore> = {},
+  ): StaffPortalRestore => ({
+    id: "r2",
+    state: "failed",
+    outcome: "failed_empty",
+    backup_time: "2026-12-10T10:00:00Z",
+    created_at: "2026-12-11T10:00:00Z",
+    finished_at: "2026-12-11T10:05:00Z",
+    volid: "store01:backup/vm/100/2026-12-10T10:00:00Z",
+    ...over,
+  });
+  const flagged = (restores: StaffPortalRestore[]): StaffPortal => ({
+    ...handedOver({ restore_attention_at: "2026-12-11T10:05:00Z" }),
+    restores,
+  });
+  const RESOLVE = `${PORTAL}/restores/r2/resolve`;
+  const answer = (status: number, body: unknown) => () =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { "Content-Type": "application/json" },
+    });
+
+  it("lists the restores and flags the machine that needs attention", async () => {
+    stubApi({
+      [PORTAL]: flagged([
+        restore(),
+        restore({ id: "r1", outcome: "restored", state: "done" }),
+      ]),
+    });
+    renderTab();
+    const box = (await screen.findByText("Needs attention")).closest(
+      "div",
+    ) as HTMLElement;
+    expect(box).toHaveTextContent("Failed, the machine has no disks now");
+    expect(
+      screen.getByRole("heading", { name: "Restores" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getAllByText("store01:backup/vm/100/2026-12-10T10:00:00Z"),
+    ).toHaveLength(2);
+  });
+
+  it("resolves the newest restore, and resends with the firewall after a 409", async () => {
+    grantPermissions("manage:portal", ...GRANTS, "manage:network");
+    let calls = 0;
+    stubApi(
+      { [PORTAL]: flagged([restore()]) },
+      {
+        [`POST ${RESOLVE}`]: () =>
+          calls++ === 0
+            ? answer(409, { error: "firewall_differs", message: "x" })()
+            : answer(200, { resolved: true, firewall_restored: true })(),
+      },
+    );
+    const user = userEvent.setup();
+    renderTab();
+    await user.click(await screen.findByRole("button", { name: "Resolve" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Put the firewall back" }),
+    );
+    await user.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", {
+        name: "Put the firewall back",
+      }),
+    );
+    await waitFor(() => {
+      expect(bodiesOf("POST", RESOLVE)).toEqual([
+        {},
+        { restore_firewall: true },
+      ]);
+    });
+  });
+
+  it("offers Put the firewall back only with manage:network", async () => {
+    grantPermissions("manage:portal", ...GRANTS);
+    stubApi(
+      { [PORTAL]: flagged([restore()]) },
+      {
+        [`POST ${RESOLVE}`]: answer(409, {
+          error: "firewall_differs",
+          message: "x",
+        }),
+      },
+    );
+    const user = userEvent.setup();
+    renderTab();
+    await user.click(await screen.findByRole("button", { name: "Resolve" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Someone allowed to change the firewall",
+    );
+    expect(
+      screen.queryByRole("button", { name: "Put the firewall back" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("describes the restore that set the flag while a retry is open", async () => {
+    stubApi({
+      [PORTAL]: flagged([
+        restore({
+          id: "r3",
+          state: "running",
+          outcome: "",
+          finished_at: null,
+          volid: "store01:backup/vm/100/retry",
+        }),
+        restore(),
+      ]),
+    });
+    renderTab();
+    const box = (await screen.findByText("Needs attention")).closest(
+      "div",
+    ) as HTMLElement;
+    expect(box).toHaveTextContent("Failed, the machine has no disks now");
+    expect(box).not.toHaveTextContent("store01:backup/vm/100/retry");
+  });
+
+  it("holds Resolve while the newest restore is open", async () => {
+    stubApi({
+      [PORTAL]: flagged([
+        restore({ state: "running", outcome: "", finished_at: null }),
+      ]),
+    });
+    renderTab();
+    expect(
+      await screen.findByRole("button", { name: "Resolve" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByText(/A restore is running\. Resolve it/),
     ).toBeInTheDocument();
   });
 });

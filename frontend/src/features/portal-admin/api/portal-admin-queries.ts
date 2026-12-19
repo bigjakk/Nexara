@@ -9,9 +9,11 @@ import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
 import { useRefreshInterval } from "@/lib/refresh-interval";
 import type {
   AddStaffPortalPerson,
+  PortalBackupStorage,
   PortalMachineRow,
   PortalMailOutcome,
   PortalSettings,
+  ResolveStaffPortalRestore,
   StaffPortal,
   UpdatePortalSettings,
   UpdateStaffPortal,
@@ -43,10 +45,21 @@ export function useGuestPortal(
       ),
     enabled: templateWatch ?? true,
     ...(templateWatch === undefined ? {} : { staleTime: 0 }),
-    refetchInterval: (query) =>
-      templateWatch === true && query.state.data?.handed_over === true
+    refetchInterval: (query) => {
+      // An open restore ends on its own: read until it has, so Resolve comes on. A literal:
+      // the rate is part of how the tab works.
+      const newest = query.state.data?.restores?.[0];
+      if (
+        newest !== undefined &&
+        newest.state !== "done" &&
+        newest.state !== "failed"
+      ) {
+        return 10_000;
+      }
+      return templateWatch === true && query.state.data?.handed_over === true
         ? interval
-        : false,
+        : false;
+    },
   });
 }
 
@@ -64,6 +77,27 @@ export function useUpdateGuestPortal(clusterId: string, vmid: number) {
         body,
       ),
     // Also after a failure: a 409 conflict means the tab is out of date.
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: [GUEST_KEY, clusterId, vmid] });
+      void qc.invalidateQueries({ queryKey: MACHINES_KEY });
+    },
+  });
+}
+
+/**
+ * Marks the machine's newest restore as looked at. The tab shows a refusal itself (409
+ * firewall_differs offers the resend), so it opts out of the toast.
+ */
+export function useResolvePortalRestore(clusterId: string, vmid: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    ...errorsHandledLocally,
+    mutationFn: (v: { restoreId: string; body: ResolveStaffPortalRestore }) =>
+      apiClient.post<{ resolved: boolean; firewall_restored: boolean }>(
+        apiPath`/api/v1/clusters/${clusterId}/guests/${vmid}/portal/restores/${v.restoreId}/resolve`,
+        v.body,
+      ),
+    // Also after a failure: a 409 means the tab is out of date.
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: [GUEST_KEY, clusterId, vmid] });
       void qc.invalidateQueries({ queryKey: MACHINES_KEY });
@@ -224,5 +258,37 @@ export function usePortalMachines() {
     queryFn: () =>
       apiClient.page<PortalMachineRow>(apiPath`/api/v1/portal-admin/machines`),
     refetchInterval: interval,
+  });
+}
+
+// -- The backup storages customers may restore from --
+
+const storagesKey = (clusterId: string) =>
+  ["portal-admin", "backup-storages", clusterId] as const;
+
+/** A cluster's backup storages; a caller without the permission gets a 403. */
+export function useBackupStorages(clusterId: string) {
+  return useQuery({
+    queryKey: storagesKey(clusterId),
+    queryFn: () =>
+      apiClient.list<PortalBackupStorage>(
+        apiPath`/api/v1/clusters/${clusterId}/portal/backup-storages`,
+      ),
+  });
+}
+
+/** The section shows a failure itself, so no toast. */
+export function useSaveBackupStorages(clusterId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    ...errorsHandledLocally,
+    mutationFn: (storages: string[]) =>
+      apiClient.put<{ items: PortalBackupStorage[] }>(
+        apiPath`/api/v1/clusters/${clusterId}/portal/backup-storages`,
+        { storages },
+      ),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: storagesKey(clusterId) });
+    },
   });
 }
