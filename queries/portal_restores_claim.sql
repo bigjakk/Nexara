@@ -68,7 +68,7 @@ SELECT
     (count(*) FILTER (WHERE m.cluster_id = sqlc.arg(cluster_id)::uuid AND (r.state IN ('dispatching', 'running', 'finalizing')
         OR (r.state = 'checking' AND r.updated_at >= now() - interval '10 minutes'))))::int AS cluster_open,
     (count(*) FILTER (WHERE r.machine_id = sqlc.arg(machine_id)::uuid AND r.upid <> ''
-        AND r.created_at > now() - interval '24 hours'))::int AS today
+        AND r.created_at > now() - interval '24 hours' AND r.created_at >= m.tenure_started_at))::int AS today
 FROM portal_restores r
 JOIN portal_machines m ON m.id = r.machine_id
 WHERE r.machine_id = sqlc.arg(machine_id)::uuid OR m.owner_id = sqlc.arg(owner_id)::uuid OR m.cluster_id = sqlc.arg(cluster_id)::uuid;

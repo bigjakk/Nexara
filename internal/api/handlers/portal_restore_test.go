@@ -613,6 +613,15 @@ func TestClaimPortalRestore(t *testing.T) {
 // snapshots here, with their harness.)
 func TestPortalSnapshotsRefuseWhileARestoreIsOpen(t *testing.T) {
 	t.Parallel()
+	// A flagged machine holds a rollback too (a snapshot with memory starts it).
+	{
+		w := newSnapWorld(t)
+		w.m.Row.RestoreAttentionAt = pgtype.Timestamptz{Time: restoreTime, Valid: true}
+		status, out, raw := w.do(t, "POST", "/snapshots/portal-1/rollback", ``)
+		if status != 409 || out["slug"] != "needs_provider" || len(w.back.rolled) != 0 {
+			t.Errorf("flagged rollback = %d %s, want 409 needs_provider and nothing sent", status, raw)
+		}
+	}
 	for _, tc := range []struct{ method, suffix, body string }{
 		{"POST", "/snapshots", `{}`},
 		{"POST", "/snapshots/portal-1/rollback", ``},

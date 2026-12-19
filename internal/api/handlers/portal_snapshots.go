@@ -985,6 +985,10 @@ func (h *PortalSnapshotHandler) existing(c fiber.Ctx, p *apischema.Params, perm 
 	if a.RestoreOpen() {
 		return a, guest, "", portalSnapshotView{}, portalRestoreRunning()
 	}
+	// A rollback to a snapshot with memory starts the machine: it would get around the hold.
+	if perm == portal.SnapshotRollback && a.RestoreNeedsProvider() {
+		return a, guest, "", portalSnapshotView{}, portalRestoreRefusal(portal.CodeNeedsProvider, "Ask your provider: the last restore needs their attention.")
+	}
 	if !h.spend(a.MachineID) {
 		return a, guest, "", portalSnapshotView{}, portalSnapshotTooMany()
 	}
