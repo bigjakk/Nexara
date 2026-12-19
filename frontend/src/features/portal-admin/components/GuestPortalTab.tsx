@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Loader2, UserPlus } from "lucide-react";
 
@@ -147,6 +148,7 @@ function HandoverForm({
   const [people, setPeople] = useState<string | null>(null);
   const [memory, setMemory] = useState<boolean | null>(null);
   const [restores, setRestores] = useState<string | null>(null);
+  const [backupsKept, setBackupsKept] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [pending, setPending] = useState<string | null>(null);
   // The request a container_risks refusal turned down, with the inputs it was made from: Hand over
@@ -165,6 +167,10 @@ function HandoverForm({
   const restoresText =
     restores ?? (defaults === undefined ? "" : String(defaults.restore_limit));
   const restoresValue = Number.parseInt(restoresText, 10);
+  const backupsText =
+    backupsKept ??
+    (defaults === undefined ? "" : String(defaults.backup_limit));
+  const backupsValue = Number.parseInt(backupsText, 10);
   const limitValue = Number.parseInt(limitText, 10);
   const peopleValue = Number.parseInt(peopleText, 10);
   const valid =
@@ -174,7 +180,8 @@ function HandoverForm({
     limitValue >= 0 &&
     Number.isInteger(peopleValue) &&
     peopleValue >= 0 &&
-    restoresInRange(restoresValue);
+    restoresInRange(restoresValue) &&
+    backupsInRange(backupsValue);
 
   const inputsKey = JSON.stringify([
     email,
@@ -182,6 +189,7 @@ function HandoverForm({
     peopleText,
     memoryOn,
     restoresText,
+    backupsText,
   ]);
   const submit = (body: UpdateStaffPortal) => {
     setError(null);
@@ -204,6 +212,7 @@ function HandoverForm({
       people_limit: peopleValue,
       memory_snapshots: memoryOn,
       restore_limit: restoresValue,
+      backup_limit: backupsValue,
     });
   };
   // A risk refusal says nothing about inputs that have changed since.
@@ -250,10 +259,12 @@ function HandoverForm({
           people={peopleText}
           memory={memoryOn}
           restores={restoresText}
+          backups={backupsText}
           onLimit={setLimit}
           onPeople={setPeople}
           onMemory={setMemory}
           onRestores={setRestores}
+          onBackups={setBackupsKept}
           errors={fields}
         />
         {!canGrant && (
@@ -296,6 +307,30 @@ function HandoverForm({
 }
 
 const restoresInRange = (n: number) => Number.isInteger(n) && n >= 0 && n <= 10;
+const backupsInRange = (n: number) => Number.isInteger(n) && n >= 0 && n <= 20;
+
+/** The customer's schedule as one line, in UTC as it is stored. */
+function scheduleSentence(
+  m: NonNullable<StaffPortal["machine"]>,
+  t: TFunction<"portal-admin">,
+  tPortal: TFunction<"portal">,
+): string {
+  if (m.backup_schedule === "off") return t("guest.scheduleOff");
+  // The minute is Nexara's per machine; the next run carries it.
+  const minute =
+    m.backup_next_at === null ? 0 : new Date(m.backup_next_at).getUTCMinutes();
+  const hour = `${String(m.backup_hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+  const when =
+    m.backup_schedule === "daily"
+      ? t("guest.scheduleDaily", { hour })
+      : t("guest.scheduleWeekly", {
+          hour,
+          day: tPortal(`backups.schedule.days.${String(m.backup_weekday)}`),
+        });
+  return m.backup_next_at === null
+    ? when
+    : `${when}, ${t("guest.scheduleNext", { time: formatDateTime(m.backup_next_at) })}`;
+}
 
 function LimitFields({
   idPrefix,
@@ -303,10 +338,12 @@ function LimitFields({
   people,
   memory,
   restores,
+  backups,
   onLimit,
   onPeople,
   onMemory,
   onRestores,
+  onBackups,
   errors,
 }: {
   errors: Record<string, string>;
@@ -315,10 +352,12 @@ function LimitFields({
   people: string;
   memory: boolean;
   restores: string;
+  backups: string;
   onLimit: (v: string) => void;
   onPeople: (v: string) => void;
   onMemory: (v: boolean) => void;
   onRestores: (v: string) => void;
+  onBackups: (v: string) => void;
 }) {
   const { t } = useTranslation("portal-admin");
   return (
@@ -368,6 +407,21 @@ function LimitFields({
           }}
         />
         <FieldError message={errors["restore_limit"]} />
+      </div>
+      <div className="space-y-2">
+        <Label htmlFor={`${idPrefix}-backups`}>{t("guest.backupLimit")}</Label>
+        <Input
+          id={`${idPrefix}-backups`}
+          type="number"
+          min={0}
+          max={20}
+          className="w-28"
+          value={backups}
+          onChange={(e) => {
+            onBackups(e.target.value);
+          }}
+        />
+        <FieldError message={errors["backup_limit"]} />
       </div>
       <div className="flex items-center gap-2 pb-2">
         <Switch
@@ -464,6 +518,9 @@ function HandedOver({
   const [restoresText, setRestoresText] = useState(
     String(machine?.restore_limit ?? 0),
   );
+  const [backupsText, setBackupsText] = useState(
+    String(machine?.backup_limit ?? 0),
+  );
   const [newOwner, setNewOwner] = useState("");
   const [error, setError] = useState<unknown>(null);
   const [pendingOwner, setPendingOwner] = useState<string | null>(null);
@@ -487,17 +544,21 @@ function HandedOver({
   const limitValue = Number.parseInt(limit, 10);
   const peopleValue = Number.parseInt(peopleText, 10);
   const restoresValue = Number.parseInt(restoresText, 10);
+  const backupsValue = Number.parseInt(backupsText, 10);
   const limitsValid =
     Number.isInteger(limitValue) &&
     limitValue >= 0 &&
     Number.isInteger(peopleValue) &&
     peopleValue >= 0 &&
-    restoresInRange(restoresValue);
+    restoresInRange(restoresValue) &&
+    backupsInRange(backupsValue);
   const limitsChanged =
     restoresValue !== machine.restore_limit ||
+    backupsValue !== machine.backup_limit ||
     limitValue !== machine.snapshot_limit ||
     peopleValue !== machine.people_limit ||
     memory !== machine.memory_snapshots;
+  const scheduleText = scheduleSentence(machine, t, tPortal);
   const people = portal.people ?? [];
   // A lowered limit keeps everyone, so "over" is full too.
   const full = people.length >= machine.people_limit;
@@ -741,12 +802,18 @@ function HandedOver({
             people={peopleText}
             memory={memory}
             restores={restoresText}
+            backups={backupsText}
             onLimit={setLimit}
             onPeople={setPeopleText}
             onMemory={setMemory}
             onRestores={setRestoresText}
+            onBackups={setBackupsText}
             errors={fields}
           />
+          <p className="text-sm text-muted-foreground">
+            {t("guest.scheduleLabel")}: {scheduleText}{" "}
+            <span className="text-[12.5px]">{t("guest.scheduleNote")}</span>
+          </p>
           <Button
             disabled={!limitsValid || !limitsChanged || update.isPending}
             onClick={() => {
@@ -756,6 +823,7 @@ function HandedOver({
                   people_limit: peopleValue,
                   memory_snapshots: memory,
                   restore_limit: restoresValue,
+                  backup_limit: backupsValue,
                 },
                 () => undefined,
               );

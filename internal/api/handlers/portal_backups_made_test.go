@@ -325,6 +325,7 @@ func TestPortalBackupListOwnBackups(t *testing.T) {
 		origin    string
 		status    string
 		available bool
+		held      bool
 	}{
 		{name: "made by the caller", origin: "you", status: "available", available: true,
 			edit: func(w *madeWorld) {
@@ -335,6 +336,8 @@ func TestPortalBackupListOwnBackups(t *testing.T) {
 				w.eng.marks = map[portalbackup.MarkKey]portalbackup.Mark{{Storage: "store-sentinel", Volid: restoreVolid}: {Origin: portalbackup.OriginSchedule, Deleting: true}}
 			}},
 		{name: "the provider's", origin: "provider", status: "available", available: true},
+		{name: "held after a restore", origin: "provider", status: "available", available: true, held: true,
+			edit: func(w *madeWorld) { w.m.Row.RestoreAttentionAt = pgtype.Timestamptz{Time: t0Made, Valid: true} }},
 		{name: "no target: not available", origin: "provider", status: "available", edit: func(w *madeWorld) { w.store.target = "" }},
 		{name: "limit zero: not available", origin: "provider", status: "available", edit: func(w *madeWorld) { w.m.Row.BackupLimit = 0 }},
 	}
@@ -354,7 +357,7 @@ func TestPortalBackupListOwnBackups(t *testing.T) {
 			first, _ := b[0].(map[string]any)
 			own, _ := out["own_backups"].(map[string]any)
 			run, _ := own["running"].(map[string]any)
-			if first["origin"] != tc.origin || first["status"] != tc.status || own["available"] != tc.available || own["count"] != float64(2) ||
+			if first["origin"] != tc.origin || first["status"] != tc.status || own["available"] != tc.available || own["held"] != tc.held || own["count"] != float64(2) ||
 				own["limit"] != float64(3) || own["left_today"] != float64(1) || run["scheduled"] != true || run["started_at"] != w.now.Format(time.RFC3339) {
 				t.Errorf("answer %s", raw)
 			}

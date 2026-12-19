@@ -996,6 +996,7 @@ Open **Admin > Portal**. It needs `manage:portal` installation-wide, which the b
 - **Mail channel** — the enabled [email channel](#alert-configuration) invites go through. **Send a test email** sends a fixed message to your own address through the one chosen.
 - **Defaults for new handovers** — the limits each handed-over machine starts with: **Snapshots allowed** (3), **People per machine** (5, 0 to 20), **Allow memory snapshots** (off), **Minimum free space** (15 percent) and **Invite lifetime** (7 days, 1 to 30). The snapshot limit, restore limit, people limit and memory setting are copied onto a machine at handover, so changing them leaves machines already handed over as they are. The free-space floor is read at every snapshot or restore request, so a change applies to every machine at once. The invite lifetime applies to links sent from then on. The section **Backups customers can restore** below these chooses the backup storages; see [Backups and Restores](#backups-and-restores).
 - **Restore defaults** — **Restores a day** (3, 0 to 10, copied onto a machine at handover), **Restores at once per cluster** (2, 1 to 10) and **Restore bandwidth limit** (KiB/s; 0 sends none, so Proxmox's own restore limit applies). It slows restores from a file storage only: Proxmox does not rate-limit a restore from Proxmox Backup Server. The cluster cap and the bandwidth limit are read at every restore.
+- **Backup defaults** — **Backups kept per machine** (3, 0 to 20, copied onto a machine at handover; 0 turns customer-made backups off) and **Customer backups at once per cluster** (2, 1 to 10, read at every backup). See [Customer-made backups](#customer-made-backups).
 
 New people can be invited only when both the address and a mail channel are set; the page says which is missing. 
 The page also lists **Handed-over guests**: guest, cluster, owner, status, people and state, for the clusters where you hold `manage:portal`, showing only the kinds of guest you may view there.
@@ -1011,7 +1012,7 @@ Open a guest and choose its **Portal** tab. Handing over, adding a person, chang
 
 On the same tab:
 
-- **Limits** — **Snapshots allowed** (0 to 100), **Restores a day** (0 to 10; 0 turns restores off for this machine), **People allowed** (0 to 20; 0 means the owner alone) and **Allow memory snapshots**.
+- **Limits** — **Snapshots allowed** (0 to 100), **Restores a day** (0 to 10; 0 turns restores off for this machine), **Backups kept** (0 to 20; 0 turns customer-made backups off for this machine, and the customer's schedule is shown beside it), **People allowed** (0 to 20; 0 means the owner alone) and **Allow memory snapshots**.
 - **Suspend** and **Resume** — a suspended machine can still be looked at by its people, but nobody can change anything or open a console until you resume it. People can still be removed, and can still leave.
 - **Change owner** — the new owner is invited, and every person the old owner added loses access. The old owner's activity and usage stay out of the new owner's sight (see [Activity](#activity-and-what-a-new-owner-sees)).
 - **People** — each person with a status, **Invited** until they set a password, then **Active**, and what they may do. **Add person** adds someone with the permissions you tick and emails them as an owner's invite does; they count toward **People allowed**, so raise it first when the guest is full. **Remove** takes a person away at once and closes any console they have open; the owner is changed rather than removed. Deleting a person's account takes them off every machine the same way. **Resend invite** sends a fresh link and the earlier one stops working.
@@ -1116,18 +1117,44 @@ The owner, a member allowed to, or staff on the guest's **Portal** tab, adds peo
 |---|---|
 | Control | portal control.console, control.start, control.stop (shut down and force off), control.restart (restart and reset) |
 | Snapshots | portal snapshot.read, snapshot.create, snapshot.rollback, snapshot.delete |
-| Backups | portal backup.read, backup.restore (replaces everything on the machine) |
+| Backups | portal backup.read, backup.create, backup.restore (replaces everything on the machine), backup.delete (backups made in the portal only) |
 | Settings | portal settings.password |
 | Users | portal user.read, user.create, user.update, user.delete |
 | Activity | portal activity.read |
 
-Choosing a create, rollback, delete, restore, update or user-delete permission also turns on its read permission. The rules:
+Choosing a create, rollback, delete, restore, update or user-delete permission also turns on its read permission (for backups, backup.create, backup.restore and backup.delete each turn on backup.read). The rules:
 
 - Nobody grants a permission they do not hold, edits their own permissions, or edits someone who holds more than they do. Nobody edits the owner.
 - A machine holds at most as many people besides its owner as its people limit says (set by your provider; 5 by default), whoever added them. Lowering the limit keeps everyone already there and refuses new invites. Each inviter may send 20 invites an hour and 50 a day, and so may each machine together; one address is mailed at most 3 invites a day across the whole install (mails staff send count toward those 3, but staff are not held to that cap); staff have a higher hourly allowance and no daily cap of their own. Past any limit the answer is the same "too many invites".
 - A person can **Leave this machine**.
 - The console permission on a container can be a **root shell with no login**: that is so when the container's console mode is `shell`; the default `tty` shows a login prompt. The dialog warns on every container, and an owner should grant it with that in mind.
 - The console permission is a keyboard on the machine. Its **Keys** menu sends Ctrl+Alt+Del, which restarts many Linux guests from their login prompt, so a person with the console can restart such a machine without the restart permission. Proxmox's own console works the same way, and Windows often asks for Ctrl+Alt+Del at sign-in.
+
+### Customer-made backups
+
+A customer can also make backups of their VM from the portal: **Back up now**, a schedule, and deleting the backups they made. It is off for a machine until you choose a target storage for its cluster and its **Backups kept** is above 0. Only VMs.
+
+**What staff choose.**
+
+- On **Admin > Portal**, in **Backups customers can restore**, each cluster has **Customer backups go here**: one of the ticked storages, or **None**. Customer backups go to that storage and to no other, and a target must be one of the ticked storages.
+- Use a storage, or a PBS namespace, that nothing else writes to. Nexara tells Proxmox never to prune (`prune-backups keep-all=1`), but Proxmox counts every backup of the machine toward the retention of a storage or a PBS group that also holds your own backups, and a backup job's own pruning can then remove one of yours to make room for one of theirs. With *keep-daily*, Proxmox's prune can keep the customer's later backup of a day instead of yours, and the portal's rotation later deletes that customer backup, which leaves the day with none.
+- **Backups kept per machine** (3 by default, 0 to 20, copied onto a machine at handover) and **Customer backups at once per cluster** (2, 1 to 10) are in the defaults under [Turning It On](#turning-it-on). A machine's own **Backups kept** is on its **Portal** tab with its other limits, beside the customer's schedule, which you can read there and not change. 0 turns customer backups off for the machine: the tab then offers neither **Back up now** nor a schedule.
+
+**What the customer can do.** With portal backup.create, the **Backups** tab has **Back up now** (confirmed first: the machine keeps running, and at the limit it says the oldest backup made there is replaced) and a **Schedule**: off, daily, or weekly on a day, at an hour. The customer chooses in their browser's time zone; Nexara stores UTC (weekday 0 is Sunday). The tab says *N of M backups made here*. Each row says who made it: *Made by you*, *Made by a member*, *Scheduled* or *Your provider's*. With portal backup.delete, **Delete** is on every row that is not *Your provider's*, after a confirmation; a row being deleted reads *Being deleted* and offers neither **Restore** nor **Delete**.
+
+**Limits.**
+
+- One customer backup runs at a time per machine (*A backup of this machine is already running.*) and **Customer backups at once per cluster** cap the cluster (*Too many backups are running. Try again later.*).
+- **Back up now** may be used 3 times in 24 hours per machine, scheduled runs not counted (*This machine has had today's backups.*).
+- A backup does not start while a restore of the machine is open (*A restore is already running.*), while something else in Proxmox holds the machine's lock (*The machine is busy. Try again in a minute.*), or when the target's free space is under **Minimum free space** (*Backups are unavailable right now. Try again later.*). After a restore that **Needs attention**, backups wait too (*Your provider is looking at this machine. Try again later.*) until you **Resolve** it.
+
+**Rotation.** When a new backup finishes and the machine holds more than **Backups kept**, Nexara deletes the oldest backups the portal made until it is at the limit, skipping any you protected. It never deletes a backup the portal did not make: a backup counts as the portal's only while Nexara's record of it holds, for the machine and the current owner, and anything uncertain is left alone. A backup you protect cannot be deleted by the customer (*Your provider protected this backup.*), and only a backup made in the portal can be (*Only backups made in the portal can be deleted.*).
+
+**The schedule.** The minute is chosen by Nexara per machine, so runs spread over the hour. At most one scheduled run a day: a slot less than 20 hours (daily) or 156 hours (weekly) after the last one counts as done, so moving the hour cannot add runs. A run that cannot start (a backup or a restore running, the cluster busy) is tried again each minute; one more than 6 hours late is skipped and appears in the customer's Activity as *A scheduled backup due at … was skipped*. Turning a schedule on needs backups to be on for the machine. An owner change turns the schedule off.
+
+**No notification.** Customer backups send no Proxmox notification to you: on a node of a known version that supports it Nexara asks for none, so your mail channels are not filled by customers' backups. A node of an unknown or older version gets no such parameter (Nexara never sends one a node may not know) and notifies as it is set to.
+
+**Audit and Activity.** Each is audited on the machine (`backup_created`, `backup_deleted`, `backup_skipped`, the refusals as `portal_backup_refused` with the precise `details.reason`) with `details.via = "portal"`, by the customer or, for a scheduled run and a rotation, by the system. The customer's Activity reads *Made a backup*, *Deleted the backup from …* and *A scheduled backup due at … was skipped*; for the system's own it says *Scheduled* (a run or a skip) or *Automatic* (a rotation).
 
 ### The Portal Console
 
@@ -1162,6 +1189,8 @@ Usage and activity start at the beginning of the **current owner's tenure**. A n
 - Portal customers hold no staff permission, so the admin side answers them with *forbidden* or empty lists.
 - A privileged container, a host bind mount, a passed-through device or raw LXC settings give the customer a path to the node: hand such a container over only to someone you trust as you trust staff.
 - A machine whose guest has no Proxmox identity yet shows no backups (*Ask your provider about this machine's backups.*). Any change to its settings on a Proxmox VE 9.2.33 or later node gives it one.
+- A customer backup that is queued holds its cluster's slot of **Customer backups at once per cluster** while vzdump waits for the node's lock.
+- A customer backup on a target that also holds your backups counts toward the retention of the storage or PBS group, so a customer's backup can push one of yours out. Give customers a storage or PBS namespace of their own.
 - A cloud-init password you changed after the backup comes back with the restore.
 - A scheduled backup of a machine that is restoring fails for that machine, and the next replication after a restore is a full one.
 - Console, snapshot, power and invite limits are fixed in this build. The restore limits are not: see **Restores a day** above.
@@ -1172,6 +1201,7 @@ Usage and activity start at the beginning of the **current owner's tenure**. A n
 - **The customer sees *This machine can't be reached right now*** — the guest or its cluster is not readable. If the customer sees *being checked*, the identity check is waiting for you: open the guest's **Portal** tab and confirm it.
 - **A customer cannot roll back** — the snapshot is from before you changed the machine's settings (*config changed*), or from before the current owner's tenure. They can take a new snapshot and roll back to that.
 - **A customer cannot delete a snapshot** — it was taken by you or by Proxmox, or before the current owner's tenure. Delete it in Nexara.
+- **A customer cannot back up** — the cluster has no **Customer backups go here** target, the machine's **Backups kept** is 0, its guest has no Proxmox identity yet, or the customer lacks portal backup.create. The customer's refusal is a fixed sentence; the precise reason is in `portal_backup_refused`.
 - **A customer sees no backups** — no storage is chosen for the machine's cluster, the machine's guest has no Proxmox identity yet (change a setting of it, or restore), the backup is older than the current owner's tenure or not of this guest, it is node-local on another node than the machine's, Nexara could not read it (it is not counted), or Nexara has not read it yet (*being checked*; the pass runs with the backup inventory, every few minutes). The person may also lack portal backup.read.
 - **A restore is refused** — find the `portal_restore_refused` entry in the audit log for the precise reason (`details.reason`; a Check that is not a provider referral is only in the server log), and fix the cause (a provider snapshot, pending changes, a setting changed since the backup) or restore it yourself from the guest's **Backups** tab.
 - **A restore needs attention** — see **A restore that failed** under [Backups and Restores](#backups-and-restores): restore if needed, confirm identity, then **Resolve**.

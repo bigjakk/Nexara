@@ -1,19 +1,25 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { RotateCcw } from "lucide-react";
+import { DatabaseBackup, RotateCcw, Trash2 } from "lucide-react";
 
+import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
 import { Panel } from "@/components/page/Panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatBytes, formatDateTime } from "@/lib/format";
 import type { PortalBackup, PortalMachineDetail } from "@/types/api";
-import { usePortalBackups } from "../api/portal-backups";
+import {
+  usePortalBackupDelete,
+  usePortalBackupNow,
+  usePortalBackups,
+} from "../api/portal-backups";
 import {
   heldForProvider,
   readOnlyReason,
   restoreIsOpen,
 } from "../lib/machine-state";
+import { BackupSchedule } from "./BackupSchedule";
 import { RestoreDialog } from "./RestoreDialog";
 
 /** The machine's own backups, newest first, and a restore from any that can be. */
@@ -21,6 +27,10 @@ export function BackupsTab({ machine }: { machine: PortalMachineDetail }) {
   const { t } = useTranslation("portal");
   const query = usePortalBackups(machine.id);
   const [restoring, setRestoring] = useState<PortalBackup | null>(null);
+  const [removing, setRemoving] = useState<PortalBackup | null>(null);
+  const [backingUp, setBackingUp] = useState<true | null>(null);
+  const makeNow = usePortalBackupNow(machine.id);
+  const remove = usePortalBackupDelete(machine.id);
 
   if (query.isPending) return <Skeleton className="h-32 w-full" />;
   if (query.data === undefined) {
@@ -40,6 +50,10 @@ export function BackupsTab({ machine }: { machine: PortalMachineDetail }) {
   }
 
   const canRestore = machine.permissions.includes("backup.restore");
+  const canCreate = machine.permissions.includes("backup.create");
+  const canDelete = machine.permissions.includes("backup.delete");
+  const own = data.own_backups;
+  const ownOn = own?.available === true;
   const open = restoreIsOpen(data.restore) || restoreIsOpen(machine.restore);
   // From the machine read, which is kept fresh: the listing is not re-read.
   const held = heldForProvider(machine.restore);
@@ -48,74 +62,178 @@ export function BackupsTab({ machine }: { machine: PortalMachineDetail }) {
     open ||
     held ||
     data.restores_left_today <= 0;
+  // Back up now and Delete wait for the same things as a restore, but not for the restore limit.
+  // The server's raw hold covers a retryable failed restore too, which the machine read's flag does not.
+  const rawHeld = held || own?.held === true;
+  const changesBlocked = readOnlyReason(machine) !== null || open || rawHeld;
+  const makeReason =
+    own?.running != null
+      ? t("backups.makingSince", {
+          time: formatDateTime(own.running.started_at),
+        })
+      : own !== undefined && own.left_today <= 0
+        ? t("backups.noneMadeLeft")
+        : rawHeld && !held
+          ? t("backups.madeHeld")
+          : null;
 
   return (
-    <Panel
-      title={t("backups.title")}
-      aside={
-        canRestore &&
-        (data.restores_left_today > 0
-          ? t("backups.restoresLeft", { count: data.restores_left_today })
-          : t("backups.noneLeft"))
-      }
-    >
-      {held && (
-        <p role="status" className="pb-2 text-sm text-muted-foreground">
-          {t("backups.held")}
-        </p>
-      )}
-      {data.checking_count > 0 && (
-        <p role="status" className="pb-2 text-sm text-muted-foreground">
-          {t("backups.checking", { count: data.checking_count })}
-        </p>
-      )}
-      {data.backups.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{t("backups.empty")}</p>
-      ) : (
-        <ul className="divide-y">
-          {data.backups.map((b) => (
-            <li
-              key={b.id}
-              className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3"
+    <div className="space-y-4">
+      <Panel
+        title={t("backups.title")}
+        aside={
+          canRestore &&
+          (data.restores_left_today > 0
+            ? t("backups.restoresLeft", { count: data.restores_left_today })
+            : t("backups.noneLeft"))
+        }
+        actions={
+          canCreate &&
+          ownOn && (
+            <Button
+              size="sm"
+              disabled={
+                changesBlocked || makeReason !== null || makeNow.isPending
+              }
+              onClick={() => {
+                setBackingUp(true);
+              }}
             >
-              <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-                <span className="text-sm">{formatDateTime(b.time)}</span>
-                <span className="text-xs text-muted-foreground">
-                  {formatBytes(b.size)}
-                </span>
-                {b.status !== "available" && (
-                  <Badge variant="outline">{t("backups.unavailable")}</Badge>
-                )}
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {canRestore && b.status === "available" && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={blocked}
-                    onClick={() => {
-                      setRestoring(b);
-                    }}
-                  >
-                    <RotateCcw className="h-4 w-4" />
-                    {t("backups.restore")}
-                  </Button>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-      {restoring !== null && (
-        <RestoreDialog
-          key={restoring.id}
-          machine={machine}
-          backup={restoring}
+              <DatabaseBackup className="h-4 w-4" />
+              {t("backups.makeNow")}
+            </Button>
+          )
+        }
+      >
+        {ownOn && (
+          <p role="status" className="pb-2 text-sm text-muted-foreground">
+            {[
+              t("backups.madeHere", { used: own.count, limit: own.limit }),
+              canCreate ? makeReason : null,
+            ]
+              .filter((x) => x !== null)
+              .join(" · ")}
+          </p>
+        )}
+        {held && (
+          <p role="status" className="pb-2 text-sm text-muted-foreground">
+            {t("backups.held")}
+          </p>
+        )}
+        {data.checking_count > 0 && (
+          <p role="status" className="pb-2 text-sm text-muted-foreground">
+            {t("backups.checking", { count: data.checking_count })}
+          </p>
+        )}
+        {data.backups.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{t("backups.empty")}</p>
+        ) : (
+          <ul className="divide-y">
+            {data.backups.map((b) => (
+              <li
+                key={b.id}
+                className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3"
+              >
+                <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className="text-sm">{formatDateTime(b.time)}</span>
+                  <span className="text-xs text-muted-foreground">
+                    {formatBytes(b.size)}
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    {t(`backups.origin.${b.origin ?? "provider"}`)}
+                  </span>
+                  {b.status === "deleting" && (
+                    <Badge variant="outline">{t("backups.deleting")}</Badge>
+                  )}
+                  {b.status === "unavailable" && (
+                    <Badge variant="outline">{t("backups.unavailable")}</Badge>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {canRestore && b.status === "available" && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={blocked}
+                      onClick={() => {
+                        setRestoring(b);
+                      }}
+                    >
+                      <RotateCcw className="h-4 w-4" />
+                      {t("backups.restore")}
+                    </Button>
+                  )}
+                  {canDelete &&
+                    b.status !== "deleting" &&
+                    (b.origin ?? "provider") !== "provider" && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={changesBlocked || remove.isPending}
+                        onClick={() => {
+                          setRemoving(b);
+                        }}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                        {t("backups.delete")}
+                      </Button>
+                    )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+        <ConfirmDeleteDialog
+          target={backingUp}
           onClose={() => {
-            setRestoring(null);
+            setBackingUp(null);
           }}
+          onConfirm={() => {
+            makeNow.mutate();
+          }}
+          title={() => t("backups.makeTitle")}
+          description={() =>
+            own !== undefined && own.limit > 0 && own.count >= own.limit
+              ? t("backups.makeReplaces")
+              : t("backups.makeDescription")
+          }
+          confirmLabel={t("backups.makeConfirm")}
+          cancelLabel={t("backups.cancel")}
+          destructive={false}
+        />
+        <ConfirmDeleteDialog
+          target={removing}
+          onClose={() => {
+            setRemoving(null);
+          }}
+          onConfirm={(b) => {
+            remove.mutate(b.id);
+          }}
+          title={() => t("backups.deleteTitle")}
+          description={(b) =>
+            t("backups.deleteDescription", { time: formatDateTime(b.time) })
+          }
+          confirmLabel={t("backups.deleteConfirm")}
+          cancelLabel={t("backups.cancel")}
+        />
+        {restoring !== null && (
+          <RestoreDialog
+            key={restoring.id}
+            machine={machine}
+            backup={restoring}
+            onClose={() => {
+              setRestoring(null);
+            }}
+          />
+        )}
+      </Panel>
+      {ownOn && (
+        <BackupSchedule
+          machine={machine}
+          canEdit={canCreate}
+          readOnly={readOnlyReason(machine) !== null}
         />
       )}
-    </Panel>
+    </div>
   );
 }

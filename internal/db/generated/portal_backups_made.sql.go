@@ -250,7 +250,9 @@ func (q *Queries) GetOpenPortalBackupOfMachine(ctx context.Context, machineID uu
 const getPortalBackupBlocksRestore = `-- name: GetPortalBackupBlocksRestore :one
 SELECT
     EXISTS (SELECT 1 FROM portal_backups o WHERE o.machine_id = $1::uuid AND o.state IN ('starting', 'running'))::boolean AS backup_open,
-    EXISTS (SELECT 1 FROM portal_backups d WHERE d.machine_id = $1::uuid AND d.state = 'deleting'
+    -- Deleting, or deleted by the portal (not found gone) while the inventory may still list it.
+    EXISTS (SELECT 1 FROM portal_backups d WHERE d.machine_id = $1::uuid
+            AND (d.state = 'deleting' OR (d.state = 'deleted' AND d.failure <> 'gone'))
             AND d.storage = $2::text AND d.key_node = $3::text AND d.volid = $4::text)::boolean AS backup_deleting
 `
 
@@ -758,7 +760,7 @@ func (q *Queries) ListPortalBackupVolumesInUse(ctx context.Context, arg ListPort
 }
 
 const listPortalBackupsOfMachine = `-- name: ListPortalBackupsOfMachine :many
-SELECT b.id, b.storage, b.key_node, b.volid, b.ctime, b.size, b.scheduled, b.created_by, b.state, b.node, b.rotated, b.created_at
+SELECT b.id, b.storage, b.key_node, b.volid, b.ctime, b.size, b.scheduled, b.created_by, b.state, b.node, b.rotated, b.created_at, b.failure
 FROM portal_backups b
 JOIN portal_machines m ON m.id = b.machine_id
 JOIN backup_facts f ON f.cluster_id = b.cluster_id AND f.node = b.key_node AND f.volid = b.volid
@@ -788,6 +790,7 @@ type ListPortalBackupsOfMachineRow struct {
 	Node      string      `json:"node"`
 	Rotated   bool        `json:"rotated"`
 	CreatedAt time.Time   `json:"created_at"`
+	Failure   string      `json:"failure"`
 }
 
 // The machine's current-tenure backups in the given states whose facts say what the row claims: read
@@ -815,6 +818,7 @@ func (q *Queries) ListPortalBackupsOfMachine(ctx context.Context, arg ListPortal
 			&i.Node,
 			&i.Rotated,
 			&i.CreatedAt,
+			&i.Failure,
 		); err != nil {
 			return nil, err
 		}

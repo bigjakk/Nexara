@@ -253,7 +253,7 @@ func (h *PortalBackupMadeHandler) PutSchedule(c fiber.Ctx, p *apischema.Params) 
 }
 
 // ownBackups is the listing's own_backups: whether the machine can make backups, how many it holds and
-// may keep, the Back up now requests left today and the open backup.
+// may keep, the Back up now requests left today, the open backup and whether staff hold the machine.
 func ownBackups(ctx context.Context, eng portalBackupEngine, store portalBackupMadeStore, a portal.Access, set portalBackupSet) (fiber.Map, error) {
 	sum, err := eng.Summarize(ctx, a.MachineID)
 	if err != nil {
@@ -271,7 +271,9 @@ func ownBackups(ctx context.Context, eng portalBackupEngine, store portalBackupM
 	if sum.Running != nil {
 		running = fiber.Map{"started_at": sum.Running.StartedAt.UTC().Format(time.RFC3339), "scheduled": sum.Running.Scheduled}
 	}
-	return fiber.Map{"available": available, "count": sum.Count, "limit": sum.Limit, "left_today": sum.LeftToday, "running": running}, nil
+	// held is the raw hold after a restore (restore_attention_at), which backups wait for even when the
+	// customer may retry the restore.
+	return fiber.Map{"available": available, "count": sum.Count, "limit": sum.Limit, "left_today": sum.LeftToday, "running": running, "held": a.RestoreAttention}, nil
 }
 
 // portalBackupMarkKey is a listed backup's place, as the engine keys its rows.

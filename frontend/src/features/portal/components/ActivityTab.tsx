@@ -17,6 +17,19 @@ const OUTCOME_TONE = {
 } as const;
 
 function actorLabel(e: PortalActivityEvent, t: TFunction<"portal">): string {
+  // The system makes the scheduled backups and rotates the oldest one away.
+  if (
+    e.actor === "system" &&
+    (e.action === "backup.create" ||
+      e.action === "backup.skip" ||
+      e.action === "backup.delete")
+  ) {
+    return t(
+      e.action === "backup.delete"
+        ? "activity.automatic"
+        : "activity.scheduled",
+    );
+  }
   switch (e.actor) {
     case "you":
       return t("activity.you");
@@ -27,6 +40,34 @@ function actorLabel(e: PortalActivityEvent, t: TFunction<"portal">): string {
     case "system":
       return t("activity.system");
   }
+}
+
+/** The sentence of an event, and whether its subject is already in it. */
+function eventLine(
+  e: PortalActivityEvent,
+  t: TFunction<"portal">,
+): { text: string; subjectIn: boolean } {
+  if (e.subject !== null) {
+    const time = formatDateTime(e.subject);
+    switch (e.action) {
+      case "backup.restore":
+        return {
+          text: t("activity.backupRestoredAt", { time }),
+          subjectIn: true,
+        };
+      case "backup.delete":
+        return {
+          text: t("activity.backupDeletedAt", { time }),
+          subjectIn: true,
+        };
+      case "backup.skip":
+        return {
+          text: t("activity.backupSkippedAt", { time }),
+          subjectIn: true,
+        };
+    }
+  }
+  return { text: t(`activity.actions.${e.action}`), subjectIn: false };
 }
 
 /** What happened on the machine, newest first. */
@@ -57,12 +98,8 @@ export function ActivityTab({ machineId }: { machineId: string }) {
             >
               <div className="min-w-0 space-y-0.5">
                 <p className="break-words text-sm">
-                  {e.action === "backup.restore" && e.subject !== null
-                    ? t("activity.backupRestoredAt", {
-                        time: formatDateTime(e.subject),
-                      })
-                    : t(`activity.actions.${e.action}`)}
-                  {e.action !== "backup.restore" && e.subject !== null && (
+                  {eventLine(e, t).text}
+                  {!eventLine(e, t).subjectIn && e.subject !== null && (
                     <>
                       {" "}
                       <span className="break-all font-mono text-xs">

@@ -24,6 +24,8 @@ const settings: PortalSettings = {
     restore_limit: 3,
     restore_concurrency: 2,
     restore_bwlimit: 0,
+    backup_limit: 4,
+    backup_concurrency: 2,
   },
   ready: { public_url: false, mail: false },
 };
@@ -66,8 +68,20 @@ function stub(writes: Record<string, unknown> = {}) {
       "/api/v1/portal-admin/machines": listOf([machine]),
       "/api/v1/clusters": listOf([{ id: "c1", name: "cluster01" }]),
       [STORAGES]: listOf([
-        { storage: "store01", type: "dir", shared: true, chosen: true },
-        { storage: "store02", type: "pbs", shared: false, chosen: false },
+        {
+          storage: "store01",
+          type: "dir",
+          shared: true,
+          chosen: true,
+          target: false,
+        },
+        {
+          storage: "store02",
+          type: "pbs",
+          shared: false,
+          chosen: false,
+          target: false,
+        },
         {
           storage: "store09",
           type: "",
@@ -252,6 +266,14 @@ describe("AdminPortalPage", () => {
     const bw = screen.getByLabelText("Restore bandwidth limit");
     await user.clear(bw);
     await user.type(bw, "51200");
+    const kept = screen.getByLabelText("Backups kept per machine");
+    await user.clear(kept);
+    await user.type(kept, "9");
+    const backupsAtOnce = screen.getByLabelText(
+      "Customer backups at once per cluster",
+    );
+    await user.clear(backupsAtOnce);
+    await user.type(backupsAtOnce, "3");
     await user.click(
       screen.getAllByRole("button", { name: "Save" }).at(1) as HTMLElement,
     );
@@ -267,6 +289,8 @@ describe("AdminPortalPage", () => {
             restore_limit: 4,
             restore_concurrency: 5,
             restore_bwlimit: 51200,
+            backup_limit: 9,
+            backup_concurrency: 3,
           },
         },
       ]);
@@ -281,21 +305,42 @@ describe("AdminPortalPage", () => {
     expect(
       await screen.findByText("Backups customers can restore"),
     ).toBeInTheDocument();
-    expect(await screen.findByLabelText("store01")).toBeChecked();
+    expect(
+      await screen.findByRole("checkbox", { name: "store01" }),
+    ).toBeChecked();
     expect(screen.getByText("dir · shared")).toBeInTheDocument();
     expect(screen.getByText("pbs · on one node")).toBeInTheDocument();
     expect(
       screen.getByText("No longer a backup storage of this cluster"),
     ).toBeInTheDocument();
-    expect(screen.getByLabelText("store09")).toBeChecked();
-    await user.click(screen.getByLabelText("store09"));
-    await user.click(screen.getByLabelText("store02"));
+    expect(screen.getByRole("checkbox", { name: "store09" })).toBeChecked();
+    await user.click(screen.getByRole("checkbox", { name: "store09" }));
+    await user.click(screen.getByRole("checkbox", { name: "store02" }));
     await user.click(
       screen.getAllByRole("button", { name: "Save" }).at(-1) as HTMLElement,
     );
     await waitFor(() => {
       expect(bodiesOf("PUT", STORAGES)).toEqual([
-        { storages: ["store01", "store02"] },
+        { storages: ["store01", "store02"], target: "" },
+      ]);
+    });
+  });
+
+  it("marks one chosen storage as the customer backup target, and warns", async () => {
+    grantPermissions("manage:portal", "manage:backup", "delete:vm");
+    stub({ [`PUT ${STORAGES}`]: listOf([]) });
+    const user = userEvent.setup();
+    renderWithProviders(<AdminPortalPage />);
+    await screen.findByRole("checkbox", { name: "store01" });
+    expect(screen.queryByText(/may prune your own backups/)).toBeNull();
+    await user.click(screen.getByRole("radio", { name: "store01" }));
+    expect(screen.getByText(/may prune your own backups/)).toBeInTheDocument();
+    await user.click(
+      screen.getAllByRole("button", { name: "Save" }).at(-1) as HTMLElement,
+    );
+    await waitFor(() => {
+      expect(bodiesOf("PUT", STORAGES)).toEqual([
+        { storages: ["store01", "store09"], target: "store01" },
       ]);
     });
   });
@@ -303,7 +348,7 @@ describe("AdminPortalPage", () => {
   it("offers Save on the storages only to a caller who holds all three grants", async () => {
     stub();
     renderWithProviders(<AdminPortalPage />);
-    await screen.findByLabelText("store01");
+    await screen.findByRole("checkbox", { name: "store01" });
     expect(screen.getAllByRole("button", { name: "Save" })).toHaveLength(2);
   });
 

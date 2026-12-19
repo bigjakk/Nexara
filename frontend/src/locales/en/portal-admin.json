@@ -120,7 +120,14 @@
     "changeOwnerBody": "Everyone the current owner added loses access. The new owner gets an invite.",
     "detach": "Detach",
     "detachTitle": "Detach this guest from the portal?",
-    "detachBody": "The owner and everyone they added lose access. The history is kept, and you can hand the guest over again."
+    "detachBody": "The owner and everyone they added lose access. The history is kept, and you can hand the guest over again.",
+    "backupLimit": "Backups kept",
+    "scheduleLabel": "Customer's backup schedule",
+    "scheduleOff": "Off",
+    "scheduleDaily": "Daily at {{hour}} UTC",
+    "scheduleWeekly": "Weekly on {{day}} at {{hour}} UTC",
+    "scheduleNext": "next run {{time}}",
+    "scheduleNote": "The customer sets this; staff cannot change it here."
   },
   "page": {
     "title": "Portal",
@@ -166,16 +173,22 @@
     "owner": "Owner",
     "status": "Status",
     "people": "People",
-    "state": "State"
+    "state": "State",
+    "backupLimit": "Backups kept per machine",
+    "backupLimitHint": "0 turns customer backups off",
+    "backupConcurrency": "Customer backups at once per cluster"
   },
   "needsAttention": "Needs attention",
   "storages": {
     "title": "Backups customers can restore",
-    "description": "Customers see and can restore their own machine's backups on the storages ticked here. Nothing is offered until a storage is chosen.",
+    "description": "Customers see and can restore their own machine's backups on the storages ticked here. Nothing is offered until a storage is chosen. Customer-made backups go to the one marked below.",
     "none": "This cluster has no backup storage.",
     "shared": "shared",
     "oneNode": "on one node",
-    "missing": "No longer a backup storage of this cluster"
+    "missing": "No longer a backup storage of this cluster",
+    "target": "Customer backups go here",
+    "targetNone": "None",
+    "targetWarning": "Customer backups count toward this storage's retention, and that of any backup job writing to it, so Proxmox may prune your own backups because of them. Use a storage or PBS namespace kept for them."
   },
   "usersBadge": "Portal",
   "usersBadgeTitle": "Owns or belongs to a portal machine",

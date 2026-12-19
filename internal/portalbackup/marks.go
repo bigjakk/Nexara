@@ -37,13 +37,25 @@ type Mark struct {
 // verifiably made (the present or deleting row of the machine's current tenure whose facts vouch for
 // it) is marked as the portal's; anything else is the provider's.
 func (e *Engine) Marks(ctx context.Context, machineID, caller uuid.UUID, keys []MarkKey) (map[MarkKey]Mark, error) {
-	rows, err := e.q.ListPortalBackupsOfMachine(ctx, db.ListPortalBackupsOfMachineParams{MachineID: machineID, States: []string{statePresent, stateDeleting}})
+	rows, err := e.q.ListPortalBackupsOfMachine(ctx, db.ListPortalBackupsOfMachineParams{MachineID: machineID, States: []string{statePresent, stateDeleting, stateDeleted}})
 	if err != nil {
 		return nil, fmt.Errorf("list the machine's portal backups: %w", err)
 	}
 	byKey := make(map[MarkKey]db.ListPortalBackupsOfMachineRow, len(rows))
 	for _, r := range rows {
-		byKey[MarkKey{r.Storage, r.KeyNode, r.Volid}] = r
+		k := MarkKey{r.Storage, r.KeyNode, r.Volid}
+		// A row the portal deleted (not one found gone) is still listed until the inventory's next pass:
+		// it reads as being deleted, so Restore stays off it.
+		if r.State == stateDeleted {
+			if r.Failure == failGone {
+				continue
+			}
+			r.State = stateDeleting
+			if _, ok := byKey[k]; ok {
+				continue
+			}
+		}
+		byKey[k] = r
 	}
 	out := make(map[MarkKey]Mark, len(keys))
 	for _, k := range keys {

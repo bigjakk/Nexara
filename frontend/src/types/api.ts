@@ -1553,6 +1553,13 @@ export interface StaffPortal {
     memory_snapshots: boolean;
     /** Own-backup restores a day; 0 turns them off. */
     restore_limit: number;
+    /** Customer-made backups kept; 0 turns them off. */
+    backup_limit: number;
+    /** The customer's schedule, read-only here: UTC, weekday 0 is Sunday, next_at null when off. */
+    backup_schedule: PortalBackupScheduleKind;
+    backup_weekday: number;
+    backup_hour: number;
+    backup_next_at: string | null;
     /** When a customer restore left the machine needing staff; null when none does. */
     restore_attention_at: string | null;
     created_at: string;
@@ -1577,6 +1584,7 @@ export interface StaffPortal {
     people_limit: number;
     memory_snapshots: boolean;
     restore_limit: number;
+    backup_limit: number;
   };
   /** Only on the answer to a PUT. */
   mail?: PortalMailOutcome;
@@ -1607,6 +1615,8 @@ export interface UpdateStaffPortal {
   memory_snapshots?: boolean;
   /** 0 to 10; an owner change is refused (409 restore_running) while a restore is open. */
   restore_limit?: number;
+  /** 0 to 20; 0 turns customer-made backups off. */
+  backup_limit?: number;
 }
 
 /** POST …/guests/:vmid/portal/restores/:restore_id/resolve. */
@@ -1623,6 +1633,8 @@ export interface PortalBackupStorage {
   chosen: boolean;
   /** Chosen, but no longer a backup storage of the cluster (gone from it, or its backup content removed). */
   missing?: boolean;
+  /** Customer-made backups go here: at most one per cluster, and a chosen one. */
+  target: boolean;
 }
 
 export interface AddStaffPortalPerson {
@@ -1646,6 +1658,10 @@ export interface PortalDefaults {
   restore_concurrency: number;
   /** KiB/s sent with each customer restore; 0 for Proxmox's own limit. */
   restore_bwlimit: number;
+  /** A new handover's customer-made backups kept per machine, 0 to 20. */
+  backup_limit: number;
+  /** Customer backups open on one cluster at once, 1 to 10. */
+  backup_concurrency: number;
 }
 
 export interface PortalSettings {
@@ -1798,13 +1814,40 @@ export interface PortalSnapshots {
   items: PortalSnapshot[];
 }
 
+/** Who made a backup; absent reads as the provider's. */
+export type PortalBackupOrigin = "you" | "member" | "schedule" | "provider";
+
 /** One of the machine's own backups: an opaque id, never a storage or a volume. */
 export interface PortalBackup {
   id: string;
   time: string;
   size: number;
   /** "unavailable": its last verification failed; it shows but can't be restored. */
-  status: "available" | "unavailable";
+  status: "available" | "unavailable" | "deleting";
+  origin?: PortalBackupOrigin;
+}
+
+/** What the listing says of the backups made in the portal. */
+export interface PortalOwnBackups {
+  /** Back up now and a schedule can be used on this machine. */
+  available: boolean;
+  count: number;
+  limit: number;
+  left_today: number;
+  running: { started_at: string; scheduled: boolean } | null;
+  /** Staff hold the machine after a restore: backups and deletes wait, even when the restore may be retried. */
+  held: boolean;
+}
+
+export type PortalBackupScheduleKind = "off" | "daily" | "weekly";
+
+/** GET/PUT …/backup-schedule: weekday (0 is Sunday) and hour are UTC. */
+export interface PortalBackupSchedule {
+  schedule: PortalBackupScheduleKind;
+  weekday: number;
+  hour: number;
+  minute: number;
+  next_at: string | null;
 }
 
 /** GET /portal/machines/:id/backups. */
@@ -1814,6 +1857,8 @@ export interface PortalBackups {
   checking_count: number;
   restores_left_today: number;
   restore: PortalRestore | null;
+  /** Absent when the install has no backup engine. */
+  own_backups?: PortalOwnBackups;
   /** The machine's identity is not known yet: no backups are offered; ask the provider. */
   unavailable?: "ask_provider";
 }
@@ -1859,7 +1904,10 @@ export type PortalActivityAction =
   | "snapshot.create"
   | "snapshot.rollback"
   | "snapshot.delete"
+  | "backup.create"
   | "backup.restore"
+  | "backup.delete"
+  | "backup.skip"
   | "password.reset"
   | "person.add"
   | "person.update"

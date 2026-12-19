@@ -5,18 +5,23 @@ import { toast } from "sonner";
 import { renderWithProviders } from "@/test/test-utils";
 import { bodiesOf, stubApi } from "@/test/fetch-stub";
 import { formatDateTime } from "@/lib/format";
-import type { PortalBackup } from "@/types/api";
 import {
   ALL_PERMISSIONS,
   backup,
   backups,
   detail,
+  ownBackups,
   restore,
 } from "../portal.fixtures";
 import { portalKeys } from "../api/portal-queries";
 import { BackupsTab } from "./BackupsTab";
 
 vi.mock("sonner", async () => (await import("@/test/mocks")).sonnerMock());
+// Two hours east of UTC, whatever the machine running the test is on.
+vi.mock("../lib/backup-schedule", async (orig) => ({
+  ...(await orig<typeof import("../lib/backup-schedule")>()),
+  browserOffsetMinutes: () => 120,
+}));
 
 const M = "/api/v1/portal/machines/m1";
 const LIST = `${M}/backups`;
@@ -47,13 +52,9 @@ describe("BackupsTab list", () => {
   it.each([
     [
       "rows, an unavailable one, a checking note and restores left",
-      backups(
-        [
-          backup(),
-          backup({ id: "b2", status: "deleting" as PortalBackup["status"] }),
-        ],
-        { checking_count: 2 },
-      ),
+      backups([backup(), backup({ id: "b2", status: "unavailable" })], {
+        checking_count: 2,
+      }),
       ["2 backups are being checked.", "2 restores left today", "Unavailable"],
       1,
     ],
@@ -318,5 +319,245 @@ describe("RestoreDialog", () => {
     expect(
       within(dialog()).queryByRole("button", { name: "Shut down" }),
     ).toBeNull();
+  });
+});
+
+describe("customer-made backups", () => {
+  const SCHEDULE = `${M}/backup-schedule`;
+  const saved = {
+    schedule: "off",
+    weekday: 0,
+    hour: 0,
+    minute: 7,
+    next_at: null,
+  };
+  const dialogText = () => within(dialog());
+
+  it("backs up now after a confirmation that says the oldest is replaced at the limit", async () => {
+    const stub = stubApi(
+      {
+        [LIST]: backups([], { own_backups: ownBackups({ count: 3 }) }),
+        [SCHEDULE]: saved,
+      },
+      { [`POST ${LIST}`]: { backup: { id: "b9", state: "running" } } },
+    );
+    const user = userEvent.setup({ delay: null });
+    renderWithProviders(<BackupsTab machine={machine} />);
+    expect(
+      await screen.findByText("3 of 3 backups made here"),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Back up now" }));
+    expect(dialog()).toHaveTextContent("the oldest one is replaced");
+    expect(stub.writes()).toEqual([]);
+    await user.click(inDialog("Back up"));
+    await waitFor(() => {
+      expect(stub.writes()).toEqual([`POST ${LIST}`]);
+    });
+    expect(toast.success).toHaveBeenCalledWith("Backup started");
+  });
+
+  it("says nothing of replacing below the limit", async () => {
+    stubApi({
+      [LIST]: backups([], { own_backups: ownBackups({ count: 1 }) }),
+      [SCHEDULE]: saved,
+    });
+    const user = userEvent.setup({ delay: null });
+    renderWithProviders(<BackupsTab machine={machine} />);
+    await user.click(
+      await screen.findByRole("button", { name: "Back up now" }),
+    );
+    expect(dialog()).not.toHaveTextContent("replaced");
+    expect(dialogText().getByText(/keeps running/)).toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      "one is running",
+      ownBackups({
+        running: { started_at: "2026-12-15T03:00:00Z", scheduled: false },
+      }),
+      `Backing up since ${formatDateTime("2026-12-15T03:00:00Z")}`,
+    ],
+    [
+      "none are left today",
+      ownBackups({ left_today: 0 }),
+      "No backups left today",
+    ],
+  ])(
+    "disables Back up now, with the reason, when %s",
+    async (_n, own, reason) => {
+      stubApi({
+        [LIST]: backups([], { own_backups: own }),
+        [SCHEDULE]: saved,
+      });
+      renderWithProviders(<BackupsTab machine={machine} />);
+      expect(
+        await screen.findByRole("button", { name: "Back up now" }),
+      ).toBeDisabled();
+      expect(screen.getByText(new RegExp(reason))).toBeInTheDocument();
+    },
+  );
+
+  it("offers no Back up now and no editable schedule without backup.create, or when none are offered", async () => {
+    stubApi({
+      [LIST]: backups([], { own_backups: ownBackups() }),
+      [SCHEDULE]: saved,
+    });
+    const { unmount } = renderWithProviders(
+      <BackupsTab machine={{ ...machine, permissions: ["backup.read"] }} />,
+    );
+    expect(await screen.findByLabelText("Repeat")).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Back up now" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save schedule" })).toBeNull();
+    unmount();
+
+    stubApi({
+      [LIST]: backups([], { own_backups: ownBackups({ available: false }) }),
+    });
+    renderWithProviders(<BackupsTab machine={machine} />);
+    await screen.findByText("No backups yet");
+    expect(screen.queryByRole("button", { name: "Back up now" })).toBeNull();
+    expect(screen.queryByText("Schedule")).toBeNull();
+  });
+
+  it("holds Back up now and Delete on the server's raw hold, in its own words", async () => {
+    stubApi({
+      [LIST]: backups([backup({ origin: "you" })], {
+        own_backups: ownBackups({ held: true }),
+      }),
+      [SCHEDULE]: saved,
+    });
+    renderWithProviders(<BackupsTab machine={machine} />);
+    expect(
+      await screen.findByRole("button", { name: "Back up now" }),
+    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
+    expect(
+      screen.getByText(
+        /Your provider is looking at this machine\. Try again later\./,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("words needs_provider as the backups' hold, and keeps Save off on a suspended machine", async () => {
+    stubApi(
+      {
+        [LIST]: backups([], { own_backups: ownBackups() }),
+        [SCHEDULE]: saved,
+      },
+      { [`POST ${LIST}`]: refusal("needs_provider") },
+    );
+    const user = userEvent.setup({ delay: null });
+    const { unmount } = renderWithProviders(<BackupsTab machine={machine} />);
+    await user.click(
+      await screen.findByRole("button", { name: "Back up now" }),
+    );
+    await user.click(inDialog("Back up"));
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith(
+        "Your provider is looking at this machine. Try again later.",
+      );
+    });
+    unmount();
+
+    stubApi({
+      [LIST]: backups([], { own_backups: ownBackups() }),
+      [SCHEDULE]: saved,
+    });
+    renderWithProviders(
+      <BackupsTab machine={{ ...machine, suspended: true }} />,
+    );
+    await user.selectOptions(await screen.findByLabelText("Repeat"), "daily");
+    expect(
+      screen.getByRole("button", { name: "Save schedule" }),
+    ).toBeDisabled();
+  });
+
+  it("deletes only a backup made in the portal, after a confirmation", async () => {
+    const stub = stubApi({
+      [LIST]: backups(
+        [
+          backup({ id: "b1", origin: "you" }),
+          backup({ id: "b2", origin: "provider" }),
+          backup({ id: "b3" }),
+          backup({ id: "b4", origin: "schedule", status: "deleting" }),
+        ],
+        { own_backups: ownBackups({ count: 1 }) },
+      ),
+      [SCHEDULE]: saved,
+    });
+    const user = userEvent.setup({ delay: null });
+    renderWithProviders(<BackupsTab machine={machine} />);
+    await screen.findByText("Made by you");
+    expect(screen.getAllByText("Your provider's")).toHaveLength(2);
+    expect(screen.getByText("Being deleted")).toBeInTheDocument();
+    // The provider's two, the one without an origin and the deleting one have none.
+    expect(screen.getAllByRole("button", { name: "Delete" })).toHaveLength(1);
+    // A deleting backup can't be restored either.
+    expect(screen.getAllByRole("button", { name: "Restore" })).toHaveLength(3);
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    expect(dialog()).toHaveTextContent("This can't be undone");
+    expect(stub.writes()).toEqual([]);
+    await user.click(inDialog("Delete backup"));
+    await waitFor(() => {
+      expect(stub.writes()).toEqual([`DELETE ${LIST}/b1`]);
+    });
+  });
+
+  it("reads a refusal in the portal's words", async () => {
+    stubApi(
+      {
+        [LIST]: backups([backup({ origin: "you" })], {
+          own_backups: ownBackups(),
+        }),
+        [SCHEDULE]: saved,
+      },
+      { [`DELETE ${LIST}/b1`]: refusal("backup_protected") },
+    );
+    const user = userEvent.setup({ delay: null });
+    renderWithProviders(<BackupsTab machine={machine} />);
+    await user.click(await screen.findByRole("button", { name: "Delete" }));
+    await user.click(inDialog("Delete backup"));
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith(
+        "Your provider protected this backup.",
+      );
+    });
+  });
+
+  it("sends the schedule in UTC, weekday and hour moved together", async () => {
+    stubApi(
+      {
+        [LIST]: backups([], { own_backups: ownBackups() }),
+        [SCHEDULE]: saved,
+      },
+      {
+        [`PUT ${SCHEDULE}`]: {
+          schedule: "weekly",
+          weekday: 0,
+          hour: 23,
+          minute: 7,
+          next_at: "2026-12-20T23:07:00Z",
+        },
+      },
+    );
+    const user = userEvent.setup({ delay: null });
+    renderWithProviders(<BackupsTab machine={machine} />);
+    await user.selectOptions(await screen.findByLabelText("Repeat"), "weekly");
+    await user.selectOptions(screen.getByLabelText("Day"), "1");
+    // The options are UTC hours named by local time: 01:07 here is 23:07 UTC the day before.
+    await user.selectOptions(screen.getByLabelText("Time"), "01:07");
+    await user.click(screen.getByRole("button", { name: "Save schedule" }));
+    // Local Monday 01:00 at UTC+2 is Sunday 23:00 UTC.
+    await waitFor(() => {
+      expect(bodiesOf("PUT", SCHEDULE)).toEqual([
+        { schedule: "weekly", weekday: 0, hour: 23 },
+      ]);
+    });
+    expect(
+      await screen.findByText(
+        `Next backup ${formatDateTime("2026-12-20T23:07:00Z")}`,
+      ),
+    ).toBeInTheDocument();
   });
 });

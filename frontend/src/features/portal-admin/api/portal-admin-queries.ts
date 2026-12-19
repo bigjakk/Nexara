@@ -282,10 +282,10 @@ export function useSaveBackupStorages(clusterId: string) {
   const qc = useQueryClient();
   return useMutation({
     ...errorsHandledLocally,
-    mutationFn: (storages: string[]) =>
+    mutationFn: (v: { storages: string[]; target: string }) =>
       apiClient.put<{ items: PortalBackupStorage[] }>(
         apiPath`/api/v1/clusters/${clusterId}/portal/backup-storages`,
-        { storages },
+        v,
       ),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: storagesKey(clusterId) });

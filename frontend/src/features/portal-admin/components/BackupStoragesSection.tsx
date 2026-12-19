@@ -53,6 +53,8 @@ function ClusterStorages({ cluster }: { cluster: ClusterResponse }) {
   const settle = useSaveOutcome();
   // null: the boxes follow the server's answer.
   const [ticked, setTicked] = useState<string[] | null>(null);
+  // null: the radio follows the server's answer; "" is None.
+  const [picked, setPicked] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
 
   // The server's 403 hides the block: this caller may not choose here.
@@ -73,8 +75,13 @@ function ClusterStorages({ cluster }: { cluster: ClusterResponse }) {
   const rows = query.data;
   const chosen = rows.filter((r) => r.chosen).map((r) => r.storage);
   const current = ticked ?? chosen;
+  const savedTarget = rows.find((r) => r.target)?.storage ?? "";
+  // A target whose box was unticked goes with it, as the server does.
+  const wanted = picked ?? savedTarget;
+  const target = current.includes(wanted) ? wanted : "";
   const dirty =
-    [...current].sort().join("\n") !== [...chosen].sort().join("\n");
+    [...current].sort().join("\n") !== [...chosen].sort().join("\n") ||
+    target !== savedTarget;
   const canSave =
     hasPermission("manage", "portal") &&
     hasPermission("manage", "backup") &&
@@ -123,6 +130,39 @@ function ClusterStorages({ cluster }: { cluster: ClusterResponse }) {
           })}
         </ul>
       )}
+      {current.length > 0 && (
+        <fieldset className="space-y-1.5 pt-1">
+          <legend className="text-[12.5px] font-medium text-muted-foreground">
+            {t("storages.target")}
+          </legend>
+          {["", ...current].map((s) => {
+            const id = `portal-target-${cluster.id}-${s === "" ? "none" : s}`;
+            return (
+              <div key={s} className="flex items-center gap-2">
+                <input
+                  type="radio"
+                  id={id}
+                  name={`portal-target-${cluster.id}`}
+                  className="h-4 w-4 accent-primary"
+                  checked={target === s}
+                  disabled={!canSave}
+                  onChange={() => {
+                    setPicked(s);
+                  }}
+                />
+                <label htmlFor={id} className="text-sm">
+                  {s === "" ? t("storages.targetNone") : s}
+                </label>
+              </div>
+            );
+          })}
+          {target !== "" && (
+            <p className="max-w-[65ch] text-[12.5px] text-muted-foreground">
+              {t("storages.targetWarning")}
+            </p>
+          )}
+        </fieldset>
+      )}
       {error !== null && (
         <p role="alert" className="text-sm text-destructive">
           {describeError(error)}
@@ -134,10 +174,11 @@ function ClusterStorages({ cluster }: { cluster: ClusterResponse }) {
           disabled={!dirty || save.isPending}
           onClick={() => {
             setError(null);
-            settle(save.mutateAsync(current), {
+            settle(save.mutateAsync({ storages: current, target }), {
               action: `Saving the backup storages of ${cluster.name}`,
               onSuccess: () => {
                 setTicked(null);
+                setPicked(null);
               },
               onError: setError,
             });

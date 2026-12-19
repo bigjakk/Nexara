@@ -307,6 +307,10 @@ function DefaultsSection({ settings }: { settings: PortalSettings }) {
     String(d.restore_concurrency),
   );
   const [restoreBw, setRestoreBw] = useState(String(d.restore_bwlimit));
+  const [backupLimit, setBackupLimit] = useState(String(d.backup_limit));
+  const [backupAtOnce, setBackupAtOnce] = useState(
+    String(d.backup_concurrency),
+  );
   const [error, setError] = useState<unknown>(null);
   const fields = fieldErrorsOf(error);
 
@@ -318,6 +322,8 @@ function DefaultsSection({ settings }: { settings: PortalSettings }) {
     restoreLimit,
     restoreAtOnce,
     restoreBw,
+    backupLimit,
+    backupAtOnce,
   ].map((v) => Number.parseInt(v, 10));
   const inRange = (n: number | undefined, min: number, max: number) =>
     n !== undefined && Number.isInteger(n) && n >= min && n <= max;
@@ -325,7 +331,9 @@ function DefaultsSection({ settings }: { settings: PortalSettings }) {
     numbers.slice(0, 4).every((n) => Number.isInteger(n) && n >= 0) &&
     inRange(numbers[4], 0, 10) &&
     inRange(numbers[5], 1, 10) &&
-    inRange(numbers[6], 0, Number.MAX_SAFE_INTEGER);
+    inRange(numbers[6], 0, Number.MAX_SAFE_INTEGER) &&
+    inRange(numbers[7], 0, 20) &&
+    inRange(numbers[8], 1, 10);
   const dirty =
     limit !== String(d.snapshot_limit) ||
     people !== String(d.people_limit) ||
@@ -334,7 +342,9 @@ function DefaultsSection({ settings }: { settings: PortalSettings }) {
     days !== String(d.invite_days) ||
     restoreLimit !== String(d.restore_limit) ||
     restoreAtOnce !== String(d.restore_concurrency) ||
-    restoreBw !== String(d.restore_bwlimit);
+    restoreBw !== String(d.restore_bwlimit) ||
+    backupLimit !== String(d.backup_limit) ||
+    backupAtOnce !== String(d.backup_concurrency);
 
   const save = () => {
     setError(null);
@@ -349,6 +359,8 @@ function DefaultsSection({ settings }: { settings: PortalSettings }) {
           restore_limit: numbers[4] ?? 0,
           restore_concurrency: numbers[5] ?? 1,
           restore_bwlimit: numbers[6] ?? 0,
+          backup_limit: numbers[7] ?? 0,
+          backup_concurrency: numbers[8] ?? 1,
         },
       }),
       {
@@ -362,6 +374,8 @@ function DefaultsSection({ settings }: { settings: PortalSettings }) {
           setRestoreLimit(String(data.defaults.restore_limit));
           setRestoreAtOnce(String(data.defaults.restore_concurrency));
           setRestoreBw(String(data.defaults.restore_bwlimit));
+          setBackupLimit(String(data.defaults.backup_limit));
+          setBackupAtOnce(String(data.defaults.backup_concurrency));
         },
         onError: setError,
       },
@@ -461,6 +475,26 @@ function DefaultsSection({ settings }: { settings: PortalSettings }) {
         setRestoreBw,
         "restore_bwlimit",
         t("page.restoreBwlimitHint"),
+      )}
+      {number(
+        "portal-def-backups",
+        t("page.backupLimit"),
+        backupLimit,
+        setBackupLimit,
+        "backup_limit",
+        t("page.backupLimitHint"),
+        0,
+        20,
+      )}
+      {number(
+        "portal-def-backup-open",
+        t("page.backupConcurrency"),
+        backupAtOnce,
+        setBackupAtOnce,
+        "backup_concurrency",
+        undefined,
+        1,
+        10,
       )}
       <SettingsFooter>
         {error !== null && Object.keys(fields).length === 0 && (

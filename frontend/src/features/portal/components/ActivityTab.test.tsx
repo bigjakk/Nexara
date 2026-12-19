@@ -82,6 +82,36 @@ describe("ActivityTab", () => {
     expect(screen.getByText("Restored a backup")).toBeInTheDocument();
   });
 
+  it("words the backup events, and the system as Scheduled or Automatic", async () => {
+    const at = "2026-12-15T02:00:00Z";
+    stubApi({
+      [URL]: {
+        items: [
+          ev({ action: "backup.create", actor: "system" }),
+          ev({ action: "backup.create", actor: "you" }),
+          ev({ action: "backup.delete", subject: at, actor: "system" }),
+          ev({ action: "backup.skip", subject: at, actor: "system" }),
+          ev({ action: "backup.restore", subject: at, actor: "system" }),
+        ],
+        next_before: null,
+      },
+    });
+    renderWithProviders(<ActivityTab machineId="m1" />);
+    const when = formatDateTime(at);
+    expect(
+      await screen.findByText(`Deleted the backup from ${when}`),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(`A scheduled backup due at ${when} was skipped`),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText("Made a backup")).toHaveLength(2);
+    expect(screen.getAllByText(/· Scheduled$/)).toHaveLength(2);
+    expect(screen.getByText(/· Automatic$/)).toBeInTheDocument();
+    expect(screen.getByText(/· You$/)).toBeInTheDocument();
+    // Only the backups' own events are relabelled.
+    expect(screen.getByText(/· System$/)).toBeInTheDocument();
+  });
+
   it("loads more with next_before until there is none", async () => {
     const before = "2026-12-16T03:00:00Z";
     const stub = stubApi({

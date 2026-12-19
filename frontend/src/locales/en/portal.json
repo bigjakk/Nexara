@@ -155,7 +155,9 @@
       "snapshot.rollback": "Roll back",
       "snapshot.delete": "Delete snapshots",
       "backup.read": "See backups",
+      "backup.create": "Make backups",
       "backup.restore": "Restore backups (replaces everything on the machine)",
+      "backup.delete": "Delete backups made in the portal",
       "settings.password": "Reset passwords",
       "user.read": "See people",
       "user.create": "Invite people",
@@ -302,10 +304,17 @@
       "state.running": "The machine is running",
       "state.stopped": "The machine stopped",
       "state.paused": "The machine is paused",
-      "backup.restore": "Restored a backup"
+      "backup.restore": "Restored a backup",
+      "backup.create": "Made a backup",
+      "backup.delete": "Deleted a backup",
+      "backup.skip": "A scheduled backup was skipped"
     },
     "moreFailed": "Could not load more.",
-    "backupRestoredAt": "Restored the backup from {{time}}"
+    "backupRestoredAt": "Restored the backup from {{time}}",
+    "backupDeletedAt": "Deleted the backup from {{time}}",
+    "backupSkippedAt": "A scheduled backup due at {{time}} was skipped",
+    "scheduled": "Scheduled",
+    "automatic": "Automatic"
   },
   "settings": {
     "title": "Reset password",
@@ -388,14 +397,69 @@
       "check_failed": "Something could not be read. Try again later.",
       "machine_suspended": "Your provider has suspended this machine.",
       "machine_unavailable": "This machine can't be reached right now.",
+      "backups_off": "Your provider does not offer backups for this machine.",
+      "backup_running": "A backup of this machine is already running.",
+      "backups_unavailable_now": "Backups are unavailable right now. Try again later.",
+      "too_many_backups": "This machine has had today's backups.",
+      "backups_busy": "Too many backups are running. Try again later.",
+      "not_portal_backup": "Only backups made in the portal can be deleted.",
+      "backup_protected": "Your provider protected this backup.",
+      "backup_deleting": "This backup is being deleted.",
       "forbidden": "You can't do this on this machine.",
       "too_many_requests": "Too many requests for this machine. Try again in a minute.",
-      "other": "The request failed. Try again later."
+      "other": "The request failed. Try again later.",
+      "backup_held": "Your provider is looking at this machine. Try again later."
     },
-    "held": "Your provider is looking at this machine after a restore, so restores wait.",
+    "held": "Your provider is looking at this machine after a restore, so restores and backups wait.",
     "outcomeHeld": {
       "restored": "The backup from {{time}} was restored. Your provider will look at the machine before you can start it.",
       "failed_empty": "The restore failed and the machine has no disks now. Your provider has been told and will look at the machine."
-    }
+    },
+    "madeHere": "{{used}} of {{limit}} backups made here",
+    "makeNow": "Back up now",
+    "makingSince": "Backing up since {{time}}",
+    "noneMadeLeft": "No backups left today",
+    "madeStarted": "Backup started",
+    "deleteStarted": "Deleting the backup",
+    "makeTitle": "Back up this machine now?",
+    "makeDescription": "The machine keeps running while it is backed up.",
+    "makeReplaces": "The machine keeps running while it is backed up. You are at the limit of backups made here, so the oldest one is replaced when this one finishes.",
+    "makeConfirm": "Back up",
+    "delete": "Delete",
+    "deleting": "Being deleted",
+    "deleteTitle": "Delete this backup?",
+    "deleteDescription": "The backup from {{time}} is deleted. This can't be undone.",
+    "deleteConfirm": "Delete backup",
+    "origin": {
+      "you": "Made by you",
+      "member": "Made by a member",
+      "schedule": "Scheduled",
+      "provider": "Your provider's"
+    },
+    "schedule": {
+      "title": "Schedule",
+      "repeat": "Repeat",
+      "weekday": "Day",
+      "hour": "Time",
+      "save": "Save schedule",
+      "next": "Next backup {{time}}",
+      "note": "Times are in your time zone and kept in UTC, so daylight saving moves them by an hour. A backup that can't start within six hours of its time is skipped.",
+      "kind": {
+        "off": "Off",
+        "daily": "Daily",
+        "weekly": "Weekly"
+      },
+      "days": {
+        "0": "Sunday",
+        "1": "Monday",
+        "2": "Tuesday",
+        "3": "Wednesday",
+        "4": "Thursday",
+        "5": "Friday",
+        "6": "Saturday"
+      }
+    },
+    "scheduleSaved": "Schedule saved",
+    "madeHeld": "Your provider is looking at this machine. Try again later."
   }
 }

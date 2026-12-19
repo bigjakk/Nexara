@@ -105,7 +105,7 @@ WHERE cluster_id = sqlc.arg(cluster_id)::uuid AND storage = sqlc.arg(storage) AN
 -- The machine's current-tenure backups in the given states whose facts say what the row claims: read
 -- ok, the record's uid, a VM. A row the facts cannot vouch for is not portal-made as far as the count,
 -- rotation, delete and the listing's marks are concerned. Oldest first.
-SELECT b.id, b.storage, b.key_node, b.volid, b.ctime, b.size, b.scheduled, b.created_by, b.state, b.node, b.rotated, b.created_at
+SELECT b.id, b.storage, b.key_node, b.volid, b.ctime, b.size, b.scheduled, b.created_by, b.state, b.node, b.rotated, b.created_at, b.failure
 FROM portal_backups b
 JOIN portal_machines m ON m.id = b.machine_id
 JOIN backup_facts f ON f.cluster_id = b.cluster_id AND f.node = b.key_node AND f.volid = b.volid
@@ -266,7 +266,9 @@ WHERE cluster_id = sqlc.arg(cluster_id)::uuid AND storage = sqlc.arg(target)::te
 -- and whether the chosen backup is itself being deleted.
 SELECT
     EXISTS (SELECT 1 FROM portal_backups o WHERE o.machine_id = sqlc.arg(machine_id)::uuid AND o.state IN ('starting', 'running'))::boolean AS backup_open,
-    EXISTS (SELECT 1 FROM portal_backups d WHERE d.machine_id = sqlc.arg(machine_id)::uuid AND d.state = 'deleting'
+    -- Deleting, or deleted by the portal (not found gone) while the inventory may still list it.
+    EXISTS (SELECT 1 FROM portal_backups d WHERE d.machine_id = sqlc.arg(machine_id)::uuid
+            AND (d.state = 'deleting' OR (d.state = 'deleted' AND d.failure <> 'gone'))
             AND d.storage = sqlc.arg(storage)::text AND d.key_node = sqlc.arg(key_node)::text AND d.volid = sqlc.arg(volid)::text)::boolean AS backup_deleting;
 
 -- name: GetLastScheduledPortalBackupDue :one

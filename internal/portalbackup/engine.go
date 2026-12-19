@@ -35,6 +35,7 @@ const (
 	statePresent  = "present"
 	stateFailed   = "failed"
 	stateDeleting = "deleting"
+	stateDeleted  = "deleted"
 )
 
 // The staff-only reasons a row failed or went away (portal_backups.failure).
@@ -43,6 +44,7 @@ const (
 	failDispatchLost = "dispatch_lost"
 	failNotFound     = "not_found"
 	failAmbiguous    = "ambiguous"
+	failGone         = "gone" // found in neither inventory, not deleted by the portal
 )
 
 // The limits of the design (PLAN-P4 Decisions 5, 7, 9, 10, 11).

@@ -40,6 +40,7 @@ const notHandedOver = {
     people_limit: 4,
     memory_snapshots: true,
     restore_limit: 3,
+    backup_limit: 4,
   },
 };
 
@@ -56,6 +57,11 @@ const handedOver = (
     people_limit: 5,
     memory_snapshots: false,
     restore_limit: 3,
+    backup_limit: 4,
+    backup_schedule: "weekly",
+    backup_weekday: 1,
+    backup_hour: 3,
+    backup_next_at: "2026-12-21T03:07:00Z",
     restore_attention_at: null,
     created_at: "2026-12-01T00:00:00Z",
     ...over,
@@ -134,6 +140,7 @@ describe("GuestPortalTab - not handed over", () => {
         people_limit: 4,
         memory_snapshots: true,
         restore_limit: 3,
+        backup_limit: 4,
       },
     ]);
     // The defaults come on the guest's own read: no settings request.
@@ -439,6 +446,13 @@ describe("GuestPortalTab - handed over", () => {
     const restores = screen.getByLabelText("Restores a day");
     await user.clear(restores);
     await user.type(restores, "6");
+    const kept = screen.getByLabelText("Backups kept");
+    expect(kept).toHaveValue(4);
+    expect(
+      screen.getByText(/Weekly on Monday at 03:07 UTC/),
+    ).toBeInTheDocument();
+    await user.clear(kept);
+    await user.type(kept, "7");
     await user.click(screen.getByRole("button", { name: "Save limits" }));
     await waitFor(() => {
       expect(bodiesOf("PUT", PORTAL)).toEqual([
@@ -447,6 +461,7 @@ describe("GuestPortalTab - handed over", () => {
           people_limit: 0,
           memory_snapshots: false,
           restore_limit: 6,
+          backup_limit: 7,
         },
       ]);
     });

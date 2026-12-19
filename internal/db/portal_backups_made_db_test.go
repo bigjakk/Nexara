@@ -263,4 +263,18 @@ func TestPortalBackupsMade(t *testing.T) {
 			t.Errorf("noted PBS snapshots %+v, %v, want only the one commented as the portal's", notedPBS, err)
 		}
 	})
+
+	t.Run("a restore waits for a backup the portal just deleted, not one found gone", func(t *testing.T) {
+		for _, c := range []struct {
+			volid, failure string
+			deleting       bool
+		}{{"store01:backup/deleted-by-portal", "", true}, {"store01:backup/found-gone", "gone", false}} {
+			exec(`INSERT INTO portal_backups (id, machine_id, cluster_id, vmid, node, storage, volid, ctime, size, state, failure)
+			      VALUES ($1, $2, $3, 101, 'pve-01', 'store01', $4, 1, 1024, 'deleted', $5)`, uuid.New(), machineB, cluster, c.volid, c.failure)
+			row, err := q.GetPortalBackupBlocksRestore(ctx, gen.GetPortalBackupBlocksRestoreParams{MachineID: machineB, Storage: "store01", KeyNode: "", Volid: c.volid})
+			if err != nil || row.BackupDeleting != c.deleting {
+				t.Errorf("%s: deleting %v, %v, want %v", c.volid, row.BackupDeleting, err, c.deleting)
+			}
+		}
+	})
 }

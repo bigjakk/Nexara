@@ -2,6 +2,7 @@ import type {
   PortalMachine,
   PortalBackup,
   PortalBackups,
+  PortalOwnBackups,
   PortalMachineDetail,
   PortalMember,
   PortalRestore,
@@ -65,7 +66,9 @@ export const ALL_PERMISSIONS = [
   "snapshot.rollback",
   "snapshot.delete",
   "backup.read",
+  "backup.create",
   "backup.restore",
+  "backup.delete",
   "settings.password",
   "user.read",
   "user.create",
@@ -128,6 +131,19 @@ export const backups = (
   checking_count: 0,
   restores_left_today: 2,
   restore: null,
+  ...over,
+});
+
+/** The listing's own_backups: available, none made yet, three kept, nothing running. */
+export const ownBackups = (
+  over: Partial<PortalOwnBackups> = {},
+): PortalOwnBackups => ({
+  available: true,
+  count: 0,
+  limit: 3,
+  left_today: 3,
+  running: null,
+  held: false,
   ...over,
 });
 

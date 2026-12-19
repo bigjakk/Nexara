@@ -245,7 +245,7 @@ func (f *fakeDB) ListPortalBackupsOfMachine(_ context.Context, a db.ListPortalBa
 	out := make([]db.ListPortalBackupsOfMachineRow, 0, len(rows))
 	for _, b := range rows {
 		out = append(out, db.ListPortalBackupsOfMachineRow{ID: b.ID, Storage: b.Storage, KeyNode: b.KeyNode, Volid: b.Volid, Ctime: b.Ctime,
-			Size: b.Size, Scheduled: b.Scheduled, CreatedBy: b.CreatedBy, State: b.State, Node: b.Node, Rotated: b.Rotated, CreatedAt: b.CreatedAt})
+			Size: b.Size, Scheduled: b.Scheduled, CreatedBy: b.CreatedBy, State: b.State, Node: b.Node, Rotated: b.Rotated, CreatedAt: b.CreatedAt, Failure: b.Failure})
 	}
 	return out, nil
 }

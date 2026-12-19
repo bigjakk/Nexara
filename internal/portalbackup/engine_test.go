@@ -707,15 +707,18 @@ func TestMarksAndSummary(t *testing.T) {
 	going := w.present(t0.Add(-2*time.Hour), func(p *db.PortalBackup) { p.State = "deleting" })
 	unread := w.present(t0.Add(-time.Hour))
 	w.f.facts[4].State = "unreadable" // the facts of the last one do not vouch for it
+	// Deleted by the portal and still listed: being deleted, so Restore stays off it. Found gone: not the portal's.
+	justDeleted := w.present(t0.Add(-30*time.Minute), func(p *db.PortalBackup) { p.State = "deleted" })
+	goneAway := w.present(t0.Add(-20*time.Minute), func(p *db.PortalBackup) { p.State, p.Failure = "deleted", "gone" })
 	key := func(b *db.PortalBackup) MarkKey { return MarkKey{b.Storage, b.KeyNode, b.Volid} }
 	provider := MarkKey{"store01", "", "store01:backup/vzdump-qemu-100-provider.vma.zst"}
 
-	got, err := w.eng.Marks(context.Background(), w.machine, w.user, []MarkKey{key(mine), key(theirs), key(sched), key(going), key(unread), provider})
+	got, err := w.eng.Marks(context.Background(), w.machine, w.user, []MarkKey{key(mine), key(theirs), key(sched), key(going), key(unread), provider, key(justDeleted), key(goneAway)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Mark{{OriginYou, false}, {OriginMember, false}, {OriginSchedule, false}, {OriginYou, true}, {OriginProvider, false}, {OriginProvider, false}}
-	for i, k := range []MarkKey{key(mine), key(theirs), key(sched), key(going), key(unread), provider} {
+	want := []Mark{{OriginYou, false}, {OriginMember, false}, {OriginSchedule, false}, {OriginYou, true}, {OriginProvider, false}, {OriginProvider, false}, {OriginYou, true}, {OriginProvider, false}}
+	for i, k := range []MarkKey{key(mine), key(theirs), key(sched), key(going), key(unread), provider, key(justDeleted), key(goneAway)} {
 		if got[k] != want[i] {
 			t.Errorf("key %d: %+v, want %+v", i, got[k], want[i])
 		}
