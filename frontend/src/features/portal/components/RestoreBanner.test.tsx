@@ -47,12 +47,20 @@ describe("RestoreBanner", () => {
     ],
     [
       "locked",
-      restore({ state: "failed", outcome: "failed_locked" }),
+      restore({
+        state: "failed",
+        outcome: "failed_locked",
+        attention: true,
+      }),
       "The restore did not finish. Your provider has been told and will look at the machine.",
     ],
     [
       "finalize",
-      restore({ state: "failed", outcome: "finalize_failed" }),
+      restore({
+        state: "failed",
+        outcome: "finalize_failed",
+        attention: true,
+      }),
       "The restore did not finish. Your provider has been told and will look at the machine.",
     ],
   ])("says the %s sentence", (_n, r, text) => {
@@ -65,6 +73,10 @@ describe("RestoreBanner", () => {
     [
       "an ended one older than a day",
       restore({ state: "done", outcome: "restored", started_at: old }),
+    ],
+    [
+      "a resolved failure",
+      restore({ state: "failed", outcome: "failed_locked", attention: false }),
     ],
   ])("shows nothing for %s", (_n, r) => {
     const { container } = renderWithProviders(<RestoreBanner restore={r} />);

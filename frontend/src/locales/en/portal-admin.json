@@ -100,6 +100,8 @@
     "attentionBody": "The latest restore ended as: {{outcome}}. Backup {{volid}} from {{when}}.",
     "attentionAdvice": "If the machine needs it, restore a backup from this guest's Backups tab. A staff restore puts the record in review: confirm it's the same machine, then Resolve.",
     "resolve": "Resolve",
+    "resolved": "Restore resolved.",
+    "resolvedFirewall": "Firewall put back and restore resolved.",
     "resolveRunning": "A restore is running. Resolve it when it has finished.",
     "firewallDiffers": "The firewall differs from before the restore.",
     "firewallNeedsPermission": "Someone allowed to change the firewall must put it back.",

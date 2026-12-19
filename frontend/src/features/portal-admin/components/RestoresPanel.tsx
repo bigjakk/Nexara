@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2 } from "lucide-react";
+import { toast } from "sonner";
 
 import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
 import { WarningCallout } from "@/components/WarningCallout";
@@ -68,6 +69,13 @@ export function RestoresPanel({
       }),
       {
         action: `Resolving the restore of guest ${String(vmid)}`,
+        onSuccess: (r) => {
+          toast.success(
+            t(
+              r.firewall_restored ? "guest.resolvedFirewall" : "guest.resolved",
+            ),
+          );
+        },
         onError: setError,
       },
     );

@@ -8,6 +8,12 @@ import { restoreIsOpen } from "../lib/machine-state";
 /** How long the sentence about an ended restore stays on the overview. */
 const ENDED_SHOWN_MS = 24 * 60 * 60 * 1000;
 
+const STAFF_FLAGGED: ReadonlySet<string> = new Set([
+  "failed_locked",
+  "failed_unknown",
+  "finalize_failed",
+]);
+
 /** What the overview says of the open restore, or of one that ended within a day. */
 export function RestoreBanner({ restore }: { restore: PortalRestore | null }) {
   const { t } = useTranslation("portal");
@@ -30,6 +36,8 @@ export function RestoreBanner({ restore }: { restore: PortalRestore | null }) {
     );
   }
   if (restore.outcome === "") return null;
+  // These always flag the machine for staff: unflagged means they resolved it.
+  if (!restore.attention && STAFF_FLAGGED.has(restore.outcome)) return null;
   // A machine staff hold keeps its sentence until they let it go.
   if (
     !restore.attention &&

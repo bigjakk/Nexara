@@ -806,6 +806,11 @@ describe("GuestPortalTab - restores", () => {
         { restore_firewall: true },
       ]);
     });
+    await waitFor(() => {
+      expect(toast.success).toHaveBeenCalledWith(
+        "Firewall put back and restore resolved.",
+      );
+    });
   });
 
   it("offers Put the firewall back only with manage:network", async () => {
