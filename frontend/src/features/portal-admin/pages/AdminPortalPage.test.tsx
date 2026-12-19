@@ -20,6 +20,9 @@ const settings: PortalSettings = {
     memory_snapshots: false,
     min_free_pct: 15,
     invite_days: 7,
+    restore_limit: 3,
+    restore_concurrency: 2,
+    restore_bwlimit: 0,
   },
   ready: { public_url: false, mail: false },
 };

@@ -35,7 +35,12 @@ const PORTAL = "/api/v1/clusters/cluster-1/guests/100/portal";
 // What a guest that is not handed over answers: the install's defaults ride along.
 const notHandedOver = {
   handed_over: false,
-  defaults: { snapshot_limit: 5, people_limit: 4, memory_snapshots: true },
+  defaults: {
+    snapshot_limit: 5,
+    people_limit: 4,
+    memory_snapshots: true,
+    restore_limit: 3,
+  },
 };
 
 const handedOver = (
@@ -50,6 +55,8 @@ const handedOver = (
     snapshot_limit: 3,
     people_limit: 5,
     memory_snapshots: false,
+    restore_limit: 3,
+    restore_attention_at: null,
     created_at: "2026-12-01T00:00:00Z",
     ...over,
   },

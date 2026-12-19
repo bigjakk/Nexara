@@ -1052,6 +1052,10 @@ A person holding the snapshot read permission sees the machine's snapshots, who 
 - Snapshot names starting with `portal-` belong to the portal, which uses the prefix to tell its snapshots from yours. Creating one in the admin pages is refused, and a [schedule](#scheduled-tasks) whose name prefix starts with it takes `auto` instead.
 - A machine takes 10 snapshot requests a minute, whoever asks.
 
+### Backups and Restores
+
+A customer can restore their VM from the provider's own backups of it, once you choose on **Admin > Portal** which backup storages each cluster offers. Until then nothing changes for customers.
+
 ### People and Permissions
 
 The owner, a member allowed to, or staff on the guest's **Portal** tab, adds people by email and chooses their permissions. Everyone on a machine can read it; the rest are boxes:

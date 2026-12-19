@@ -42,6 +42,7 @@ export const detail = (
   suspended: false,
   snapshot_limit: 3,
   memory_snapshots: false,
+  restore: null,
   cpu_count: 2,
   memory_bytes: 4_294_967_296,
   disk_bytes: 34_359_738_368,

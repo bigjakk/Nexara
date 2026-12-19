@@ -1551,10 +1551,16 @@ export interface StaffPortal {
     snapshot_limit: number;
     people_limit: number;
     memory_snapshots: boolean;
+    /** Own-backup restores a day; 0 turns them off. */
+    restore_limit: number;
+    /** When a customer restore left the machine needing staff; null when none does. */
+    restore_attention_at: string | null;
     created_at: string;
   };
   owner?: PortalPerson;
   people?: (PortalPerson & { permissions: string[] })[];
+  /** The machine's last customer restores, newest first. */
+  restores?: StaffPortalRestore[];
   /** What the machine was handed over as, and the guest holding the VMID now. */
   identity?: {
     stored: { name: string; uid: string; first_seen: string; type: string };
@@ -1570,6 +1576,7 @@ export interface StaffPortal {
     snapshot_limit: number;
     people_limit: number;
     memory_snapshots: boolean;
+    restore_limit: number;
   };
   /** Only on the answer to a PUT. */
   mail?: PortalMailOutcome;
@@ -1580,6 +1587,17 @@ export interface StaffPortal {
   risks?: string[];
 }
 
+/** One customer restore as staff see it; the volume id is staff-only. */
+export interface StaffPortalRestore {
+  id: string;
+  state: PortalRestoreState;
+  outcome: PortalRestoreOutcome;
+  backup_time: string;
+  created_at: string;
+  finished_at: string | null;
+  volid: string;
+}
+
 export interface UpdateStaffPortal {
   owner_email?: string;
   /** Hand a container over although it carries host-level access. */
@@ -1587,6 +1605,24 @@ export interface UpdateStaffPortal {
   snapshot_limit?: number;
   people_limit?: number;
   memory_snapshots?: boolean;
+  /** 0 to 10; an owner change is refused (409 restore_running) while a restore is open. */
+  restore_limit?: number;
+}
+
+/** POST …/guests/:vmid/portal/restores/:restore_id/resolve. */
+export interface ResolveStaffPortalRestore {
+  /** Write the firewall back as it was before the restore (after a 409 firewall_differs). */
+  restore_firewall?: boolean;
+}
+
+/** One backup-capable storage of a cluster, and whether customers may restore from it. */
+export interface PortalBackupStorage {
+  storage: string;
+  type: string;
+  shared: boolean;
+  chosen: boolean;
+  /** Chosen, but no longer a backup storage of the cluster (gone from it, or its backup content removed). */
+  missing?: boolean;
 }
 
 export interface AddStaffPortalPerson {
@@ -1604,6 +1640,12 @@ export interface PortalDefaults {
   memory_snapshots: boolean;
   min_free_pct: number;
   invite_days: number;
+  /** A new handover's restores a day, 0 to 10. */
+  restore_limit: number;
+  /** Customer restores open on one cluster at once, 1 to 10. */
+  restore_concurrency: number;
+  /** KiB/s sent with each customer restore; 0 for Proxmox's own limit. */
+  restore_bwlimit: number;
 }
 
 export interface PortalSettings {
@@ -1636,6 +1678,8 @@ export interface PortalMachineRow {
   people_count: number;
   state: PortalMachineState;
   suspended: boolean;
+  /** When a customer restore left the machine needing staff; null or absent when none does. */
+  restore_attention_at?: string | null;
 }
 
 // -- Self-service portal: the person's side --
@@ -1679,10 +1723,34 @@ export interface PortalHistoryPoint {
   memory_used: number;
 }
 
+/** A portal restore's state: the first four are open, done and failed have ended. */
+export type PortalRestoreState =
+  "checking" | "dispatching" | "running" | "finalizing" | "done" | "failed";
+
+/** How a restore ended; "" while it is open. */
+export type PortalRestoreOutcome =
+  | ""
+  | "restored"
+  | "failed_unchanged"
+  | "failed_empty"
+  | "failed_locked"
+  | "failed_unknown"
+  | "finalize_failed";
+
+/** All a portal user learns of a restore: never where its backup was. */
+export interface PortalRestore {
+  state: PortalRestoreState;
+  started_at: string;
+  backup_time: string;
+  outcome: PortalRestoreOutcome;
+}
+
 export interface PortalMachineDetail extends PortalMachine {
   suspended: boolean;
   snapshot_limit: number;
   memory_snapshots: boolean;
+  /** The open restore, else the latest; null when the machine has had none. */
+  restore: PortalRestore | null;
   cpu_count?: number;
   memory_bytes?: number;
   disk_bytes?: number;
@@ -1728,6 +1796,38 @@ export interface PortalSnapshots {
   items: PortalSnapshot[];
 }
 
+/** One of the machine's own backups: an opaque id, never a storage or a volume. */
+export interface PortalBackup {
+  id: string;
+  time: string;
+  size: number;
+  /** "unavailable": its last verification failed; it shows but can't be restored. */
+  status: "available" | "unavailable";
+}
+
+/** GET /portal/machines/:id/backups. */
+export interface PortalBackups {
+  backups: PortalBackup[];
+  /** Backups not read yet: they show once checked. */
+  checking_count: number;
+  restores_left_today: number;
+  restore: PortalRestore | null;
+  /** The machine's identity is not known yet: no backups are offered; ask the provider. */
+  unavailable?: "ask_provider";
+}
+
+/** POST …/backups/:backup_id/check when the restore may go ahead. */
+export interface PortalRestoreCheck {
+  ok: true;
+  /** The portal snapshots the restore deletes (a provider snapshot refuses it). */
+  snapshots: number;
+}
+
+/** POST …/backups/:backup_id/restore: 202. */
+export interface PortalRestoreAccepted {
+  restore: { id: string; state: PortalRestoreState; backup_time: string };
+}
+
 export type PortalMemberStatus = "invited" | "active";
 
 export interface PortalMember {
@@ -1757,6 +1857,7 @@ export type PortalActivityAction =
   | "snapshot.create"
   | "snapshot.rollback"
   | "snapshot.delete"
+  | "backup.restore"
   | "password.reset"
   | "person.add"
   | "person.update"
