@@ -29,6 +29,9 @@ type Querier interface {
 	// Once: only a record that has no uid yet takes one, and only if it still
 	// holds the guest_first_seen that Decide compared.
 	AdoptPortalMachineUID(ctx context.Context, arg AdoptPortalMachineUIDParams) (int64, error)
+	// Moves a restore from one open state to the next. The compare-and-set on state is what lets
+	// several replicas run the engine: the loser gets no row.
+	AdvancePortalRestore(ctx context.Context, arg AdvancePortalRestoreParams) (uuid.UUID, error)
 	// ApplySessionTimeoutDefaults sets the app pool's backstops on a new connection
 	// (internal/db/pool_backstop.go), each only where nothing else has set it: a
 	// value from DATABASE_URL or PGOPTIONS (source 'client'), ALTER ROLE or ALTER
@@ -527,6 +530,9 @@ type Querier interface {
 	// id with no "!" is compared whole, as split_part did.
 	CountClustersSharingBootstrapUser(ctx context.Context, arg CountClustersSharingBootstrapUserParams) (int64, error)
 	CountCompletedNodes(ctx context.Context, jobID uuid.UUID) (CountCompletedNodesRow, error)
+	// Firewall edits staff made on the guest through Nexara after @since: the audit rows of its
+	// rules, options, aliases, IP sets and entries (filed under vm/<vmid>, or vm/<vmid>/<name>).
+	CountGuestFirewallChangesSince(ctx context.Context, arg CountGuestFirewallChangesSinceParams) (int64, error)
 	CountGuestToolsInFlightForCluster(ctx context.Context, clusterID uuid.UUID) (int64, error)
 	CountNodeStatusesByCluster(ctx context.Context) ([]CountNodeStatusesByClusterRow, error)
 	CountNotificationDLQByState(ctx context.Context, hiddenMetrics []string) (CountNotificationDLQByStateRow, error)
@@ -900,6 +906,9 @@ type Querier interface {
 	// statement takes a new snapshot, so a link or a membership an invite committed
 	// since step one is seen and the account is kept. Every condition is checked again.
 	DeleteStalePendingAccounts(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error)
+	// A claim a crashed request left in 'checking': it holds the machine's one open slot and no
+	// request is working on it any more.
+	DeleteStalePortalRestoreClaim(ctx context.Context, arg DeleteStalePortalRestoreClaimParams) (int64, error)
 	// DeleteStaleReplicationJobs prunes jobs no longer reported by Proxmox (their
 	// last_seen_at falls behind once they stop being upserted each sync).
 	DeleteStaleReplicationJobs(ctx context.Context, clusterID uuid.UUID) error
@@ -1464,6 +1473,8 @@ type Querier interface {
 	// The owner of an active machine (the owner is not in portal_machine_users).
 	GetPortalMachineOwner(ctx context.Context, id uuid.UUID) (GetPortalMachineOwnerRow, error)
 	GetPortalPerson(ctx context.Context, arg GetPortalPersonParams) (GetPortalPersonRow, error)
+	// A restore of a machine, with whether it is the machine's newest.
+	GetPortalRestoreForResolve(ctx context.Context, arg GetPortalRestoreForResolveParams) (GetPortalRestoreForResolveRow, error)
 	// One guest's CPU and memory since @since, and not before @not_before (the record's
 	// handover), in 30 second averages, newest first and at most 120 (an hour). The
 	// caller reverses them.
@@ -2267,6 +2278,11 @@ type Querier interface {
 	// no target and is no birth here, which leaves the previous occupant's destroy
 	// as the cutoff instead.
 	//
+	// A restore Nexara ran for the portal (a portal_restores row of that UPID, open or
+	// finished with the guest's identity kept) is no birth: the portal's own-backup restore
+	// leaves the guest the same one. The NOT EXISTS is only a filter on the rows the lifecycle
+	// index already yields in order, one portal_restores_upid probe per candidate restore row.
+	//
 	// Each event comes back with its outcome, because a FAILED one did nothing: a
 	// failed destroy ended no guest, a failed create, restore or clone made none.
 	// The handler decides with proxmox.TaskSucceeded rather than a SQL copy of
@@ -2708,6 +2724,11 @@ type Querier interface {
 	ListNutServers(ctx context.Context) ([]NutServer, error)
 	ListOIDCConfigs(ctx context.Context) ([]OidcConfig, error)
 	ListOIDCUsers(ctx context.Context) ([]ListOIDCUsersRow, error)
+	// The portal own-backup restore's finalize engine, the collector's hook and staff Resolve
+	// (PORTAL-BACKUP-RESTORE-PLAN.md §8.4, §8.9; migration 000184).
+	// Every restore that still needs the engine's eye, oldest first, with the machine's guest. A
+	// 'checking' row belongs to a request in flight: the engine only sweeps one a crash left behind.
+	ListOpenPortalRestores(ctx context.Context) ([]ListOpenPortalRestoresRow, error)
 	// Every open episode, so the device list can say "on battery since 03:12"
 	// without a query per device. Served by idx_ups_events_one_open.
 	ListOpenUpsEvents(ctx context.Context) ([]ListOpenUpsEventsRow, error)
@@ -3542,6 +3563,14 @@ type Querier interface {
 	// The sets are disjoint by construction. cluster_id is never NULL here: only a
 	// global kind's trigger writes a row with none (000125).
 	RecordObservedObjects(ctx context.Context, arg RecordObservedObjectsParams) error
+	// The collector's hook (in the transaction of the task_history write): the restore task of this
+	// UPID ended, whatever its status. The row is matched in any state (the engine may have settled
+	// it already, polling a long restore); the end is recorded only while it is open, and the first
+	// recorded end stands. The outcome tells the hook whether the guest kept its identity. No row
+	// means the UPID is not a portal restore's, so the hook keeps today's path (review).
+	RecordPortalRestoreTaskEnd(ctx context.Context, arg RecordPortalRestoreTaskEndParams) (RecordPortalRestoreTaskEndRow, error)
+	// The engine's own poll of a task the hook did not see end (a stale or detached row).
+	RecordPortalRestoreTaskEndByID(ctx context.Context, arg RecordPortalRestoreTaskEndByIDParams) (uuid.UUID, error)
 	// Records that the person behind session_id has just signed in at the identity
 	// provider again (the SSO step-up), for purpose, until ttl_seconds from now. Decided
 	// here against the database's clock: only for a session that is the user's, live (not
@@ -3585,6 +3614,8 @@ type Querier interface {
 	// run is (AbandonMigrationJobCheck).
 	ResetLapsedMigrationChecks(ctx context.Context, lapseSecs float64) (int64, error)
 	ResolveAlert(ctx context.Context, arg ResolveAlertParams) (int64, error)
+	// Staff resolve a flagged restore: it records who and when, and clears the machine's flag.
+	ResolvePortalRestore(ctx context.Context, arg ResolvePortalRestoreParams) (uuid.UUID, error)
 	// Ties each worker appliance to the Veeam cluster whose inventory lists the
 	// node it runs on (a PVE proxy's hostName is a Node name there, as Veeam
 	// registered it). Only a unique answer is taken, and nothing is cleared: a
@@ -3904,6 +3935,10 @@ type Querier interface {
 	// index on unfinished (cluster, storage, version) can reject a concurrent
 	// duplicate; the UPID only exists after that call returns.
 	SetVirtioWinDownloadUPID(ctx context.Context, arg SetVirtioWinDownloadUPIDParams) error
+	// Ends a restore: its final state ('done' or 'failed') and outcome, by the same compare-and-set.
+	SettlePortalRestore(ctx context.Context, arg SettlePortalRestoreParams) (uuid.UUID, error)
+	// SettlePortalRestore and the machine's flag in one statement, so nothing can lose the flag between them.
+	SettlePortalRestoreFlagged(ctx context.Context, arg SettlePortalRestoreFlaggedParams) (uuid.UUID, error)
 	// ShowFailedRoutinePBSTask puts the routine entry of a PBS task that failed back in the
 	// Activity feed, as ShowFailedRoutineTask does for PVE's. idx_audit_log_pbs_upid serves it.
 	ShowFailedRoutinePBSTask(ctx context.Context, arg ShowFailedRoutinePBSTaskParams) error

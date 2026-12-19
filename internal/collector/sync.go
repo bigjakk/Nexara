@@ -196,6 +196,7 @@ type SyncQueries interface {
 	// The portal's record of a guest a finished destroy or restore task changed (portal_guest_tasks.go)
 	DetachPortalMachineOfDestroyedGuest(ctx context.Context, arg db.DetachPortalMachineOfDestroyedGuestParams) (uuid.UUID, error)
 	MarkPortalMachineRestored(ctx context.Context, arg db.MarkPortalMachineRestoredParams) (uuid.UUID, error)
+	RecordPortalRestoreTaskEnd(ctx context.Context, arg db.RecordPortalRestoreTaskEndParams) (db.RecordPortalRestoreTaskEndRow, error)
 	ListRunningPBSTaskHistory(ctx context.Context, arg db.ListRunningPBSTaskHistoryParams) ([]db.TaskHistory, error)
 	InsertExternalPBSTaskHistory(ctx context.Context, arg db.InsertExternalPBSTaskHistoryParams) (int64, error)
 	PreviousPBSJobRunFailed(ctx context.Context, arg db.PreviousPBSJobRunFailedParams) (bool, error)

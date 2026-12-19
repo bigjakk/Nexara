@@ -35,7 +35,8 @@ var errPortalHook = errors.New("portal hook failed")
 // force restore, or Proxmox's GUI): a completed destroy, or conversion to a template (which cannot
 // be handed over), ends the handover of that VMID when it started after the handover, and a completed restore puts a record handed over before it ended
 // in review until staff confirm it (an unknown end counts as now; a confirmation after the end
-// stands). Both fail closed: PVE 9.3 keeps the target's uid on an in-place restore, so this hook
+// stands). A restore Nexara dispatched for the portal (its UPID on an open portal_restores row of the
+// record) records its end, whatever its status, on that row instead, and is not reviewed. Both fail closed: PVE 9.3 keeps the target's uid on an in-place restore, so this hook
 // is the only safeguard. It runs on q, the transaction of the task_history write it follows, so
 // the two commit or roll back together: an error returned here undoes the write; reconcile finds the
 // row still running and ingest holds its watermark back, so the next pass retries. The returned func announces the audit entry after the commit.
@@ -45,12 +46,32 @@ func (s *Syncer) portalGuestTaskFinished(ctx context.Context, q SyncQueries, clu
 	if !ok || !portalHookTypes[taskType] {
 		return announce, nil
 	}
+	vmid, err := strconv.ParseInt(id, 10, 32)
+	if (taskType == "qmrestore" || taskType == "vzrestore") && err == nil && vmid > 0 {
+		// A restore Nexara dispatched for the portal (its UPID is on an open restore row of the
+		// guest's active record) records its end there, whatever its status, and skips the review
+		// below: its checks proved the backup is the machine's own (plan §8.9). Any other restore
+		// finds no row and takes today's path.
+		if !endKnown {
+			finishedAt = time.Now()
+		}
+		row, rerr := q.RecordPortalRestoreTaskEnd(ctx, db.RecordPortalRestoreTaskEndParams{
+			ClusterID: cluster.ID, Vmid: int32(vmid), Upid: upid, EndedAt: finishedAt, TaskStatus: status}) //nolint:gosec // parsed as int32
+		switch {
+		case rerr == nil && row.Outcome != "finalize_failed" && row.Outcome != "failed_unknown":
+			s.logger.Debug("task: a portal restore ended, recorded on its row", "cluster_id", cluster.ID, "vmid", vmid, "status", status)
+			return announce, nil
+		case rerr == nil:
+			// The guest did not keep its identity: today's path, review.
+		case !errors.Is(rerr, pgx.ErrNoRows):
+			return announce, fmt.Errorf("%w: record the end of the portal restore of vmid %d: %w", errPortalHook, vmid, rerr)
+		}
+	}
 	if status != "completed" {
 		s.logger.Debug("task: a portal-relevant task did not complete, the portal record is unchanged",
 			"cluster_id", cluster.ID, "upid", upid, "status", status)
 		return announce, nil
 	}
-	vmid, err := strconv.ParseInt(id, 10, 32)
 	if err != nil || vmid <= 0 {
 		s.logger.Warn("task: a finished destroy or restore names no usable VMID, the portal record is unchanged",
 			"cluster_id", cluster.ID, "upid", upid)

@@ -22,11 +22,13 @@ import (
 
 	"github.com/bigjakk/nexara/internal/api"
 	"github.com/bigjakk/nexara/internal/app"
+	"github.com/bigjakk/nexara/internal/audit"
 	"github.com/bigjakk/nexara/internal/collector"
 	"github.com/bigjakk/nexara/internal/config"
 	"github.com/bigjakk/nexara/internal/db"
 	"github.com/bigjakk/nexara/internal/debug"
 	"github.com/bigjakk/nexara/internal/migration"
+	"github.com/bigjakk/nexara/internal/portalrestore"
 	"github.com/bigjakk/nexara/internal/scheduler"
 	"github.com/bigjakk/nexara/internal/ws"
 	"github.com/bigjakk/nexara/pkg/redisutil"
@@ -1006,6 +1008,21 @@ func runScheduler(ctx context.Context, cfg *config.Config, application *app.App,
 		// derived from these rows now, which is what stops it drifting: it had
 		// gone to naming eleven intervals for fourteen engines, silently
 		// missing all three reconcile loops.
+		// The portal's own-backup restores: finishes each one once its task has ended (puts the
+		// provider's description, tags and firewall back, flags what needs staff). Every 5s, as
+		// plan §8.4 says; a pass with no open restore is one indexed query.
+		var restorePub audit.Publisher
+		if application.EventPub != nil { // a nil *events.Publisher in the interface would not compare equal to nil
+			restorePub = application.EventPub
+		}
+		restoreEngine := portalrestore.New(queries, func(ctx context.Context, id uuid.UUID) (portalrestore.Client, error) {
+			c, err := application.ProxmoxCache.Get(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+			return c, nil
+		}, restorePub, logger)
+
 		engines := []struct {
 			name  string
 			every time.Duration
@@ -1041,6 +1058,7 @@ func runScheduler(ctx context.Context, cfg *config.Config, application *app.App,
 			{name: "cve_scan_retention", every: 1 * time.Hour, run: sched.RunCVEScanRetention},
 			{name: "rolling_updates", every: 15 * time.Second, run: sched.RunRollingUpdates},
 			{name: "vm_import_reconcile", every: 15 * time.Second, run: sched.RunVMImportReconcile, perCluster: true},
+			{name: "portal_restore_finalize", every: 5 * time.Second, run: restoreEngine.Run},
 			{name: "migration_job_reconcile", every: 60 * time.Second, run: func(ctx context.Context) {
 				if err := migrationSweep.ReconcileLapsed(ctx); err != nil {
 					logger.Warn("migration: could not end the jobs no instance follows", "error", err)

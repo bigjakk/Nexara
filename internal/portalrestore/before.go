@@ -1,0 +1,65 @@
+package portalrestore
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+
+	"github.com/bigjakk/nexara/internal/portal"
+)
+
+// Before is what a portal restore row's `before` column holds (plan §5): the guest as the checks
+// read it, right before the call. Nothing in it is a plain secret: the settings are hashes, and
+// the description, tags and firewall are staff's own data, put back after the task.
+type Before struct {
+	Facts       portal.BackupFacts `json:"facts"` // portal.FactsFromLive of the pre-restore configuration
+	Description string             `json:"description"`
+	Tags        string             `json:"tags"`
+	Digest      string             `json:"digest"` // the configuration's digest, for the last look
+	Firewall    *Firewall          `json:"firewall"`
+}
+
+// ParseBefore reads a row's before. One without its firewall cannot be put back or compared, so
+// it is an error: the engine settles such a row as finalize_failed rather than guess.
+func ParseBefore(raw json.RawMessage) (Before, error) {
+	var b Before
+	if err := json.Unmarshal(raw, &b); err != nil {
+		return Before{}, fmt.Errorf("read before: %w", err)
+	}
+	if b.Firewall == nil {
+		return Before{}, errors.New("before holds no firewall")
+	}
+	return b, nil
+}
+
+// SettingsDiff names the settings and drives whose facts differ between the guest now and before,
+// sorted. Names only, never values: a name is no secret, a hash is only a hash.
+func SettingsDiff(now, before portal.BackupFacts) []string {
+	var keys []string
+	for k, v := range now.Settings {
+		if bv, ok := before.Settings[k]; !ok || bv != v {
+			keys = append(keys, k)
+		}
+	}
+	for k := range before.Settings {
+		if _, ok := now.Settings[k]; !ok {
+			keys = append(keys, k)
+		}
+	}
+	for k, v := range now.Disks {
+		if bv, ok := before.Disks[k]; !ok || bv != v {
+			keys = append(keys, k)
+		}
+	}
+	for k := range before.Disks {
+		if _, ok := now.Disks[k]; !ok {
+			keys = append(keys, k)
+		}
+	}
+	if now.CipasswordPresent != before.CipasswordPresent {
+		keys = append(keys, "cipassword")
+	}
+	slices.Sort(keys)
+	return slices.Compact(keys)
+}

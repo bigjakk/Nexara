@@ -220,7 +220,9 @@ func (inv *Inventory) factsPassErr(ctx context.Context, client Client, clusterID
 		return fmt.Errorf("list portal guests: %w", err)
 	}
 	if len(chosen) == 0 || len(records) == 0 {
-		return nil
+		// Nothing to read, but a backup that left both inventories still loses its facts: the
+		// prune is the database only, so it makes no Proxmox call.
+		return inv.pruneFacts(ctx, clusterID)
 	}
 	scopes := make([]Scope, 0, len(records))
 	for _, r := range records {

@@ -1,0 +1,34 @@
+package api
+
+import (
+	"github.com/gofiber/fiber/v3"
+
+	"github.com/bigjakk/nexara/internal/api/apischema"
+	"github.com/bigjakk/nexara/internal/api/handlers"
+)
+
+// registerPortalRestoreStaffEndpoints declares staff's Resolve of a portal restore that flagged its machine.
+func registerPortalRestoreStaffEndpoints(reg *Registry, h *handlers.PortalRestoreStaffHandler) {
+	reg.Register(Endpoint{
+		Method: fiber.MethodPost,
+		Path:   portalGuestScope + "/restores/:restore_id/resolve",
+		Description: "Mark a portal restore that flagged its machine as dealt with. Reads the guest's firewall and compares it " +
+			"with the one recorded before the restore: equal, the machine's flag is cleared and the restore records who " +
+			"resolved it and when; different, 409 firewall_differs, unless the body sends restore_firewall true, which " +
+			"first writes the recorded firewall back (options, then IP sets and aliases, then the rules in order; 502 " +
+			"when it cannot be put back). Only the machine's newest restore, once it is over, and only while the machine " +
+			"is flagged (409 not_flagged; 409 restore_running while it is going). 404 when the guest is not handed over " +
+			"or the restore is not its own. Also needs manage and view on the machine's kind (vm or container) at the " +
+			"cluster. Audited as portal_restore_resolved.",
+		Group:       portalStaffGroup,
+		Permissions: clusterCheck("manage", "portal"),
+		Parameters: guestVMIDParams(apischema.Properties{
+			"restore_id": {
+				Type: apischema.String, Format: "uuid", Source: apischema.SourcePath, Typetext: "<uuid>",
+				Description: "The restore's identifier, as the guest's portal handover lists it.",
+			},
+			"restore_firewall": optTristateBool("Write the firewall recorded before the restore back when the guest's differs."),
+		}),
+		Handler: h.Resolve,
+	})
+}

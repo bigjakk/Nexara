@@ -73,6 +73,9 @@ type mockQueries struct {
 	portalRecord   uuid.UUID // the handed-over record a destroy or restore finds; Nil: none
 	portalDetaches []db.DetachPortalMachineOfDestroyedGuestParams
 	portalReviews  []db.MarkPortalMachineRestoredParams
+	portalRestore  uuid.UUID // the portal restore row a restore UPID is on; Nil: none
+	portalOutcome  string    // that row's outcome
+	portalEnds     []db.RecordPortalRestoreTaskEndParams
 	showFailed     []db.ShowFailedRoutineTaskParams
 	showFailedErr  error // when set, ShowFailedRoutineTask fails
 	classifyCalls  []db.ClassifyGuestStatusChangesParams
@@ -759,6 +762,14 @@ func (m *mockQueries) DetachPortalMachineOfDestroyedGuest(_ context.Context, arg
 		return uuid.Nil, pgx.ErrNoRows
 	}
 	return m.portalRecord, nil
+}
+
+func (m *mockQueries) RecordPortalRestoreTaskEnd(_ context.Context, arg db.RecordPortalRestoreTaskEndParams) (db.RecordPortalRestoreTaskEndRow, error) {
+	m.portalEnds = append(m.portalEnds, arg)
+	if m.portalRestore == uuid.Nil {
+		return db.RecordPortalRestoreTaskEndRow{}, pgx.ErrNoRows
+	}
+	return db.RecordPortalRestoreTaskEndRow{ID: m.portalRestore, Outcome: m.portalOutcome}, nil
 }
 
 func (m *mockQueries) MarkPortalMachineRestored(_ context.Context, arg db.MarkPortalMachineRestoredParams) (uuid.UUID, error) {

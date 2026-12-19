@@ -17,6 +17,7 @@ WITH feed AS (
             COALESCE(th.exit_status, ar.exit_status, '')::text AS task_exit_status,
             COALESCE(a.details->>'outcome', '')::text AS recorded_outcome,
             COALESCE(a.details->>'snap_name', '')::text AS snap_name,
+            COALESCE(a.details->>'backup_time', '')::text AS backup_time,
             COALESCE(a.details->>'target_user_id', '')::text AS target_user_id,
             (a.details->>'via' = 'portal')::boolean AS via_portal,
             (a.source <> 'nexara')::boolean AS native
@@ -37,6 +38,7 @@ WITH feed AS (
             ''::text, ''::text,
             COALESCE(a.details->>'outcome', '')::text,
             ''::text,
+            ''::text,
             COALESCE(a.details->>'target_user_id', '')::text,
             (a.details->>'via' = 'portal')::boolean,
             false
@@ -50,7 +52,7 @@ WITH feed AS (
      LIMIT sqlc.arg('row_limit'))
     UNION ALL
     (SELECT 'status'::text, s.id::text, s.observed_at, s.to_status, NULL::uuid,
-            ''::text, ''::text, ''::text, ''::text, ''::text, false, false
+            ''::text, ''::text, ''::text, ''::text, ''::text, ''::text, false, false
      FROM guest_status_changes s
      WHERE s.cluster_id = sqlc.arg('cluster_id') AND s.vmid = sqlc.arg('vmid') AND s.explained IS FALSE
        AND s.to_status IN ('running', 'stopped', 'suspended', 'paused')
@@ -61,7 +63,7 @@ WITH feed AS (
      LIMIT sqlc.arg('row_limit'))
 )
 SELECT f.kind, f.id, f.at, f.action, f.user_id, f.task_status, f.task_exit_status,
-       f.recorded_outcome, f.snap_name, COALESCE(f.via_portal, false)::boolean AS via_portal, f.native,
+       f.recorded_outcome, f.snap_name, f.backup_time, COALESCE(f.via_portal, false)::boolean AS via_portal, f.native,
        COALESCE(u.email, '')::text AS actor_email,
        COALESCE(t.email, '')::text AS target_email
 FROM feed f

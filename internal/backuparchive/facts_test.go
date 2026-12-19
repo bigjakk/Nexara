@@ -379,6 +379,21 @@ func TestFactsPass(t *testing.T) {
 		}
 	})
 
+	t.Run("with no storage chosen a vanished backup still loses its facts, with no Proxmox call", func(t *testing.T) {
+		t.Parallel()
+		w := newFactsWorld(t)
+		w.pass(t)
+		w.c.listing = func() ([]proxmox.StorageContent, error) { return nil, nil }
+		if _, err := w.inv.SyncCluster(context.Background(), w.c, w.id); err != nil {
+			t.Fatal(err)
+		}
+		w.q.chosen, w.c.cfgRead = nil, 0
+		w.inv.ReadFacts(context.Background(), w.c, w.id)
+		if len(w.q.facts) != 0 || w.c.cfgRead != 0 {
+			t.Errorf("facts left = %d, storage configs read = %d; want 0 and 0", len(w.q.facts), w.c.cfgRead)
+		}
+	})
+
 	t.Run("a snapshot whose listing names another server's storage is not read", func(t *testing.T) {
 		t.Parallel()
 		w := newFactsWorld(t)

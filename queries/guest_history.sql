@@ -220,6 +220,11 @@ ON CONFLICT (upid) DO NOTHING;
 -- no target and is no birth here, which leaves the previous occupant's destroy
 -- as the cutoff instead.
 --
+-- A restore Nexara ran for the portal (a portal_restores row of that UPID, open or
+-- finished with the guest's identity kept) is no birth: the portal's own-backup restore
+-- leaves the guest the same one. The NOT EXISTS is only a filter on the rows the lifecycle
+-- index already yields in order, one portal_restores_upid probe per candidate restore row.
+--
 -- Each event comes back with its outcome, because a FAILED one did nothing: a
 -- failed destroy ended no guest, a failed create, restore or clone made none.
 -- The handler decides with proxmox.TaskSucceeded rather than a SQL copy of
@@ -252,6 +257,9 @@ CROSS JOIN LATERAL (
          WHERE l.cluster_id = sqlc.arg('cluster_id') AND l.vmid = v.vmid
            AND split_part(l.details->>'upid', ':', 6) IN ('qmcreate', 'vzcreate', 'qmrestore',
                                                           'vzrestore', 'qmdestroy', 'vzdestroy')
+           AND NOT EXISTS (SELECT 1 FROM portal_restores pr
+                           WHERE pr.upid = l.details->>'upid' AND pr.upid <> ''
+                             AND pr.outcome NOT IN ('finalize_failed', 'failed_unknown'))
          ORDER BY l.created_at DESC, l.id
          LIMIT 50)
         UNION ALL

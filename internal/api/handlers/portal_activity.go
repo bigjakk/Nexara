@@ -29,6 +29,7 @@ var portalActivityActions = map[string]string{
 	"portal_password_reset": "password.reset", "agent_set_user_password": "password.reset",
 	"portal_member_add": "person.add", "portal_member_update": "person.update",
 	"portal_member_remove": "person.remove", "portal_member_leave": "person.leave",
+	"backup_restored": "backup.restore",
 }
 
 // portalActivityFailed are the actions a failed attempt is filed under: the same words, outcome failed.
@@ -37,6 +38,7 @@ var portalActivityFailed = map[string]string{
 	"reboot_failed": "power.reboot", "reset_failed": "power.reset", "resume_failed": "power.resume",
 	"portal_password_reset_failed": "password.reset",
 	"snapshot_create_failed":       "snapshot.create", "snapshot_rollback_failed": "snapshot.rollback", "snapshot_delete_failed": "snapshot.delete",
+	"backup_restored_failed": "backup.restore",
 }
 
 // portalNativeActions are the power actions read from rows Proxmox's own task ingest filed
@@ -172,6 +174,9 @@ func portalActivityEventOf(r db.ListPortalActivityRow, caller uuid.UUID) (portal
 	switch ev.Action {
 	case "snapshot.create", "snapshot.rollback", "snapshot.delete":
 		subject = portalName(r.SnapName)
+	case "backup.restore":
+		// Only a portal restore records its backup's time; a staff restore (the provider's row) has none.
+		subject = r.BackupTime
 	case "person.add", "person.update", "person.remove":
 		subject = portal.DisplayAddress(r.TargetEmail)
 	}

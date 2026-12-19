@@ -176,6 +176,9 @@ func (s *Server) buildRegistry() *Registry {
 	if s.portalBackupList != nil {
 		registerPortalBackupListEndpoint(reg, s.portalBackupList, portalUserLimiter("portal-backups"))
 	}
+	if s.portalRestoreStaff != nil {
+		registerPortalRestoreStaffEndpoints(reg, s.portalRestoreStaff)
+	}
 	if s.passwordSetupHandler != nil {
 		registerPasswordSetupEndpoints(reg, s.passwordSetupHandler)
 	}

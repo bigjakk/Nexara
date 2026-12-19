@@ -145,6 +145,9 @@ func isPlaceholder(cfg proxmox.VMConfig) bool {
 	return n == 1
 }
 
+// IsPlaceholder is isPlaceholder for the restore engine's failure classification.
+func IsPlaceholder(cfg proxmox.VMConfig) bool { return isPlaceholder(cfg) }
+
 // pendingDiffers reports whether the pending view differs from the current one in anything but the
 // file's digest: a pending resize or volume change counts, which ConfigChanged's normalization
 // would hide.

@@ -69,6 +69,48 @@ func TestPortalGuestTaskFinished(t *testing.T) {
 	}
 }
 
+// A restore of a portal restore row records its end there, whatever its status, and skips the
+// review; a restore with no row of its own takes today's path.
+func TestPortalGuestTaskFinishedPortalRestore(t *testing.T) {
+	t.Parallel()
+	end := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	for _, tc := range []struct {
+		task, status string
+		onRow        bool
+		outcome      string // the row's outcome: '' open, restored once the engine settled it
+		wantReview   int
+		wantAudit    int
+	}{
+		{"qmrestore", "completed", true, "", 0, 0},
+		{"qmrestore", "failed", true, "", 0, 0},
+		{"vzrestore", "completed", true, "", 0, 0},
+		{"qmrestore", "completed", true, "restored", 0, 0},
+		{"qmrestore", "completed", true, "finalize_failed", 1, 1},
+		{"qmrestore", "completed", false, "", 1, 1},
+		{"qmrestore", "failed", false, "", 0, 0},
+	} {
+		t.Run(tc.task+" "+tc.status+" "+tc.outcome+map[bool]string{true: " on a row", false: " on none"}[tc.onRow], func(t *testing.T) {
+			t.Parallel()
+			q := newMockQueries()
+			q.portalRecord = uuid.New()
+			if tc.onRow {
+				q.portalRestore, q.portalOutcome = uuid.New(), tc.outcome
+			}
+			upid := "UPID:pve-01:0000A1B2:00C3D4E5:6742A1B0:" + tc.task + ":107:alice@pve:"
+			if _, err := newTestSyncer(q).portalGuestTaskFinished(context.Background(), q, db.Cluster{ID: uuid.New()}, upid, tc.status, end, true); err != nil {
+				t.Fatal(err)
+			}
+			if len(q.portalEnds) != 1 || q.portalEnds[0].Upid != upid || q.portalEnds[0].TaskStatus != tc.status ||
+				q.portalEnds[0].Vmid != 107 || !q.portalEnds[0].EndedAt.Equal(end) {
+				t.Errorf("recorded ends = %+v, want one for the UPID, status %s, VMID 107 and the end time", q.portalEnds, tc.status)
+			}
+			if len(q.portalReviews) != tc.wantReview || len(q.auditLogs) != tc.wantAudit {
+				t.Errorf("reviews %d, audit rows %d; want %d and %d", len(q.portalReviews), len(q.auditLogs), tc.wantReview, tc.wantAudit)
+			}
+		})
+	}
+}
+
 // The hook fails closed: an unknown end counts as now, and a UPID with no start time still ends the
 // handover of a destroyed guest; the clock-skew margin leans toward detach and review.
 func TestPortalGuestTaskFinishedFailsClosed(t *testing.T) {
