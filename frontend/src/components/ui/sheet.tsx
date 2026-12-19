@@ -11,6 +11,7 @@ import {
   useReturnFocus,
   type FallbackFocus,
 } from "@/components/ui/return-focus";
+import { useOverlayUnderContent } from "@/components/ui/overlay-order";
 
 /**
  * Radix's Root, recording the element that opens it, so that closing puts
@@ -97,11 +98,12 @@ const SheetContent = React.forwardRef<
     ref,
   ) => {
     const returnFocus = useReturnFocus(ref, onCloseAutoFocus, fallbackFocus);
+    const layers = useOverlayUnderContent(returnFocus.ref);
     return (
       <SheetPortal>
-        <SheetOverlay />
+        <SheetOverlay ref={layers.overlay} />
         <SheetPrimitive.Content
-          ref={returnFocus.ref}
+          ref={layers.content}
           className={cn(sheetVariants({ side }), className)}
           onCloseAutoFocus={returnFocus.onCloseAutoFocus}
           {...props}

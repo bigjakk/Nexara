@@ -11,6 +11,7 @@ import type { UserEvent } from "@testing-library/user-event";
 import type { QueryClient } from "@tanstack/react-query";
 import { apiClient, ApiClientError } from "@/lib/api-client";
 import { deferred } from "@/test/fake-server";
+import { animateByDataState } from "@/test/presence-animations";
 import { renderWithProviders } from "@/test/test-utils";
 import { fill, setupUser } from "@/test/user";
 import { ContainerResourcesPanel } from "./ContainerResourcesPanel";
@@ -407,28 +408,8 @@ describe("ContainerResourcesPanel unused volume deletion", () => {
   // and its buttons clickable, until the exit animation ends, so a dialog
   // that closed on the first click of a double-click took the second too.
   it("sends one PUT for a double-click on Delete and Save, exit animation and all", async () => {
-    // jsdom runs no animations. Report one from data-state, as tw-animate-css
-    // gives a browser, so Radix's Presence waits on it as it would there.
-    const realGetComputedStyle = window.getComputedStyle.bind(window);
-    const animated = vi
-      .spyOn(window, "getComputedStyle")
-      .mockImplementation((element: Element, pseudo?: string | null) => {
-        const style = realGetComputedStyle(element, pseudo);
-        return new Proxy(style, {
-          get(target, prop) {
-            if (prop === "animationName") {
-              const state = element.getAttribute("data-state");
-              if (state === "open") return "enter";
-              if (state === "closed") return "exit";
-              return "none";
-            }
-            const value: unknown = Reflect.get(target, prop);
-            return typeof value === "function"
-              ? (value as (...args: unknown[]) => unknown).bind(target)
-              : value;
-          },
-        });
-      });
+    // Radix's Presence waits on the exit animation as it would in a browser.
+    const restoreAnimations = animateByDataState();
     try {
       mockedPut.mockImplementation(() => new Promise(() => undefined));
       const { save } = await openPanel();
@@ -445,7 +426,7 @@ describe("ContainerResourcesPanel unused volume deletion", () => {
       // Held open, not closing, while the one request is out.
       expect(dialog).toHaveAttribute("data-state", "open");
     } finally {
-      animated.mockRestore();
+      restoreAnimations();
     }
   });
 
