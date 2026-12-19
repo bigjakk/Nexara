@@ -2135,7 +2135,7 @@ Removing a cluster from Nexara unmaps its Veeam clusters rather than deleting th
 
 ### Coverage, Orphans and Manual Pins
 
-Backup objects are correlated to guests on the **SMBIOS UUID**, which Veeam happens to use as its `objectId`. That makes the match deterministic rather than a name guess — and a name match would silently report a rebuilt guest as protected by a backup of the machine it replaced. Only a guest recorded with no SMBIOS UUID falls back to its name, and coverage marks that **name match**.
+Backup objects are correlated to guests on the **SMBIOS UUID**, which Veeam carries in its `objectId` (from Veeam 13.2 inside a longer id that also names the cluster and the VMID). That makes the match deterministic rather than a name guess — and a name match would silently report a rebuilt guest as protected by a backup of the machine it replaced. Only a guest recorded with no SMBIOS UUID falls back to its name, and coverage marks that **name match**.
 
 - **Orphans** (the server's **Orphaned** tab) are backup objects whose Veeam cluster *is* mapped but which match no guest on it: a deleted VM, a template whose name was reused under a new UUID, a host rebuilt in place. They consume repository space for machines that no longer exist in the form that was backed up, and the Veeam console does not call them out.
 - **Manual pins** are the escape hatch for what automatic resolution cannot know — a guest whose SMBIOS UUID changed, or an orphan you recognise. Pin the object to a guest (**Map to this guest** on an **Orphaned** row) and no sync overwrites it.

@@ -2235,7 +2235,7 @@ true` when the deleted one had a comment — never the comment's text.
 | GET | `/veeam-servers/:id` | `view:veeam` | — | Get one Veeam server's connection details. The password is never returned, and the account name only to a manage:veeam holder. |
 | PUT | `/veeam-servers/:id` | `manage:veeam` | body: `acknowledge_insecure_tls?` `allow_private_address?` `base_url?` `enabled?` `name?` `password?` `tls_fingerprint?` `username?` `verify_tls?` | Change a Veeam server. Every parameter is optional and the ones omitted are left as they are. Changing the address, the credentials or the TLS handling re-probes the server; renaming it or toggling enabled does not, so an unreachable server can still be disabled. Re-pointing the address without re-entering the password is refused outright. |
 | DELETE | `/veeam-servers/:id` | `delete:veeam` | — | Remove a Veeam server and the credential stored with it. Collected inventory goes with it. |
-| GET | `/veeam-servers/:id/backup-objects` | `view:veeam` (filtered) | — | List the guests this server backs up, one row per guest. Two rows can share a NAME without being the same guest — that is a rebuilt guest whose replacement reused its name, which is what the SMBIOS uuid tells apart. Filtered on view:veeam per cluster. |
+| GET | `/veeam-servers/:id/backup-objects` | `view:veeam` (filtered) | — | List the guests this server backs up, one row per Veeam backup object: a guest backed up before and after an upgrade to Veeam 13.2 has two. Two rows can also share a NAME without being the same guest — that is a rebuilt guest whose replacement reused its name, which is what the SMBIOS uuid tells apart. Filtered on view:veeam per cluster. |
 | PUT | `/veeam-servers/:id/backup-objects/:object_id/guest` | deferred | body: `guest_cluster_id?` `vmid?` | Pin a backup object to a guest by VMID, overriding automatic correlation, or clear the pin and hand the object back to it. Requires manage:veeam on the cluster the object's Veeam cluster is mapped to; the guest must be on that same cluster, because the object's backups were placed in that one Proxmox cluster and cannot belong to another. Audited under the object's cluster. |
 | GET | `/veeam-servers/:id/backup-objects/:object_id/restore-points` | deferred | — | List one backup object's restore points, with malware status and file-level restore availability. Requires view:veeam on the cluster the object's Veeam cluster maps to, or the instance-wide view:veeam when it is unmapped. A caller who may not see the object gets 404 rather than 403, so the answer cannot confirm that a guest exists on a cluster they have no access to. |
 | GET | `/veeam-servers/:id/clusters` | `view:veeam` | — | List the Proxmox clusters this server protects, as Veeam's inventory names them, with the Nexara cluster each is mapped to, a suggested one, and how many guests' backups each holds. A placeholder row carries the mapping from before Nexara could tell them apart. Global view:veeam: the answer spans clusters by construction, and a partial one would make the mapping UI silently incomplete. |
@@ -2389,7 +2389,8 @@ its runs' messages and logs need all of them, and controlling it needs
 `execute:veeam` on all of them.
 
 **Correlation is on the SMBIOS UUID, not the name.** Veeam's backup-object
-`objectId` *is* the guest's `smbios1` UUID, which makes the match deterministic
+`objectId` carries the guest's `smbios1` UUID (from Veeam 13.2 inside a longer id
+that also names the cluster and the VMID), which makes the match deterministic
 and is what makes the orphan listing possible at all — a name match would
 silently report a rebuilt guest as protected by a backup of the machine it
 replaced. Manual pins (`PUT …/backup-objects/:object_id/guest`) are exempt from

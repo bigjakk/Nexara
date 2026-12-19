@@ -988,11 +988,12 @@ func countRun(ctx context.Context, client VeeamClient, runID uuid.UUID) (count r
 // GET /backupObjects returns one row per (guest × backup), and the SAME object
 // id repeats across them — verified on a live server, where 27 rows carried 18
 // distinct ids. The id identifies the guest within Veeam; the backup is what
-// differs. So the rows are folded to one per guest before anything is stored,
-// which is also the grain guest correlation needs.
+// differs. So the rows are folded to one per id before anything is stored. A
+// guest Veeam 13.2 re-filed under a second id keeps two; correlation ties both
+// to it.
 //
 // Folding is not just deduplication: restorePointsCount is PER BACKUP, and
-// /backupObjects/{id}/restorePoints returns the guest's points across all of
+// /backupObjects/{id}/restorePoints returns the object's points across all of
 // them. Taking any single row's count would understate it — measured on the
 // lab, a guest whose three rows read [3, 17, 9] has 29 restore points, and
 // keeping "9" made the stored count disagree with the points beside it.
@@ -1030,7 +1031,7 @@ func (v *VeeamSyncer) syncBackupObjects(
 		row, err := v.queries.UpsertVeeamBackupObject(ctx, db.UpsertVeeamBackupObjectParams{
 			VeeamServerID:      server.ID,
 			VeeamObjectID:      g.objectID,
-			SmbiosUuid:         g.object.ObjectID,
+			SmbiosUuid:         g.object.SMBIOSUUID(),
 			PlatformID:         optionalUUID(g.object.PlatformID),
 			Name:               g.object.Name,
 			ObjectType:         g.object.Type,

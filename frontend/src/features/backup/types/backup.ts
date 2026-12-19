@@ -987,7 +987,7 @@ export interface VeeamSessionLogRecord {
 export interface VeeamBackupObject {
   id: string;
   veeam_object_id: string;
-  /** Veeam's objectId, which for Proxmox is the guest's smbios1 uuid. */
+  /** The guest's smbios1 uuid, read from Veeam's objectId. */
   smbios_uuid: string;
   name: string;
   object_type: string;

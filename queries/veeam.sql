@@ -783,7 +783,8 @@ WHERE veeam_server_id = $1 AND creation_time < $2;
 --
 -- Tiers, in order:
 --
---   smbios — the guest's smbios1 uuid equals Veeam's objectId. Deterministic.
+--   smbios — the guest's smbios1 uuid equals the one Veeam's objectId carries
+--            (veeam.BackupObject.SMBIOSUUID). Deterministic.
 --   name   — a single QEMU guest in the mapped cluster carries that name AND
 --            the collector has affirmatively recorded that the guest has no
 --            SMBIOS uuid (a guest_smbios row with an empty smbios_uuid). Low
@@ -1112,16 +1113,16 @@ WHERE i.id = r.id
 -- backup object.
 --
 -- The collector folds Veeam's (guest × backup) listing to one object per
--- guest, so on a single-server install the aggregation below is usually a
--- no-op — but it is not optional. Two Veeam servers can protect the same
--- cluster, and each contributes its own object for the same guest; without the
--- GROUP BY the guest is reported twice, each row carrying a fraction of its
--- restore points and a different "latest backup". RPO is MAX(creation_time)
--- across all of them and the count is their sum.
+-- Veeam id, and a guest can still have several: VBR 13.2 files the backups
+-- made after an upgrade under a second object, and two Veeam servers protecting
+-- the same cluster each contribute their own. Without the GROUP BY the guest
+-- is reported twice, each row carrying a fraction of its restore points and a
+-- different "latest backup". RPO is MAX(creation_time) across all of them and
+-- the count is their sum.
 --
 -- The restore points themselves DO span every backup the guest appears in:
--- /backupObjects/{id}/restorePoints returns the guest's points across all of
--- them, and they all hang off the one folded object.
+-- /backupObjects/{id}/restorePoints returns an object's points across all of
+-- them, and they hang off its folded object.
 -- name: ListVeeamGuestProtectionForCluster :many
 WITH obj AS (
     SELECT o.id, o.vmid, o.match_method, o.last_run_failed

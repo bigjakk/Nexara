@@ -1944,7 +1944,7 @@ function HardwarePanelBody({
   /**
    * The SMBIOS UUID as loaded. Changing or clearing it changes the guest's
    * SMBIOS UUID on next boot, which can deactivate Windows and — because
-   * Veeam's Proxmox objectId IS the smbios1 uuid (see internal/veeam
+   * Veeam's Proxmox objectId carries the smbios1 uuid (see internal/veeam
    * inventory) — silently drops the guest out of Nexara's own backup
    * correlation. Warn before that lands rather than hiding it.
    */

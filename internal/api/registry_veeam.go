@@ -396,7 +396,8 @@ func registerVeeamEndpoints(reg *Registry, h *handlers.VeeamHandler, connect, co
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
 		Path:   veeamScope + "/:id/backup-objects",
-		Description: "List the guests this server backs up, one row per guest. Two rows can share a " +
+		Description: "List the guests this server backs up, one row per Veeam backup object: a guest " +
+			"backed up before and after an upgrade to Veeam 13.2 has two. Two rows can also share a " +
 			"NAME without being the same guest — that is a rebuilt guest whose replacement reused its " +
 			"name, which is what the SMBIOS uuid tells apart. Filtered on view:veeam per cluster.",
 		Group: "Backup",

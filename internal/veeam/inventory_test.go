@@ -234,6 +234,28 @@ func TestBackupObjects_ObjectIDIsTheSMBIOSUUID(t *testing.T) {
 	}
 }
 
+// VBR 13.2 wraps the uuid in a longer objectId for every backup made after the
+// upgrade; correlation matches nothing unless the uuid is read back out of it.
+func TestBackupObject_SMBIOSUUID(t *testing.T) {
+	t.Parallel()
+	const (
+		cluster = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+		smbios  = "3c9e1a7b-5d2f-4e8a-9b6c-0d4f2a8e6c1b"
+	)
+	tests := []struct{ in, want string }{
+		{smbios, smbios}, // up to 13.1: the bare uuid
+		{"v2:" + cluster + smbios + ":101", smbios},
+		{"v2:" + smbios + ":101", smbios},                                      // no cluster part: the uuid is still the 36 before the colon
+		{"v2:short:101", "v2:short:101"},                                       // colon before a whole uuid
+		{"v2:" + cluster + smbios + ":abc", "v2:" + cluster + smbios + ":abc"}, // not a vmid
+	}
+	for _, tc := range tests {
+		if got := (BackupObject{ObjectID: tc.in}).SMBIOSUUID(); got != tc.want {
+			t.Errorf("SMBIOSUUID(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
 func TestRestorePointsForObject(t *testing.T) {
 	f, srv := newFakeVBR(t)
 	const objectID = "3aad74b4-8013-4b41-b266-d21b6d88cc21"

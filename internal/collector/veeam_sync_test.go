@@ -682,7 +682,8 @@ func TestVeeamSync_Inventory(t *testing.T) {
 			{ID: uuid.NewString(), Name: "VMware_Daily", Type: "BackupJob"},
 		},
 		objects: []veeam.BackupObject{
-			{ID: testObjectID, ObjectID: "316e531d-55c0-4fef-adc2-f1bb9c4e1873", PlatformName: "Proxmox",
+			// A VBR 13.2 objectId: the Veeam cluster id and the guest's uuid run together, then the vmid.
+			{ID: testObjectID, ObjectID: "v2:aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee3c9e1a7b-5d2f-4e8a-9b6c-0d4f2a8e6c1b:101", PlatformName: "Proxmox",
 				PlatformID: testPlatformID, Name: "web01", Type: "VM", RestorePointsCount: 2, Size: 1024},
 			{ID: uuid.NewString(), PlatformName: "VMware", Name: "esx-guest"},
 		},
@@ -722,8 +723,8 @@ func TestVeeamSync_Inventory(t *testing.T) {
 	if len(q.objects) != 1 || q.objects[0].Name != "web01" {
 		t.Errorf("objects = %+v, want only the Proxmox object", q.objects)
 	}
-	if q.objects[0].SmbiosUuid != "316e531d-55c0-4fef-adc2-f1bb9c4e1873" {
-		t.Errorf("SmbiosUuid = %q — objectId is what makes correlation deterministic", q.objects[0].SmbiosUuid)
+	if q.objects[0].SmbiosUuid != "3c9e1a7b-5d2f-4e8a-9b6c-0d4f2a8e6c1b" {
+		t.Errorf("SmbiosUuid = %q — the uuid inside objectId is what makes correlation deterministic", q.objects[0].SmbiosUuid)
 	}
 
 	if len(q.restorePoints) != 1 {

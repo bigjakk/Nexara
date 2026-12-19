@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -195,13 +196,16 @@ func (c *Client) JobStates(ctx context.Context) ([]JobState, error) {
 // live, where 27 rows carried 18 distinct ids. ID is the guest's identity
 // within Veeam and BackupID is what differs, so callers that want per-guest
 // figures must fold the rows — and RestorePointsCount, being per-backup, must
-// be summed when they do.
+// be summed when they do. VBR 13.2 gives a guest a second ID for the backups
+// made after the upgrade (see SMBIOSUUID), so per-guest figures sum over the
+// correlated guest, never over one ID.
 type BackupObject struct {
-	// ID identifies the GUEST within Veeam, not this row: it repeats across
-	// every backup the guest appears in.
+	// ID identifies the GUEST within Veeam (one of two after a 13.2 upgrade),
+	// not this row: it repeats across every backup the guest appears in.
 	ID string `json:"id"`
-	// ObjectID is the platform's native VM id. For Proxmox it IS the smbios1
-	// uuid, which is what makes guest correlation deterministic.
+	// ObjectID is the platform's native VM id. For Proxmox it carries the
+	// smbios1 uuid, which is what makes guest correlation deterministic: read it
+	// through SMBIOSUUID, never directly.
 	ObjectID     string `json:"objectId"`
 	PlatformName string `json:"platformName"`
 	PlatformID   string `json:"platformId"`
@@ -218,6 +222,31 @@ type BackupObject struct {
 
 // IsProxmox reports whether this object belongs to a Proxmox platform.
 func (o BackupObject) IsProxmox() bool { return o.PlatformName == ProxmoxPlatformName }
+
+// SMBIOSUUID is the guest's smbios1 uuid as ObjectID carries it.
+//
+// Up to VBR 13.1 ObjectID is the bare uuid. VBR 13.2 files a guest's backups
+// made after the upgrade under a new object whose ObjectID is "v2:", the Veeam
+// cluster id and the uuid run together, then ":<vmid>"; the old object keeps
+// the earlier points. The uuid is read as the 36 characters before the last
+// colon, whatever precedes it. Any other shape is returned as it came, which
+// matches no guest, so the object lists as orphaned rather than being guessed at.
+func (o BackupObject) SMBIOSUUID() string {
+	rest, ok := strings.CutPrefix(o.ObjectID, "v2:")
+	if !ok {
+		return o.ObjectID
+	}
+	const uuidLen = 36
+	at := strings.LastIndexByte(rest, ':')
+	if at < uuidLen {
+		return o.ObjectID
+	}
+	smbios, _, ok := ParseInventoryVMID(rest[at-uuidLen:])
+	if !ok {
+		return o.ObjectID
+	}
+	return smbios
+}
 
 // BackupObjects lists every backup object on the server.
 func (c *Client) BackupObjects(ctx context.Context) ([]BackupObject, error) {
