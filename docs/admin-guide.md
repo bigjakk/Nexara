@@ -994,7 +994,8 @@ Open **Admin > Portal**. It needs `manage:portal` installation-wide, which the b
 - **Portal enabled** — while off, nobody can use the portal and customers see *The portal is not available.* Accounts and handovers are kept.
 - **Portal address** — the public address of this install. Invite links start with it. Use `https`; a plain `http` address asks you to confirm, because the set-password links and the new passwords would then travel unencrypted.
 - **Mail channel** — the enabled [email channel](#alert-configuration) invites go through. **Send a test email** sends a fixed message to your own address through the one chosen.
-- **Defaults for new handovers** — the limits each handed-over machine starts with: **Snapshots allowed** (3), **People per machine** (5, 0 to 20), **Allow memory snapshots** (off), **Minimum free space** (15 percent) and **Invite lifetime** (7 days, 1 to 30). The snapshot limit, people limit and memory setting are copied onto a machine at handover, so changing them leaves machines already handed over as they are. The free-space floor is read at every snapshot request, so a change applies to every machine at once. The invite lifetime applies to links sent from then on.
+- **Defaults for new handovers** — the limits each handed-over machine starts with: **Snapshots allowed** (3), **People per machine** (5, 0 to 20), **Allow memory snapshots** (off), **Minimum free space** (15 percent) and **Invite lifetime** (7 days, 1 to 30). The snapshot limit, restore limit, people limit and memory setting are copied onto a machine at handover, so changing them leaves machines already handed over as they are. The free-space floor is read at every snapshot or restore request, so a change applies to every machine at once. The invite lifetime applies to links sent from then on. The section **Backups customers can restore** below these chooses the backup storages; see [Backups and Restores](#backups-and-restores).
+- **Restore defaults** — **Restores a day** (3, 0 to 10, copied onto a machine at handover), **Restores at once per cluster** (2, 1 to 10) and **Restore bandwidth limit** (KiB/s; 0 sends none, so Proxmox's own restore limit applies). It slows restores from a file storage only: Proxmox does not rate-limit a restore from Proxmox Backup Server. The cluster cap and the bandwidth limit are read at every restore.
 
 New people can be invited only when both the address and a mail channel are set; the page says which is missing. 
 The page also lists **Handed-over guests**: guest, cluster, owner, status, people and state, for the clusters where you hold `manage:portal`, showing only the kinds of guest you may view there.
@@ -1010,7 +1011,7 @@ Open a guest and choose its **Portal** tab. Handing over, adding a person, chang
 
 On the same tab:
 
-- **Limits** — **Snapshots allowed** (0 to 100), **People allowed** (0 to 20; 0 means the owner alone) and **Allow memory snapshots**.
+- **Limits** — **Snapshots allowed** (0 to 100), **Restores a day** (0 to 10; 0 turns restores off for this machine), **People allowed** (0 to 20; 0 means the owner alone) and **Allow memory snapshots**.
 - **Suspend** and **Resume** — a suspended machine can still be looked at by its people, but nobody can change anything or open a console until you resume it. People can still be removed, and can still leave.
 - **Change owner** — the new owner is invited, and every person the old owner added loses access. The old owner's activity and usage stay out of the new owner's sight (see [Activity](#activity-and-what-a-new-owner-sees)).
 - **People** — each person with a status, **Invited** until they set a password, then **Active**, and what they may do. **Add person** adds someone with the permissions you tick and emails them as an owner's invite does; they count toward **People allowed**, so raise it first when the guest is full. **Remove** takes a person away at once and closes any console they have open; the owner is changed rather than removed. Deleting a person's account takes them off every machine the same way. **Resend invite** sends a fresh link and the earlier one stops working.
@@ -1023,13 +1024,13 @@ The **Users** page marks accounts that own or belong to a portal machine with a 
 A handover names the guest by its cluster and VMID, and Nexara also remembers the guest's Proxmox identity. Proxmox reuses VMIDs, so each time a customer touches the machine Nexara checks that the guest on the VMID is still the one handed over.
 
 - A different kind of guest (a container where a VM was), or a different Proxmox identity, **detaches** the handover. The customer's access ends, the audit log says why, and you hand over again.
-- A guest that was restored over, or whose record cannot be matched, goes into **review**. The customer sees the machine as *being checked* and can do nothing but look. The Portal tab shows what was handed over and what is on the VMID now: if it is the same machine, click **Confirm it's the same machine**.
-- When a destroy, a conversion to a template or a restore finishes, whoever started it, the handover ends (destroy, conversion) or goes to review (restore) as soon as Nexara records the task.
+- A guest that staff or Proxmox restored over, or whose record cannot be matched, goes into **review**. The customer sees the machine as *being checked* and can do nothing but look. The Portal tab shows what was handed over and what is on the VMID now: if it is the same machine, click **Confirm it's the same machine**.
+- When a destroy, a conversion to a template or a restore finishes, whoever started it, the handover ends (destroy, conversion) or goes to review (restore) as soon as Nexara records the task. The exception is a restore started from the portal: Nexara checked the backup is the machine's own, so it leaves the record alone, and the machine's History and **Activity** run on across it. A staff restore still counts as a new guest, because it may be another machine's backup.
 - A guest that cannot be read right now (a cluster that is down) is **Unavailable**: reads work, changes are refused until it is back.
 
 ### What the Customer Sees
 
-**My machines** lists each machine with its kind, state and latest CPU and memory. Machines shared by an owner are marked **Shared with you**. Opening one shows the tabs **Overview**, **Snapshots**, **People**, **Activity** and **Settings**. Every tab past Overview needs its permission, and **Settings** shows on VMs only. On a computer the overview puts the console on the left with usage, details and addresses beside it, and the power actions sit in the page header: the usual one on its button (**Shut down**, or **Start** when stopped) and the rest in its menu. On a phone it is one column: the console, a **Power** panel, then the rest. The overview holds:
+**My machines** lists each machine with its kind, state and latest CPU and memory. Machines shared by an owner are marked **Shared with you**. Opening one shows the tabs **Overview**, **Snapshots**, **Backups**, **People**, **Activity** and **Settings**. Every tab past Overview needs its permission, and **Settings** shows on VMs only. On a computer the overview puts the console on the left with usage, details and addresses beside it, and the power actions sit in the page header: the usual one on its button (**Shut down**, or **Start** when stopped) and the rest in its menu. On a phone it is one column: the console, a **Power** panel, then the rest. The overview holds:
 
 - **Usage** — usage now (CPU, memory, disk and network rates) and CPU over the last hour, the machine's size and uptime, and its **Addresses**. A VM's addresses come from the guest agent; without it the page says to install it. A container's come from the container.
 - **Power** — **Start** (a paused machine resumes), **Shut down**, **Force off**, **Restart** and **Reset** (VMs only). Each asks for a confirmation except Start. Shut down and Restart ask the guest to act cleanly; Force off and Reset are like pulling the plug. Force off overrules a shutdown that is still pending where the node's Proxmox allows it. On a guest managed by [high availability](#high-availability) it does not, and is refused as *busy* until the shutdown ends. A paused machine answers only Start and Force off.
@@ -1037,7 +1038,7 @@ A handover names the guest by its cluster and VMID, and Nexara also remembers th
 
 - **Leave this machine** — a person who was added can leave; the owner cannot.
 
-The other tabs are described below; **Settings** is the password reset.
+While a restore runs, the overview says *Restoring the backup from …* and power, console, snapshots and the password reset are refused. The other tabs are described below; **Settings** is the password reset.
 
 A suspended, unavailable or under-review machine says so in a banner, and the controls are disabled.
 
@@ -1054,7 +1055,58 @@ A person holding the snapshot read permission sees the machine's snapshots, who 
 
 ### Backups and Restores
 
-A customer can restore their VM from the provider's own backups of it, once you choose on **Admin > Portal** which backup storages each cluster offers. Until then nothing changes for customers.
+A customer can restore their VM from your own backups of it, over the machine, once you choose which backup storages each cluster offers. Until then every owner (and any member with backup.read) sees a **Backups** tab that says *No backups yet*, and nothing else changes. Only VMs: a container has no restore here.
+
+**What staff choose.** On **Admin > Portal**, the section **Backups customers can restore** lists each cluster's backup-capable storages as checkboxes. Choosing needs `manage:portal`, `manage:backup` and `delete:vm` on the cluster, which is what a staff restore over a VM needs; seeing the section also needs `view:storage` there. The choice is the gate: a machine only offers backups on a chosen storage. The restore defaults are under [Turning It On](#turning-it-on); a machine's own **Restores a day** is on its **Portal** tab.
+
+**What the customer sees.** A person holding portal backup.read sees the **Backups** tab, newest first: date and time, size, and an *Unavailable* badge on a backup whose last PBS verification failed. *N backups are being checked.* counts backups Nexara has not read yet. With portal backup.restore each row has **Restore**, and the tab says how many restores are left today.
+
+- Only backups of this very machine are shown. Nexara matches the guest's Proxmox identity (its `uid`), the guest type and the time: a backup older than the current owner's tenure is not shown, nor is one of a template or of another guest that held the VMID. Nothing about the storage, node or notes of a backup reaches the customer.
+- **Restore** opens **Restore the backup from {time}?** and runs the checks first. A refused check says why in a sentence. When the machine is running and the person holds portal control.stop, the dialog offers **Shut down** and **Force off** (each confirmed) and checks again once the machine has stopped.
+- The dialog then says what is lost: everything on the machine since the backup, and its snapshots (the portal's own are deleted by a restore). The customer types the machine's name (the word `restore` when the machine has no name), then confirms **Restore**.
+- Nexara never starts the machine afterwards. The overview says *Restoring the backup from …*, then *The backup from {time} was restored. Start the machine when you're ready.*, and **Start** is there. While it runs the machine's notice reads *A restore is running on this machine. You can look, but not change it.*
+
+**What is refused.** The customer gets one of a few generic answers; the precise reason of every refused restore is in the audit log (`portal_restore_refused`: `details.reason`, and `details.phase`). A Check, the dialog's first step, is audited only when it sends the customer to their provider (the *Your provider changed…*, *Your provider has a snapshot…* and *Ask your provider to restore this backup.* answers); its other refusals are logged on the server, not audited. Nexara's refusals are not in the customer's Activity; a restore Proxmox refused shows there as a failed restore.
+
+| The customer reads | When |
+|---|---|
+| *This backup isn't offered for this machine now.* | The backup is gone, or not this machine's now |
+| *Shut the machine down first.* | The machine runs |
+| *The machine is busy. Try again in a minute.* | It holds a Proxmox lock, or changed while the checks ran |
+| *Your provider changed the machine since this backup. Ask them to restore it.* | A setting, disk, size, CD-ROM or cloud-init drive differs from the backup |
+| *Your provider has a snapshot of this machine. Ask them before restoring.* | A snapshot you or Proxmox took exists; a restore would delete it |
+| *Ask your provider to restore this backup.* | Pending changes, protection, hibernation, a restore flagged **Needs attention**, an HA resource that is not requested stopped, a passthrough disk, disks spread over several storages, or **Restores a day** set to 0 |
+| *Restores are unavailable right now.* | A target storage would fall under **Minimum free space**, or Proxmox refused the call |
+| *This backup can't be restored.* | The backup changed since it was read |
+| *Something could not be read. Try again later.* | A check could not answer, or the backup has gone: Nexara refuses rather than guess |
+
+**Caps.**
+
+- One restore may be open per machine (*A restore is already running.*) and one per owner across all that owner's machines (*Too many restores are running right now. Try again in a while.*).
+- **Restores a day** (3 by default) counts restores in the last 24 hours that started; a refused request does not count. Past it the answer is *You've used today's restores. Try again tomorrow.*
+- **Restores at once per cluster** (2) caps open restores on a cluster, with the same answer as the owner's cap, *Too many restores are running right now. Try again in a while.*
+- **Restore bandwidth limit** is sent with each restore when above 0. It slows restores from a file storage only; Proxmox ignores it for Proxmox Backup Server, so the per-machine and per-cluster caps are what bound those.
+- Check and Restore share one budget of 10 requests a minute per person.
+
+**What Nexara puts back.** A backup carries the settings of its day, and Nexara keeps the provider's. After the restore it writes the machine's firewall (options, rules, aliases and IP sets), description and tags back as they were before. It then compares the restored settings with the earlier ones and sets **Needs attention** on any difference, which holds the machine's power, Check and Restore until staff **Resolve**.
+
+**A restore that failed.** The customer reads one of three fixed sentences:
+
+- *The restore failed. Nothing on the machine changed.* No flag is set.
+- *The restore failed and the machine has no disks now. Try again or pick another backup. Your provider has been told.* The VM can be retried from the portal.
+- *The restore did not finish. Your provider has been told and will look at the machine.*
+
+The last two, and a firewall Nexara could not put back, set **Needs attention** on the machine: a badge in the **Admin > Portal** machines list and a box on the guest's **Portal** tab, which also lists the last **Restores**.
+
+Staff clear the flag from the **Portal** tab:
+
+1. Read the box: the outcome and the backup.
+2. If the machine needs it, restore a backup from the guest's **Backups** tab. A staff restore puts the record in review, so click **Confirm it's the same machine** next.
+3. Click **Resolve**. Nexara re-reads the firewall; if it equals the one from before the restore, the flag clears. If not, it says so and offers **Put the firewall back**, which writes the earlier one and clears the flag; it also needs `manage:network` on the cluster and a guest confirmed as the handed-over machine (not in review).
+
+While **Needs attention** is set, the customer's power actions and snapshot rollback are refused with *Ask your provider: the last restore needs their attention.*, and Check and Restore with *Ask your provider to restore this backup.*, until staff **Resolve**; taking and deleting snapshots are not held. The customer's overview says the provider will look at the machine first and offers neither power nor **Restore**; a restored machine whose settings differ reads *The backup from … was restored. Your provider will look at the machine before you can start it.* The one exception to the hold is a restore that left the machine without disks once Nexara has verified your firewall is back: the customer may retry it. Resolving is audited.
+
+**How it differs from a staff restore.** A portal restore skips the review a staff restore causes (see [Same Machine, Different Guest](#same-machine-different-guest)). It is audited with the customer as actor and appears in **Activity** as *Restored the backup from …*. While one runs, staff cannot change the machine's owner; they can detach it, and Nexara still finishes the restore's clean-up.
 
 ### People and Permissions
 
@@ -1088,7 +1140,7 @@ The console opens through a single-use token that expires after 60 seconds and n
 
 ### Activity and What a New Owner Sees
 
-**Activity** lists what was done to the machine, newest first: power actions (also ones done from Proxmox itself), console opens, snapshots, password resets and changes to people, each with an outcome of done, failed or running. The actor reads **You**, a member's email address, **Your provider** for anything staff or Proxmox did, or **System** for a change of run state that nothing explains.
+**Activity** lists what was done to the machine, newest first: power actions (also ones done from Proxmox itself), console opens, snapshots, restores (*Restored the backup from …*; a staff restore reads *Restored a backup*, by **Your provider**), password resets and changes to people, each with an outcome of done, failed or running. The actor reads **You**, a member's email address, **Your provider** for anything staff or Proxmox did, or **System** for a change of run state that nothing explains.
 
 It leaves out everything else the audit log holds about the guest: migrations, configuration, disks, HA, node and task names, and which staff member acted.
 
@@ -1109,7 +1161,10 @@ Usage and activity start at the beginning of the **current owner's tenure**. A n
 - Portal routes take interactive sign-in sessions only: an [API key](#api-keys) is refused, and a portal customer has no live event stream.
 - Portal customers hold no staff permission, so the admin side answers them with *forbidden* or empty lists.
 - A privileged container, a host bind mount, a passed-through device or raw LXC settings give the customer a path to the node: hand such a container over only to someone you trust as you trust staff.
-- Console, snapshot, power and invite limits are fixed in this build.
+- A machine whose guest has no Proxmox identity yet shows no backups (*Ask your provider about this machine's backups.*). Any change to its settings on a Proxmox VE 9.2.33 or later node gives it one.
+- A cloud-init password you changed after the backup comes back with the restore.
+- A scheduled backup of a machine that is restoring fails for that machine, and the next replication after a restore is a full one.
+- Console, snapshot, power and invite limits are fixed in this build. The restore limits are not: see **Restores a day** above.
 
 ### Troubleshooting
 
@@ -1117,6 +1172,9 @@ Usage and activity start at the beginning of the **current owner's tenure**. A n
 - **The customer sees *This machine can't be reached right now*** — the guest or its cluster is not readable. If the customer sees *being checked*, the identity check is waiting for you: open the guest's **Portal** tab and confirm it.
 - **A customer cannot roll back** — the snapshot is from before you changed the machine's settings (*config changed*), or from before the current owner's tenure. They can take a new snapshot and roll back to that.
 - **A customer cannot delete a snapshot** — it was taken by you or by Proxmox, or before the current owner's tenure. Delete it in Nexara.
+- **A customer sees no backups** — no storage is chosen for the machine's cluster, the machine's guest has no Proxmox identity yet (change a setting of it, or restore), the backup is older than the current owner's tenure or not of this guest, it is node-local on another node than the machine's, Nexara could not read it (it is not counted), or Nexara has not read it yet (*being checked*; the pass runs with the backup inventory, every few minutes). The person may also lack portal backup.read.
+- **A restore is refused** — find the `portal_restore_refused` entry in the audit log for the precise reason (`details.reason`; a Check that is not a provider referral is only in the server log), and fix the cause (a provider snapshot, pending changes, a setting changed since the backup) or restore it yourself from the guest's **Backups** tab.
+- **A restore needs attention** — see **A restore that failed** under [Backups and Restores](#backups-and-restores): restore if needed, confirm identity, then **Resolve**.
 - **A customer cannot see the machine at all** — it was detached, the portal is off, or they were removed. The portal does not say which.
 
 ---
