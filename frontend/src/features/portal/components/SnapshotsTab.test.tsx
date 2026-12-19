@@ -7,6 +7,7 @@ import { bodiesOf, stubApi } from "@/test/fetch-stub";
 import {
   ALL_PERMISSIONS,
   detail,
+  restore,
   snapshot,
   snapshots,
 } from "../portal.fixtures";
@@ -127,6 +128,24 @@ describe("SnapshotsTab", () => {
     expect(stub.writes()).toEqual([
       `POST ${URL}/portal-20261216-0412/rollback`,
     ]);
+  });
+
+  it.each([
+    ["staff hold the machine", true, true],
+    ["no restore", false, false],
+  ])("disables Roll back, not Delete, when %s", async (_n, attention, off) => {
+    stubApi({ [URL]: snapshots() });
+    renderWithProviders(
+      <SnapshotsTab
+        machine={{
+          ...machine,
+          restore: restore({ state: "done", outcome: "restored", attention }),
+        }}
+      />,
+    );
+    const rollback = await screen.findByRole("button", { name: "Roll back" });
+    expect(rollback.hasAttribute("disabled")).toBe(off);
+    expect(screen.getByRole("button", { name: "Delete" })).toBeEnabled();
   });
 
   it("deletes after a confirmation", async () => {

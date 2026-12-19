@@ -20,7 +20,14 @@ const validPassword = (p: string) =>
   p.length >= 5 && p.length <= 1024 && !CONTROL.test(p);
 
 /** Settings: reset a user's password on a VM, by the way the machine allows. */
-export function ResetPassword({ machineId }: { machineId: string }) {
+export function ResetPassword({
+  machineId,
+  disabled = false,
+}: {
+  machineId: string;
+  /** A restore is running: the server would refuse it. */
+  disabled?: boolean;
+}) {
   const { t } = useTranslation("portal");
   const method = usePortalPasswordMethod(machineId);
   const reset = usePortalPasswordReset(machineId);
@@ -47,7 +54,7 @@ export function ResetPassword({ machineId }: { machineId: string }) {
   const userOk = USERNAME.test(username);
   const passOk = validPassword(password);
   const matches = password === again;
-  const ready = userOk && passOk && matches && !reset.isPending;
+  const ready = userOk && passOk && matches && !reset.isPending && !disabled;
 
   const submit = () => {
     const sent = { username, password };

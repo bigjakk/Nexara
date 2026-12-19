@@ -31,7 +31,9 @@
   "notice": {
     "unavailable": "This machine can't be reached right now.",
     "review": "Your provider is checking this machine. It will be back soon.",
-    "suspended": "Your provider has suspended this machine. You can look, but not change it."
+    "suspended": "Your provider has suspended this machine. You can look, but not change it.",
+    "restoring": "A restore is running on this machine. You can look, but not change it.",
+    "held": "Your provider is looking at this machine after a restore. Power, rollbacks and restores wait until then."
   },
   "usage": {
     "title": "Usage",
@@ -80,7 +82,9 @@
       "forbidden": "You can't do this on this machine.",
       "power_failed": "The request could not be sent. Try again later.",
       "other": "The request failed. Try again later.",
-      "machine_paused": "The machine is paused. Start resumes it; force off still works."
+      "machine_paused": "The machine is paused. Start resumes it; force off still works.",
+      "restore_running": "A restore is running. Try again when it has finished.",
+      "needs_provider": "Ask your provider: the last restore needs their attention."
     }
   },
   "addresses": {
@@ -122,7 +126,8 @@
     "people": "People",
     "activity": "Activity",
     "settings": "Settings",
-    "label": "Machine sections"
+    "label": "Machine sections",
+    "backups": "Backups"
   },
   "leave": {
     "button": "Leave this machine",
@@ -213,7 +218,9 @@
       "forbidden": "You can't do this on this machine.",
       "other": "The request failed. Try again later.",
       "config_changed": "This snapshot is from before your provider changed the machine's settings, so it can't be rolled back here.",
-      "too_many_requests": "Too many snapshot requests for this machine. Try again in a minute."
+      "too_many_requests": "Too many snapshot requests for this machine. Try again in a minute.",
+      "restore_running": "A restore is running. Try again when it has finished.",
+      "needs_provider": "Ask your provider: the last restore needs their attention."
     }
   },
   "people": {
@@ -294,9 +301,11 @@
       "person.leave": "Left the machine",
       "state.running": "The machine is running",
       "state.stopped": "The machine stopped",
-      "state.paused": "The machine is paused"
+      "state.paused": "The machine is paused",
+      "backup.restore": "Restored a backup"
     },
-    "moreFailed": "Could not load more."
+    "moreFailed": "Could not load more.",
+    "backupRestoredAt": "Restored the backup from {{time}}"
   },
   "settings": {
     "title": "Reset password",
@@ -322,7 +331,71 @@
       "machine_unavailable": "This machine can't be reached right now.",
       "forbidden": "You can't do this on this machine.",
       "other": "The request failed. Try again later.",
-      "unavailable": "Password reset is unavailable right now. Try again later."
+      "unavailable": "Password reset is unavailable right now. Try again later.",
+      "restore_running": "A restore is running. Try again when it has finished."
+    }
+  },
+  "backups": {
+    "title": "Backups",
+    "loadFailed": "Could not load backups.",
+    "empty": "No backups yet",
+    "askProvider": "Ask your provider about this machine's backups.",
+    "checking_one": "{{count}} backup is being checked.",
+    "checking_other": "{{count}} backups are being checked.",
+    "restoresLeft_one": "{{count}} restore left today",
+    "restoresLeft_other": "{{count}} restores left today",
+    "noneLeft": "No restores left today",
+    "unavailable": "Unavailable",
+    "restore": "Restore",
+    "cancel": "Cancel",
+    "close": "Close",
+    "dialogTitle": "Restore the backup from {{time}}?",
+    "checkingBackup": "Checking the backup…",
+    "lost": "Everything on the machine since {{time}} is lost. The machine stays off afterwards.",
+    "lostSnapshots_one": "Everything on the machine since {{time}} is lost, and its {{count}} snapshot is deleted. The machine stays off afterwards.",
+    "lostSnapshots_other": "Everything on the machine since {{time}} is lost, and its {{count}} snapshots are deleted. The machine stays off afterwards.",
+    "shutDown": "Shut down",
+    "forceOff": "Force off",
+    "askShutDown": "Shut the machine down?",
+    "askForceOff": "Force it off? Like pulling the plug.",
+    "waiting": "Waiting for the machine to stop…",
+    "stillWaiting": "Still waiting for the machine to stop.",
+    "checkAgain": "Check again",
+    "started": "Restore started",
+    "banner": "Restoring the backup from {{time}}…",
+    "bannerStarted": "Started {{time}}",
+    "outcome": {
+      "restored": "The backup from {{time}} was restored. Start the machine when you're ready.",
+      "failed_unchanged": "The restore failed. Nothing on the machine changed.",
+      "failed_empty": "The restore failed and the machine has no disks now. Try again or pick another backup. Your provider has been told.",
+      "failed_locked": "The restore did not finish. Your provider has been told and will look at the machine.",
+      "failed_unknown": "The restore did not finish. Your provider has been told and will look at the machine.",
+      "finalize_failed": "The restore did not finish. Your provider has been told and will look at the machine."
+    },
+    "errors": {
+      "backup_not_found": "This backup isn't offered for this machine now.",
+      "machine_running": "Shut the machine down first.",
+      "machine_busy": "The machine is busy. Try again in a minute.",
+      "restore_running": "A restore is already running.",
+      "changed_since_backup": "Your provider changed the machine since this backup. Ask them to restore it.",
+      "provider_snapshots": "Your provider has a snapshot of this machine. Ask them before restoring.",
+      "needs_provider": "Ask your provider to restore this backup.",
+      "unavailable_now": "Restores are unavailable right now.",
+      "backup_unavailable": "This backup can't be restored.",
+      "confirm_mismatch": "The typed name does not match.",
+      "too_many_restores": "You've used today's restores. Try again tomorrow.",
+      "restores_busy": "Too many restores are running right now. Try again in a while.",
+      "check_failed": "Something could not be read. Try again later.",
+      "machine_suspended": "Your provider has suspended this machine.",
+      "machine_unavailable": "This machine can't be reached right now.",
+      "forbidden": "You can't do this on this machine.",
+      "too_many_requests": "Too many requests for this machine. Try again in a minute.",
+      "other": "The request failed. Try again later."
+    },
+    "held": "Your provider is looking at this machine after a restore, so restores wait.",
+    "outcomeHeld": {
+      "restored": "The backup from {{time}} was restored. Your provider will look at the machine before you can start it.",
+      "failed_empty": "The restore failed and the machine has no disks now. Your provider has been told and will look at the machine."
     }
   }
 }

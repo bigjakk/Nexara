@@ -1743,6 +1743,8 @@ export interface PortalRestore {
   started_at: string;
   backup_time: string;
   outcome: PortalRestoreOutcome;
+  /** True while staff hold the machine after a restore: power, Check and Restore answer 409 needs_provider. */
+  attention: boolean;
 }
 
 export interface PortalMachineDetail extends PortalMachine {

@@ -14,6 +14,7 @@ export const PASSWORD_ERRORS = [
   "not_supported",
   "password_failed",
   "too_many_resets",
+  "restore_running",
   "machine_suspended",
   "machine_unavailable",
   "forbidden",

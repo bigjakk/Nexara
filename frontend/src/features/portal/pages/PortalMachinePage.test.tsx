@@ -6,7 +6,12 @@ import { toast } from "sonner";
 import { renderWithProviders } from "@/test/test-utils";
 import { bodiesOf, stubApi } from "@/test/fetch-stub";
 import type { PortalAddresses, PortalMachineDetail } from "@/types/api";
-import { ALL_PERMISSIONS, detail, snapshots } from "../portal.fixtures";
+import {
+  ALL_PERMISSIONS,
+  detail,
+  restore,
+  snapshots,
+} from "../portal.fixtures";
 import { PortalMachinePage } from "./PortalMachinePage";
 
 vi.mock("sonner", async () => (await import("@/test/mocks")).sonnerMock());
@@ -279,7 +284,9 @@ function renderAt(path: string) {
         path="/portal/machines/:machineId"
         element={<PortalMachinePage />}
       />
-      {(["snapshots", "people", "activity", "settings"] as const).map((t) => (
+      {(
+        ["snapshots", "backups", "people", "activity", "settings"] as const
+      ).map((t) => (
         <Route
           key={t}
           path={`/portal/machines/:machineId/${t}`}
@@ -295,12 +302,13 @@ describe("PortalMachinePage tabs", () => {
   it.each([
     [[], ["Overview"]],
     [["snapshot.read"], ["Overview", "Snapshots"]],
+    [["backup.read"], ["Overview", "Backups"]],
     [["user.read"], ["Overview", "People"]],
     [["activity.read"], ["Overview", "Activity"]],
     [["settings.password"], ["Overview", "Settings"]],
     [
       ALL_PERMISSIONS,
-      ["Overview", "Snapshots", "People", "Activity", "Settings"],
+      ["Overview", "Snapshots", "Backups", "People", "Activity", "Settings"],
     ],
   ])("with %j the tabs are %j", async (permissions, want) => {
     stub(detail({ permissions }));
@@ -308,6 +316,41 @@ describe("PortalMachinePage tabs", () => {
     await screen.findByRole("heading", { name: "linux01" });
     const tabs = screen.queryAllByRole("tab").map((t) => t.textContent);
     expect(tabs).toEqual(want.length > 1 ? want : []);
+  });
+
+  it("names an open restore, and offers no power and no password reset meanwhile", async () => {
+    stub(
+      detail({
+        permissions: ALL_PERMISSIONS,
+        restore: restore({ state: "running" }),
+      }),
+    );
+    renderAt("/portal/machines/m1");
+    expect(
+      await screen.findByText(/Restoring the backup from/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/A restore is running on this machine/),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Shut down" })).toBeNull();
+  });
+
+  it("offers no power while staff hold the machine after a restore", async () => {
+    stub(
+      detail({
+        permissions: ALL_PERMISSIONS,
+        restore: restore({
+          state: "done",
+          outcome: "restored",
+          attention: true,
+        }),
+      }),
+    );
+    renderAt("/portal/machines/m1");
+    expect(
+      await screen.findByText(/looking at this machine after a restore/),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Shut down" })).toBeNull();
   });
 
   it("has no Settings tab on a container", async () => {

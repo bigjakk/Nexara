@@ -22,6 +22,8 @@ export const SNAPSHOT_ERRORS = [
   "low_space",
   "unavailable",
   "machine_busy",
+  "restore_running",
+  "needs_provider",
   "machine_suspended",
   "machine_unavailable",
   "snapshot_failed",

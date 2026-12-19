@@ -14,14 +14,21 @@ import { cn } from "@/lib/utils";
 import type { PortalMachineDetail } from "@/types/api";
 import { usePortalAddresses } from "../api/portal-queries";
 import { ActivityTab } from "../components/ActivityTab";
+import { BackupsTab } from "../components/BackupsTab";
 import { LeaveMachine } from "../components/LeaveMachine";
 import { PeopleTab } from "../components/PeopleTab";
 import { PortalConsole } from "../components/PortalConsole";
+import { RestoreBanner } from "../components/RestoreBanner";
 import { ResetPassword } from "../components/ResetPassword";
 import { SnapshotsTab } from "../components/SnapshotsTab";
 import { PowerControls } from "../components/PowerControls";
 import { CpuHistory, UsageBars, UsageRates } from "../components/UsageBars";
-import { readOnlyReason, stateOf } from "../lib/machine-state";
+import {
+  heldForProvider,
+  readOnlyReason,
+  restoreIsOpen,
+  stateOf,
+} from "../lib/machine-state";
 import { availableTabs, type MachineTab } from "../lib/tabs";
 import { osKey } from "../lib/os-label";
 import { offeredActions } from "../lib/power";
@@ -147,6 +154,9 @@ export function PortalMachinePage({ tab = "overview" }: { tab?: MachineTab }) {
   const refreshFailed = query.isError;
   const state = stateOf(m);
   const reason = readOnlyReason(m);
+  // Power waits while staff hold the machine; the console does not.
+  const held = heldForProvider(m.restore);
+  const noPower = reason !== null || held;
   const running = m.state === "running";
   const tabs = availableTabs(m);
   // A tab the caller may not open (a link, or a permission taken away) is the overview.
@@ -155,12 +165,11 @@ export function PortalMachinePage({ tab = "overview" }: { tab?: MachineTab }) {
   }
   const mayUseConsole =
     reason === null && m.permissions.includes("control.console");
-  const showPower =
-    status !== "idle" || offeredActions(m, reason !== null).length > 0;
+  const showPower = status !== "idle" || offeredActions(m, noPower).length > 0;
   const power = (layout: "row" | "split") => (
     <PowerControls
       machine={m}
-      readOnly={reason !== null}
+      readOnly={noPower}
       status={status}
       onRequested={start}
       layout={layout}
@@ -185,9 +194,9 @@ export function PortalMachinePage({ tab = "overview" }: { tab?: MachineTab }) {
           {t("refreshFailed")}
         </p>
       )}
-      {reason !== null && (
+      {(reason ?? (held ? "held" : null)) !== null && (
         <p role="status" className="text-sm text-muted-foreground">
-          {t(`notice.${reason}`)}
+          {t(`notice.${reason ?? "held"}`)}
         </p>
       )}
       <Tabs
@@ -212,6 +221,11 @@ export function PortalMachinePage({ tab = "overview" }: { tab?: MachineTab }) {
         {/* Mounted on every tab, hidden off the overview, so the console
             stays connected while the person looks at another tab. */}
         <TabsContent value="overview" forceMount hidden={tab !== "overview"}>
+          {tab === "overview" && (
+            <div className="mb-5 empty:hidden">
+              <RestoreBanner restore={m.restore} />
+            </div>
+          )}
           {/* Two columns on a wide screen: the console, and beside it what
               the machine is doing. One column otherwise, the console first. */}
           <div
@@ -264,6 +278,9 @@ export function PortalMachinePage({ tab = "overview" }: { tab?: MachineTab }) {
         <TabsContent value="snapshots">
           <SnapshotsTab machine={m} />
         </TabsContent>
+        <TabsContent value="backups">
+          <BackupsTab machine={m} />
+        </TabsContent>
         <TabsContent value="people">
           <PeopleTab machine={m} />
         </TabsContent>
@@ -271,7 +288,7 @@ export function PortalMachinePage({ tab = "overview" }: { tab?: MachineTab }) {
           <ActivityTab machineId={m.id} />
         </TabsContent>
         <TabsContent value="settings">
-          <ResetPassword machineId={m.id} />
+          <ResetPassword machineId={m.id} disabled={restoreIsOpen(m.restore)} />
         </TabsContent>
       </Tabs>
     </div>

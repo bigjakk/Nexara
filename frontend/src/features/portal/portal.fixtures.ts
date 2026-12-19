@@ -1,7 +1,10 @@
 import type {
   PortalMachine,
+  PortalBackup,
+  PortalBackups,
   PortalMachineDetail,
   PortalMember,
+  PortalRestore,
   PortalSnapshot,
   PortalSnapshots,
 } from "@/types/api";
@@ -106,5 +109,33 @@ export const member = (over: Partial<PortalMember> = {}): PortalMember => ({
   status: "active",
   permissions: ["control.start", "snapshot.read", "snapshot.create"],
   can_manage: true,
+  ...over,
+});
+
+export const backup = (over: Partial<PortalBackup> = {}): PortalBackup => ({
+  id: "b1",
+  time: "2026-12-15T02:00:00Z",
+  size: 2_147_483_648,
+  status: "available",
+  ...over,
+});
+
+export const backups = (
+  items: PortalBackup[] = [backup()],
+  over: Partial<PortalBackups> = {},
+): PortalBackups => ({
+  backups: items,
+  checking_count: 0,
+  restores_left_today: 2,
+  restore: null,
+  ...over,
+});
+
+export const restore = (over: Partial<PortalRestore> = {}): PortalRestore => ({
+  state: "running",
+  started_at: new Date().toISOString(),
+  backup_time: "2026-12-15T02:00:00Z",
+  outcome: "",
+  attention: false,
   ...over,
 });

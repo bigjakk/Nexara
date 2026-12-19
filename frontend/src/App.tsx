@@ -592,6 +592,10 @@ const router = createBrowserRouter([
             element: <PortalMachinePage tab="snapshots" />,
           },
           {
+            path: "machines/:machineId/backups",
+            element: <PortalMachinePage tab="backups" />,
+          },
+          {
             path: "machines/:machineId/people",
             element: <PortalMachinePage tab="people" />,
           },

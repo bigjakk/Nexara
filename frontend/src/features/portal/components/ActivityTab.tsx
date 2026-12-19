@@ -57,8 +57,12 @@ export function ActivityTab({ machineId }: { machineId: string }) {
             >
               <div className="min-w-0 space-y-0.5">
                 <p className="break-words text-sm">
-                  {t(`activity.actions.${e.action}`)}
-                  {e.subject !== null && (
+                  {e.action === "backup.restore" && e.subject !== null
+                    ? t("activity.backupRestoredAt", {
+                        time: formatDateTime(e.subject),
+                      })
+                    : t(`activity.actions.${e.action}`)}
+                  {e.action !== "backup.restore" && e.subject !== null && (
                     <>
                       {" "}
                       <span className="break-all font-mono text-xs">

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/test-utils";
+import { formatDateTime } from "@/lib/format";
 import { stubApi } from "@/test/fetch-stub";
 import type { PortalActivityEvent } from "@/types/api";
 import { ActivityTab } from "./ActivityTab";
@@ -60,6 +61,25 @@ describe("ActivityTab", () => {
     expect(screen.getByText("Running")).toBeInTheDocument();
     expect(screen.getByText("Failed")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+  });
+
+  it("words a backup restore with its time, or without when staff did it", async () => {
+    stubApi({
+      [URL]: {
+        items: [
+          ev({ action: "backup.restore", subject: "2026-12-15T02:00:00Z" }),
+          ev({ action: "backup.restore", subject: null, actor: "provider" }),
+        ],
+        next_before: null,
+      },
+    });
+    renderWithProviders(<ActivityTab machineId="m1" />);
+    expect(
+      await screen.findByText(
+        `Restored the backup from ${formatDateTime("2026-12-15T02:00:00Z")}`,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Restored a backup")).toBeInTheDocument();
   });
 
   it("loads more with next_before until there is none", async () => {

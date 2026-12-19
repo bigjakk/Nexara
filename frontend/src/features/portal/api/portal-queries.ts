@@ -73,6 +73,8 @@ const POWER_ERRORS = [
   "already_running",
   "already_stopped",
   "machine_busy",
+  "restore_running",
+  "needs_provider",
   "machine_paused",
   "not_supported",
   "machine_suspended",

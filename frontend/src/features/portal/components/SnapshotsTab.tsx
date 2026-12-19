@@ -15,6 +15,7 @@ import {
   usePortalSnapshotChange,
   usePortalSnapshots,
 } from "../api/portal-snapshots";
+import { restoreIsOpen } from "../lib/machine-state";
 import { TakeSnapshotDialog } from "./TakeSnapshotDialog";
 import { TypedConfirmDialog } from "./TypedConfirmDialog";
 
@@ -47,7 +48,10 @@ export function SnapshotsTab({ machine }: { machine: PortalMachineDetail }) {
   }
   const data = query.data;
   const canCreate = machine.permissions.includes("snapshot.create");
-  const readOnly = machine.suspended || !machine.available;
+  // Staff hold the machine after a restore: the server refuses a rollback.
+  const held = machine.restore?.attention === true;
+  const readOnly =
+    machine.suspended || !machine.available || restoreIsOpen(machine.restore);
 
   if (!data.supported) {
     return (
@@ -117,7 +121,7 @@ export function SnapshotsTab({ machine }: { machine: PortalMachineDetail }) {
                   <Button
                     variant="outline"
                     size="sm"
-                    disabled={readOnly || change.isPending}
+                    disabled={readOnly || held || change.isPending}
                     onClick={() => {
                       setRollback(s.name);
                     }}
