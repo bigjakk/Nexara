@@ -1063,6 +1063,8 @@ type PortalMachine struct {
 	IdentityConfirmedAt pgtype.Timestamptz `json:"identity_confirmed_at"`
 	TenureStartedAt     time.Time          `json:"tenure_started_at"`
 	PeopleLimit         int32              `json:"people_limit"`
+	RestoreLimit        int32              `json:"restore_limit"`
+	RestoreAttentionAt  pgtype.Timestamptz `json:"restore_attention_at"`
 }
 
 type PortalMachineUser struct {
@@ -1073,6 +1075,27 @@ type PortalMachineUser struct {
 	CreatedAt     time.Time          `json:"created_at"`
 	UpdatedAt     time.Time          `json:"updated_at"`
 	FirstOpenedAt pgtype.Timestamptz `json:"first_opened_at"`
+}
+
+type PortalRestore struct {
+	ID          uuid.UUID          `json:"id"`
+	MachineID   uuid.UUID          `json:"machine_id"`
+	RequestedBy pgtype.UUID        `json:"requested_by"`
+	BackupID    uuid.UUID          `json:"backup_id"`
+	BackupTime  time.Time          `json:"backup_time"`
+	Volid       string             `json:"volid"`
+	Node        string             `json:"node"`
+	State       string             `json:"state"`
+	Outcome     string             `json:"outcome"`
+	Upid        string             `json:"upid"`
+	TaskStatus  string             `json:"task_status"`
+	TaskEndedAt pgtype.Timestamptz `json:"task_ended_at"`
+	Before      json.RawMessage    `json:"before"`
+	CreatedAt   time.Time          `json:"created_at"`
+	UpdatedAt   time.Time          `json:"updated_at"`
+	FinishedAt  pgtype.Timestamptz `json:"finished_at"`
+	ResolvedBy  pgtype.UUID        `json:"resolved_by"`
+	ResolvedAt  pgtype.Timestamptz `json:"resolved_at"`
 }
 
 type PortalSnapshot struct {
