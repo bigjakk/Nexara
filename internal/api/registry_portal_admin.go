@@ -31,7 +31,7 @@ func registerPortalAdminEndpoints(reg *Registry, h *handlers.PortalAdminHandler)
 		Description: "Change any subset of the portal's settings. public_url is an http or https address with a host " +
 			"and no credentials, query or fragment (stored without a trailing slash); mail_channel_id is an enabled " +
 			"email channel, and an empty string or null clears it; defaults takes any subset of snapshot_limit " +
-			"(0 to 100), people_limit (0 to 20), memory_snapshots, min_free_pct (0 to 99) and invite_days (1 to 30). Answers 422 with one " +
+			"(0 to 100), people_limit (0 to 20), memory_snapshots, min_free_pct (0 to 99), invite_days (1 to 30), restore_limit (a machine's own-backup restores a day, 0 to 10, 0 turning them off; copied onto a machine at handover), restore_concurrency (the portal restores open on one cluster at once, 1 to 10) and restore_bwlimit (KiB/s sent with each restore, 0 or more, 0 sending none). Answers 422 with one " +
 			"message per field under details, and writes nothing, when any field is invalid. A plain-http public_url " +
 			"answers 422 insecure_url_confirmation_required until the body carries allow_insecure_url true.",
 		Group:       "Portal administration",
@@ -47,7 +47,7 @@ func registerPortalAdminEndpoints(reg *Registry, h *handlers.PortalAdminHandler)
 			"allow_insecure_url":      optFlag("Confirm a plain-http public_url: the set-password links in invite emails then lead to a page that is not encrypted."),
 			"defaults": {
 				Type: apischema.Object, Optional: true, Typetext: "<object>",
-				Description: "A subset of snapshot_limit, people_limit, memory_snapshots, min_free_pct and invite_days.",
+				Description: "A subset of snapshot_limit, people_limit, memory_snapshots, min_free_pct, invite_days, restore_limit, restore_concurrency and restore_bwlimit.",
 			},
 		},
 		Handler: h.UpdateSettings,

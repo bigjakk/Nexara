@@ -52,7 +52,7 @@ const (
 	// finalizeDeadline bounds the retries of a step that keeps failing (plan §8.4 step 4).
 	finalizeDeadline = 15 * time.Minute
 	// staleClaimAfter is when a 'checking' row no request can still be working on is swept.
-	staleClaimAfter = 30 * time.Minute
+	staleClaimAfter = 10 * time.Minute
 	// pollEvery spaces the engine's reads of one row's task status.
 	pollEvery = 30 * time.Second
 	// stepTimeout bounds one Proxmox call of a pass.
@@ -196,7 +196,7 @@ func (e *Engine) handle(ctx context.Context, r db.ListOpenPortalRestoresRow) {
 	case stateDispatching:
 		// Never adopts a task: a later completed restore of the VMID takes today's path, review.
 		if r.Upid == "" && now.Sub(r.UpdatedAt) > dispatchLostAfter {
-			e.settle(ctx, r, stateDispatching, stateFailed, OutcomeUnknown, true, map[string]any{"reason": "dispatch_lost"})
+			e.settle(ctx, r, stateDispatching, stateFailed, OutcomeUnknown, true, false, map[string]any{"reason": "dispatch_lost"})
 		}
 	case stateRunning:
 		if !r.TaskEndedAt.Valid {
@@ -288,10 +288,11 @@ func (e *Engine) finalize(ctx context.Context, r db.ListOpenPortalRestoresRow) {
 	before, err := ParseBefore(r.Before)
 	if err != nil {
 		e.logger.Error("portal restore engine: a restore's before is unusable", "restore_id", r.ID, "error", err)
-		e.settleFinal(ctx, r, OutcomeFinalizeFailed, true, map[string]any{"reason": "before_unreadable"})
+		e.settleFinal(ctx, r, OutcomeFinalizeFailed, true, false, map[string]any{"reason": "before_unreadable"})
 		return
 	}
 	succeeded := r.TaskStatus == "completed"
+	fwOK := false // the firewall was verified equal to before: the customer's retry over a placeholder needs it
 	deadline := e.now().Sub(r.UpdatedAt) > finalizeDeadline
 	// give up settles the row as failed for want of an answer, when the retries have run out.
 	giveUp := func(cause string, err error) {
@@ -305,7 +306,7 @@ func (e *Engine) finalize(ctx context.Context, r db.ListOpenPortalRestoresRow) {
 		if succeeded {
 			outcome = OutcomeFinalizeFailed
 		}
-		e.settleFinal(ctx, r, outcome, true, map[string]any{"reason": "step_failed", "step": cause})
+		e.settleFinal(ctx, r, outcome, true, fwOK, map[string]any{"reason": "step_failed", "step": cause})
 	}
 	c, err := e.client(ctx, r.ClusterID)
 	if err != nil {
@@ -333,33 +334,28 @@ func (e *Engine) finalize(ctx context.Context, r db.ListOpenPortalRestoresRow) {
 	if succeeded {
 		// 1. Identity: the restore kept the record's guest. Nothing else is written otherwise.
 		if r.PveUid == "" || now.UID != r.PveUid {
-			e.settleFinal(ctx, r, OutcomeFinalizeFailed, true, map[string]any{"reason": "identity_changed"})
+			e.settleFinal(ctx, r, OutcomeFinalizeFailed, true, false, map[string]any{"reason": "identity_changed"})
 			return
 		}
 		// 2. Settings: a difference is flagged, and the restore still counts.
 		if diff := SettingsDiff(now, before.Facts); len(diff) > 0 {
 			attention, extra["settings_changed"] = true, diff
 		}
-		// 3. Description and tags.
-		if err := e.putBackNotes(ctx, c, node, int(r.Vmid), cfg, before); err != nil {
-			giveUp("notes", err)
-			return
-		}
 	} else {
 		outcome = classifyFailure(cfg, now, before)
 		// A guest that is another guest's now is nobody's to write to.
 		if now.UID != "" && r.PveUid != "" && now.UID != r.PveUid {
-			e.settleFinal(ctx, r, OutcomeUnknown, true, map[string]any{"reason": "identity_changed"})
+			e.settleFinal(ctx, r, OutcomeUnknown, true, false, map[string]any{"reason": "identity_changed"})
 			return
 		}
 		attention = outcome != OutcomeUnchanged
 	}
 
-	// 4. The firewall, on a guest that exists.
+	// 3. The firewall, on a guest that exists, before anything that could starve it.
 	restored, ferr := e.firewall(ctx, r, c, node, before)
 	switch {
 	case errors.Is(ferr, errStaffChanged):
-		e.settleFinal(ctx, r, finalFailure(succeeded, outcome), true, map[string]any{"reason": "firewall_changed_by_staff"})
+		e.settleFinal(ctx, r, finalFailure(succeeded, outcome), true, false, map[string]any{"reason": "firewall_changed_by_staff"})
 		return
 	case ferr != nil && !deadline:
 		giveUp("firewall", ferr)
@@ -367,15 +363,29 @@ func (e *Engine) finalize(ctx context.Context, r db.ListOpenPortalRestoresRow) {
 	case ferr != nil:
 		extra["firewall_unrestored"] = true
 		if succeeded {
-			e.settleFinal(ctx, r, OutcomeFinalizeFailed, true, extra)
+			e.settleFinal(ctx, r, OutcomeFinalizeFailed, true, false, extra)
 			return
 		}
 		attention = true
+	default:
+		fwOK = true
+	}
+	// 4. Description and tags: only after a task that succeeded, and only if nobody edited the
+	// configuration since it was read (a conflict is flagged, never retried over staff's edit).
+	if succeeded {
+		if err := e.putBackNotes(ctx, c, node, int(r.Vmid), cfg, before); err != nil {
+			if errors.Is(err, errNotesConflict) {
+				e.settleFinal(ctx, r, OutcomeFinalizeFailed, true, fwOK, map[string]any{"reason": "notes_changed_meanwhile"})
+				return
+			}
+			giveUp("notes", err)
+			return
+		}
 	}
 	if restored {
 		e.auditRow(ctx, r, "portal_restore_firewall_restored", map[string]any{"outcome": outcome})
 	}
-	e.settleFinal(ctx, r, outcome, attention, extra)
+	e.settleFinal(ctx, r, outcome, attention, fwOK, extra)
 }
 
 // finalFailure is the outcome of a restore that cannot be finished: finalize_failed after a
@@ -424,13 +434,24 @@ func (e *Engine) putBackNotes(ctx context.Context, c Client, node string, vmid i
 	if len(fields) == 0 {
 		return nil
 	}
+	// The digest of the read these values were compared against: Proxmox refuses the write when staff
+	// changed the configuration since, rather than have it overwritten.
+	if d, ok := cfg["digest"].(string); ok && d != "" {
+		fields["digest"] = d
+	}
 	callCtx, cancel := context.WithTimeout(ctx, stepTimeout)
 	defer cancel()
 	if err := c.SetVMConfig(callCtx, node, vmid, fields); err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "modified") {
+			return fmt.Errorf("%w: %v", errNotesConflict, err)
+		}
 		return fmt.Errorf("put back the description and tags: %w", err)
 	}
 	return nil
 }
+
+// errNotesConflict is Proxmox refusing the notes write because the configuration changed since it was read.
+var errNotesConflict = errors.New("the configuration changed since it was read")
 
 var errStaffChanged = errors.New("staff changed the guest's firewall after the dispatch")
 
@@ -475,21 +496,21 @@ func (e *Engine) firewall(ctx context.Context, r db.ListOpenPortalRestoresRow, c
 
 // settleFinal ends a finalizing restore as done (restored) or failed, flags the machine when
 // attention is set, and audits it.
-func (e *Engine) settleFinal(ctx context.Context, r db.ListOpenPortalRestoresRow, outcome string, attention bool, extra map[string]any) {
+func (e *Engine) settleFinal(ctx context.Context, r db.ListOpenPortalRestoresRow, outcome string, attention, fwOK bool, extra map[string]any) {
 	to := stateFailed
 	if outcome == OutcomeRestored {
 		to = stateDone
 	}
-	e.settle(ctx, r, stateFinalizing, to, outcome, attention, extra)
+	e.settle(ctx, r, stateFinalizing, to, outcome, attention, fwOK, extra)
 }
 
-func (e *Engine) settle(ctx context.Context, r db.ListOpenPortalRestoresRow, from, to, outcome string, attention bool, extra map[string]any) {
+func (e *Engine) settle(ctx context.Context, r db.ListOpenPortalRestoresRow, from, to, outcome string, attention, fwOK bool, extra map[string]any) {
 	// Flagging goes with the settle in one statement: an error between two could lose the flag.
 	var err error
 	if attention {
-		_, err = e.q.SettlePortalRestoreFlagged(ctx, db.SettlePortalRestoreFlaggedParams{ID: r.ID, FromState: from, ToState: to, Outcome: outcome})
+		_, err = e.q.SettlePortalRestoreFlagged(ctx, db.SettlePortalRestoreFlaggedParams{ID: r.ID, FromState: from, ToState: to, Outcome: outcome, FirewallOk: fwOK})
 	} else {
-		_, err = e.q.SettlePortalRestore(ctx, db.SettlePortalRestoreParams{ID: r.ID, FromState: from, ToState: to, Outcome: outcome})
+		_, err = e.q.SettlePortalRestore(ctx, db.SettlePortalRestoreParams{ID: r.ID, FromState: from, ToState: to, Outcome: outcome, FirewallOk: fwOK})
 	}
 	if err != nil {
 		if !errors.Is(err, pgx.ErrNoRows) {

@@ -242,10 +242,36 @@ type portalMachineItem struct {
 	Usage *portalUsage `json:"usage"`
 }
 
+// portalRestoreJSON is all a portal user learns of a restore: its state, when it began, the time of
+// the backup it restores and how it ended ("" while it has not). Nothing of where the backup was.
+type portalRestoreJSON struct {
+	State      string `json:"state"`
+	StartedAt  string `json:"started_at"`
+	BackupTime string `json:"backup_time"`
+	Outcome    string `json:"outcome"`
+	// Attention is true while the machine waits for its provider: power, Check and Restore answer
+	// needs_provider. False otherwise, a retryable failed restore included.
+	Attention bool `json:"attention"`
+}
+
+// portalRestoreView is a machine's restore as the portal shows it: the open one, else the latest,
+// else null.
+func portalRestoreView(a portal.Access) *portalRestoreJSON {
+	r := a.Restore
+	if r == nil {
+		return nil
+	}
+	return &portalRestoreJSON{
+		State: r.State, StartedAt: r.StartedAt.UTC().Format(time.RFC3339), BackupTime: r.BackupTime.UTC().Format(time.RFC3339), Outcome: r.Outcome, Attention: a.RestoreNeedsProvider(),
+	}
+}
+
 type portalMachineDetail struct {
 	portalMachineItem
 	SnapshotLimit   int  `json:"snapshot_limit"`
 	MemorySnapshots bool `json:"memory_snapshots"`
+	// Restore is the open own-backup restore, else the latest; null when the machine has had none.
+	Restore *portalRestoreJSON `json:"restore"`
 	// History is the last hour, oldest first; empty when the machine is not available.
 	History []portalHistoryPoint `json:"history"`
 
@@ -384,6 +410,7 @@ func (h *PortalHandler) GetMachine(c fiber.Ctx, _ *apischema.Params) error {
 		portalMachineItem: portalItem(a),
 		SnapshotLimit:     a.SnapshotLimit,
 		MemorySnapshots:   a.MemorySnapshots,
+		Restore:           portalRestoreView(a),
 		History:           []portalHistoryPoint{},
 	}
 	if g, err := a.Guest(); err == nil {

@@ -335,6 +335,12 @@ func (h *PortalPowerHandler) run(c fiber.Ctx, p *apischema.Params, perm portal.P
 	if err != nil {
 		return err
 	}
+	if a.RestoreNeedsProvider() {
+		return portalRestoreRefusal(portal.CodeNeedsProvider, "Ask your provider: the last restore needs their attention.")
+	}
+	if a.RestoreOpen() {
+		return portalRestoreRunning()
+	}
 	flag := false
 	if flagParam != "" { // start declares no option
 		flag, _ = p.OptBool(flagParam)

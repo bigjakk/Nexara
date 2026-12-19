@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS portal_restores (
     upid          TEXT NOT NULL DEFAULT '',
     task_status   TEXT NOT NULL DEFAULT '',
     task_ended_at TIMESTAMPTZ,
+    firewall_ok   BOOLEAN NOT NULL DEFAULT false, -- finalize verified the firewall equal to before
     before        JSONB NOT NULL DEFAULT '{}'::jsonb, -- hashes, disk layout, description/tags, firewall; no plain secret
     created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),

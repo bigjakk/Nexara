@@ -266,7 +266,7 @@ func (q *Queries) InsertPortalMachine(ctx context.Context, arg InsertPortalMachi
 
 const listPortalAdminMachines = `-- name: ListPortalAdminMachines :many
 SELECT m.id, m.cluster_id, c.name AS cluster_name, m.vmid, m.guest_type, m.pve_uid, m.guest_first_seen,
-       m.review_needed_at, m.suspended_at, m.display_name,
+       m.review_needed_at, m.suspended_at, m.display_name, m.restore_attention_at,
        COALESCE(v.name, '')::text AS guest_name, v.uid AS guest_uid, v.created_at AS guest_created_at,
        v.type AS guest_row_type,
        COALESCE(o.email, '')::text AS owner_email,
@@ -282,23 +282,24 @@ ORDER BY c.name, m.vmid
 `
 
 type ListPortalAdminMachinesRow struct {
-	ID             uuid.UUID          `json:"id"`
-	ClusterID      uuid.UUID          `json:"cluster_id"`
-	ClusterName    string             `json:"cluster_name"`
-	Vmid           int32              `json:"vmid"`
-	GuestType      string             `json:"guest_type"`
-	PveUid         string             `json:"pve_uid"`
-	GuestFirstSeen time.Time          `json:"guest_first_seen"`
-	ReviewNeededAt pgtype.Timestamptz `json:"review_needed_at"`
-	SuspendedAt    pgtype.Timestamptz `json:"suspended_at"`
-	DisplayName    string             `json:"display_name"`
-	GuestName      string             `json:"guest_name"`
-	GuestUid       pgtype.Text        `json:"guest_uid"`
-	GuestCreatedAt pgtype.Timestamptz `json:"guest_created_at"`
-	GuestRowType   pgtype.Text        `json:"guest_row_type"`
-	OwnerEmail     string             `json:"owner_email"`
-	OwnerPending   bool               `json:"owner_pending"`
-	PeopleCount    int64              `json:"people_count"`
+	ID                 uuid.UUID          `json:"id"`
+	ClusterID          uuid.UUID          `json:"cluster_id"`
+	ClusterName        string             `json:"cluster_name"`
+	Vmid               int32              `json:"vmid"`
+	GuestType          string             `json:"guest_type"`
+	PveUid             string             `json:"pve_uid"`
+	GuestFirstSeen     time.Time          `json:"guest_first_seen"`
+	ReviewNeededAt     pgtype.Timestamptz `json:"review_needed_at"`
+	SuspendedAt        pgtype.Timestamptz `json:"suspended_at"`
+	DisplayName        string             `json:"display_name"`
+	RestoreAttentionAt pgtype.Timestamptz `json:"restore_attention_at"`
+	GuestName          string             `json:"guest_name"`
+	GuestUid           pgtype.Text        `json:"guest_uid"`
+	GuestCreatedAt     pgtype.Timestamptz `json:"guest_created_at"`
+	GuestRowType       pgtype.Text        `json:"guest_row_type"`
+	OwnerEmail         string             `json:"owner_email"`
+	OwnerPending       bool               `json:"owner_pending"`
+	PeopleCount        int64              `json:"people_count"`
 }
 
 // Every active machine for the staff list, with what the identity check reads from the guest
@@ -324,6 +325,7 @@ func (q *Queries) ListPortalAdminMachines(ctx context.Context, clusterIds []uuid
 			&i.ReviewNeededAt,
 			&i.SuspendedAt,
 			&i.DisplayName,
+			&i.RestoreAttentionAt,
 			&i.GuestName,
 			&i.GuestUid,
 			&i.GuestCreatedAt,

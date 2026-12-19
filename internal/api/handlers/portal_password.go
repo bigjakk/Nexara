@@ -285,6 +285,9 @@ func (h *PortalPasswordHandler) Reset(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return err
 	}
+	if a.RestoreOpen() {
+		return portalRestoreRunning()
+	}
 	username, password := p.String("username"), p.String("password")
 	if !portalUsernameRE.MatchString(username) {
 		return portalUnprocessable("invalid_username", "The username must be 1 to 32 letters, digits, dots, dashes or underscores")

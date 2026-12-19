@@ -1090,6 +1090,7 @@ type PortalRestore struct {
 	Upid        string             `json:"upid"`
 	TaskStatus  string             `json:"task_status"`
 	TaskEndedAt pgtype.Timestamptz `json:"task_ended_at"`
+	FirewallOk  bool               `json:"firewall_ok"`
 	Before      json.RawMessage    `json:"before"`
 	CreatedAt   time.Time          `json:"created_at"`
 	UpdatedAt   time.Time          `json:"updated_at"`

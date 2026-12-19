@@ -79,6 +79,8 @@ var dieStringMappers = map[string]string{
 var dieStringUnanswered = map[string]string{
 	"BackupHandler.identityRefusal": "a read that fails refuses nothing: the restore goes on, and Proxmox " +
 		"checks the identity in its task",
+	"portalRestoreProxmox.ExtractConfig": "the portal's own-backup restore answers fixed codes, never Proxmox's text: " +
+		"a failed read is check_failed",
 	"BackupHandler.GetClusterSnapshotIdentity": "logs Proxmox's text, which can name PBS's host, a path or " +
 		"an auth-id, and answers one fixed 502",
 }

@@ -49,6 +49,20 @@ type portalDefaultsJSON struct {
 	MemorySnapshots bool `json:"memory_snapshots"`
 	MinFreePct      int  `json:"min_free_pct"`
 	InviteDays      int  `json:"invite_days"`
+	// RestoreLimit, RestoreConcurrency and RestoreBWLimit are the own-backup restore's: a machine's
+	// restores a day, the portal restores open on a cluster at once, and the bandwidth limit (KiB/s,
+	// 0 for none) sent with each.
+	RestoreLimit       int `json:"restore_limit"`
+	RestoreConcurrency int `json:"restore_concurrency"`
+	RestoreBWLimit     int `json:"restore_bwlimit"`
+}
+
+func portalDefaultsFrom(d portal.Defaults) portalDefaultsJSON {
+	return portalDefaultsJSON{
+		SnapshotLimit: d.SnapshotLimit, PeopleLimit: d.PeopleLimit, MemorySnapshots: d.MemorySnapshots,
+		MinFreePct: d.MinFreePct, InviteDays: d.InviteDays,
+		RestoreLimit: d.RestoreLimit, RestoreConcurrency: d.RestoreConcurrency, RestoreBWLimit: d.RestoreBWLimit,
+	}
 }
 
 type portalSettingsResponse struct {
@@ -73,7 +87,7 @@ func (h *PortalAdminHandler) settingsResponse(c fiber.Ctx) (portalSettingsRespon
 	}
 	resp := portalSettingsResponse{
 		Enabled: s.Enabled, PublicURL: s.PublicURL,
-		Defaults: portalDefaultsJSON{s.Defaults.SnapshotLimit, s.Defaults.PeopleLimit, s.Defaults.MemorySnapshots, s.Defaults.MinFreePct, s.Defaults.InviteDays},
+		Defaults: portalDefaultsFrom(s.Defaults),
 	}
 	if s.MailChannelID != uuid.Nil {
 		resp.MailChannelID = &s.MailChannelID
@@ -144,6 +158,12 @@ func defaultsFromObject(obj map[string]any, base portal.Defaults) (merged portal
 			ranged(key, v, 0, portal.MaxMinFreePct, &base.MinFreePct)
 		case "invite_days":
 			ranged(key, v, portal.MinInviteDays, portal.MaxInviteDays, &base.InviteDays)
+		case "restore_limit":
+			ranged(key, v, 0, portal.MaxRestoreLimit, &base.RestoreLimit)
+		case "restore_concurrency":
+			ranged(key, v, portal.MinRestoreConcurrency, portal.MaxRestoreConcurrency, &base.RestoreConcurrency)
+		case "restore_bwlimit":
+			ranged(key, v, 0, portal.MaxRestoreBWLimit, &base.RestoreBWLimit)
 		case "memory_snapshots":
 			b, ok := v.(bool)
 			if !ok {
@@ -221,7 +241,7 @@ func (h *PortalAdminHandler) UpdateSettings(c fiber.Ctx, p *apischema.Params) er
 		}
 		if len(derrs) == 0 {
 			upd.Defaults = &merged
-			changed["defaults"] = portalDefaultsJSON{merged.SnapshotLimit, merged.PeopleLimit, merged.MemorySnapshots, merged.MinFreePct, merged.InviteDays}
+			changed["defaults"] = portalDefaultsFrom(merged)
 		}
 	}
 	if len(errs) > 0 {

@@ -35,13 +35,14 @@ var auditReadsExemptFromScope = map[string]string{
 	// Both are gated on GLOBAL view:audit by requirePerm in ListActions /
 	// ListUsers, and a cluster-scoped grant never satisfies a global check
 	// (internal/auth/rbac.go), so no scoped caller reaches either one.
-	"portal_accounts.sql.CountPortalInvitesSince":        "counts the caller's own portal_invite rows for the hourly cap and returns a number, never a row",
-	"portal_accounts.sql.CountPortalAddressInvitesSince": "counts the portal_invite rows that mailed one address for the per-address daily cap and returns a number, never a row",
-	"portal_people.sql.CountPortalMachineInvitesSince":   "counts one machine's portal_invite rows for the per-machine hourly cap and returns a number, never a row",
-	"portal_activity.sql.ListPortalActivity":             "a portal machine's own feed, pinned by the machine's cluster and VMID or id; portal routes are scoped by the machine, not RBAC",
-	"portal_activity.sql.CountPortalPasswordResets":      "counts one machine's reset attempts and returns a number; portal routes are scoped by the machine, not RBAC",
-	"audit_log.sql.ListDistinctAuditActions":             "global view:audit only; returns action names, not entries",
-	"audit_log.sql.ListDistinctAuditUsers":               "global view:audit only; returns user identities, not entries",
+	"portal_accounts.sql.CountPortalInvitesSince":               "counts the caller's own portal_invite rows for the hourly cap and returns a number, never a row",
+	"portal_restores_engine.sql.CountGuestFirewallChangesSince": "the leader's restore engine counts staff firewall edits on one guest of one cluster since its restore was sent; it answers no user and returns a number, never a row",
+	"portal_accounts.sql.CountPortalAddressInvitesSince":        "counts the portal_invite rows that mailed one address for the per-address daily cap and returns a number, never a row",
+	"portal_people.sql.CountPortalMachineInvitesSince":          "counts one machine's portal_invite rows for the per-machine hourly cap and returns a number, never a row",
+	"portal_activity.sql.ListPortalActivity":                    "a portal machine's own feed, pinned by the machine's cluster and VMID or id; portal routes are scoped by the machine, not RBAC",
+	"portal_activity.sql.CountPortalPasswordResets":             "counts one machine's reset attempts and returns a number; portal routes are scoped by the machine, not RBAC",
+	"audit_log.sql.ListDistinctAuditActions":                    "global view:audit only; returns action names, not entries",
+	"audit_log.sql.ListDistinctAuditUsers":                      "global view:audit only; returns user identities, not entries",
 
 	// Not served to a caller at all: the collector's batch dedup, which asks
 	// which of the UPIDs it is holding have already been recorded. It returns

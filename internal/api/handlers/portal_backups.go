@@ -22,6 +22,8 @@ type portalBackupStore interface {
 	GetPortalMachineBackupScope(ctx context.Context, machineID uuid.UUID) (db.GetPortalMachineBackupScopeRow, error)
 	ListChosenPortalBackupStorages(ctx context.Context, clusterID uuid.UUID) ([]string, error)
 	GetNode(ctx context.Context, id uuid.UUID) (db.Node, error)
+	// CountPortalRestoresToday is the restores of the machine that reached running in the last day.
+	CountPortalRestoresToday(ctx context.Context, machineID uuid.UUID) (int32, error)
 }
 
 // PortalBackupHandler serves a machine's own backups (PORTAL-BACKUP-RESTORE-PLAN.md §7, §8.1).
@@ -41,63 +43,94 @@ type portalBackup struct {
 	Status string    `json:"status"`
 }
 
-// List handles GET /api/v1/portal/machines/:machine_id/backups. It makes no Proxmox call: it joins
-// the inventories the collector keeps with the facts it read, then applies portal.EligibleBackups.
-func (h *PortalBackupHandler) List(c fiber.Ctx, _ *apischema.Params) error {
-	_, guest, err := portalGuestFor(c, portal.BackupRead)
-	if err != nil {
-		return err
-	}
-	a, _ := c.Locals(LocalsPortalAccess).(portal.Access)
-	ctx := c.Context()
-	scope, err := h.q.GetPortalMachineBackupScope(ctx, a.MachineID)
+// portalBackupSet is the machine's backups as the listing and a restore both see them: the same
+// candidates, the same eligibility, so a restore resolves an id to exactly what the listing showed.
+type portalBackupSet struct {
+	Scope db.GetPortalMachineBackupScopeRow
+	Node  db.Node // the guest's node
+	Res   portal.EligibleResult
+	Facts map[portal.BackupKey]*db.BackupFact
+	Empty bool // nothing is offered: not a VM, or no storage is chosen
+}
+
+// loadPortalBackups reads the machine's candidates and joins them with their facts. The errors it
+// returns are final answers (a refusal, or the fixed 503).
+func loadPortalBackups(ctx context.Context, q portalBackupStore, machineID uuid.UUID, guest db.Vm) (portalBackupSet, error) {
+	scope, err := q.GetPortalMachineBackupScope(ctx, machineID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return portalRefusal(portal.ErrUnavailable)
+		return portalBackupSet{}, portalRefusal(portal.ErrUnavailable)
 	}
 	if err != nil {
-		return portalBackupUnavailable("reading the record", err)
+		return portalBackupSet{}, portalBackupUnavailable("reading the record", err)
 	}
-	empty := fiber.Map{"backups": []portalBackup{}, "checking_count": 0}
+	set := portalBackupSet{Scope: scope, Empty: true}
 	if scope.GuestType != portal.GuestQemu {
-		return c.JSON(empty)
+		return set, nil
 	}
-	chosen, err := h.q.ListChosenPortalBackupStorages(ctx, scope.ClusterID)
+	chosen, err := q.ListChosenPortalBackupStorages(ctx, scope.ClusterID)
 	if err != nil {
-		return portalBackupUnavailable("reading the chosen storages", err)
+		return set, portalBackupUnavailable("reading the chosen storages", err)
 	}
 	if len(chosen) == 0 {
-		return c.JSON(empty)
+		return set, nil
 	}
-	node, err := h.q.GetNode(ctx, guest.NodeID)
+	set.Empty = false
+	if set.Node, err = q.GetNode(ctx, guest.NodeID); err != nil {
+		return set, portalBackupUnavailable("reading the guest's node", err)
+	}
+	cands, err := backuparchive.Candidates(ctx, q, scope.ClusterID, []backuparchive.Scope{{VMID: scope.Vmid, TenureStarted: scope.TenureStartedAt}}, chosen)
 	if err != nil {
-		return portalBackupUnavailable("reading the guest's node", err)
+		return set, portalBackupUnavailable("reading the candidates", err)
 	}
-	cands, err := backuparchive.Candidates(ctx, h.q, scope.ClusterID, []backuparchive.Scope{{VMID: scope.Vmid, TenureStarted: scope.TenureStartedAt}}, chosen)
-	if err != nil {
-		return portalBackupUnavailable("reading the candidates", err)
-	}
-
-	in := portal.EligibleInput{PVEUID: scope.PveUid, TenureStarted: scope.TenureStartedAt, MachineNode: node.Name,
+	in := portal.EligibleInput{PVEUID: scope.PveUid, TenureStarted: scope.TenureStartedAt, MachineNode: set.Node.Name,
 		ChosenStorages: make(map[string]bool, len(chosen))}
 	for _, s := range chosen {
 		in.ChosenStorages[s] = true
 	}
-	ids := make(map[portal.BackupKey]uuid.UUID, len(cands))
+	set.Facts = make(map[portal.BackupKey]*db.BackupFact, len(cands))
 	for _, cand := range cands {
 		in.Candidates = append(in.Candidates, cand.BackupCandidate)
 		if cand.Fact != nil {
-			ids[cand.Key] = cand.Fact.ID
+			set.Facts[cand.Key] = cand.Fact
 		}
 	}
-	res := portal.EligibleBackups(in)
-	if res.NoIdentity { // nothing to match a backup against: the provider restores it
-		return c.JSON(fiber.Map{"backups": []portalBackup{}, "checking_count": 0, "unavailable": "ask_provider"})
+	set.Res = portal.EligibleBackups(in)
+	return set, nil
+}
+
+// List handles GET /api/v1/portal/machines/:machine_id/backups. It makes no Proxmox call: it joins
+// the inventories the collector keeps with the facts it read, then applies portal.EligibleBackups.
+func (h *PortalBackupHandler) List(c fiber.Ctx, _ *apischema.Params) error {
+	a, guest, err := portalGuestFor(c, portal.BackupRead)
+	if err != nil {
+		return err
 	}
-	out := make([]portalBackup, 0, len(res.Backups))
-	for _, b := range res.Backups {
-		out = append(out, portalBackup{ID: ids[b.Key], Time: b.Time.UTC().Format(time.RFC3339), Size: b.Size, Status: string(b.Status)})
+	ctx := c.Context()
+	today, err := h.q.CountPortalRestoresToday(ctx, a.MachineID)
+	if err != nil {
+		return portalBackupUnavailable("counting the day's restores", err)
 	}
-	return c.JSON(fiber.Map{"backups": out, "checking_count": res.CheckingCount})
+	answer := fiber.Map{
+		"backups": []portalBackup{}, "checking_count": 0,
+		"restores_left_today": max(0, a.RestoreLimit-int(today)), "restore": portalRestoreView(a),
+	}
+	set, err := loadPortalBackups(ctx, h.q, a.MachineID, guest)
+	if err != nil {
+		return err
+	}
+	if set.Empty {
+		return c.JSON(answer)
+	}
+	if set.Res.NoIdentity { // nothing to match a backup against: the provider restores it
+		answer["unavailable"] = "ask_provider"
+		return c.JSON(answer)
+	}
+	out := make([]portalBackup, 0, len(set.Res.Backups))
+	for _, b := range set.Res.Backups {
+		out = append(out, portalBackup{ID: set.Facts[b.Key].ID, Time: b.Time.UTC().Format(time.RFC3339), Size: b.Size, Status: string(b.Status)})
+	}
+	answer["backups"], answer["checking_count"] = out, set.Res.CheckingCount
+	return c.JSON(answer)
 }
 
 func portalBackupUnavailable(what string, err error) error {

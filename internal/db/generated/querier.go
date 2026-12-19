@@ -557,6 +557,11 @@ type Querier interface {
 	// Proxmox is asked, so a failure or a crash is counted too; the audit rows are the
 	// count, so it survives a restart and holds across replicas.
 	CountPortalPasswordResets(ctx context.Context, arg CountPortalPasswordResetsParams) (int64, error)
+	// The caps a claim reads under its locks: open restores of this machine, of its owner (any machine, any
+	// cluster) and of its cluster, and this machine's restores that reached running in the last 24 hours.
+	CountPortalRestoreSlots(ctx context.Context, arg CountPortalRestoreSlotsParams) (CountPortalRestoreSlotsRow, error)
+	// Restores of the machine that reached running in the last 24 hours (a refused request never does).
+	CountPortalRestoresToday(ctx context.Context, machineID uuid.UUID) (int32, error)
 	// Only this tenure's rows count: a record from before the owner changed is the previous tenant's.
 	CountPortalSnapshots(ctx context.Context, machineID uuid.UUID) (int64, error)
 	CountRecoveryCodes(ctx context.Context, userID uuid.UUID) (int64, error)
@@ -857,6 +862,8 @@ type Querier interface {
 	DeletePVEBackupListingsOutsidePlan(ctx context.Context, arg DeletePVEBackupListingsOutsidePlanParams) (int64, error)
 	// Drops the chosen storages the new set no longer holds, and answers which.
 	DeletePortalBackupStoragesNotIn(ctx context.Context, arg DeletePortalBackupStoragesNotInParams) ([]string, error)
+	// A claim that came to nothing (a refusal, or Proxmox said no): never a row that holds a task.
+	DeletePortalRestoreClaim(ctx context.Context, id uuid.UUID) (int64, error)
 	DeletePortalSnapshot(ctx context.Context, arg DeletePortalSnapshotParams) error
 	// The row count is the spend: two requests that matched the same code both send this,
 	// and only the one that deletes the row has used it (consumeRecoveryCode).
@@ -909,6 +916,8 @@ type Querier interface {
 	// A claim a crashed request left in 'checking': it holds the machine's one open slot and no
 	// request is working on it any more.
 	DeleteStalePortalRestoreClaim(ctx context.Context, arg DeleteStalePortalRestoreClaimParams) (int64, error)
+	// Claims of this cluster whose request died before it dispatched (still checking after 10 minutes).
+	DeleteStalePortalRestoreClaims(ctx context.Context, clusterID uuid.UUID) (int64, error)
 	// DeleteStaleReplicationJobs prunes jobs no longer reported by Proxmox (their
 	// last_seen_at falls behind once they stop being upserted each sync).
 	DeleteStaleReplicationJobs(ctx context.Context, clusterID uuid.UUID) error
@@ -1373,6 +1382,8 @@ type Querier interface {
 	GetLatestCephHealthPerCluster(ctx context.Context) ([]GetLatestCephHealthPerClusterRow, error)
 	GetLatestCephOSDMetrics(ctx context.Context, clusterID uuid.UUID) ([]CephOsdMetric, error)
 	GetLatestCephPoolMetrics(ctx context.Context, clusterID uuid.UUID) ([]CephPoolMetric, error)
+	// The newest restore of the machine that ended, for the retry over a failed restore's placeholder.
+	GetLatestFinishedPortalRestore(ctx context.Context, machineID uuid.UUID) (GetLatestFinishedPortalRestoreRow, error)
 	GetLatestPBSDatastoreMetrics(ctx context.Context, pbsServerID uuid.UUID) ([]PbsDatastoreMetric, error)
 	// The latest take or release of a cluster's SDN lock, whose user is the likely
 	// holder when the answer is a take (sdn_lock_acquired).
@@ -1475,6 +1486,14 @@ type Querier interface {
 	GetPortalPerson(ctx context.Context, arg GetPortalPersonParams) (GetPortalPersonRow, error)
 	// A restore of a machine, with whether it is the machine's newest.
 	GetPortalRestoreForResolve(ctx context.Context, arg GetPortalRestoreForResolveParams) (GetPortalRestoreForResolveRow, error)
+	// Whether the machine waits for staff: flagged, unless the newest finished restore left only the
+	// placeholder with the firewall verified (the customer may retry). The last look asks it again.
+	GetPortalRestoreNeedsProvider(ctx context.Context, machineID uuid.UUID) (bool, error)
+	// Portal own-backup restore: the request side (migrations/000184, PORTAL-BACKUP-RESTORE-PLAN.md §8.3).
+	// "Open" is checking, dispatching, running or finalizing; a checking row nobody promoted for 10 minutes
+	// belongs to a request that died, and is neither open nor counted.
+	// What a machine shows of its restore: the open one, else the latest.
+	GetPortalRestoreState(ctx context.Context, machineID uuid.UUID) (GetPortalRestoreStateRow, error)
 	// One guest's CPU and memory since @since, and not before @not_before (the record's
 	// handover), in 30 second averages, newest first and at most 120 (an hour). The
 	// caller reverses them.
@@ -1658,6 +1677,7 @@ type Querier interface {
 	GetVirtioWinConfig(ctx context.Context, clusterID uuid.UUID) (VirtioWinConfig, error)
 	GetVirtioWinRelease(ctx context.Context, version string) (VirtioWinRelease, error)
 	HasClusterSSHCredentials(ctx context.Context, clusterID uuid.UUID) (bool, error)
+	HasOpenPortalRestore(ctx context.Context, machineID uuid.UUID) (bool, error)
 	HasRunningJobForCluster(ctx context.Context, clusterID uuid.UUID) (bool, error)
 	// The active Nexara clusters that may BE this Veeam cluster: the corosync name
 	// matches, and every node Veeam lists is one of its nodes — by address, or by
@@ -1766,6 +1786,7 @@ type Querier interface {
 	// Adds the storages not yet chosen, and answers which.
 	InsertPortalBackupStorages(ctx context.Context, arg InsertPortalBackupStoragesParams) ([]string, error)
 	InsertPortalMachine(ctx context.Context, arg InsertPortalMachineParams) error
+	InsertPortalRestoreClaim(ctx context.Context, arg InsertPortalRestoreClaimParams) (uuid.UUID, error)
 	InsertRecoveryCode(ctx context.Context, arg InsertRecoveryCodeParams) error
 	// Report Runs
 	InsertReportRun(ctx context.Context, arg InsertReportRunParams) (ReportRun, error)
@@ -2858,6 +2879,8 @@ type Querier interface {
 	ListRecentAuditLogEnriched(ctx context.Context, accessibleClusterIds []uuid.UUID) ([]ListRecentAuditLogEnrichedRow, error)
 	// Failed tasks in the last 24h, grouped by type so we surface a count, not spam.
 	ListRecentFailedTasksByType(ctx context.Context) ([]ListRecentFailedTasksByTypeRow, error)
+	// A machine's newest restores for the staff view (volid is staff data).
+	ListRecentPortalRestores(ctx context.Context, arg ListRecentPortalRestoresParams) ([]ListRecentPortalRestoresRow, error)
 	ListRecoveryCodes(ctx context.Context, userID uuid.UUID) ([]ListRecoveryCodesRow, error)
 	// ListReportRuns backs the Reports run history, and takes the caller's
 	// view:report scope for the same reason as ListReportSchedules above: the cap
@@ -3311,6 +3334,8 @@ type Querier interface {
 	// Serialises one inviter's invites for the transaction, so the hourly cap that
 	// follows counts every invite already committed.
 	LockPortalInviter(ctx context.Context, inviter string) error
+	// The claim's first step: the active record, locked until the claim commits.
+	LockPortalMachineForRestore(ctx context.Context, machineID uuid.UUID) (LockPortalMachineForRestoreRow, error)
 	// Snapshots taken through the self-service portal (migrations/000177, portal_snapshots).
 	// A row is the provenance of one snapshot and holds a slot of the machine's limit.
 	// The row lock that serializes the limit check and the insert of two requests for one machine.
@@ -3318,11 +3343,17 @@ type Querier interface {
 	// Serialises one machine's reset reservations across replicas until the transaction ends:
 	// the count that follows and the attempt row written after it are one step.
 	LockPortalPasswordResets(ctx context.Context, machineID uuid.UUID) error
+	// Serializes the claims of one cluster (released at commit), so its concurrency cap holds across replicas.
+	LockPortalRestoreCluster(ctx context.Context, clusterID string) error
+	// Serializes the claims of one owner across clusters, so one open restore per owner holds across replicas.
+	LockPortalRestoreOwner(ctx context.Context, ownerID string) error
 	// The account a delete is about to remove, locked until the delete commits. An invite or a
 	// handover locks the account before it adds it (FindInviteeAccounts), so none can give it a
 	// place on a machine between the delete's removal of its places and the delete itself.
 	LockUserForDelete(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
 	MarkAlertNotificationSent(ctx context.Context, id uuid.UUID) error
+	// A backup whose configuration no longer matches its facts: hidden until the facts pass reads it again.
+	MarkBackupFactsForReread(ctx context.Context, arg MarkBackupFactsForRereadParams) (int64, error)
 	// Changes to the cluster page's objects that reach no audit row (migrations/000119,
 	// 000120): a replication job edited in the Proxmox GUI, an OSD that went down, a
 	// pool whose size was changed there. Keyed as audit_log is — cluster_id,
@@ -3858,6 +3889,10 @@ type Querier interface {
 	SetPBSVerifyJobConfig(ctx context.Context, arg SetPBSVerifyJobConfigParams) error
 	// A different owner starts a new tenure: activity and usage history begin there.
 	SetPortalMachineOwner(ctx context.Context, arg SetPortalMachineOwnerParams) (int64, error)
+	SetPortalMachineRestoreLimit(ctx context.Context, arg SetPortalMachineRestoreLimitParams) (int64, error)
+	// The row owns the call from here: the engine settles it if this request never records the outcome.
+	SetPortalRestoreDispatching(ctx context.Context, arg SetPortalRestoreDispatchingParams) (int64, error)
+	SetPortalRestoreRunning(ctx context.Context, arg SetPortalRestoreRunningParams) (int64, error)
 	SetRolePermissions(ctx context.Context, roleID uuid.UUID) error
 	SetTOTPSecret(ctx context.Context, arg SetTOTPSecretParams) error
 	// A listing of the UPS's logins was taken on mains, so the nodes it powers can

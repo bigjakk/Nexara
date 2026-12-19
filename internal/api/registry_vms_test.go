@@ -495,6 +495,7 @@ var registryDomainRouteCounts = map[string]int{
 	"registerPortalBackupEndpoints":       portalBackupRouteCount,
 	"registerPortalBackupListEndpoint":    portalBackupListRouteCount,
 	"registerPortalRestoreStaffEndpoints": portalRestoreStaffRouteCount,
+	"registerPortalRestoreEndpoints":      portalRestoreRouteCount,
 	"registerPasswordSetupEndpoints":      passwordSetupRouteCount,
 	"registerLDAPEndpoints":               ldapRouteCount,
 	"registerOIDCEndpoints":               oidcRouteCount,
@@ -926,6 +927,10 @@ func TestRegistryDomainCountsAreIndividuallyRight(t *testing.T) {
 	before = reg.Len()
 	registerPortalRestoreStaffEndpoints(reg, s.portalRestoreStaff)
 	declared["registerPortalRestoreStaffEndpoints"] = reg.Len() - before
+
+	before = reg.Len()
+	registerPortalRestoreEndpoints(reg, s.portalRestoreHandler, nil)
+	declared["registerPortalRestoreEndpoints"] = reg.Len() - before
 
 	before = reg.Len()
 	registerPasswordSetupEndpoints(reg, s.passwordSetupHandler)

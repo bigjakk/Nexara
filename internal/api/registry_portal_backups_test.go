@@ -13,11 +13,16 @@ const portalBackupRouteCount = 2
 // portalBackupListRouteCount is how many endpoints registerPortalBackupListEndpoint declares.
 const portalBackupListRouteCount = 1
 
+// portalRestoreRouteCount is how many endpoints registerPortalRestoreEndpoints declares.
+const portalRestoreRouteCount = 2
+
 // The PUT holds three cluster Checks at once (AllOf): a restore overwrites a machine.
 var portalBackupRoutesOutsideTheClusterCheckShape = map[string]string{
 	"GET /api/v1/clusters/:cluster_id/portal/backup-storages": "AllOf manage:portal + view:storage (it shows the storage names), each at the path's cluster",
 	"PUT /api/v1/clusters/:cluster_id/portal/backup-storages": "AllOf manage:portal + manage:backup + delete:vm, each at the path's cluster",
 	"GET /api/v1/portal/machines/:machine_id/backups":         "a portal machine, gated by the caller's membership; names no cluster",
+	"POST /api/v1/portal/machines/:machine_id/backups/:backup_id/check":   "a portal machine, gated by the caller's membership; names no cluster",
+	"POST /api/v1/portal/machines/:machine_id/backups/:backup_id/restore": "a portal machine, gated by the caller's membership; names no cluster",
 }
 
 // Choosing what a restore overwrites needs all three grants: dropping one fails here, not only the doc table.

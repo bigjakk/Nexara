@@ -33,6 +33,7 @@ func TestPortalConsoleMint(t *testing.T) {
 		{"a VM", nil, http.StatusOK, "vm_vnc", "", false},
 		{"a container", func(m *portaltest.Machine) { m.Row.GuestType, m.VM.Type = "lxc", "lxc" }, http.StatusOK, "ct_vnc", "", false},
 		{"a member without control.console", func(m *portaltest.Machine) { m.Row.IsOwner = false }, http.StatusForbidden, "", "", true},
+		{"a restore is open", func(m *portaltest.Machine) { m.Restore = openRestoreRow() }, http.StatusConflict, "", "already running", true},
 		{"a suspended machine", func(m *portaltest.Machine) {
 			m.Row.SuspendedAt = pgtype.Timestamptz{Time: portaltest.T0, Valid: true}
 		}, http.StatusConflict, "", "suspended", true},

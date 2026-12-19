@@ -31,6 +31,7 @@ type portalStaffRead interface {
 	GetVMByClusterAndVmid(ctx context.Context, arg db.GetVMByClusterAndVmidParams) (db.Vm, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (db.User, error)
 	ListPortalMachineMembersForStaff(ctx context.Context, machineID uuid.UUID) ([]db.ListPortalMachineMembersForStaffRow, error)
+	ListRecentPortalRestores(ctx context.Context, arg db.ListRecentPortalRestoresParams) ([]db.ListRecentPortalRestoresRow, error)
 }
 
 // portalStaffReader is the handler's own (non-transactional) reads.
@@ -49,6 +50,8 @@ type portalStaffTx interface {
 	LockActivePortalMachineByGuest(ctx context.Context, arg db.LockActivePortalMachineByGuestParams) (db.PortalMachine, error)
 	InsertPortalMachine(ctx context.Context, arg db.InsertPortalMachineParams) error
 	UpdatePortalMachineLimits(ctx context.Context, arg db.UpdatePortalMachineLimitsParams) (int64, error)
+	SetPortalMachineRestoreLimit(ctx context.Context, arg db.SetPortalMachineRestoreLimitParams) (int64, error)
+	HasOpenPortalRestore(ctx context.Context, machineID uuid.UUID) (bool, error)
 	RemoveAllPortalMachineMembers(ctx context.Context, machineID uuid.UUID) (int64, error)
 	RemovePortalMachineMember(ctx context.Context, arg db.RemovePortalMachineMemberParams) (int64, error)
 	PortalAddressIsOnMachine(ctx context.Context, arg db.PortalAddressIsOnMachineParams) (bool, error)
@@ -148,8 +151,25 @@ type staffMachineJSON struct {
 	SnapshotLimit   int       `json:"snapshot_limit"`
 	PeopleLimit     int       `json:"people_limit"`
 	MemorySnapshots bool      `json:"memory_snapshots"`
-	CreatedAt       string    `json:"created_at"`
+	RestoreLimit    int       `json:"restore_limit"`
+	// RestoreAttentionAt is when a restore left the machine needing staff (null when none does).
+	RestoreAttentionAt *string `json:"restore_attention_at"`
+	CreatedAt          string  `json:"created_at"`
 }
+
+// staffRestoreJSON is one of a machine's last restores as staff see it (the volume id is theirs).
+type staffRestoreJSON struct {
+	ID         uuid.UUID `json:"id"`
+	State      string    `json:"state"`
+	Outcome    string    `json:"outcome"`
+	BackupTime string    `json:"backup_time"`
+	CreatedAt  string    `json:"created_at"`
+	FinishedAt *string   `json:"finished_at"`
+	Volid      string    `json:"volid,omitempty"` // only for a caller who may view the cluster's storage
+}
+
+// staffRecentRestores is how many of a machine's restores the staff view lists.
+const staffRecentRestores = 5
 
 type staffOwnerJSON struct {
 	UserID      uuid.UUID `json:"user_id"`
@@ -181,13 +201,14 @@ type staffIdentityJSON struct {
 }
 
 type staffPortalJSON struct {
-	HandedOver bool              `json:"handed_over"`
-	Machine    staffMachineJSON  `json:"machine"`
-	Identity   staffIdentityJSON `json:"identity"`
-	Owner      staffOwnerJSON    `json:"owner"`
-	People     []staffPersonJSON `json:"people"`
-	Mail       string            `json:"mail,omitempty"` // only on the answer to a PUT
-	Risks      *[]string         `json:"risks,omitempty"` // a container's host-level access; absent for a VM or when unreadable
+	HandedOver bool               `json:"handed_over"`
+	Machine    staffMachineJSON   `json:"machine"`
+	Identity   staffIdentityJSON  `json:"identity"`
+	Owner      staffOwnerJSON     `json:"owner"`
+	People     []staffPersonJSON  `json:"people"`
+	Restores   []staffRestoreJSON `json:"restores"`        // the last restores, newest first
+	Mail       string             `json:"mail,omitempty"`  // only on the answer to a PUT
+	Risks      *[]string          `json:"risks,omitempty"` // a container's host-level access; absent for a VM or when unreadable
 }
 
 type staffNotHandedOverJSON struct {
@@ -196,6 +217,7 @@ type staffNotHandedOverJSON struct {
 		SnapshotLimit   int  `json:"snapshot_limit"`
 		PeopleLimit     int  `json:"people_limit"`
 		MemorySnapshots bool `json:"memory_snapshots"`
+		RestoreLimit    int  `json:"restore_limit"`
 	} `json:"defaults"`
 	Risks *[]string `json:"risks,omitempty"`
 }
@@ -250,13 +272,18 @@ func portalStaffView(ctx context.Context, q portalStaffRead, m db.PortalMachine)
 	case !errors.Is(err, pgx.ErrNoRows):
 		return staffPortalJSON{}, fmt.Errorf("read guest: %w", err)
 	}
-	out := staffPortalJSON{HandedOver: true, People: []staffPersonJSON{}}
+	out := staffPortalJSON{HandedOver: true, People: []staffPersonJSON{}, Restores: []staffRestoreJSON{}}
 	out.Machine = staffMachineJSON{
 		ID: m.ID, Name: m.DisplayName, Suspended: m.SuspendedAt.Valid,
 		SnapshotLimit: int(m.SnapshotLimit), PeopleLimit: int(m.PeopleLimit), MemorySnapshots: m.MemorySnapshots, CreatedAt: m.CreatedAt.Format(time.RFC3339),
+		RestoreLimit: int(m.RestoreLimit),
 		State: staffMachineState(portal.Record{
 			PveUID: m.PveUid, GuestFirstSeen: m.GuestFirstSeen, GuestType: m.GuestType, ReviewNeeded: m.ReviewNeededAt.Valid,
 		}, guestOf(vm)),
+	}
+	if m.RestoreAttentionAt.Valid {
+		t := m.RestoreAttentionAt.Time.UTC().Format(time.RFC3339)
+		out.Machine.RestoreAttentionAt = &t
 	}
 	out.Identity.Stored.Name, out.Identity.Stored.UID = m.DisplayName, m.PveUid
 	out.Identity.Stored.FirstSeen, out.Identity.Stored.Type = m.GuestFirstSeen.Format(time.RFC3339Nano), m.GuestType
@@ -281,6 +308,21 @@ func portalStaffView(ctx context.Context, q portalStaffRead, m db.PortalMachine)
 	if err != nil {
 		return staffPortalJSON{}, fmt.Errorf("read people: %w", err)
 	}
+	restores, err := q.ListRecentPortalRestores(ctx, db.ListRecentPortalRestoresParams{MachineID: m.ID, MaxRows: staffRecentRestores})
+	if err != nil {
+		return staffPortalJSON{}, fmt.Errorf("read restores: %w", err)
+	}
+	for _, r := range restores {
+		item := staffRestoreJSON{
+			ID: r.ID, State: r.State, Outcome: r.Outcome, Volid: r.Volid,
+			BackupTime: r.BackupTime.UTC().Format(time.RFC3339), CreatedAt: r.CreatedAt.UTC().Format(time.RFC3339),
+		}
+		if r.FinishedAt.Valid {
+			t := r.FinishedAt.Time.UTC().Format(time.RFC3339)
+			item.FinishedAt = &t
+		}
+		out.Restores = append(out.Restores, item)
+	}
 	for _, mu := range members {
 		perms := mu.Permissions
 		if perms == nil {
@@ -292,6 +334,21 @@ func portalStaffView(ctx context.Context, q portalStaffRead, m db.PortalMachine)
 		})
 	}
 	return out, nil
+}
+
+// trimStaffVolids leaves out the volume ids of the restores unless the caller may view the cluster's
+// storage: they name a storage.
+func trimStaffVolids(c fiber.Ctx, clusterID uuid.UUID, out *staffPortalJSON) error {
+	ok, err := hasClusterPerm(c, "view", "storage", clusterID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		for i := range out.Restores {
+			out.Restores[i].Volid = ""
+		}
+	}
+	return nil
 }
 
 // staffCall is one request's identity, and the audit rows its change owes once it has committed.
@@ -366,6 +423,7 @@ var (
 	errStaffIdentityChanged = errors.New("portal: the guest on the VMID is not the one reviewed")
 	errStaffBadExpectedTime = errors.New("portal: expected_created_at is not a time")
 	errStaffConfigUnread    = errors.New("portal: the container's configuration could not be read")
+	errStaffRestoreRunning  = errors.New("portal: a restore is running on the machine")
 )
 
 // containerRiskError is a handover refused until the staff member acknowledges what the container
@@ -388,6 +446,8 @@ func staffError(c fiber.Ctx, err error) error {
 		return portalFail(c, fiber.StatusConflict, "guest_is_template", "A template cannot be handed over.", nil)
 	case errors.Is(err, errStaffConflict), errors.Is(err, portal.ErrNoAccess):
 		return portalFail(c, fiber.StatusConflict, "conflict", "The machine changed while this request ran. Reload and try again.", nil)
+	case errors.Is(err, errStaffRestoreRunning):
+		return portalFail(c, fiber.StatusConflict, "restore_running", "A restore is running on this machine: change the owner when it has finished.", nil)
 	case errors.Is(err, errStaffNotInReview):
 		return portalFail(c, fiber.StatusConflict, "not_in_review", "This machine is not waiting for a confirmation.", nil)
 	case errors.Is(err, errStaffIdentityChanged):
@@ -612,10 +672,14 @@ func (h *PortalStaffHandler) Get(c fiber.Ctx, p *apischema.Params) error {
 		}
 		var out staffNotHandedOverJSON
 		out.Defaults.SnapshotLimit, out.Defaults.PeopleLimit, out.Defaults.MemorySnapshots = d.SnapshotLimit, d.PeopleLimit, d.MemorySnapshots
+		out.Defaults.RestoreLimit = d.RestoreLimit
 		out.Risks = h.risksForView(c, sc)
 		return c.JSON(out)
 	}
 	out, err := portalStaffView(c.Context(), h.q, m)
+	if err == nil {
+		err = trimStaffVolids(c, sc.clusterID, &out)
+	}
 	if err != nil {
 		return staffError(c, err)
 	}
@@ -679,6 +743,7 @@ type handover struct {
 	kind       string // the guest's kind the caller was checked for
 	ownerEmail string
 	limit      *int32
+	restore    *int32 // the own-backup restores a day
 	people     *int32
 	memory     *bool
 	defaults   portal.Defaults
@@ -735,7 +800,14 @@ func (h *PortalStaffHandler) prelude(ctx context.Context, tx portalStaffTx, sc *
 		}); err != nil {
 			return false, fmt.Errorf("insert machine: %w", err)
 		}
-		extra := map[string]any{"snapshot_limit": limit, "people_limit": people, "memory_snapshots": memory}
+		restore := int32(ho.defaults.RestoreLimit) //nolint:gosec // 0..10, checked by LoadDefaults
+		if ho.restore != nil {
+			restore = *ho.restore
+		}
+		if _, err := tx.SetPortalMachineRestoreLimit(ctx, db.SetPortalMachineRestoreLimitParams{ID: ho.machineID, RestoreLimit: restore}); err != nil {
+			return false, fmt.Errorf("set restore limit: %w", err)
+		}
+		extra := map[string]any{"snapshot_limit": limit, "people_limit": people, "memory_snapshots": memory, "restore_limit": restore}
 		withAcknowledged(extra, ho.acked)
 		sc.owe(ho.machineID, "portal_handover", extra)
 		ho.invited = true
@@ -756,6 +828,14 @@ func (h *PortalStaffHandler) prelude(ctx context.Context, tx portalStaffTx, sc *
 			if ho.kind == "container" && !ho.riskRead {
 				return false, errStaffConflict // the owner changed since the risks were read
 			}
+			// The restore's answers go to whoever owns the machine when it finishes: not while one runs.
+			open, err := tx.HasOpenPortalRestore(ctx, rec.ID)
+			if err != nil {
+				return false, fmt.Errorf("read restores: %w", err)
+			}
+			if open {
+				return false, errStaffRestoreRunning
+			}
 			// A new owner starts with nobody: the old owner's people go with them.
 			if _, err := tx.RemoveAllPortalMachineMembers(ctx, rec.ID); err != nil {
 				return false, fmt.Errorf("remove people: %w", err)
@@ -770,7 +850,7 @@ func (h *PortalStaffHandler) prelude(ctx context.Context, tx portalStaffTx, sc *
 			invite = true
 		}
 	}
-	if ho.limit != nil || ho.people != nil || ho.memory != nil {
+	if ho.limit != nil || ho.people != nil || ho.memory != nil || ho.restore != nil {
 		arg := db.UpdatePortalMachineLimitsParams{ID: rec.ID}
 		extra := map[string]any{}
 		if ho.limit != nil {
@@ -791,6 +871,15 @@ func (h *PortalStaffHandler) prelude(ctx context.Context, tx portalStaffTx, sc *
 		}
 		if n == 0 {
 			return false, errStaffConflict
+		}
+		if ho.restore != nil {
+			if n, err = tx.SetPortalMachineRestoreLimit(ctx, db.SetPortalMachineRestoreLimitParams{ID: rec.ID, RestoreLimit: *ho.restore}); err != nil {
+				return false, fmt.Errorf("set restore limit: %w", err)
+			}
+			if n == 0 {
+				return false, errStaffConflict
+			}
+			extra["restore_limit"] = *ho.restore
 		}
 		sc.owe(rec.ID, "portal_limits_update", extra)
 	}
@@ -855,6 +944,14 @@ func (h *PortalStaffHandler) Put(c fiber.Ctx, p *apischema.Params) error {
 		} else {
 			n := int32(v) //nolint:gosec // 0..100, checked above
 			ho.limit = &n
+		}
+	}
+	if v, ok := p.OptInt("restore_limit"); ok {
+		if v < 0 || v > portal.MaxRestoreLimit {
+			problems["restore_limit"] = fmt.Sprintf("must be a whole number from 0 to %d", portal.MaxRestoreLimit)
+		} else {
+			n := int32(v) //nolint:gosec // 0..10, checked above
+			ho.restore = &n
 		}
 	}
 	if v, ok := p.OptInt("people_limit"); ok {
@@ -957,6 +1054,9 @@ func (h *PortalStaffHandler) Put(c fiber.Ctx, p *apischema.Params) error {
 		return staffError(c, err)
 	}
 	out, err := portalStaffView(ctx, h.q, m)
+	if err == nil {
+		err = trimStaffVolids(c, sc.clusterID, &out)
+	}
 	if err != nil {
 		return staffError(c, err)
 	}
@@ -1358,6 +1458,8 @@ type staffMachineRowJSON struct {
 	PeopleCount int64     `json:"people_count"`
 	State       string    `json:"state"`
 	Suspended   bool      `json:"suspended"`
+	// RestoreAttentionAt is when a restore left the machine needing staff; null when none does.
+	RestoreAttentionAt *string `json:"restore_attention_at"`
 }
 
 // Machines handles GET /portal-admin/machines: every active machine in the clusters where the
@@ -1397,8 +1499,14 @@ func (h *PortalStaffHandler) Machines(c fiber.Ctx, _ *apischema.Params) error {
 		if r.GuestType == "lxc" {
 			kind = "container"
 		}
+		var attentionAt *string
+		if r.RestoreAttentionAt.Valid {
+			s := r.RestoreAttentionAt.Time.UTC().Format(time.RFC3339)
+			attentionAt = &s
+		}
 		items = append(items, staffMachineRowJSON{
-			ID: r.ID, ClusterID: r.ClusterID, ClusterName: r.ClusterName, Vmid: r.Vmid, GuestName: name, Kind: kind,
+			RestoreAttentionAt: attentionAt,
+			ID:                 r.ID, ClusterID: r.ClusterID, ClusterName: r.ClusterName, Vmid: r.Vmid, GuestName: name, Kind: kind,
 			OwnerEmail: r.OwnerEmail, OwnerStatus: accountStatus(r.OwnerPending), PeopleCount: r.PeopleCount,
 			State: staffMachineState(portal.Record{
 				PveUID: r.PveUid, GuestFirstSeen: r.GuestFirstSeen, GuestType: r.GuestType, ReviewNeeded: r.ReviewNeededAt.Valid,

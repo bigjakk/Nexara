@@ -263,6 +263,8 @@ WITH resolved AS (
     UPDATE portal_restores SET resolved_by = $1, resolved_at = now(), updated_at = now()
     WHERE portal_restores.id = $2 AND portal_restores.machine_id = $3
       AND portal_restores.resolved_at IS NULL AND portal_restores.state IN ('done', 'failed')
+      AND portal_restores.id = (SELECT l.id FROM portal_restores l WHERE l.machine_id = portal_restores.machine_id
+                                ORDER BY l.created_at DESC, l.id DESC LIMIT 1)
     RETURNING machine_id
 )
 UPDATE portal_machines m SET restore_attention_at = NULL
@@ -286,17 +288,18 @@ func (q *Queries) ResolvePortalRestore(ctx context.Context, arg ResolvePortalRes
 
 const settlePortalRestore = `-- name: SettlePortalRestore :one
 UPDATE portal_restores
-SET state = $1::text, outcome = $2::text,
+SET state = $1::text, outcome = $2::text, firewall_ok = $3::boolean,
     finished_at = now(), updated_at = now()
-WHERE id = $3 AND state = $4::text
+WHERE id = $4 AND state = $5::text
 RETURNING id
 `
 
 type SettlePortalRestoreParams struct {
-	ToState   string    `json:"to_state"`
-	Outcome   string    `json:"outcome"`
-	ID        uuid.UUID `json:"id"`
-	FromState string    `json:"from_state"`
+	ToState    string    `json:"to_state"`
+	Outcome    string    `json:"outcome"`
+	FirewallOk bool      `json:"firewall_ok"`
+	ID         uuid.UUID `json:"id"`
+	FromState  string    `json:"from_state"`
 }
 
 // Ends a restore: its final state ('done' or 'failed') and outcome, by the same compare-and-set.
@@ -304,6 +307,7 @@ func (q *Queries) SettlePortalRestore(ctx context.Context, arg SettlePortalResto
 	row := q.db.QueryRow(ctx, settlePortalRestore,
 		arg.ToState,
 		arg.Outcome,
+		arg.FirewallOk,
 		arg.ID,
 		arg.FromState,
 	)
@@ -315,8 +319,9 @@ func (q *Queries) SettlePortalRestore(ctx context.Context, arg SettlePortalResto
 const settlePortalRestoreFlagged = `-- name: SettlePortalRestoreFlagged :one
 WITH s AS (
     UPDATE portal_restores
-    SET state = $1::text, outcome = $2::text, finished_at = now(), updated_at = now()
-    WHERE portal_restores.id = $3 AND portal_restores.state = $4::text
+    SET state = $1::text, outcome = $2::text, firewall_ok = $3::boolean,
+        finished_at = now(), updated_at = now()
+    WHERE portal_restores.id = $4 AND portal_restores.state = $5::text
     RETURNING machine_id
 )
 UPDATE portal_machines m SET restore_attention_at = COALESCE(m.restore_attention_at, now())
@@ -325,10 +330,11 @@ RETURNING m.id
 `
 
 type SettlePortalRestoreFlaggedParams struct {
-	ToState   string    `json:"to_state"`
-	Outcome   string    `json:"outcome"`
-	ID        uuid.UUID `json:"id"`
-	FromState string    `json:"from_state"`
+	ToState    string    `json:"to_state"`
+	Outcome    string    `json:"outcome"`
+	FirewallOk bool      `json:"firewall_ok"`
+	ID         uuid.UUID `json:"id"`
+	FromState  string    `json:"from_state"`
 }
 
 // SettlePortalRestore and the machine's flag in one statement, so nothing can lose the flag between them.
@@ -336,6 +342,7 @@ func (q *Queries) SettlePortalRestoreFlagged(ctx context.Context, arg SettlePort
 	row := q.db.QueryRow(ctx, settlePortalRestoreFlagged,
 		arg.ToState,
 		arg.Outcome,
+		arg.FirewallOk,
 		arg.ID,
 		arg.FromState,
 	)

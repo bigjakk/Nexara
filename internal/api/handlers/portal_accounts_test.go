@@ -201,6 +201,9 @@ func TestPortalSettings(t *testing.T) {
 			`{"defaults":{"snapshot_limit":101}}`:                  "defaults.snapshot_limit",
 			`{"defaults":{"people_limit":21}}`:                     "defaults.people_limit",
 			`{"defaults":{"invite_days":0}}`:                       "defaults.invite_days",
+			`{"defaults":{"restore_limit":11}}`:                    "defaults.restore_limit",
+			`{"defaults":{"restore_concurrency":0}}`:               "defaults.restore_concurrency",
+			`{"defaults":{"restore_bwlimit":-1}}`:                  "defaults.restore_bwlimit",
 			`{"defaults":{"colour":1}}`:                            "defaults.colour",
 			`{"enabled":true,"defaults":{"memory_snapshots":"x"}}`: "defaults.memory_snapshots",
 		} {
@@ -261,12 +264,13 @@ func TestPortalSettings(t *testing.T) {
 	t.Run("a subset is written, merged, normalized and audited", func(t *testing.T) {
 		t.Parallel()
 		a := newApp(t)
-		status, resp := put(a, `{"enabled":true,"public_url":"https://portal.example.com/","mail_channel_id":"`+chanID.String()+`","defaults":{"invite_days":14}}`)
+		status, resp := put(a, `{"enabled":true,"public_url":"https://portal.example.com/","mail_channel_id":"`+chanID.String()+`","defaults":{"invite_days":14,"restore_bwlimit":2048}}`)
 		ready, _ := resp["ready"].(map[string]any)
 		defaults, _ := resp["defaults"].(map[string]any)
 		if status != http.StatusOK || resp["enabled"] != true || resp["public_url"] != "https://portal.example.com" ||
 			resp["mail_channel_id"] != chanID.String() || ready["public_url"] != true || ready["mail"] != true ||
-			defaults["invite_days"] != float64(14) || defaults["snapshot_limit"] != float64(3) || defaults["people_limit"] != float64(5) {
+			defaults["invite_days"] != float64(14) || defaults["snapshot_limit"] != float64(3) || defaults["people_limit"] != float64(5) ||
+			defaults["restore_limit"] != float64(3) || defaults["restore_concurrency"] != float64(2) || defaults["restore_bwlimit"] != float64(2048) {
 			t.Fatalf("PUT = %d %v", status, resp)
 		}
 		if got, _ := a.store.setting("portal.public_url"); string(got) != `"https://portal.example.com"` {

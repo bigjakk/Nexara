@@ -21,6 +21,21 @@ type Querier interface {
 	ReanchorPortalMachineFirstSeen(ctx context.Context, arg db.ReanchorPortalMachineFirstSeenParams) (int64, error)
 	DetachPortalMachine(ctx context.Context, arg db.DetachPortalMachineParams) (int64, error)
 	MarkPortalMachineReviewNeeded(ctx context.Context, arg db.MarkPortalMachineReviewNeededParams) (int64, error)
+	// GetPortalRestoreState is the machine's open restore, else its latest: pgx.ErrNoRows for none.
+	GetPortalRestoreState(ctx context.Context, machineID uuid.UUID) (db.GetPortalRestoreStateRow, error)
+}
+
+// Restore is what a machine shows of its restore: the open one, else the latest. State is the
+// row's (checking, dispatching, running, finalizing, done or failed) and Outcome its result once it
+// ended, "" before.
+type Restore struct {
+	State      string
+	Outcome    string
+	StartedAt  time.Time
+	BackupTime time.Time
+	Open       bool
+	// FirewallOK is set when finalize verified the guest's firewall equal to what it was before.
+	FirewallOK bool
 }
 
 // GuestWindow names a guest row (vms.id) and the earliest time its metrics may be shown
@@ -45,10 +60,28 @@ type Access struct {
 	SnapshotLimit   int  // the record's own limit
 	PeopleLimit     int  // the most people besides the owner
 	MemorySnapshots bool // whether the record allows snapshots with memory
+	RestoreLimit    int  // the record's restores a day; 0 turns them off
+	// RestoreAttention is set while a restore left the machine needing staff (restore_attention_at).
+	RestoreAttention bool
+
+	// Restore is the open restore of the machine, else its latest; nil when it has had none.
+	Restore *Restore
 
 	vm     *db.Vm // set only while State is Available; read through Guest
 	loaded bool   // set only by Load: a zero Access holds nothing
 }
+
+// RestoreNeedsProvider reports a machine a restore left flagged for staff: the portal does nothing
+// with it until they resolve it. The one exception is a restore that failed leaving only Proxmox's
+// placeholder with the firewall verified back: the customer may retry it.
+func (a Access) RestoreNeedsProvider() bool {
+	retryable := a.Restore != nil && a.Restore.Outcome == "failed_empty" && a.Restore.FirewallOK
+	return a.RestoreAttention && !retryable
+}
+
+// RestoreOpen reports whether a restore of the machine is open: every action that would collide
+// with it answers restore_running.
+func (a Access) RestoreOpen() bool { return a.Restore != nil && a.Restore.Open }
 
 // Guest returns the guest's row, only once its identity is confirmed.
 func (a Access) Guest() (*db.Vm, error) {
@@ -126,10 +159,19 @@ func Load(ctx context.Context, q Querier, userID, machineID uuid.UUID) (Access, 
 
 		HandedOverAt: row.TenureStartedAt,
 
-		SnapshotLimit:   int(row.SnapshotLimit),
-		PeopleLimit:     int(row.PeopleLimit),
-		MemorySnapshots: row.MemorySnapshots,
-		loaded:          true,
+		SnapshotLimit:    int(row.SnapshotLimit),
+		PeopleLimit:      int(row.PeopleLimit),
+		MemorySnapshots:  row.MemorySnapshots,
+		RestoreLimit:     int(row.RestoreLimit),
+		RestoreAttention: row.RestoreAttentionAt.Valid,
+		loaded:           true,
+	}
+	rs, err := q.GetPortalRestoreState(ctx, row.ID)
+	switch {
+	case err == nil:
+		a.Restore = &Restore{State: rs.State, Outcome: rs.Outcome, StartedAt: rs.CreatedAt, BackupTime: rs.BackupTime, Open: rs.IsOpen, FirewallOK: rs.FirewallOk}
+	case !errors.Is(err, pgx.ErrNoRows):
+		return Access{}, fmt.Errorf("portal restore state: %w", err)
 	}
 	if d.State == Available {
 		a.vm = &vm

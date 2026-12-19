@@ -275,6 +275,33 @@ func TestPortalGetMachine(t *testing.T) {
 		t.Errorf("available detail = %s", raw)
 	}
 
+	if r, ok := body["restore"]; !ok || r != nil {
+		t.Errorf("a machine with no restore shows restore = %v, want null", r)
+	}
+	// The open restore, else the latest: only the state, the times and the outcome.
+	m.Restore = &db.GetPortalRestoreStateRow{State: "running", IsOpen: true, CreatedAt: portaltest.T0, BackupTime: portaltest.T0.Add(-time.Hour)}
+	_, body, raw = portalGet(t, app, "/portal/machines/"+id.String())
+	if r, _ := body["restore"].(map[string]any); len(r) != 5 || r["state"] != "running" || r["outcome"] != "" ||
+		r["started_at"] != portaltest.T0.Format(time.RFC3339) || r["backup_time"] != portaltest.T0.Add(-time.Hour).Format(time.RFC3339) {
+		t.Errorf("restore in %s, want its state, times and an empty outcome", raw)
+	}
+	if r, _ := body["restore"].(map[string]any); r["attention"] != false {
+		t.Errorf("an open restore of an unflagged machine: attention = %v", r["attention"])
+	}
+	// Attention is exactly what makes power, Check and Restore answer needs_provider.
+	m.Row.RestoreAttentionAt = pgtype.Timestamptz{Time: portaltest.T0, Valid: true}
+	m.Restore = &db.GetPortalRestoreStateRow{State: "failed", Outcome: "failed_empty", FirewallOk: true, CreatedAt: portaltest.T0}
+	_, body, _ = portalGet(t, app, "/portal/machines/"+id.String())
+	if r, _ := body["restore"].(map[string]any); r["attention"] != false {
+		t.Errorf("a retryable failed restore: attention = %v, want false", r["attention"])
+	}
+	m.Restore.FirewallOk = false
+	_, body, _ = portalGet(t, app, "/portal/machines/"+id.String())
+	if r, _ := body["restore"].(map[string]any); r["attention"] != true {
+		t.Errorf("a flagged machine: attention = %v, want true", r["attention"])
+	}
+	m.Row.RestoreAttentionAt, m.Restore = pgtype.Timestamptz{}, nil
+
 	if len(f.Opened) != 0 {
 		t.Errorf("an owner's read stamped a first open: %v", f.Opened)
 	}
@@ -305,7 +332,7 @@ func TestPortalGetMachine(t *testing.T) {
 func TestPortalResponseShapes(t *testing.T) {
 	t.Parallel()
 	item := []string{"available", "id", "is_owner", "kind", "name", "permissions", "state", "suspended", "usage"}
-	detail := append(slices.Clone(item), "cpu_count", "disk_bytes", "history", "memory_bytes", "memory_snapshots", "os", "snapshot_limit", "uptime_seconds")
+	detail := append(slices.Clone(item), "cpu_count", "disk_bytes", "history", "memory_bytes", "memory_snapshots", "os", "restore", "snapshot_limit", "uptime_seconds")
 	slices.Sort(detail)
 	tests := []struct {
 		name, path string

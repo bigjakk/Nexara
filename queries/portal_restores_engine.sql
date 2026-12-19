@@ -23,7 +23,7 @@ RETURNING id;
 -- name: SettlePortalRestore :one
 -- Ends a restore: its final state ('done' or 'failed') and outcome, by the same compare-and-set.
 UPDATE portal_restores
-SET state = sqlc.arg('to_state')::text, outcome = sqlc.arg('outcome')::text,
+SET state = sqlc.arg('to_state')::text, outcome = sqlc.arg('outcome')::text, firewall_ok = sqlc.arg('firewall_ok')::boolean,
     finished_at = now(), updated_at = now()
 WHERE id = sqlc.arg('id') AND state = sqlc.arg('from_state')::text
 RETURNING id;
@@ -62,7 +62,8 @@ RETURNING id;
 -- SettlePortalRestore and the machine's flag in one statement, so nothing can lose the flag between them.
 WITH s AS (
     UPDATE portal_restores
-    SET state = sqlc.arg('to_state')::text, outcome = sqlc.arg('outcome')::text, finished_at = now(), updated_at = now()
+    SET state = sqlc.arg('to_state')::text, outcome = sqlc.arg('outcome')::text, firewall_ok = sqlc.arg('firewall_ok')::boolean,
+        finished_at = now(), updated_at = now()
     WHERE portal_restores.id = sqlc.arg('id') AND portal_restores.state = sqlc.arg('from_state')::text
     RETURNING machine_id
 )
@@ -95,6 +96,8 @@ WITH resolved AS (
     UPDATE portal_restores SET resolved_by = sqlc.arg('user_id'), resolved_at = now(), updated_at = now()
     WHERE portal_restores.id = sqlc.arg('id') AND portal_restores.machine_id = sqlc.arg('machine_id')
       AND portal_restores.resolved_at IS NULL AND portal_restores.state IN ('done', 'failed')
+      AND portal_restores.id = (SELECT l.id FROM portal_restores l WHERE l.machine_id = portal_restores.machine_id
+                                ORDER BY l.created_at DESC, l.id DESC LIMIT 1)
     RETURNING machine_id
 )
 UPDATE portal_machines m SET restore_attention_at = NULL

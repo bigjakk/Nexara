@@ -58,6 +58,9 @@ func (h *PortalConsoleHandler) MintToken(c fiber.Ctx, _ *apischema.Params) error
 	if h.jwt == nil {
 		return fiber.NewError(fiber.StatusServiceUnavailable, "Console tokens are not available")
 	}
+	if a.RestoreOpen() {
+		return portalRestoreRunning()
+	}
 	g, err := a.Guest()
 	if err != nil {
 		return portalConflict("machine_unavailable", "This machine is not available right now")

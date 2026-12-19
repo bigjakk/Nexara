@@ -44,6 +44,8 @@ type staffWorld struct {
 	ctConfigErr error
 	ctReads     int
 	beforeTx    func() // runs as a transaction starts: a change that lands after the handler's reads
+	restoreOpen bool   // an own-backup restore of the machine is open
+	restores    []db.ListRecentPortalRestoresRow
 }
 
 type staffRecorded struct {
@@ -143,6 +145,19 @@ func (w *staffWorld) ListPortalMachineMembersForStaff(_ context.Context, _ uuid.
 func (w *staffWorld) ListPortalAdminMachines(_ context.Context, ids []uuid.UUID) ([]db.ListPortalAdminMachinesRow, error) {
 	w.scopeSeen = ids
 	return w.machineRows, nil
+}
+
+func (w *staffWorld) ListRecentPortalRestores(_ context.Context, a db.ListRecentPortalRestoresParams) ([]db.ListRecentPortalRestoresRow, error) {
+	return w.restores[:min(len(w.restores), int(a.MaxRows))], nil
+}
+
+func (w *staffWorld) HasOpenPortalRestore(context.Context, uuid.UUID) (bool, error) {
+	return w.restoreOpen, nil
+}
+
+func (w *staffWorld) SetPortalMachineRestoreLimit(_ context.Context, a db.SetPortalMachineRestoreLimitParams) (int64, error) {
+	w.machine.RestoreLimit = a.RestoreLimit
+	return 1, nil
 }
 
 func (w *staffWorld) InsertPortalMachine(_ context.Context, a db.InsertPortalMachineParams) error {
@@ -264,6 +279,7 @@ func staffApp(t *testing.T, w *staffWorld, perms ...auth.ScopedPermission) *fibe
 		"owner_email":      {Type: apischema.String, Optional: true},
 		"snapshot_limit":   {Type: apischema.Integer, Optional: true},
 		"people_limit":     {Type: apischema.Integer, Optional: true},
+		"restore_limit":    {Type: apischema.Integer, Optional: true},
 		"memory_snapshots": {Type: apischema.Boolean, Optional: true},
 		"acknowledge_risks": {Type: apischema.Boolean, Optional: true},
 	}
@@ -357,7 +373,7 @@ func TestPortalStaffPut(t *testing.T) {
 		{name: "first handover to a new address", body: `{"owner_email":"alice@example.com"}`, want: 200, wantMail: "sent",
 			wantAudit: []string{"portal_handover"}, check: func(t *testing.T, w *staffWorld) {
 				if w.machine == nil || w.ownerEmail() != "alice@example.com" || w.machine.DisplayName != "" || w.machine.SnapshotLimit != 3 || w.machine.PeopleLimit != 5 ||
-					w.machine.PveUid != "uid-1" || !w.machine.GuestFirstSeen.Equal(staffT0) || w.machine.GuestType != "qemu" {
+					w.machine.PveUid != "uid-1" || !w.machine.GuestFirstSeen.Equal(staffT0) || w.machine.GuestType != "qemu" || w.machine.RestoreLimit != 3 {
 					t.Errorf("record = %+v", w.machine)
 				}
 				if len(w.Tokens) != 1 || !slices.Equal(w.sentTo(), []string{"alice@example.com"}) {
@@ -368,9 +384,9 @@ func TestPortalStaffPut(t *testing.T) {
 			vm := w.vms[staffVmid]
 			vm.Name = "linux01"
 			w.vms[staffVmid] = vm
-		}, body: `{"owner_email":"alice@example.com","snapshot_limit":7,"people_limit":2,"memory_snapshots":true}`, want: 200, wantMail: "sent",
+		}, body: `{"owner_email":"alice@example.com","snapshot_limit":7,"people_limit":2,"restore_limit":0,"memory_snapshots":true}`, want: 200, wantMail: "sent",
 			check: func(t *testing.T, w *staffWorld) {
-				if w.machine.DisplayName != "linux01" || w.machine.SnapshotLimit != 7 || w.machine.PeopleLimit != 2 || !w.machine.MemorySnapshots {
+				if w.machine.DisplayName != "linux01" || w.machine.SnapshotLimit != 7 || w.machine.PeopleLimit != 2 || !w.machine.MemorySnapshots || w.machine.RestoreLimit != 0 {
 					t.Errorf("record = %+v", w.machine)
 				}
 			}},
@@ -394,6 +410,24 @@ func TestPortalStaffPut(t *testing.T) {
 		{name: "a first handover without an owner", body: `{"snapshot_limit":2}`, want: 422, wantError: "invalid_request", wantDetail: "owner_email"},
 		{name: "a limit out of range", body: `{"owner_email":"alice@example.com","snapshot_limit":101}`, want: 422, wantError: "invalid_request", wantDetail: "snapshot_limit"},
 		{name: "a people limit out of range", body: `{"owner_email":"alice@example.com","people_limit":21}`, want: 422, wantError: "invalid_request", wantDetail: "people_limit"},
+		{name: "a restore limit out of range", body: `{"owner_email":"alice@example.com","restore_limit":11}`, want: 422, wantError: "invalid_request", wantDetail: "restore_limit"},
+		{name: "a restore limit alone", prep: func(w *staffWorld) { w.handedOver() }, body: `{"restore_limit":9}`, want: 200, wantMail: "none",
+			wantAudit: []string{"portal_limits_update"}, check: func(t *testing.T, w *staffWorld) {
+				if w.machine.RestoreLimit != 9 || w.machine.SnapshotLimit != 3 || !strings.Contains(w.rows[0].details, `"restore_limit":9`) {
+					t.Errorf("record %+v, audit %s", w.machine, w.rows[0].details)
+				}
+			}},
+		{name: "a new owner while a restore is open", prep: func(w *staffWorld) {
+			w.handedOver()
+			w.Members[w.AddUser("bob@example.com", false)] = []string{"control.start"}
+			w.restoreOpen = true
+		}, body: `{"owner_email":"alice@example.com"}`, want: 409, wantError: "restore_running", check: func(t *testing.T, w *staffWorld) {
+			if len(w.Members) != 1 || w.ownerEmail() != "owner@example.com" || len(w.rows)+len(w.Audits)+len(w.Sent) != 0 {
+				t.Errorf("members %d, owner %s: want the machine as it was and nothing sent", len(w.Members), w.ownerEmail())
+			}
+		}},
+		{name: "the same owner while a restore is open", prep: func(w *staffWorld) { w.handedOver(); w.restoreOpen = true },
+			body: `{"owner_email":"owner@example.com","restore_limit":1}`, want: 200, wantMail: "none"},
 		{name: "an address that is not one", body: `{"owner_email":"not an address"}`, want: 422, wantError: "invalid_request", wantDetail: "owner_email"},
 		{name: "a new owner removes the old owner's people", prep: func(w *staffWorld) {
 			w.handedOver()
@@ -755,6 +789,31 @@ func TestPortalStaffGet(t *testing.T) {
 	if p, _ := people[0].(map[string]any); p["status"] != "invited" || len(p["permissions"].([]any)) != 2 {
 		t.Errorf("person = %v, want invited with two permissions", people[0])
 	}
+	// The restore limit, the attention flag and the last restores (five at most, newest first).
+	if machine["restore_limit"] != float64(0) || machine["restore_attention_at"] != nil || len(out["restores"].([]any)) != 0 {
+		t.Errorf("a machine with no restore: %v, restores %v", machine, out["restores"])
+	}
+	w.machine.RestoreLimit = 4
+	w.machine.RestoreAttentionAt = pgtype.Timestamptz{Time: staffT0, Valid: true}
+	for i := range 7 {
+		w.restores = append(w.restores, db.ListRecentPortalRestoresRow{ID: uuid.New(), State: "failed", Outcome: "failed_empty", Volid: fmt.Sprintf("store01:backup/vzdump-qemu-100-%d.vma.zst", i), BackupTime: staffT0, CreatedAt: staffT0})
+	}
+	_, out = staffDo(t, app, w, "GET", "", "")
+	machine, _ = out["machine"].(map[string]any)
+	first, _ := out["restores"].([]any)[0].(map[string]any)
+	if machine["restore_limit"] != float64(4) || machine["restore_attention_at"] != staffT0.Format(time.RFC3339) || len(out["restores"].([]any)) != 5 ||
+		first["outcome"] != "failed_empty" || first["finished_at"] != nil {
+		t.Errorf("GET = %v, want the limit, the flag and 5 restores", out)
+	}
+	// The volume id names a storage: only a caller who may view the cluster's storage sees it.
+	if _, held := first["volid"]; held {
+		t.Errorf("a caller without view:storage sees %v", first["volid"])
+	}
+	withStorage := append(staffGrants(""), auth.ScopedPermission{Action: "view", Resource: "storage", ScopeType: "global"})
+	_, out = staffDo(t, staffApp(t, w, withStorage...), w, "GET", "", "")
+	if first, _ = out["restores"].([]any)[0].(map[string]any); first["volid"] != "store01:backup/vzdump-qemu-100-0.vma.zst" {
+		t.Errorf("a caller with view:storage sees %v", first["volid"])
+	}
 	// A container's record on a VMID that now holds a VM: its people need view on containers too.
 	w.machine.GuestType = "lxc"
 	for _, method := range []string{"GET", "PUT"} {
@@ -782,6 +841,7 @@ func TestPortalStaffMachinesList(t *testing.T) {
 		{ID: uuid.New(), ClusterID: w.Cluster, ClusterName: "cluster01", Vmid: 102, GuestType: "qemu", PveUid: "uid-3", GuestFirstSeen: staffT0,
 			DisplayName: "linux10", GuestName: "linux09", GuestRowType: pgtype.Text{String: "lxc", Valid: true}, OwnerEmail: "alice@example.com"},
 	}
+	w.machineRows[1].RestoreAttentionAt = pgtype.Timestamptz{Time: staffT0, Valid: true}
 	managePortal := auth.ScopedPermission{Action: "manage", Resource: "portal", ScopeType: "global"}
 	viewBoth := []auth.ScopedPermission{{Action: "view", Resource: "vm", ScopeType: "global"}, {Action: "view", Resource: "container", ScopeType: "global"}}
 	for _, tc := range []struct {
@@ -820,6 +880,9 @@ func TestPortalStaffMachinesList(t *testing.T) {
 		}
 		if !slices.Equal(w.scopeSeen, tc.ids) {
 			t.Errorf("%s: the query was scoped to %v, want %v", tc.name, w.scopeSeen, tc.ids)
+		}
+		if tc.name == "global" && (body.Items[0]["restore_attention_at"] != nil || body.Items[1]["restore_attention_at"] != staffT0.Format(time.RFC3339)) {
+			t.Errorf("attention = %v and %v, want none and the flag of the second", body.Items[0]["restore_attention_at"], body.Items[1]["restore_attention_at"])
 		}
 		if tc.name == "global" && (body.Items[0]["owner_status"] != "invited" || body.Items[0]["guest_name"] != "linux01" || body.Items[1]["kind"] != "container" || body.Items[1]["guest_name"] != "linux02") {
 			t.Errorf("rows = %v", body.Items)

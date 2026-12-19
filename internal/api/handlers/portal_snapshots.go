@@ -550,17 +550,28 @@ func portalSnapshotSpace(cfg proxmox.VMConfig, pools []db.StoragePool, minFreePc
 		}
 	}
 	for _, name := range names {
-		i := slices.IndexFunc(pools, func(p db.StoragePool) bool { return p.Storage == name })
-		if i < 0 || !pools[i].Active || pools[i].Total <= 0 {
+		switch portalPoolSpace(pools, name, minFreePct) {
+		case portalSpaceUnknown:
 			verdict = portalSpaceUnknown
-			continue
-		}
-		// avail/total < minFree/100, without a division.
-		if pools[i].Avail*100 < int64(minFreePct)*pools[i].Total {
+		case portalSpaceLow:
 			return portalSpaceLow
 		}
 	}
 	return verdict
+}
+
+// portalPoolSpace judges one storage by its inventory row: unknown with no row, not active or no
+// size, low when under minFreePct percent free, else ok.
+func portalPoolSpace(pools []db.StoragePool, name string, minFreePct int) portalSpace {
+	i := slices.IndexFunc(pools, func(p db.StoragePool) bool { return p.Storage == name })
+	if i < 0 || !pools[i].Active || pools[i].Total <= 0 {
+		return portalSpaceUnknown
+	}
+	// avail/total < minFree/100, without a division.
+	if pools[i].Avail*100 < int64(minFreePct)*pools[i].Total {
+		return portalSpaceLow
+	}
+	return portalSpaceOK
 }
 
 // portalRollbackNeedsNewest reports whether one of the guest's disks sits on a storage that
@@ -871,6 +882,9 @@ func (h *PortalSnapshotHandler) Create(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return err
 	}
+	if a.RestoreOpen() {
+		return portalRestoreRunning()
+	}
 	userID, ok := c.Locals("user_id").(uuid.UUID)
 	if !ok {
 		return fiber.NewError(fiber.StatusUnauthorized, "Authentication required")
@@ -967,6 +981,9 @@ func (h *PortalSnapshotHandler) existing(c fiber.Ctx, p *apischema.Params, perm 
 	a, guest, err := portalGuestFor(c, perm)
 	if err != nil {
 		return a, guest, "", portalSnapshotView{}, err
+	}
+	if a.RestoreOpen() {
+		return a, guest, "", portalSnapshotView{}, portalRestoreRunning()
 	}
 	if !h.spend(a.MachineID) {
 		return a, guest, "", portalSnapshotView{}, portalSnapshotTooMany()

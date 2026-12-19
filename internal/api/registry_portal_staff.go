@@ -33,18 +33,19 @@ func registerPortalStaffEndpoints(reg *Registry, h *handlers.PortalStaffHandler)
 
 	route(fiber.MethodGet, "", "Read a guest's portal handover: its owner and people (each with their real status, "+
 		"invited until they set a password), the machine's state, suspension and snapshot limits, and the identity "+
-		"check's two sides: what the record stored and the guest now on the VMID. Needs view on the guest's kind, and on the "+
+		"check's two sides: what the record stored and the guest now on the VMID, the restore limit, the machine's last 5 own-backup restores "+
+		"(id, state, outcome, backup_time, created_at, finished_at, volid) and restore_attention_at, set while a restore left the machine needing staff. Needs view on the guest's kind, and on the "+
 		"record's when a guest of the other kind now holds the VMID. A guest that is "+
-		"not handed over answers handed_over false and the install's defaults for a handover. For a container, risks lists "+
+		"not handed over answers handed_over false and the install's defaults for a handover (restore_limit among them). For a container, risks lists "+
 		"its host-level access (privileged, host_mount, device, raw_lxc), empty when none; it is left out when the "+
 		"configuration could not be read.", h.Get, nil)
 	route(fiber.MethodPut, "", "Hand a guest over, change its owner, or change its limits. The first handover needs "+
-		"owner_email; an omitted limit takes the install default on a new handover and stays as it is after. A "+
+		"owner_email; an omitted limit (snapshot, people or restore) takes the install default on a new handover and stays as it is after. A "+
 		"different owner_email makes that person the owner and removes every person the old owner had added. The "+
 		"record, the owner and the invite are one transaction: when the invite cannot be made, the record and the "+
 		"account are not written, and the email itself is sent after it commits. A handover, a new owner and "+
 		"confirm-identity also need view, execute, console, manage and delete on the guest's kind (vm or container) "+
-		"at the cluster: nobody hands over what they do not hold. Any change needs view on the record's kind as well, "+
+		"at the cluster: nobody hands over what they do not hold. A new owner is refused with 409 restore_running while an own-backup restore of the machine is open. Any change needs view on the record's kind as well, "+
 		"when a guest of the other kind now holds the VMID. The answer is the handover plus mail: sent, failed (the person is added, use Resend), skipped "+
 		"(the address already had a password and mail is not set up) or none (no email was involved). 404 when the "+
 		"guest is not in the cluster; 409 guest_is_template, or invites_not_set_up when a new address needs an "+
@@ -61,6 +62,10 @@ func registerPortalStaffEndpoints(reg *Registry, h *handlers.PortalStaffHandler)
 			"people_limit": {
 				Type: apischema.Integer, Optional: true, Typetext: "<integer>",
 				Description: "The most people the owner may have on the machine besides themselves, 0 to 20. Out of range answers 422.",
+			},
+			"restore_limit": {
+				Type: apischema.Integer, Optional: true, Typetext: "<integer>",
+				Description: "The most own-backup restores the machine may start in a day, 0 to 10; 0 turns them off for it. Out of range answers 422.",
 			},
 			"memory_snapshots": optTristateBool("Whether the owner may take snapshots that include memory."),
 			"acknowledge_risks": optTristateBool("Hand a container over although it carries host-level access (the container_risks refusal)."),
@@ -119,7 +124,7 @@ func registerPortalStaffEndpoints(reg *Registry, h *handlers.PortalStaffHandler)
 		Path:   portalAdminScope + "/machines",
 		Description: "List the machines handed over through the portal, in the clusters where the caller holds " +
 			"manage:portal: guest, cluster, owner and the owner's status, the number of people, the machine's " +
-			"state and whether it is suspended.",
+			"state, whether it is suspended and restore_attention_at (when a restore left it needing staff, else null).",
 		Group: portalStaffGroup,
 		Permissions: Permissions{Advisory: &AdvisoryCheck{
 			Check: Check{Action: "manage", Resource: "portal", Scope: ScopeCluster},

@@ -27,6 +27,7 @@ type Node struct {
 	SetCfgs  []map[string]string
 	Writes   int // firewall write calls
 	FailFW   error
+	FailSet  error // what SetVMConfig answers (nothing is written)
 	Calls    []string
 }
 
@@ -49,6 +50,9 @@ func (n *Node) SetVMConfig(_ context.Context, _ string, _ int, f map[string]stri
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.SetCfgs = append(n.SetCfgs, f)
+	if n.FailSet != nil {
+		return n.FailSet
+	}
 	for k, v := range f {
 		if k == "delete" {
 			for _, d := range splitComma(v) {

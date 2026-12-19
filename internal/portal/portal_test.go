@@ -195,6 +195,18 @@ type fakeQ struct {
 	effectErr  error
 	detachRows int64
 	calls      []string
+	restore    *db.GetPortalRestoreStateRow // nil: the machine has had no restore
+	restoreErr error
+}
+
+func (f *fakeQ) GetPortalRestoreState(context.Context, uuid.UUID) (db.GetPortalRestoreStateRow, error) {
+	if f.restoreErr != nil {
+		return db.GetPortalRestoreStateRow{}, f.restoreErr
+	}
+	if f.restore == nil {
+		return db.GetPortalRestoreStateRow{}, pgx.ErrNoRows
+	}
+	return *f.restore, nil
 }
 
 func (f *fakeQ) GetPortalAccess(context.Context, db.GetPortalAccessParams) (db.GetPortalAccessRow, error) {
@@ -260,6 +272,7 @@ func TestLoad(t *testing.T) {
 		{"access query error", func(f *fakeQ) { f.accessErr = boom }, boom, "", "[]"},
 		{"guest query error", func(f *fakeQ) { f.vmErr = boom }, boom, "", "[]"},
 		{"side effect error", func(f *fakeQ) { f.vm.Uid, f.effectErr = "u1", boom }, boom, "", "[adopt:u1@03:04]"},
+		{"restore state error", func(f *fakeQ) { f.vm.Uid, f.access.PveUid, f.restoreErr = "u1", "u1", boom }, boom, "", "[]"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -302,6 +315,38 @@ func TestLoad(t *testing.T) {
 			}
 			if a.SnapshotLimit != 5 || !a.MemorySnapshots {
 				t.Errorf("snapshot limit = %d, memory = %v, want the record's 5 and true", a.SnapshotLimit, a.MemorySnapshots)
+			}
+		})
+	}
+}
+
+// A machine's open restore, and its limit, come with its access: the busy checks read them there.
+func TestLoadCarriesTheRestore(t *testing.T) {
+	t.Parallel()
+	t0 := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	for _, tc := range []struct {
+		name     string
+		restore  *db.GetPortalRestoreStateRow
+		wantOpen bool
+		wantNil  bool
+	}{
+		{"none", nil, false, true},
+		{"open", &db.GetPortalRestoreStateRow{State: "running", IsOpen: true, CreatedAt: t0}, true, false},
+		{"latest, ended", &db.GetPortalRestoreStateRow{State: "done", Outcome: "restored", CreatedAt: t0}, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := &fakeQ{
+				access:  db.GetPortalAccessRow{ID: uuid.New(), Vmid: 100, GuestType: "qemu", GuestFirstSeen: t0, PveUid: "u1", RestoreLimit: 4},
+				vm:      db.Vm{Vmid: 100, Type: "qemu", CreatedAt: t0, Uid: "u1"},
+				restore: tc.restore,
+			}
+			a, err := Load(context.Background(), f, uuid.New(), f.access.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if a.RestoreLimit != 4 || a.RestoreOpen() != tc.wantOpen || (a.Restore == nil) != tc.wantNil {
+				t.Errorf("limit %d, open %v, restore %+v; want 4, open %v, nil %v", a.RestoreLimit, a.RestoreOpen(), a.Restore, tc.wantOpen, tc.wantNil)
 			}
 		})
 	}
@@ -365,7 +410,7 @@ func TestEnabled(t *testing.T) {
 
 func TestLoadDefaults(t *testing.T) {
 	t.Parallel()
-	def := Defaults{SnapshotLimit: 3, PeopleLimit: 5, MinFreePct: 15, InviteDays: 7}
+	def := Defaults{SnapshotLimit: 3, PeopleLimit: 5, MinFreePct: 15, InviteDays: 7, RestoreLimit: 3, RestoreConcurrency: 2}
 	tests := []struct {
 		name string
 		val  string
@@ -374,11 +419,13 @@ func TestLoadDefaults(t *testing.T) {
 		{"unset", "", def},
 		{"not an object", `[1]`, def},
 		{"all null", `{"snapshot_limit":null,"memory_snapshots":null,"min_free_pct":null,"invite_days":null}`, def},
-		{"partial override", `{"snapshot_limit":5,"memory_snapshots":true}`, Defaults{5, 5, true, 15, 7}},
+		{"partial override", `{"snapshot_limit":5,"memory_snapshots":true}`, Defaults{5, 5, true, 15, 7, 3, 2, 0}},
 		{"out of range falls back", `{"snapshot_limit":-1,"people_limit":21,"min_free_pct":100,"invite_days":0}`, def},
 		{"wrong type falls back", `{"snapshot_limit":"5","people_limit":"9","invite_days":2.5,"memory_snapshots":1}`, def},
-		{"zero limit is valid", `{"snapshot_limit":0,"people_limit":0}`, Defaults{0, 0, false, 15, 7}},
-		{"people limit in range", `{"people_limit":20}`, Defaults{3, 20, false, 15, 7}},
+		{"zero limit is valid", `{"snapshot_limit":0,"people_limit":0}`, Defaults{0, 0, false, 15, 7, 3, 2, 0}},
+		{"people limit in range", `{"people_limit":20}`, Defaults{3, 20, false, 15, 7, 3, 2, 0}},
+		{"restore values read", `{"restore_limit":0,"restore_concurrency":10,"restore_bwlimit":4096}`, Defaults{3, 5, false, 15, 7, 0, 10, 4096}},
+		{"restore values out of range fall back", `{"restore_limit":11,"restore_concurrency":0,"restore_bwlimit":-1}`, def},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

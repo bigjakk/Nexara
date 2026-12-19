@@ -108,7 +108,7 @@ ORDER BY mu.created_at, mu.user_id;
 -- (the state is decided in Go by portal.Decide, which changes nothing). cluster_ids NULL: every
 -- cluster; otherwise only those.
 SELECT m.id, m.cluster_id, c.name AS cluster_name, m.vmid, m.guest_type, m.pve_uid, m.guest_first_seen,
-       m.review_needed_at, m.suspended_at, m.display_name,
+       m.review_needed_at, m.suspended_at, m.display_name, m.restore_attention_at,
        COALESCE(v.name, '')::text AS guest_name, v.uid AS guest_uid, v.created_at AS guest_created_at,
        v.type AS guest_row_type,
        COALESCE(o.email, '')::text AS owner_email,

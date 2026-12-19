@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"strings"
 
@@ -36,6 +37,13 @@ const (
 	MaxMinFreePct  = 99
 	MinInviteDays  = 1
 	MaxInviteDays  = 30
+	// MaxRestoreLimit is the ceiling of a machine's restores a day; MaxRestoreConcurrency of the portal
+	// restores open on one cluster at once (1 at least).
+	MaxRestoreLimit       = 10
+	MinRestoreConcurrency = 1
+	MaxRestoreConcurrency = 10
+	// MaxRestoreBWLimit is what a restore's bandwidth limit may be in KiB/s: any whole number from 0.
+	MaxRestoreBWLimit = math.MaxInt32
 )
 
 // Defaults are copied onto a machine at handover.
@@ -45,6 +53,12 @@ type Defaults struct {
 	MemorySnapshots bool
 	MinFreePct      int
 	InviteDays      int
+	// RestoreLimit is a machine's restores a day (0 turns them off for it), RestoreConcurrency the
+	// portal restores open on one cluster at once, RestoreBWLimit the bandwidth limit sent with each
+	// restore in KiB/s (0: none sent, Proxmox's own limit).
+	RestoreLimit       int
+	RestoreConcurrency int
+	RestoreBWLimit     int
 }
 
 // global reads one shared-scope row. Each caller builds the params itself so
@@ -80,7 +94,8 @@ func Enabled(ctx context.Context, q SettingsQuerier) (bool, error) {
 // LoadDefaults returns the handover defaults: the built-in ones, with each
 // field the stored value has and that is in range laid over them.
 func LoadDefaults(ctx context.Context, q SettingsQuerier) (Defaults, error) {
-	d := Defaults{SnapshotLimit: 3, PeopleLimit: 5, MemorySnapshots: false, MinFreePct: 15, InviteDays: 7}
+	d := Defaults{SnapshotLimit: 3, PeopleLimit: 5, MemorySnapshots: false, MinFreePct: 15, InviteDays: 7,
+		RestoreLimit: 3, RestoreConcurrency: 2}
 	raw, ok, err := global(ctx, q, db.GetSettingParams{Key: KeyDefaults, Scope: "global", ScopeID: pgtype.UUID{}})
 	if err != nil || !ok {
 		return d, err
@@ -101,6 +116,9 @@ func LoadDefaults(ctx context.Context, q SettingsQuerier) (Defaults, error) {
 	setInt("people_limit", &d.PeopleLimit, 0, MaxPeopleLimit)
 	setInt("min_free_pct", &d.MinFreePct, 0, MaxMinFreePct)
 	setInt("invite_days", &d.InviteDays, MinInviteDays, MaxInviteDays)
+	setInt("restore_limit", &d.RestoreLimit, 0, MaxRestoreLimit)
+	setInt("restore_concurrency", &d.RestoreConcurrency, MinRestoreConcurrency, MaxRestoreConcurrency)
+	setInt("restore_bwlimit", &d.RestoreBWLimit, 0, MaxRestoreBWLimit)
 	var mem *bool
 	if json.Unmarshal(m["memory_snapshots"], &mem) == nil && mem != nil {
 		d.MemorySnapshots = *mem
@@ -262,11 +280,14 @@ func SaveSettings(ctx context.Context, w SettingsWriter, u SettingsUpdate) error
 	}
 	if u.Defaults != nil {
 		d := map[string]any{
-			"snapshot_limit":   u.Defaults.SnapshotLimit,
-			"people_limit":     u.Defaults.PeopleLimit,
-			"memory_snapshots": u.Defaults.MemorySnapshots,
-			"min_free_pct":     u.Defaults.MinFreePct,
-			"invite_days":      u.Defaults.InviteDays,
+			"snapshot_limit":      u.Defaults.SnapshotLimit,
+			"people_limit":        u.Defaults.PeopleLimit,
+			"memory_snapshots":    u.Defaults.MemorySnapshots,
+			"min_free_pct":        u.Defaults.MinFreePct,
+			"invite_days":         u.Defaults.InviteDays,
+			"restore_limit":       u.Defaults.RestoreLimit,
+			"restore_concurrency": u.Defaults.RestoreConcurrency,
+			"restore_bwlimit":     u.Defaults.RestoreBWLimit,
 		}
 		if err := put(db.UpsertSettingParams{Key: KeyDefaults, Scope: "global", ScopeID: pgtype.UUID{}}, d); err != nil {
 			return err

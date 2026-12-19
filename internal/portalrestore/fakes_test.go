@@ -20,6 +20,7 @@ type fakeDB struct {
 	audit     []db.InsertAuditLogParams
 	fwChanges int64
 	nodeName  string
+	fwOK      map[uuid.UUID]bool // the machines whose settled restore verified the firewall
 }
 
 func (f *fakeDB) ListOpenPortalRestores(context.Context) ([]db.ListOpenPortalRestoresRow, error) {
@@ -56,6 +57,10 @@ func (f *fakeDB) SettlePortalRestore(_ context.Context, a db.SettlePortalRestore
 		return uuid.Nil, pgx.ErrNoRows
 	}
 	r.State, r.Outcome = a.ToState, a.Outcome
+	if f.fwOK == nil {
+		f.fwOK = map[uuid.UUID]bool{}
+	}
+	f.fwOK[r.MachineID] = a.FirewallOk
 	return r.ID, nil
 }
 

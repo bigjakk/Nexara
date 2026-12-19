@@ -15,6 +15,7 @@ import (
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/events"
+	"github.com/bigjakk/nexara/internal/portal"
 	"github.com/bigjakk/nexara/internal/portalrestore"
 )
 
@@ -23,6 +24,7 @@ type portalRestoreResolveStore interface {
 	GetActivePortalMachineByGuest(ctx context.Context, arg db.GetActivePortalMachineByGuestParams) (db.PortalMachine, error)
 	GetPortalRestoreForResolve(ctx context.Context, arg db.GetPortalRestoreForResolveParams) (db.GetPortalRestoreForResolveRow, error)
 	ResolvePortalRestore(ctx context.Context, arg db.ResolvePortalRestoreParams) (uuid.UUID, error)
+	GetVMByClusterAndVmid(ctx context.Context, arg db.GetVMByClusterAndVmidParams) (db.Vm, error)
 }
 
 // portalResolveBudget bounds Resolve's reads and writes of the guest's firewall.
@@ -94,6 +96,12 @@ func (h *PortalRestoreStaffHandler) Resolve(c fiber.Ctx, p *apischema.Params) er
 	if err := requireGuestActionPerm(c, "manage", kind, clusterID, "Resolving a restore of a "+kind); err != nil {
 		return err
 	}
+	if writeBack {
+		// Writing the firewall back is a firewall change on the guest: it needs what the guest's firewall routes do.
+		if err := requireGuestActionPerm(c, "manage", "network", clusterID, "Putting a guest's firewall back"); err != nil {
+			return err
+		}
+	}
 	r, err := h.q.GetPortalRestoreForResolve(ctx, db.GetPortalRestoreForResolveParams{ID: restoreID, MachineID: rec.ID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return fiber.NewError(fiber.StatusNotFound, "That restore is not this machine's")
@@ -130,6 +138,10 @@ func (h *PortalRestoreStaffHandler) Resolve(c fiber.Ctx, p *apischema.Params) er
 			return portalFail(c, fiber.StatusConflict, "firewall_differs",
 				"The guest's firewall is not what it was before the restore. Send restore_firewall to put it back.", nil)
 		}
+		// Only onto the guest the record is for: a VMID reused by another guest is nobody's to write to.
+		if err := h.requireAvailable(ctx, rec); err != nil {
+			return portalFail(c, fiber.StatusConflict, "identity_changed", "The guest on this VMID is not the machine that was handed over.", nil)
+		}
 		if err := portalrestore.WriteFirewall(fctx, client, node, rec.GuestType, int(vmid), have, *before.Firewall); err != nil {
 			slog.Warn("portal restore: putting the firewall back failed", "restore_id", restoreID, "error", err)
 			return fiber.NewError(fiber.StatusBadGateway, "The firewall could not be put back. Check it on the guest.")
@@ -151,4 +163,21 @@ func (h *PortalRestoreStaffHandler) Resolve(c fiber.Ctx, p *apischema.Params) er
 		"outcome": r.Outcome, "firewall_restored": wrote})
 	h.audit(c, clusterID, rec.ID, details)
 	return c.JSON(fiber.Map{"resolved": true, "firewall_restored": wrote})
+}
+
+// requireAvailable reports an error unless the guest on the record's VMID is, by the portal's own
+// identity rule, still the record's machine.
+func (h *PortalRestoreStaffHandler) requireAvailable(ctx context.Context, rec db.PortalMachine) error {
+	vm, err := h.q.GetVMByClusterAndVmid(ctx, db.GetVMByClusterAndVmidParams{ClusterID: rec.ClusterID, Vmid: rec.Vmid})
+	var g *portal.Guest
+	switch {
+	case err == nil:
+		g = &portal.Guest{UID: vm.Uid, CreatedAt: vm.CreatedAt, Type: vm.Type}
+	case !errors.Is(err, pgx.ErrNoRows):
+		return fmt.Errorf("read the guest: %w", err)
+	}
+	if portal.Decide(portal.Record{PveUID: rec.PveUid, GuestFirstSeen: rec.GuestFirstSeen, GuestType: rec.GuestType, ReviewNeeded: rec.ReviewNeededAt.Valid}, g).State != portal.Available {
+		return errors.New("the guest is not the record's")
+	}
+	return nil
 }

@@ -182,6 +182,22 @@ func TestPortalPowerRoutes(t *testing.T) {
 			m.Row.SuspendedAt = pgtype.Timestamptz{Time: portaltest.T0, Valid: true}
 		}, 409, "machine_suspended", nil, nil},
 		{"no guest", "stop", ``, func(m *portaltest.Machine) { m.VM = nil }, 409, "machine_unavailable", nil, nil},
+		{"a restore needs the provider", "start", ``, func(m *portaltest.Machine) {
+			m.VM.Status = "stopped"
+			m.Row.RestoreAttentionAt = pgtype.Timestamptz{Time: portaltest.T0, Valid: true}
+			m.Restore = &db.GetPortalRestoreStateRow{State: "failed", Outcome: "finalize_failed"}
+		}, 409, "needs_provider", nil, nil},
+		{"a flagged failed-empty machine whose firewall was not verified", "start", ``, func(m *portaltest.Machine) {
+			m.VM.Status = "stopped"
+			m.Row.RestoreAttentionAt = pgtype.Timestamptz{Time: portaltest.T0, Valid: true}
+			m.Restore = &db.GetPortalRestoreStateRow{State: "failed", Outcome: "failed_empty"}
+		}, 409, "needs_provider", nil, nil},
+		{"a flagged machine whose restore only failed empty", "start", ``, func(m *portaltest.Machine) {
+			m.VM.Status = "stopped"
+			m.Row.RestoreAttentionAt = pgtype.Timestamptz{Time: portaltest.T0, Valid: true}
+			m.Restore = &db.GetPortalRestoreStateRow{State: "failed", Outcome: "failed_empty", FirewallOk: true}
+		}, 202, "", []string{"start"}, nil},
+		{"a restore is open", "stop", ``, func(m *portaltest.Machine) { m.Restore = openRestoreRow() }, 409, "restore_running", nil, nil},
 		{"a power task is still running", "restart", ``, func(m *portaltest.Machine) {}, 409, "machine_busy", nil, nil},
 		{"proxmox refuses", "stop", ``, nil, 502, "power_failed", []string{"shutdown"},
 			errors.New("500 on pve-01 192.0.2.5: UPID:pve-01:0000A1B2 token secret")},

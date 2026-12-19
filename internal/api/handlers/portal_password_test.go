@@ -92,6 +92,7 @@ func TestPortalPasswordRoutes(t *testing.T) {
 		{"agent", false, good, nil, fakePasswordBackend{method: "agent"}, 200, "", []string{"reserve", "set:root"}},
 		{"a ping that failed is not no agent", false, good, nil, fakePasswordBackend{methodErr: errors.New("timeout")}, 503, "unavailable", nil},
 		{"a ping that failed on the method read", true, "", nil, fakePasswordBackend{methodErr: errors.New("500")}, 503, "unavailable", nil},
+		{"a restore is open", false, good, func(m *portaltest.Machine) { m.Restore = openRestoreRow() }, fakePasswordBackend{method: "agent"}, 409, "restore_running", nil},
 		{"nothing to use", false, good, nil, fakePasswordBackend{method: "none"}, 409, "agent_unavailable", nil},
 		{"a container", false, good, func(m *portaltest.Machine) { m.VM.Type = "lxc"; m.Row.GuestType = "lxc" }, fakePasswordBackend{method: "agent"}, 409, "not_supported", nil},
 		{"a container's method", true, "", func(m *portaltest.Machine) { m.VM.Type = "lxc"; m.Row.GuestType = "lxc" }, fakePasswordBackend{}, 409, "not_supported", nil},

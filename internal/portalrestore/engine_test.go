@@ -226,6 +226,48 @@ func TestFirewallWritesRetryThenGiveUp(t *testing.T) {
 	}
 }
 
+// The firewall goes back before the notes are written, so a notes write that keeps failing cannot
+// starve it; and a row records whether its firewall was verified equal to before (what lets the
+// customer retry over a placeholder).
+func TestFirewallComesBeforeTheNotesAndIsRecordedVerified(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "completed")
+	w.node.FailSet = errors.New("pve says no")
+	w.row.State = "finalizing"
+	if got := w.run(); got.State != "finalizing" || !w.firewall().Equal(*beforeFirewall()) {
+		t.Fatalf("state %s, firewall back = %v; want finalizing with the firewall already put back", got.State, w.firewall().Equal(*beforeFirewall()))
+	}
+	w2 := newWorld(t, "failed")
+	if got := w2.run(); got.State != "failed" || !w2.db.fwOK[w2.row.MachineID] {
+		t.Errorf("a failed restore whose firewall was put back: %s, firewall_ok %v; want it recorded", got.State, w2.db.fwOK[w2.row.MachineID])
+	}
+	w3 := newWorld(t, "failed")
+	w3.node.FailFW = errors.New("pve says no")
+	w3.row.State = "finalizing"
+	w3.now = w3.now.Add(finalizeDeadline + time.Minute)
+	if got := w3.run(); got.State != "failed" || w3.db.fwOK[w3.row.MachineID] || !w3.db.attention[w3.row.MachineID] {
+		t.Errorf("a firewall that could not be put back: %s, firewall_ok %v, flagged %v; want not verified and flagged", got.State, w3.db.fwOK[w3.row.MachineID], w3.db.attention[w3.row.MachineID])
+	}
+}
+
+// The notes are written against the digest of the configuration they were compared with; a
+// refusal for a change in between is flagged, never retried over staff's edit.
+func TestNotesAreWrittenWithTheDigestAndAConflictIsFlagged(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "completed")
+	w.node.Cfg["digest"] = "dg1"
+	if got := w.run(); got.State != "done" || len(w.node.SetCfgs) != 1 || w.node.SetCfgs[0]["digest"] != "dg1" {
+		t.Fatalf("state %s, writes %v; want done with the digest sent", got.State, w.node.SetCfgs)
+	}
+	c := newWorld(t, "completed")
+	c.node.Cfg["digest"] = "dg1"
+	c.node.FailSet = errors.New("detected modified configuration - file changed by other user")
+	c.row.State = "finalizing"
+	if got := c.run(); got.State != "failed" || got.Outcome != OutcomeFinalizeFailed || !c.db.attention[c.row.MachineID] || !c.db.fwOK[c.row.MachineID] || len(c.node.SetCfgs) != 1 {
+		t.Errorf("a conflict: %s / %s, flagged %v, one write expected, got %d", got.State, got.Outcome, c.db.attention[c.row.MachineID], len(c.node.SetCfgs))
+	}
+}
+
 func TestLostAndStaleRows(t *testing.T) {
 	t.Parallel()
 	t.Run("a dispatching row with no UPID past 10 minutes is failed_unknown and flagged", func(t *testing.T) {

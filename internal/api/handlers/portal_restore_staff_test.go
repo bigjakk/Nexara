@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
+	"github.com/bigjakk/nexara/internal/auth"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/portalrestore"
 	"github.com/bigjakk/nexara/internal/portalrestore/restoretest"
@@ -27,6 +28,14 @@ type resolveWorld struct {
 	resolved bool
 	audit    []string
 	node     *restoretest.Node
+	vm       *db.Vm // the guest on the record's VMID; nil: none
+}
+
+func (w *resolveWorld) GetVMByClusterAndVmid(context.Context, db.GetVMByClusterAndVmidParams) (db.Vm, error) {
+	if w.vm == nil {
+		return db.Vm{}, pgx.ErrNoRows
+	}
+	return *w.vm, nil
 }
 
 func (w *resolveWorld) GetActivePortalMachineByGuest(context.Context, db.GetActivePortalMachineByGuestParams) (db.PortalMachine, error) {
@@ -67,15 +76,20 @@ func TestPortalRestoreResolve(t *testing.T) {
 		{name: "a machine that is not flagged", body: `{}`, mutate: func(w *resolveWorld) { w.rec.RestoreAttentionAt = pgtype.Timestamptz{} }, wantStatus: 409, wantCode: "not_flagged"},
 		{name: "an older restore", body: `{}`, mutate: func(w *resolveWorld) { w.restore.IsLatest = false }, wantStatus: 409, wantCode: "not_flagged"},
 		{name: "a restore still going", body: `{}`, mutate: func(w *resolveWorld) { w.restore.State = "running" }, wantStatus: 409, wantCode: "restore_running"},
+		{name: "writing back needs manage:network", body: `{"restore_firewall":true}`, differs: true, grants: "manage:network", wantStatus: 403},
+		{name: "equal needs no network grant", body: `{}`, grants: "manage:network", wantStatus: 200, wantResolve: true},
+		{name: "writing back onto another guest is refused", body: `{"restore_firewall":true}`, differs: true,
+			mutate: func(w *resolveWorld) { w.vm.Uid = "bbbbbbbbbbbbbbbbbbbb" }, wantStatus: 409, wantCode: "identity_changed"},
 		{name: "needs manage on the kind", body: `{}`, grants: "manage:vm", wantStatus: 403},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			w := &resolveWorld{
-				rec:     db.PortalMachine{ID: uuid.New(), GuestType: "qemu", RestoreAttentionAt: pgtype.Timestamptz{Time: time.Now(), Valid: true}},
+				rec:     db.PortalMachine{ID: uuid.New(), GuestType: "qemu", PveUid: "aaaaaaaaaaaaaaaaaaaa", GuestFirstSeen: time.Unix(1700000000, 0), RestoreAttentionAt: pgtype.Timestamptz{Time: time.Now(), Valid: true}},
 				restore: db.GetPortalRestoreForResolveRow{ID: uuid.New(), State: "failed", Outcome: "finalize_failed", Before: before, IsLatest: true},
 				node:    restoretest.NewNode(proxmox.VMConfig{}),
+				vm:      &db.Vm{Uid: "aaaaaaaaaaaaaaaaaaaa", Type: "qemu", CreatedAt: time.Unix(1700000000, 0)},
 			}
 			w.node.Options = map[string]string{"enable": "1"}
 			w.node.Rules = []proxmox.FirewallRule{{Type: "in", Action: "DROP", Enable: 1}}
@@ -94,7 +108,7 @@ func TestPortalRestoreResolve(t *testing.T) {
 			app := fiber.New()
 			app.Use(func(c fiber.Ctx) error {
 				c.Locals("user_id", caller)
-				c.Locals("rbac_engine", &permsEngine{perms: staffGrants(tc.grants)})
+				c.Locals("rbac_engine", &permsEngine{perms: withNetwork(staffGrants(tc.grants), tc.grants != "manage:network")})
 				return c.Next()
 			})
 			props := apischema.Properties{
@@ -126,4 +140,12 @@ func TestPortalRestoreResolve(t *testing.T) {
 			}
 		})
 	}
+}
+
+// withNetwork adds manage:network, which writing a guest's firewall back needs.
+func withNetwork(perms []auth.ScopedPermission, grant bool) []auth.ScopedPermission {
+	if grant {
+		perms = append(perms, auth.ScopedPermission{Action: "manage", Resource: "network", ScopeType: "global"})
+	}
+	return perms
 }

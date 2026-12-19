@@ -23,6 +23,11 @@ type fakeBackupStore struct {
 	chosen   []string
 	archives []db.ListPortalBackupArchiveCandidatesRow
 	facts    []db.BackupFact
+	today    int32 // restores of the machine that reached running in the last day
+}
+
+func (f *fakeBackupStore) CountPortalRestoresToday(context.Context, uuid.UUID) (int32, error) {
+	return f.today, nil
 }
 
 func (f *fakeBackupStore) GetPortalMachineBackupScope(context.Context, uuid.UUID) (db.GetPortalMachineBackupScopeRow, error) {
@@ -58,6 +63,8 @@ func TestPortalBackupList(t *testing.T) {
 		backups  int
 		checking int
 		extra    string
+		today    int32 // restores of the day already used
+		restore  bool  // the machine has an open restore
 	}{
 		{name: "an eligible backup is listed", status: 200, backups: 1},
 		{name: "a backup without facts is only counted", status: 200, checking: 1,
@@ -68,6 +75,11 @@ func TestPortalBackupList(t *testing.T) {
 			edit: func(_ *portaltest.Machine, s *fakeBackupStore) { s.facts[0].Uid = "bbbbbbbbbbbbbbbbbbbb" }},
 		{name: "no chosen storage lists nothing", status: 200,
 			edit: func(_ *portaltest.Machine, s *fakeBackupStore) { s.chosen = nil }},
+		{name: "restores left and the open restore are shown", status: 200, backups: 1, today: 2, restore: true,
+			edit: func(m *portaltest.Machine, _ *fakeBackupStore) {
+				m.Restore = &db.GetPortalRestoreStateRow{State: "running", IsOpen: true, CreatedAt: taken, BackupTime: taken.Add(-time.Hour)}
+			}},
+		{name: "a machine past its day shows none left", status: 200, backups: 1, today: 5},
 		{name: "an unavailable machine is refused as the snapshot list does", status: 409,
 			edit: func(m *portaltest.Machine, _ *fakeBackupStore) { m.VM = nil }},
 	}
@@ -84,6 +96,7 @@ func TestPortalBackupList(t *testing.T) {
 					GuestType: "qemu", Size: 4096, Ctime: taken.Unix()}},
 				facts: []db.BackupFact{{ID: factID, Volid: volid, Ctime: taken.Unix(), Size: 4096, State: portal.FactsOK, Uid: "uid-1", GuestType: "qemu"}},
 			}
+			s.today = tt.today
 			if tt.edit != nil {
 				tt.edit(m, s)
 			}
@@ -117,14 +130,22 @@ func TestPortalBackupList(t *testing.T) {
 					Size   int64     `json:"size"`
 					Status string    `json:"status"`
 				} `json:"backups"`
-				Checking    int    `json:"checking_count"`
-				Unavailable string `json:"unavailable"`
+				Checking    int            `json:"checking_count"`
+				Unavailable string         `json:"unavailable"`
+				Left        *int           `json:"restores_left_today"`
+				Restore     map[string]any `json:"restore"`
 			}
 			if err := json.Unmarshal(raw, &out); err != nil {
 				t.Fatal(err)
 			}
 			if len(out.Backups) != tt.backups || out.Checking != tt.checking || out.Unavailable != tt.extra {
 				t.Fatalf("answer = %s", raw)
+			}
+			if want := max(0, 3-int(tt.today)); out.Left == nil || *out.Left != want || (out.Restore != nil) != tt.restore {
+				t.Errorf("restores_left_today = %v, restore = %v; want %d and present %v: %s", out.Left, out.Restore, want, tt.restore, raw)
+			}
+			if tt.restore && (out.Restore["state"] != "running" || out.Restore["started_at"] != taken.Format(time.RFC3339)) {
+				t.Errorf("restore = %v", out.Restore)
 			}
 			if tt.backups == 1 && (out.Backups[0].ID != factID || out.Backups[0].Size != 4096 || out.Backups[0].Status != "available" ||
 				out.Backups[0].Time != taken.Format(time.RFC3339)) {

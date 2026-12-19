@@ -39,6 +39,8 @@ type Machine struct {
 	Row db.GetPortalAccessRow
 	VM  *db.Vm
 	Err error
+	// Restore is what the restore-state read answers; nil is "no restore" (pgx.ErrNoRows).
+	Restore *db.GetPortalRestoreStateRow
 }
 
 // Directory is a handlers.PortalDirectory over canned machines.
@@ -69,7 +71,7 @@ func NewMachine(id uuid.UUID) *Machine {
 	return &Machine{
 		Row: db.GetPortalAccessRow{
 			ID: id, ClusterID: ClusterID, Vmid: Vmid, GuestType: "qemu", PveUid: "uid-1",
-			GuestFirstSeen: T0, IsOwner: true, SnapshotLimit: 3, PeopleLimit: 5, MemorySnapshots: true,
+			GuestFirstSeen: T0, IsOwner: true, SnapshotLimit: 3, PeopleLimit: 5, MemorySnapshots: true, RestoreLimit: 3,
 		},
 		VM: &db.Vm{
 			ID: uuid.New(), ClusterID: ClusterID, NodeID: NodeID, Vmid: Vmid, Name: "linux01", Type: "qemu", Status: "running",
@@ -171,4 +173,11 @@ func (querier) DetachPortalMachine(context.Context, db.DetachPortalMachineParams
 
 func (querier) MarkPortalMachineReviewNeeded(context.Context, db.MarkPortalMachineReviewNeededParams) (int64, error) {
 	return 1, nil
+}
+
+func (q querier) GetPortalRestoreState(_ context.Context, machineID uuid.UUID) (db.GetPortalRestoreStateRow, error) {
+	if m, ok := q.d.Machines[machineID]; ok && m.Restore != nil {
+		return *m.Restore, nil
+	}
+	return db.GetPortalRestoreStateRow{}, pgx.ErrNoRows
 }
