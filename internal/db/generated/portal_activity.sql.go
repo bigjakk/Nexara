@@ -47,19 +47,23 @@ WITH feed AS (
             COALESCE(a.details->>'backup_time', '')::text AS backup_time,
             COALESCE(a.details->>'target_user_id', '')::text AS target_user_id,
             (a.details->>'via' = 'portal')::boolean AS via_portal,
-            (a.source <> 'nexara')::boolean AS native
+            (a.source <> 'nexara')::boolean AS native,
+            COALESCE(pr.state, '')::text AS restore_state,
+            COALESCE(pr.outcome, '')::text AS restore_outcome
      FROM audit_log a
      LEFT JOIN task_history th ON th.upid = (a.details->>'upid') AND th.cluster_id = a.cluster_id
      LEFT JOIN task_history_archive ar ON ar.upid = (a.details->>'upid') AND ar.cluster_id = a.cluster_id
-     WHERE a.cluster_id = $2 AND a.vmid = $3
-       AND a.action = ANY($4::text[])
-       AND (a.source = 'nexara' OR a.action = ANY($5::text[]))
+     LEFT JOIN portal_restores pr ON pr.id::text = (a.details->>'restore_id')
+       AND pr.machine_id = $2::uuid
+     WHERE a.cluster_id = $3 AND a.vmid = $4
+       AND a.action = ANY($5::text[])
+       AND (a.source = 'nexara' OR a.action = ANY($6::text[]))
        AND COALESCE(a.details->>'silent', '') <> 'true'
-       AND (a.created_at > $6 OR ($7::boolean AND a.created_at = $6))
-       AND ($8::timestamptz IS NULL OR (a.created_at <= $8 AND (a.created_at < $8
-         OR ($9::text IS NOT NULL AND a.id::text < $9))))
+       AND (a.created_at > $7 OR ($8::boolean AND a.created_at = $7))
+       AND ($9::timestamptz IS NULL OR (a.created_at <= $9 AND (a.created_at < $9
+         OR ($10::text IS NOT NULL AND a.id::text < $10))))
      ORDER BY a.created_at DESC, a.id DESC
-     LIMIT $10)
+     LIMIT $11)
     UNION ALL
     (SELECT 'audit'::text, a.id::text, a.created_at, a.action, a.user_id,
             ''::text, ''::text,
@@ -68,29 +72,30 @@ WITH feed AS (
             ''::text,
             COALESCE(a.details->>'target_user_id', '')::text,
             (a.details->>'via' = 'portal')::boolean,
-            false
+            false, ''::text, ''::text
      FROM audit_log a
-     WHERE a.resource_type = 'portal_machine' AND a.resource_id = ($11::uuid)::text AND a.vmid IS NULL
+     WHERE a.resource_type = 'portal_machine' AND a.resource_id = ($2::uuid)::text AND a.vmid IS NULL
        AND a.action = ANY($12::text[])
-       AND (a.created_at > $6 OR ($7::boolean AND a.created_at = $6))
-       AND ($8::timestamptz IS NULL OR (a.created_at <= $8 AND (a.created_at < $8
-         OR ($9::text IS NOT NULL AND a.id::text < $9))))
+       AND (a.created_at > $7 OR ($8::boolean AND a.created_at = $7))
+       AND ($9::timestamptz IS NULL OR (a.created_at <= $9 AND (a.created_at < $9
+         OR ($10::text IS NOT NULL AND a.id::text < $10))))
      ORDER BY a.created_at DESC, a.id DESC
-     LIMIT $10)
+     LIMIT $11)
     UNION ALL
     (SELECT 'status'::text, s.id::text, s.observed_at, s.to_status, NULL::uuid,
-            ''::text, ''::text, ''::text, ''::text, ''::text, ''::text, false, false
+            ''::text, ''::text, ''::text, ''::text, ''::text, ''::text, false, false, ''::text, ''::text
      FROM guest_status_changes s
-     WHERE s.cluster_id = $2 AND s.vmid = $3 AND s.explained IS FALSE
+     WHERE s.cluster_id = $3 AND s.vmid = $4 AND s.explained IS FALSE
        AND s.to_status IN ('running', 'stopped', 'suspended', 'paused')
-       AND s.observed_at > $6
-       AND ($8::timestamptz IS NULL OR (s.observed_at <= $8 AND (s.observed_at < $8
-         OR ($9::text IS NOT NULL AND s.id::text < $9))))
+       AND s.observed_at > $7
+       AND ($9::timestamptz IS NULL OR (s.observed_at <= $9 AND (s.observed_at < $9
+         OR ($10::text IS NOT NULL AND s.id::text < $10))))
      ORDER BY s.observed_at DESC, s.id DESC
-     LIMIT $10)
+     LIMIT $11)
 )
 SELECT f.kind, f.id, f.at, f.action, f.user_id, f.task_status, f.task_exit_status,
        f.recorded_outcome, f.snap_name, f.backup_time, COALESCE(f.via_portal, false)::boolean AS via_portal, f.native,
+       f.restore_state, f.restore_outcome,
        COALESCE(u.email, '')::text AS actor_email,
        COALESCE(t.email, '')::text AS target_email
 FROM feed f
@@ -102,6 +107,7 @@ LIMIT $1
 
 type ListPortalActivityParams struct {
 	Limit          int32              `json:"limit"`
+	MachineID      uuid.UUID          `json:"machine_id"`
 	ClusterID      pgtype.UUID        `json:"cluster_id"`
 	Vmid           pgtype.Int4        `json:"vmid"`
 	Actions        []string           `json:"actions"`
@@ -111,7 +117,6 @@ type ListPortalActivityParams struct {
 	Before         pgtype.Timestamptz `json:"before"`
 	BeforeID       pgtype.Text        `json:"before_id"`
 	RowLimit       int32              `json:"row_limit"`
-	MachineID      uuid.UUID          `json:"machine_id"`
 	MachineActions []string           `json:"machine_actions"`
 }
 
@@ -128,6 +133,8 @@ type ListPortalActivityRow struct {
 	BackupTime      string      `json:"backup_time"`
 	ViaPortal       bool        `json:"via_portal"`
 	Native          bool        `json:"native"`
+	RestoreState    string      `json:"restore_state"`
+	RestoreOutcome  string      `json:"restore_outcome"`
 	ActorEmail      string      `json:"actor_email"`
 	TargetEmail     string      `json:"target_email"`
 }
@@ -143,9 +150,11 @@ type ListPortalActivityRow struct {
 // via_portal and native say how to name the actor: a row written through the portal is its
 // account's; a native row or any other with an account is the provider's. An account
 // is never joined to a membership, so a deleted owner or a left member changes nothing.
+// restore_state and restore_outcome are the machine's portal restore the row records (details.restore_id), if any.
 func (q *Queries) ListPortalActivity(ctx context.Context, arg ListPortalActivityParams) ([]ListPortalActivityRow, error) {
 	rows, err := q.db.Query(ctx, listPortalActivity,
 		arg.Limit,
+		arg.MachineID,
 		arg.ClusterID,
 		arg.Vmid,
 		arg.Actions,
@@ -155,7 +164,6 @@ func (q *Queries) ListPortalActivity(ctx context.Context, arg ListPortalActivity
 		arg.Before,
 		arg.BeforeID,
 		arg.RowLimit,
-		arg.MachineID,
 		arg.MachineActions,
 	)
 	if err != nil {
@@ -178,6 +186,8 @@ func (q *Queries) ListPortalActivity(ctx context.Context, arg ListPortalActivity
 			&i.BackupTime,
 			&i.ViaPortal,
 			&i.Native,
+			&i.RestoreState,
+			&i.RestoreOutcome,
 			&i.ActorEmail,
 			&i.TargetEmail,
 		); err != nil {

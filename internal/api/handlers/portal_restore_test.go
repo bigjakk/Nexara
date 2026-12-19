@@ -486,7 +486,8 @@ func TestPortalRestoreDispatch(t *testing.T) {
 		got.Storage != "" || got.Start || got.Unique || got.AllowIdentityMismatch || got.LiveRestore {
 		t.Errorf("params = %+v, want %+v and nothing else", got, want)
 	}
-	if w.back.sentExtra["backup_time"] != restoreTime.Format(time.RFC3339) || w.back.sentExtra["volid"] != restoreVolid {
+	if w.back.sentExtra["backup_time"] != restoreTime.Format(time.RFC3339) || w.back.sentExtra["volid"] != restoreVolid ||
+		w.back.sentExtra["restore_id"] != w.store.claimID.String() {
 		t.Errorf("task details = %v", w.back.sentExtra)
 	}
 	if !strings.HasPrefix(w.store.upid, "UPID:") || len(w.store.released) != 0 {

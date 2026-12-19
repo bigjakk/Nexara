@@ -11,6 +11,7 @@
 -- via_portal and native say how to name the actor: a row written through the portal is its
 -- account's; a native row or any other with an account is the provider's. An account
 -- is never joined to a membership, so a deleted owner or a left member changes nothing.
+-- restore_state and restore_outcome are the machine's portal restore the row records (details.restore_id), if any.
 WITH feed AS (
     (SELECT 'audit'::text AS kind, a.id::text AS id, a.created_at AS at, a.action, a.user_id,
             COALESCE(th.status, ar.status, '')::text AS task_status,
@@ -20,10 +21,14 @@ WITH feed AS (
             COALESCE(a.details->>'backup_time', '')::text AS backup_time,
             COALESCE(a.details->>'target_user_id', '')::text AS target_user_id,
             (a.details->>'via' = 'portal')::boolean AS via_portal,
-            (a.source <> 'nexara')::boolean AS native
+            (a.source <> 'nexara')::boolean AS native,
+            COALESCE(pr.state, '')::text AS restore_state,
+            COALESCE(pr.outcome, '')::text AS restore_outcome
      FROM audit_log a
      LEFT JOIN task_history th ON th.upid = (a.details->>'upid') AND th.cluster_id = a.cluster_id
      LEFT JOIN task_history_archive ar ON ar.upid = (a.details->>'upid') AND ar.cluster_id = a.cluster_id
+     LEFT JOIN portal_restores pr ON pr.id::text = (a.details->>'restore_id')
+       AND pr.machine_id = sqlc.arg('machine_id')::uuid
      WHERE a.cluster_id = sqlc.arg('cluster_id') AND a.vmid = sqlc.arg('vmid')
        AND a.action = ANY(sqlc.arg('actions')::text[])
        AND (a.source = 'nexara' OR a.action = ANY(sqlc.arg('native_actions')::text[]))
@@ -41,7 +46,7 @@ WITH feed AS (
             ''::text,
             COALESCE(a.details->>'target_user_id', '')::text,
             (a.details->>'via' = 'portal')::boolean,
-            false
+            false, ''::text, ''::text
      FROM audit_log a
      WHERE a.resource_type = 'portal_machine' AND a.resource_id = (sqlc.arg('machine_id')::uuid)::text AND a.vmid IS NULL
        AND a.action = ANY(sqlc.arg('machine_actions')::text[])
@@ -52,7 +57,7 @@ WITH feed AS (
      LIMIT sqlc.arg('row_limit'))
     UNION ALL
     (SELECT 'status'::text, s.id::text, s.observed_at, s.to_status, NULL::uuid,
-            ''::text, ''::text, ''::text, ''::text, ''::text, ''::text, false, false
+            ''::text, ''::text, ''::text, ''::text, ''::text, ''::text, false, false, ''::text, ''::text
      FROM guest_status_changes s
      WHERE s.cluster_id = sqlc.arg('cluster_id') AND s.vmid = sqlc.arg('vmid') AND s.explained IS FALSE
        AND s.to_status IN ('running', 'stopped', 'suspended', 'paused')
@@ -64,6 +69,7 @@ WITH feed AS (
 )
 SELECT f.kind, f.id, f.at, f.action, f.user_id, f.task_status, f.task_exit_status,
        f.recorded_outcome, f.snap_name, f.backup_time, COALESCE(f.via_portal, false)::boolean AS via_portal, f.native,
+       f.restore_state, f.restore_outcome,
        COALESCE(u.email, '')::text AS actor_email,
        COALESCE(t.email, '')::text AS target_email
 FROM feed f

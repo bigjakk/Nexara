@@ -805,7 +805,9 @@ func (h *PortalRestoreHandler) dispatch(r *restoreRun, live liveRead, dec portal
 		bw := d.RestoreBWLimit
 		params.BWLimit = &bw
 	}
-	extra := map[string]any{"backup_time": r.backup.Time.UTC().Format(time.RFC3339), "volid": r.backup.Key.Volid}
+	// restore_id ties the task's audit row to this record (the customer's Activity reads the outcome through it),
+	// even when storing the UPID below fails.
+	extra := map[string]any{"backup_time": r.backup.Time.UTC().Format(time.RFC3339), "volid": r.backup.Key.Volid, "restore_id": id.String()}
 	upid, err := h.backend.Dispatch(c, r.guest, params, extra)
 	wctx := context.WithoutCancel(ctx)
 	if err != nil {

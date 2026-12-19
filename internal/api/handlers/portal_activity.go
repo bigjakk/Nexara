@@ -155,6 +155,18 @@ func portalActivityEventOf(r db.ListPortalActivityRow, caller uuid.UUID) (portal
 			ev.Outcome = o
 		}
 	}
+	// A portal restore follows its own record, not the bare task: the task can succeed while putting the
+	// provider's settings back fails (finalize_failed), and the machine's Overview then says it did not finish.
+	switch r.RestoreState {
+	case "":
+	case "dispatching", "running", "finalizing":
+		ev.Outcome = historyOutcomeRunning
+	default:
+		ev.Outcome = historyOutcomeFailed
+		if r.RestoreOutcome == "restored" {
+			ev.Outcome = historyOutcomeOK
+		}
+	}
 	// Who: a row the portal wrote is its account's, named by the address even once that person has
 	// left; every other row with an account is the provider's (staff acting on the guest, even
 	// an account that is also a member), never an address.

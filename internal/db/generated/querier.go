@@ -2841,6 +2841,7 @@ type Querier interface {
 	// via_portal and native say how to name the actor: a row written through the portal is its
 	// account's; a native row or any other with an account is the provider's. An account
 	// is never joined to a membership, so a deleted owner or a left member changes nothing.
+	// restore_state and restore_outcome are the machine's portal restore the row records (details.restore_id), if any.
 	ListPortalActivity(ctx context.Context, arg ListPortalActivityParams) ([]ListPortalActivityRow, error)
 	// Every active machine for the staff list, with what the identity check reads from the guest
 	// (the state is decided in Go by portal.Decide, which changes nothing). cluster_ids NULL: every

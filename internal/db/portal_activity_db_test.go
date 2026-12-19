@@ -161,6 +161,25 @@ func TestPortalActivityQueries(t *testing.T) {
 		t.Errorf("a status row = %+v", r)
 	}
 
+	// A restore's row carries the machine's portal restore its details name; another machine's record never joins.
+	rid1, rid2 := id("50"), id("51")
+	audit("40", "nexara", &u1, "vm", "x", "backup_restored", `{"via":"portal","restore_id":"`+rid1.String()+`"}`, &v301, 12)
+	audit("41", "nexara", &u2, "vm", "x", "backup_restored", `{"restore_id":"`+rid2.String()+`"}`, &v301, 13)
+	exec(`INSERT INTO portal_restores (id, machine_id, backup_id, backup_time, volid, node, state, outcome)
+		VALUES ($1, $3, gen_random_uuid(), $5, 'x', 'pve-01', 'failed', 'finalize_failed'),
+		       ($2, $4, gen_random_uuid(), $5, 'x', 'pve-01', 'done', 'restored')`, rid1, rid2, mach, other, at(0))
+	restores, err := q.ListPortalActivity(ctx, gen.ListPortalActivityParams{
+		MachineID: mach, ClusterID: pgtype.UUID{Bytes: cl, Valid: true}, Vmid: pgtype.Int4{Int32: 301, Valid: true},
+		Actions: []string{"backup_restored"}, NativeActions: []string{}, MachineActions: []string{}, After: at(0), RowLimit: 50, Limit: 50,
+	})
+	got := map[string]string{}
+	for _, r := range restores {
+		got[r.ID[len(r.ID)-2:]] = r.RestoreState + "/" + r.RestoreOutcome
+	}
+	if err != nil || got["40"] != "failed/finalize_failed" || got["41"] != "/" {
+		t.Errorf("restore rows = %v, %v; want 40 failed/finalize_failed and 41 unjoined (another machine's record)", got, err)
+	}
+
 	n, err := q.CountPortalPasswordResets(ctx, gen.CountPortalPasswordResetsParams{MachineID: mach, Since: at(-3600)})
 	if err != nil || n != 2 {
 		t.Errorf("attempts in the hour = %d, %v, want 2: the old one, the results and the other machine's do not count", n, err)
