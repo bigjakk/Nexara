@@ -26,13 +26,14 @@ type substitution struct{ action, reason, member string }
 // outage is one cluster's or PBS server's current problem. A planned shutdown
 // once filed a "Sync failed" every five minutes for as long as it lasted.
 type outage struct {
-	since    time.Time     // its first failed or degraded pass
-	clear    time.Time     // its first clean pass since the last bad one; zero while bad
-	failures int           // failed passes in a row
-	reported string        // the audit action the feed was told of it; "" none yet
-	failing  bool          // reported is a failed sync, not a sync through another member
-	sub      *substitution // this pass's, told only if the pass succeeds
-	reminded time.Time     // the server log's last reminder
+	since        time.Time     // its first failed or degraded pass
+	failingSince time.Time     // the first of its failed passes in a row
+	clear        time.Time     // its first clean pass since the last bad one; zero while bad
+	failures     int           // failed passes in a row
+	reported     string        // the audit action the feed was told of it; "" none yet
+	failing      bool          // reported is a failed sync, not a sync through another member
+	sub          *substitution // this pass's, told only if the pass succeeds
+	reminded     time.Time     // the server log's last reminder
 }
 
 // outages holds each unit's outage. A unit's passes never overlap (the slots
@@ -77,9 +78,24 @@ func (t *outages) fail(id uuid.UUID) int {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	o := t.at(id)
+	if o.failures == 0 {
+		o.failingSince = t.clock()
+	}
 	o.failures++
 	o.sub, o.clear = nil, time.Time{}
 	return o.failures
+}
+
+// failingFor is how long id's passes have failed in a row, since the first
+// failure after its last clean pass; 0 while the last pass was clean.
+func (t *outages) failingFor(id uuid.UUID) time.Duration {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	o := t.m[id]
+	if o == nil || o.failures == 0 {
+		return 0
+	}
+	return t.clock().Sub(o.failingSince)
 }
 
 // substitute notes that this pass is syncing through another member.

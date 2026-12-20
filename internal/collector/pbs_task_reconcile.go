@@ -63,14 +63,20 @@ func (s *Syncer) reconcilePBSTasks(ctx context.Context, server db.PbsServer, cli
 	}
 }
 
-// settleTasksOnRefusedCertificate ends the server's running tasks as outcome
-// unknown when its pass failed because the certificate no longer matches the
-// pin. No read of the server will succeed until the operator trusts the new
-// certificate, so reconcilePBSTasks is never reached to say so; any other
-// failure keeps them running, since the real outcome is read once it answers.
-func (s *Syncer) settleTasksOnRefusedCertificate(ctx context.Context, server db.PbsServer, passErr error) {
+// settleTasksOfFailedPass settles the server's running tasks when its pass
+// failed, which never reaches reconcilePBSTasks. A certificate that no longer
+// matches the pin ends them as outcome unknown: no read of the server will
+// succeed until the operator trusts the new certificate. Any other failure
+// (the server unreachable) keeps them running, since the real outcome is read
+// once it answers, until its passes have failed for staleTaskGrace in a row:
+// then they end as vanished, as a task whose status cannot be read does.
+func (s *Syncer) settleTasksOfFailedPass(ctx context.Context, server db.PbsServer, passErr error) {
+	exit := proxmox.PBSOutcomeUnknownExit
 	if !proxmox.IsCertificateMismatch(passErr) {
-		return
+		if s.pbsOutages.failingFor(server.ID) <= staleTaskGrace {
+			return
+		}
+		exit = vanishedExitStatus
 	}
 	rows, err := s.queries.ListRunningPBSTaskHistory(ctx, db.ListRunningPBSTaskHistoryParams{
 		PbsServerID: pgtype.UUID{Bytes: server.ID, Valid: true}, RowLimit: pbsReconcileRows,
@@ -80,7 +86,7 @@ func (s *Syncer) settleTasksOnRefusedCertificate(ctx context.Context, server db.
 		return
 	}
 	for _, row := range rows {
-		s.finalizePBSTask(ctx, server, row, "failed", proxmox.PBSOutcomeUnknownExit, time.Now())
+		s.finalizePBSTask(ctx, server, row, "failed", exit, time.Now())
 	}
 }
 

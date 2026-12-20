@@ -13,7 +13,8 @@ const (
 	// PBSOutcomeUnknownExit is Nexara's: the server's certificate no longer
 	// matched the pin while the task ran, so no verdict can be read. A new
 	// certificate does this on purpose. A server that merely stops answering
-	// keeps its tasks running until it answers again.
+	// keeps its tasks running until it answers again, or for a day, after which
+	// they end as vanished.
 	PBSOutcomeUnknownExit = "outcome unknown, check the server"
 )
 

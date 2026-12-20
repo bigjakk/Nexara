@@ -94,25 +94,48 @@ func TestReconcilePBSTasks(t *testing.T) {
 	}
 }
 
-// A pass that fails on a certificate that no longer matches the pin never
-// reaches the reconcile, so its running tasks end as outcome unknown there; any
-// other failure leaves them running, for PBS's own verdict once it answers.
-func TestFailedPassSettlesPBSTasksOnlyOnARefusedCertificate(t *testing.T) {
+// A pass that fails never reaches the reconcile. On a certificate that no longer
+// matches the pin its running tasks end there as outcome unknown; any other
+// failure leaves them running, for PBS's own verdict once it answers, until the
+// server's passes have failed for a day in a row (it used to be forever). A task's
+// own age counts for nothing: a short drop must not end a long verify.
+func TestFailedPassSettlesPBSTasks(t *testing.T) {
 	t.Parallel()
+	refused := fmt.Errorf("%w: connection refused", proxmox.ErrConnectionFailed)
 	for _, tt := range []struct {
-		err  error
-		want int
+		err      error
+		down     time.Duration // how long ago the server's first failed pass was
+		clean    bool          // and a clean pass came a minute ago
+		wantExit string        // "" when the task stays running
 	}{
-		{fmt.Errorf("%w: proxmox: TLS fingerprint mismatch: got AA, want BB", proxmox.ErrConnectionFailed), 1},
-		{fmt.Errorf("%w: connection refused", proxmox.ErrConnectionFailed), 0},
-		{errors.New("sync PBS: no answer"), 0},
+		{fmt.Errorf("%w: proxmox: TLS fingerprint mismatch: got AA, want BB", proxmox.ErrConnectionFailed), 0, false, proxmox.PBSOutcomeUnknownExit},
+		{refused, time.Minute, false, ""},
+		{errors.New("sync PBS: no answer"), time.Minute, false, ""},
+		{refused, 25 * time.Hour, false, vanishedExitStatus},
+		{refused, 25 * time.Hour, true, ""},
 	} {
-		mq := &mockQueries{runningPBS: []db.TaskHistory{{Upid: "UPID:a", StartedAt: time.Now()}}}
+		now := time.Now()
+		mq := &mockQueries{runningPBS: []db.TaskHistory{{Upid: "UPID:a", StartedAt: now.Add(-30 * time.Hour)}}}
 		s := &Syncer{queries: mq, logger: testLogger()}
-		s.settleTasksOnRefusedCertificate(context.Background(), db.PbsServer{ID: uuid.New()}, tt.err)
-		if len(mq.reconcileCalls) != tt.want ||
-			(tt.want == 1 && mq.reconcileCalls[0].ExitStatus != proxmox.PBSOutcomeUnknownExit) {
-			t.Errorf("%v settled %v, want %d outcome-unknown", tt.err, mq.reconcileCalls, tt.want)
+		server := db.PbsServer{ID: uuid.New()}
+		clock := now.Add(-tt.down)
+		s.pbsOutages.now = func() time.Time { return clock }
+		s.pbsOutages.fail(server.ID)
+		s.pbsOutages.told(server.ID, "failed", true) // as pbsSyncFailed does: a clean pass keeps it open
+		if tt.clean {
+			clock = now.Add(-time.Minute)
+			s.pbsOutages.cleared(server.ID)
+		}
+		clock = now
+		s.pbsOutages.fail(server.ID)
+		s.settleTasksOfFailedPass(context.Background(), server, tt.err)
+		got := ""
+		if len(mq.reconcileCalls) == 1 {
+			got = mq.reconcileCalls[0].ExitStatus
+		}
+		if len(mq.reconcileCalls) > 1 || got != tt.wantExit {
+			t.Errorf("%v, failing since %s (clean pass between: %v): settled %v, want %q",
+				tt.err, tt.down, tt.clean, mq.reconcileCalls, tt.wantExit)
 		}
 	}
 }

@@ -1712,7 +1712,7 @@ func (s *Syncer) SyncAllPBS(ctx context.Context, emit func(*PBSMetricResult)) {
 			}
 			if err != nil {
 				s.pbsSyncFailed(server, err)
-				s.settleTasksOnRefusedCertificate(ctx, server, err)
+				s.settleTasksOfFailedPass(ctx, server, err)
 				return
 			}
 			if o, over := s.pbsOutages.cleared(server.ID); over {
