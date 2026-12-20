@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -151,10 +152,12 @@ func PoolInviteDeps(pool *pgxpool.Pool, q *db.Queries, mailer Mailer, events aud
 // comments, lists or whitespace that could reach a header or an SMTP command.
 var addressChars = regexp.MustCompile(`^[^\s"<>,;:\\()\[\]@]+@[^\s"<>,;:\\()\[\]@]+$`)
 
-// ParseInviteAddress validates an address typed into an invite form.
+// ParseInviteAddress validates an address typed into an invite form. Plain ASCII only: a
+// lookalike of another address (a Cyrillic "а" for a Latin "a") would read the same in a people
+// list. An internationalised domain is typed in its xn-- form.
 func ParseInviteAddress(s string) (string, error) {
 	s = strings.TrimSpace(s)
-	if s == "" || len(s) > 254 || !addressChars.MatchString(s) {
+	if s == "" || len(s) > 254 || !addressChars.MatchString(s) || strings.ContainsFunc(s, func(r rune) bool { return r > unicode.MaxASCII }) {
 		return "", fmt.Errorf("%w: not a plain email address", ErrInvalidInvite)
 	}
 	if a, err := mail.ParseAddress(s); err != nil || a.Address != s || a.Name != "" {

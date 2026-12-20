@@ -257,6 +257,7 @@ func TestParseInviteAddress(t *testing.T) {
 		"": false, "alice": false, "Alice <alice@example.com>": false, `"a b"@example.com`: false,
 		"a@b@example.com": false, "alice@example.com\r\nBcc: x@example.com": false, "a,b@example.com": false,
 		"alice@example.com;x@example.com": false, strings.Repeat("a", 250) + "@example.com": false,
+		"\u0430lice@example.com": false, "alice@b\u00fccher.example": false, "alice@xn--bcher-kva.example": true,
 	} {
 		_, err := ParseInviteAddress(in)
 		if (err == nil) != ok {
