@@ -562,6 +562,8 @@ export function historyDisplayStatus(
       return "ok";
     case "failed":
       return "failed";
+    case "unknown":
+      return "unknown";
     case "running":
       if (live?.status === "stopped") {
         return isOkExit(live.exit_status) ? "ok" : "failed";

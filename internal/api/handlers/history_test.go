@@ -21,6 +21,7 @@ import (
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	db "github.com/bigjakk/nexara/internal/db/generated"
+	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
 func TestHistoryTaskOutcome(t *testing.T) {
@@ -101,6 +102,17 @@ func TestToHistoryEntry(t *testing.T) {
 		if e := toHistoryEntry(row, nil, tt.showExit); e.Outcome != historyOutcomeFailed || e.ExitStatus != tt.wantExit {
 			t.Errorf("exit text shown=%v: outcome %q, exit %q; want %q, %q",
 				tt.showExit, e.Outcome, e.ExitStatus, historyOutcomeFailed, tt.wantExit)
+		}
+	}
+
+	// A PBS task's entry has no upid, only its task row's status; one that gave no
+	// verdict reads unknown, as Activity says.
+	pbsTask := row
+	pbsTask.ResourceType, pbsTask.Upid, pbsTask.Node = "pbs_server", "", ""
+	for exit, want := range map[string]string{"migration aborted": historyOutcomeFailed, proxmox.PBSOutcomeUnknownExit: historyOutcomeUnknown} {
+		pbsTask.TaskExitStatus = exit
+		if e := toHistoryEntry(pbsTask, nil, true); e.Outcome != want || e.ExitStatus != exit {
+			t.Errorf("PBS task entry exiting %q: outcome %q, exit %q; want %q and its exit text", exit, e.Outcome, e.ExitStatus, want)
 		}
 	}
 

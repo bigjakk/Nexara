@@ -21,9 +21,9 @@ export type HistorySource = "nexara" | "proxmox" | "detected";
 
 /**
  * How a task ended. Empty for an entry that is not a task, and for a task
- * whose end was never recorded.
+ * whose end was never recorded; unknown when no verdict could be read.
  */
-export type HistoryOutcome = "" | "running" | "ok" | "failed";
+export type HistoryOutcome = "" | "running" | "ok" | "failed" | "unknown";
 
 /** One entry of a History route (internal/api/handlers/history.go). */
 export interface HistoryEntry {

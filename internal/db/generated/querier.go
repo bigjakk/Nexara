@@ -2718,6 +2718,9 @@ type Querier interface {
 	// An empty page of a capped read — past its end, or of a stretch with nothing
 	// in it — is one row with no entry (an empty entry_id), there only to carry
 	// searched_from.
+	// A PBS task's entry names it as pbs_upid, not upid, under the server it ran on,
+	// and its row has no cluster (000170): the Activity feed's join. Its UPID stays
+	// out of upid, which the timeline asks Proxmox VE about.
 	// An empty page of a capped read still says how far back it searched: one
 	// row with no entry (an empty entry_id), which the handler reads only for that.
 	ListHistory(ctx context.Context, arg ListHistoryParams) ([]ListHistoryRow, error)

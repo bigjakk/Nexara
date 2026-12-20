@@ -624,11 +624,15 @@ func (k HistoryKind) sqlRules() (categories, fields, patterns []string) {
 
 // The outcomes an entry can show. Empty is "not a task", or a task whose end
 // was never recorded — a Nexara task pruned from task_history before
-// migrations/000115 kept them.
+// migrations/000115 kept them. Unknown is a task stored failed whose exit says
+// no verdict could be read (PBS's "unknown", or its certificate changed), as
+// Activity and the Tasks page read it (task-status.ts isUnknownExit); only a
+// History entry carries it (toHistoryEntry).
 const (
 	historyOutcomeRunning = "running"
 	historyOutcomeOK      = "ok"
 	historyOutcomeFailed  = "failed"
+	historyOutcomeUnknown = "unknown"
 )
 
 type historyEntry struct {
@@ -1238,8 +1242,14 @@ func toHistoryEntry(r db.ListHistoryRow, visible map[string]bool, showExitText b
 	if e.TaskType == "" {
 		e.TaskType = taskTypeFromUPID(r.Upid)
 	}
-	if r.Upid != "" {
+	// A PBS task's entry has no upid (its row is found by pbs_upid), only a status.
+	if r.Upid != "" || r.TaskStatus != "" {
 		e.Outcome = historyTaskOutcome(r.TaskStatus, r.TaskExitStatus, r.RecordedStatus)
+		// Here only: the portal's Activity and the History start point read failed.
+		if exit := strings.TrimSpace(r.TaskExitStatus); r.TaskStatus == "failed" &&
+			(exit == proxmox.PBSExitUnknown || exit == proxmox.PBSOutcomeUnknownExit) {
+			e.Outcome = historyOutcomeUnknown
+		}
 		e.ExitStatus = redact.Text(r.TaskExitStatus)
 		if r.TaskStatus == "" && e.Outcome != "" {
 			e.ExitStatus = redact.Text(r.RecordedStatus)

@@ -66,6 +66,8 @@ func TestGuestHistory(t *testing.T) {
 		_, _ = pool.Exec(pctx, `DELETE FROM users WHERE id = $1`, historyUserID)
 		_, _ = pool.Exec(pctx, `DELETE FROM audit_log WHERE resource_type = 'firewall_template' AND resource_id = $1`, historyTemplateID)
 		_, _ = pool.Exec(pctx, `DELETE FROM cluster_object_changes WHERE resource_type = 'pbs_server' AND resource_id = $1`, historyPBSID)
+		_, _ = pool.Exec(pctx, `DELETE FROM audit_log WHERE resource_type = 'pbs_server' AND resource_id = $1`, historyPBSID)
+		_, _ = pool.Exec(pctx, `DELETE FROM pbs_servers WHERE id = $1`, historyPBSID)
 	}
 	purge()
 	defer purge()
@@ -2036,6 +2038,32 @@ func TestGuestHistory(t *testing.T) {
 		}
 		if len(datastoreRestores) != 1 || datastoreRestores[0].ClusterID.Bytes != historyClusterID {
 			t.Errorf("the restores from one datastore of one server = %d rows, want the one", len(datastoreRestores))
+		}
+
+		// …and a PBS task's outcome: its entry names it as pbs_upid, and neither its
+		// task row (000170) nor a standalone server's entry has a cluster.
+		exec("pbs server", `INSERT INTO pbs_servers (id, name, api_url, token_id, token_secret_encrypted)
+			VALUES ($1, 'pbs01', 'https://192.0.2.20:8007', 'tok', 'enc')`, historyPBSID)
+		gc := "UPID:localhost:00000001:00000001:00000001:66000001:garbage_collection:datastore01:root@pam:"
+		exec("pbs task", `INSERT INTO task_history (pbs_server_id, user_id, upid, status, exit_status, node, task_type,
+				finished_at)
+			VALUES ($1, $2, $3, 'failed', 'TASK ERROR: busy', 'localhost', 'garbage_collection', now())`,
+			historyPBSID, historyUserID, gc)
+		audit(uuid.Nil, minsAgo(1), "nexara", "pbs_server", historyPBSID, "gc_triggered", map[string]any{"pbs_upid": gc})
+		sp, err := handlers.PBSHistory().ListParams(uuid.Nil, handlers.HistorySelection{Objects: []handlers.HistoryObject{
+			{ResourceType: "pbs_server", Value: historyPBSID}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sp.RowLimit = 50
+		pbsRows, err := hq.ListHistory(ctx, sp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(pbsRows, func(r gen.ListHistoryRow) bool { return r.Action == "gc_triggered" })
+		if i < 0 || pbsRows[i].TaskStatus != "failed" || pbsRows[i].TaskExitStatus != "TASK ERROR: busy" ||
+			!pbsRows[i].TaskFinishedAt.Valid || pbsRows[i].Upid != "" {
+			t.Errorf("a PBS task's entry (index %d of %d rows) has no outcome of its own, or a upid", i, len(pbsRows))
 		}
 	})
 

@@ -1168,13 +1168,13 @@ SELECT p.entry_id, p.kind, p.cluster_id, p.occurred_at, p.source, p.action, p.re
        COALESCE(oc.fields, '{}'::text[])                      AS fields,
        COALESCE(u.email, '')::text                            AS user_email,
        COALESCE(u.display_name, '')::text                     AS user_display_name,
-       COALESCE(gb.status, ar.status, th.status, '')::text               AS task_status,
-       COALESCE(gb.exit_status, ar.exit_status, th.exit_status, '')::text AS task_exit_status,
+       COALESCE(gb.status, ar.status, th.status, pt.status, '')::text    AS task_status,
+       COALESCE(gb.exit_status, ar.exit_status, th.exit_status, pt.exit_status, '')::text AS task_exit_status,
        COALESCE(ar.description, th.description, '')::text                AS task_description,
        COALESCE(ar.task_type, th.task_type, '')::text                    AS task_type,
        COALESCE(ar.node, th.node, '')::text                              AS task_node,
-       th.progress                                                       AS task_progress,
-       COALESCE(ar.finished_at, th.finished_at)                          AS task_finished_at,
+       COALESCE(th.progress, pt.progress)                                AS task_progress,
+       COALESCE(ar.finished_at, th.finished_at, pt.finished_at)          AS task_finished_at,
        gb.finished_at                                                    AS backup_finished_at,
        COALESCE(gb.log_start, 0)::int                                    AS log_start,
        COALESCE(gb.log_end, 0)::int                                      AS log_end,
@@ -1190,6 +1190,12 @@ LEFT JOIN task_history th
        ON p.upid <> '' AND th.upid = p.upid AND th.cluster_id = p.cluster_id
 LEFT JOIN task_history_archive ar
        ON p.upid <> '' AND ar.upid = p.upid AND ar.cluster_id = p.cluster_id
+-- A PBS task's entry names it as pbs_upid, not upid, under the server it ran on,
+-- and its row has no cluster (000170): the Activity feed's join. Its UPID stays
+-- out of upid, which the timeline asks Proxmox VE about.
+LEFT JOIN task_history pt
+       ON p.kind IN ('audit', 'run') AND pt.upid = (ad.details->>'pbs_upid')
+          AND p.resource_type = 'pbs_server' AND pt.pbs_server_id::text = p.resource_id
 LEFT JOIN guest_backups gb
        ON p.kind = 'backup' AND gb.upid = p.upid AND gb.vmid = p.vmid
           AND gb.cluster_id = p.cluster_id

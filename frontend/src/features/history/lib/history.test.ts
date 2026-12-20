@@ -60,6 +60,7 @@ describe("historyDisplayStatus", () => {
   it.each([
     ["ok", undefined, "ok"],
     ["failed", undefined, "failed"],
+    ["unknown", undefined, "unknown"],
     ["", undefined, null],
     ["running", undefined, "running"],
     // A poll finishes a row the server still calls running…
