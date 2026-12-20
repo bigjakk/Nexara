@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Table,
   TableBody,
@@ -231,6 +232,7 @@ function OrphanDetail({
   object: VeeamOrphanedObject;
   canMap: boolean;
 }) {
+  const { t } = useTranslation("backup");
   const [vmid, setVmid] = useState("");
   const mapObject = useMapVeeamBackupObject(serverId);
   const settle = useSaveOutcome();
@@ -309,7 +311,14 @@ function OrphanDetail({
                   vmid: parsed,
                 }),
                 {
-                  action: `Mapping ${object.name || "the backup object"} to guest ${String(parsed)}`,
+                  action: object.name
+                    ? t("veeamOrphanMapAction", {
+                        object: object.name,
+                        vmid: String(parsed),
+                      })
+                    : t("veeamOrphanMapUnnamedAction", {
+                        vmid: String(parsed),
+                      }),
                   onError: () => undefined, // shown below from the mutation's state
                 },
               );

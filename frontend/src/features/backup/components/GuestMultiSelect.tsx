@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Check, ChevronsUpDown, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -48,8 +49,9 @@ export function GuestMultiSelect({
   clusterId,
   value,
   onChange,
-  placeholder = "Select guests...",
+  placeholder,
 }: GuestMultiSelectProps) {
+  const { t } = useTranslation("backup");
   const [open, setOpen] = useState(false);
   const vmsQuery = useClusterVMs(clusterId);
   const nodesQuery = useClusterNodes(clusterId);
@@ -109,8 +111,10 @@ export function GuestMultiSelect({
               className={cn(selected.length === 0 && "text-muted-foreground")}
             >
               {selected.length === 0
-                ? placeholder
-                : `${String(selected.length)} guest${selected.length === 1 ? "" : "s"} selected`}
+                ? (placeholder ?? t("backupJobDialog.selectGuests"))
+                : t("backupJobDialog.guestPicker.selected", {
+                    count: selected.length,
+                  })}
             </span>
             <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
           </Button>
@@ -120,9 +124,13 @@ export function GuestMultiSelect({
           align="start"
         >
           <Command>
-            <CommandInput placeholder="Search by VMID or name..." />
+            <CommandInput
+              placeholder={t("backupJobDialog.guestPicker.search")}
+            />
             <CommandList>
-              <CommandEmpty>No guests found</CommandEmpty>
+              <CommandEmpty>
+                {t("backupJobDialog.guestPicker.none")}
+              </CommandEmpty>
               <CommandGroup>
                 {guests.map((guest) => {
                   const vmid = String(guest.vmid);
@@ -174,7 +182,7 @@ export function GuestMultiSelect({
               )}
               <button
                 type="button"
-                aria-label={`Remove ${vmid}`}
+                aria-label={t("backupJobDialog.guestPicker.remove", { vmid })}
                 onClick={() => {
                   toggle(vmid);
                 }}

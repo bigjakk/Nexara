@@ -1,5 +1,6 @@
 import { usePermissions } from "@/hooks/usePermissions";
 import { useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Dialog,
   DialogContent,
@@ -67,12 +68,12 @@ type JobTab = "general" | "notifications" | "retention" | "notes" | "advanced";
 
 const ALL_NODES = "__all__";
 
-const TAB_LABELS: readonly (readonly [JobTab, string])[] = [
-  ["general", "General"],
-  ["notifications", "Notifications"],
-  ["retention", "Retention"],
-  ["notes", "Note Template"],
-  ["advanced", "Advanced"],
+const TABS: readonly JobTab[] = [
+  "general",
+  "notifications",
+  "retention",
+  "notes",
+  "advanced",
 ];
 const DEFAULT_SCHEDULE = "02:00";
 
@@ -89,6 +90,7 @@ export function BackupJobDialog({
   open: controlledOpen,
   onOpenChange: controlledOnOpenChange,
 }: BackupJobDialogProps) {
+  const { t } = useTranslation("backup");
   const isEdit = !!job;
   const [internalOpen, setInternalOpen] = useState(false);
   const open = controlledOpen ?? internalOpen;
@@ -203,13 +205,22 @@ export function BackupJobDialog({
   const storageOptions = useMemo(() => {
     const names = backupStorages.map((s) => ({
       name: s.storage,
-      detail: `${s.type}${s.avail > 0 ? ` · ${formatBytes(s.avail)} free` : ""}`,
+      detail:
+        s.avail > 0
+          ? t("backupJobDialog.storageDetail", {
+              type: s.type,
+              free: formatBytes(s.avail),
+            })
+          : s.type,
     }));
     if (storage !== "" && !names.some((s) => s.name === storage)) {
-      names.unshift({ name: storage, detail: "not listed on this cluster" });
+      names.unshift({
+        name: storage,
+        detail: t("backupJobDialog.notListed"),
+      });
     }
     return names;
-  }, [backupStorages, storage]);
+  }, [backupStorages, storage, t]);
 
   // A PBS storage compresses with zstd whatever the job says, and Proxmox's
   // editor locks the choice to it.
@@ -286,7 +297,7 @@ export function BackupJobDialog({
 
     if (job) {
       settle(updateMutation.mutateAsync({ clusterId, jobId: job.id, body }), {
-        action: `Saving backup job ${job.id}`,
+        action: t("backupJobDialog.savingAction", { id: job.id }),
         onSuccess: () => {
           onOpenChange(false);
         },
@@ -294,7 +305,7 @@ export function BackupJobDialog({
       });
     } else {
       settle(createMutation.mutateAsync({ clusterId, body }), {
-        action: "Creating the backup job",
+        action: t("backupJobDialog.creatingAction"),
         onSuccess: () => {
           onOpenChange(false);
         },
@@ -310,7 +321,7 @@ export function BackupJobDialog({
     <DialogTrigger asChild>
       <Button variant="outline" size="sm" className="gap-1.5">
         <Plus className="h-3.5 w-3.5" />
-        Add schedule
+        {t("backupJobDialog.add")}
       </Button>
     </DialogTrigger>
   ) : null;
@@ -321,12 +332,14 @@ export function BackupJobDialog({
       <DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
-            {isEdit ? "Edit backup job" : "Create backup job"}
+            {isEdit
+              ? t("backupJobDialog.editTitle")
+              : t("backupJobDialog.createTitle")}
           </DialogTitle>
           <DialogDescription>
             {isEdit
-              ? "Modify the vzdump backup job schedule."
-              : "Create a new vzdump backup job schedule."}
+              ? t("backupJobDialog.editDescription")
+              : t("backupJobDialog.createDescription")}
           </DialogDescription>
         </DialogHeader>
         <Tabs
@@ -336,12 +349,15 @@ export function BackupJobDialog({
           }}
         >
           <TabsList>
-            {TAB_LABELS.map(([value, label]) => (
+            {TABS.map((value) => (
               <TabsTrigger key={value} value={value}>
-                {label}
+                {t(`backupJobDialog.tabs.${value}`)}
                 {tabErrors[value] && (
                   <span className="ml-1.5 inline-block size-1.5 rounded-full bg-destructive">
-                    <span className="sr-only"> (needs a fix)</span>
+                    <span className="sr-only">
+                      {" "}
+                      {t("backupJobDialog.needsFix")}
+                    </span>
                   </span>
                 )}
               </TabsTrigger>
@@ -349,13 +365,15 @@ export function BackupJobDialog({
           </TabsList>
           <TabsContent value="general" className="space-y-4 py-2">
             <div className="space-y-2">
-              <Label>Schedule</Label>
+              <Label>{t("backupJobDialog.schedule")}</Label>
               <ScheduleBuilder value={schedule} onChange={setSchedule} />
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
-                <Label htmlFor="backup-storage">Storage</Label>
+                <Label htmlFor="backup-storage">
+                  {t("backupJobDialog.storage")}
+                </Label>
                 <Select
                   value={storage}
                   onValueChange={setStorage}
@@ -365,8 +383,8 @@ export function BackupJobDialog({
                     <SelectValue
                       placeholder={
                         storageQuery.isLoading
-                          ? "Loading..."
-                          : "Select backup storage"
+                          ? t("common:loading")
+                          : t("backupJobDialog.selectStorage")
                       }
                     />
                   </SelectTrigger>
@@ -383,15 +401,13 @@ export function BackupJobDialog({
                 </Select>
                 {storageQuery.isSuccess && backupStorages.length === 0 && (
                   <p className="text-xs text-muted-foreground">
-                    No storage on this cluster accepts backups. Enable the
-                    &quot;VZDump backup file&quot; content type on a storage
-                    first.
+                    {t("backupJobDialog.noStorage")}
                   </p>
                 )}
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="backup-node">Node</Label>
+                <Label htmlFor="backup-node">{t("backupJobDialog.node")}</Label>
                 <Select
                   value={node === "" ? ALL_NODES : node}
                   onValueChange={(v) => {
@@ -402,7 +418,9 @@ export function BackupJobDialog({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value={ALL_NODES}>All nodes</SelectItem>
+                    <SelectItem value={ALL_NODES}>
+                      {t("backupJobDialog.allNodes")}
+                    </SelectItem>
                     {(nodesQuery.data ?? []).map((n) => (
                       <SelectItem key={n.id} value={n.name}>
                         {n.name}
@@ -415,7 +433,9 @@ export function BackupJobDialog({
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
-                <Label htmlFor="backup-selection">Guests</Label>
+                <Label htmlFor="backup-selection">
+                  {t("backupJobDialog.guests")}
+                </Label>
                 <Select
                   value={selection}
                   onValueChange={(v) => {
@@ -426,10 +446,18 @@ export function BackupJobDialog({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="all">All guests</SelectItem>
-                    <SelectItem value="include">Selected guests</SelectItem>
-                    <SelectItem value="exclude">All except selected</SelectItem>
-                    <SelectItem value="pool">Resource pool</SelectItem>
+                    <SelectItem value="all">
+                      {t("backupJobDialog.allGuests")}
+                    </SelectItem>
+                    <SelectItem value="include">
+                      {t("backupJobDialog.selectedGuests")}
+                    </SelectItem>
+                    <SelectItem value="exclude">
+                      {t("backupJobDialog.allExceptSelected")}
+                    </SelectItem>
+                    <SelectItem value="pool">
+                      {t("backupJobDialog.resourcePool")}
+                    </SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -438,15 +466,17 @@ export function BackupJobDialog({
                 <div className="space-y-2">
                   <Label htmlFor="backup-guests">
                     {selection === "pool"
-                      ? "Pool"
+                      ? t("backupJobDialog.pool")
                       : selection === "exclude"
-                        ? "Excluded guests"
-                        : "Included guests"}
+                        ? t("backupJobDialog.excludedGuests")
+                        : t("backupJobDialog.includedGuests")}
                   </Label>
                   {selection === "pool" ? (
                     <Select value={pool} onValueChange={setPool}>
                       <SelectTrigger id="backup-guests">
-                        <SelectValue placeholder="Select a pool" />
+                        <SelectValue
+                          placeholder={t("backupJobDialog.selectPool")}
+                        />
                       </SelectTrigger>
                       <SelectContent>
                         {(poolsQuery.data ?? []).map((p) => (
@@ -464,8 +494,8 @@ export function BackupJobDialog({
                       onChange={selection === "exclude" ? setExclude : setVmid}
                       placeholder={
                         selection === "exclude"
-                          ? "Select guests to skip..."
-                          : "Select guests..."
+                          ? t("backupJobDialog.selectGuestsToSkip")
+                          : t("backupJobDialog.selectGuests")
                       }
                     />
                   )}
@@ -475,20 +505,28 @@ export function BackupJobDialog({
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
-                <Label htmlFor="backup-mode">Mode</Label>
+                <Label htmlFor="backup-mode">{t("backupJobDialog.mode")}</Label>
                 <Select value={mode} onValueChange={setMode}>
                   <SelectTrigger id="backup-mode">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="snapshot">Snapshot</SelectItem>
-                    <SelectItem value="suspend">Suspend</SelectItem>
-                    <SelectItem value="stop">Stop</SelectItem>
+                    <SelectItem value="snapshot">
+                      {t("backupJobDialog.modes.snapshot")}
+                    </SelectItem>
+                    <SelectItem value="suspend">
+                      {t("backupJobDialog.modes.suspend")}
+                    </SelectItem>
+                    <SelectItem value="stop">
+                      {t("backupJobDialog.modes.stop")}
+                    </SelectItem>
                   </SelectContent>
                 </Select>
               </div>
               <div className="space-y-2">
-                <Label htmlFor="backup-compress">Compression</Label>
+                <Label htmlFor="backup-compress">
+                  {t("backupJobDialog.compression")}
+                </Label>
                 <Select
                   value={effectiveCompress}
                   onValueChange={setCompress}
@@ -501,21 +539,23 @@ export function BackupJobDialog({
                     <SelectItem value="zstd">zstd</SelectItem>
                     <SelectItem value="lzo">lzo</SelectItem>
                     <SelectItem value="gzip">gzip</SelectItem>
-                    <SelectItem value="0">None</SelectItem>
+                    <SelectItem value="0">{t("common:none")}</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="backup-comment">Comment</Label>
+              <Label htmlFor="backup-comment">
+                {t("backupJobDialog.comment")}
+              </Label>
               <Input
                 id="backup-comment"
                 value={comment}
                 onChange={(e) => {
                   setComment(e.target.value);
                 }}
-                placeholder="Optional description"
+                placeholder={t("backupJobDialog.commentPlaceholder")}
               />
             </div>
 
@@ -527,7 +567,7 @@ export function BackupJobDialog({
                   setEnabled(checked === true);
                 }}
               />
-              <Label htmlFor="backup-enabled">Enabled</Label>
+              <Label htmlFor="backup-enabled">{t("common:enabled")}</Label>
             </div>
           </TabsContent>
           <TabsContent value="notifications" className="py-2">
@@ -573,10 +613,14 @@ export function BackupJobDialog({
               onOpenChange(false);
             }}
           >
-            Cancel
+            {t("common:cancel")}
           </Button>
           <Button onClick={handleSubmit} disabled={isPending || !canSubmit}>
-            {isPending ? "Saving..." : isEdit ? "Update" : "Create"}
+            {isPending
+              ? t("common:saving")
+              : isEdit
+                ? t("common:update")
+                : t("common:create")}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import {
   CheckField,
   Field,
@@ -36,18 +37,12 @@ interface OptionTabProps {
   errors: BackupJobOptionErrors;
 }
 
-const NOTIFY_HINTS: Record<NotifyMode, string> = {
-  "notification-system":
-    "Proxmox's notification targets and matchers decide who hears about each run.",
-  "legacy-sendmail": "Each run is emailed through the node's sendmail.",
-  none: "Nobody is told about this job's runs.",
-};
-
 export function BackupJobNotificationsTab({
   draft,
   onChange,
   support,
 }: Omit<OptionTabProps, "errors"> & { support: BackupJobOptionSupport }) {
+  const { t } = useTranslation("backup");
   // Before Proxmox VE 8.1 recipients were the only setting.
   const showMail =
     draft.notify === "legacy-sendmail" || !support.notificationMode;
@@ -55,9 +50,9 @@ export function BackupJobNotificationsTab({
     <div className="space-y-4">
       {support.notificationMode && (
         <Field
-          label="Notify"
+          label={t("backupJobDialog.notify")}
           htmlFor="backup-notify"
-          hint={NOTIFY_HINTS[draft.notify]}
+          hint={t(`backupJobDialog.notifyHints.${draft.notify}`)}
         >
           <Select
             value={draft.notify}
@@ -70,12 +65,14 @@ export function BackupJobNotificationsTab({
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="notification-system">
-                Notification system
+                {t("backupJobDialog.notifySystem")}
               </SelectItem>
               <SelectItem value="legacy-sendmail">
-                Email with sendmail (legacy)
+                {t("backupJobDialog.notifySendmail")}
               </SelectItem>
-              {support.notifyNone && <SelectItem value="none">None</SelectItem>}
+              {support.notifyNone && (
+                <SelectItem value="none">{t("common:none")}</SelectItem>
+              )}
             </SelectContent>
           </Select>
         </Field>
@@ -83,9 +80,9 @@ export function BackupJobNotificationsTab({
       {showMail && (
         <FieldGrid>
           <Field
-            label="Recipients"
+            label={t("backupJobDialog.recipients")}
             htmlFor="backup-mailto"
-            hint="Email addresses or Proxmox users, separated by commas."
+            hint={t("backupJobDialog.recipientsHint")}
           >
             <Input
               id="backup-mailto"
@@ -96,7 +93,7 @@ export function BackupJobNotificationsTab({
               placeholder="admin@example.com"
             />
           </Field>
-          <Field label="When" htmlFor="backup-mail-when">
+          <Field label={t("backupJobDialog.when")} htmlFor="backup-mail-when">
             <Select
               value={draft.mailWhen}
               onValueChange={(v) => {
@@ -107,8 +104,12 @@ export function BackupJobNotificationsTab({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="always">Always</SelectItem>
-                <SelectItem value="failure">On failure only</SelectItem>
+                <SelectItem value="always">
+                  {t("backupJobDialog.always")}
+                </SelectItem>
+                <SelectItem value="failure">
+                  {t("backupJobDialog.onFailure")}
+                </SelectItem>
               </SelectContent>
             </Select>
           </Field>
@@ -124,6 +125,7 @@ export function BackupJobRetentionTab({
   errors,
   locked = false,
 }: OptionTabProps & { locked?: boolean }) {
+  const { t } = useTranslation("backup");
   return (
     <div className="space-y-4">
       <RetentionFields
@@ -134,8 +136,8 @@ export function BackupJobRetentionTab({
       />
       <p className="text-xs text-muted-foreground">
         {locked
-          ? "Pruning older backups needs the delete:backup permission, which this account does not hold."
-          : "Left empty, the storage's retention applies."}
+          ? t("backupJobDialog.retentionLocked")
+          : t("backupJobDialog.retentionHint")}
       </p>
     </div>
   );
@@ -147,25 +149,22 @@ export function BackupJobNoteTemplateTab({
   errors,
   support,
 }: OptionTabProps & { support: BackupJobOptionSupport }) {
+  const { t } = useTranslation("backup");
   return (
     <Field
-      label="Backup notes"
+      label={t("backupJobDialog.notes")}
       htmlFor="backup-notes"
       error={errors.notes}
       warning={
         notesUidFailsSomewhere(draft.notes, support)
-          ? "Nodes older than pve-manager 9.2.33 fail the backups of a job whose notes use {{uid}}."
+          ? t("backupJobDialog.notesUidWarning", { variable: "{{uid}}" })
           : undefined
       }
-      hint={
-        <>
-          Added to each backup this job makes. Variables:{" "}
-          {notesTemplateVariables(support)
-            .map((v) => `{{${v}}}`)
-            .join(", ")}
-          .
-        </>
-      }
+      hint={t("backupJobDialog.notesHint", {
+        variables: notesTemplateVariables(support)
+          .map((v) => `{{${v}}}`)
+          .join(", "),
+      })}
     >
       <TextArea
         id="backup-notes"
@@ -196,6 +195,7 @@ export function BackupJobAdvancedTab({
   zstdApplies: boolean;
   fleecingStorages: string[];
 }) {
+  const { t } = useTranslation("backup");
   const storages =
     draft.fleecingStorage !== "" &&
     !fleecingStorages.includes(draft.fleecingStorage)
@@ -212,7 +212,7 @@ export function BackupJobAdvancedTab({
       <Input
         id={id}
         inputMode="numeric"
-        placeholder="Default"
+        placeholder={t("backupJobDialog.default")}
         disabled={disabled}
         value={draft[key]}
         onChange={(e) => {
@@ -233,10 +233,10 @@ export function BackupJobAdvancedTab({
       <FieldGrid>
         {isCreate && (
           <Field
-            label="Job ID"
+            label={t("backupJobDialog.jobId")}
             htmlFor="backup-job-id"
             error={errors.jobId}
-            hint="Notification matchers can match on it. Blank makes one."
+            hint={t("backupJobDialog.jobIdHint")}
           >
             <Input
               id="backup-job-id"
@@ -250,37 +250,37 @@ export function BackupJobAdvancedTab({
         {integerField(
           "bwlimit",
           "backup-bwlimit",
-          "Bandwidth limit (KiB/s)",
-          "0 is no limit.",
+          t("backupJobDialog.bwlimit"),
+          t("backupJobDialog.bwlimitHint"),
         )}
         {integerField(
           "zstd",
           "backup-zstd",
-          "Zstd threads",
-          "0 uses half the cores.",
+          t("backupJobDialog.zstd"),
+          t("backupJobDialog.zstdHint"),
           !zstdApplies,
         )}
         {support.performance &&
           integerField(
             "maxWorkers",
             "backup-max-workers",
-            "IO workers",
-            "VMs only, 1 to 256.",
+            t("backupJobDialog.maxWorkers"),
+            t("backupJobDialog.maxWorkersHint"),
           )}
       </FieldGrid>
       {support.fleecing && (
         <FieldGrid>
           <CheckField
             id="backup-fleecing"
-            label="Fleecing"
-            hint="VMs only: a write cache on fast storage that eases IO inside the guest during the backup."
+            label={t("backupJobDialog.fleecing")}
+            hint={t("backupJobDialog.fleecingHint")}
             checked={draft.fleecing}
             onCheckedChange={(fleecing) => {
               onChange({ fleecing });
             }}
           />
           <Field
-            label="Fleecing storage"
+            label={t("backupJobDialog.fleecingStorage")}
             htmlFor="backup-fleecing-storage"
             error={draft.fleecing ? errors.fleecingStorage : undefined}
           >
@@ -292,7 +292,9 @@ export function BackupJobAdvancedTab({
               }}
             >
               <SelectTrigger id="backup-fleecing-storage">
-                <SelectValue placeholder="Select a storage" />
+                <SelectValue
+                  placeholder={t("backupJobDialog.selectFleecingStorage")}
+                />
               </SelectTrigger>
               <SelectContent>
                 {storages.map((s) => (
@@ -308,8 +310,8 @@ export function BackupJobAdvancedTab({
       <FieldGrid>
         <CheckField
           id="backup-repeat-missed"
-          label="Repeat missed"
-          hint="Run as soon as possible when a run was missed, e.g. while the node was off."
+          label={t("backupJobDialog.repeatMissed")}
+          hint={t("backupJobDialog.repeatMissedHint")}
           checked={draft.repeatMissed}
           onCheckedChange={(repeatMissed) => {
             onChange({ repeatMissed });
@@ -317,9 +319,9 @@ export function BackupJobAdvancedTab({
         />
         {support.changeDetection && (
           <Field
-            label="PBS change detection"
+            label={t("backupJobDialog.changeDetection")}
             htmlFor="backup-change-detection"
-            hint="For containers backed up to Proxmox Backup Server."
+            hint={t("backupJobDialog.changeDetectionHint")}
           >
             <Select
               value={draft.changeDetection || DEFAULT_DETECTION}
@@ -335,19 +337,27 @@ export function BackupJobAdvancedTab({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value={DEFAULT_DETECTION}>Default</SelectItem>
+                <SelectItem value={DEFAULT_DETECTION}>
+                  {t("backupJobDialog.default")}
+                </SelectItem>
                 {draft.changeDetection === "legacy" && (
-                  <SelectItem value="legacy">Legacy</SelectItem>
+                  <SelectItem value="legacy">
+                    {t("backupJobDialog.detection.legacy")}
+                  </SelectItem>
                 )}
-                <SelectItem value="data">Data</SelectItem>
-                <SelectItem value="metadata">Metadata</SelectItem>
+                <SelectItem value="data">
+                  {t("backupJobDialog.detection.data")}
+                </SelectItem>
+                <SelectItem value="metadata">
+                  {t("backupJobDialog.detection.metadata")}
+                </SelectItem>
               </SelectContent>
             </Select>
           </Field>
         )}
       </FieldGrid>
       <p className="text-xs text-muted-foreground">
-        Empty fields use the node&apos;s vzdump.conf or Proxmox&apos;s default.
+        {t("backupJobDialog.advancedHint")}
       </p>
     </div>
   );

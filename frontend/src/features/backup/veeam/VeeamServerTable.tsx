@@ -1,4 +1,5 @@
 import { Fragment, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { TableBody, TableHeader, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import { Pencil, PlugZap, Trash2 } from "lucide-react";
@@ -84,6 +85,7 @@ function VeeamServerTestButton({
   onResult: (id: string, result: VeeamProbeResult) => void;
   onError: (id: string, message: string) => void;
 }) {
+  const { t } = useTranslation("backup");
   const testServer = useTestVeeamServer();
   // The row shows its test's failure (the hook opts out of the app's toast);
   // one that lands after the row has gone is toasted instead.
@@ -98,7 +100,7 @@ function VeeamServerTestButton({
       onClick={() => {
         onStart(server.id);
         settle(testServer.mutateAsync(server.id), {
-          action: `Testing the Veeam server "${server.name}"`,
+          action: t("veeamServerTestAction", { name: server.name }),
           onSuccess: (result) => {
             onResult(server.id, result);
           },

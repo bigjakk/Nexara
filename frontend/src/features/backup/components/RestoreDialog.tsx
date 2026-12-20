@@ -467,7 +467,7 @@ export function RestoreDialog(props: RestoreDialogProps) {
             },
           }),
       {
-        action: `Restoring ${label} to ${targetNode}`,
+        action: tb("restoreAction", { backup: label, node: targetNode }),
         onSuccess: (data) => {
           setError(null);
           setRestoreUpid(data.upid);
