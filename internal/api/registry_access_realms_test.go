@@ -34,6 +34,7 @@ func TestAccessRealmSync(t *testing.T) {
 		wantAction   string
 		wantInDetail string
 		wantInReason string // in the refusal's message
+		listsFail    bool   // the cluster's realms cannot be read
 	}{
 		// "p.e" is a realm id whose "." matches the "v" of nexara@pve, as Proxmox's regex does.
 		{name: "users in scope in the token user's realm, through the defaults: refused", realm: "p.e",
@@ -46,8 +47,25 @@ func TestAccessRealmSync(t *testing.T) {
 			body: `{"scope":"users","remove_vanished":"none"}`, wantStatus: fiber.StatusConflict},
 		// "p.m" matches root@pam the same way.
 		{name: "a realm whose id matches root@pam: refused", realm: "p.m",
-			body: `{"scope":"users","remove_vanished":"none"}`, wantStatus: fiber.StatusConflict,
-			wantInReason: "would treat root@pam as one of the realm's users"},
+			body: `{"scope":"users","remove_vanished":"entry"}`, wantStatus: fiber.StatusConflict,
+			wantInReason: "reaches realm pam:"},
+		{name: "a realm whose id matches another realm's: refused", realm: "realm.1",
+			body: `{"scope":"users","remove_vanished":"entry"}`, wantStatus: fiber.StatusConflict,
+			wantInReason: "reaches realm realm01:"},
+		{name: "a dotted realm id whose reach cannot be read: refused", realm: "p.m", listsFail: true,
+			body: `{"scope":"users","remove_vanished":"entry"}`, wantStatus: fiber.StatusConflict, wantInReason: "could not read"},
+		{name: "a groups sync whose realm id matches another realm's groups: refused", realm: "realm.1",
+			body: `{"scope":"groups","remove_vanished":"entry"}`, userGroups: groups(`"ops"`), wantStatus: fiber.StatusConflict,
+			wantInReason: "group devs-realm01:"},
+		{name: "a dotted realm id that matches no other realm or group: passes", realm: "real.m01",
+			body: `{"scope":"users","remove_vanished":"entry"}`, domain: `{"data":{"type":"ldap"}}`, wantStatus: 200,
+			wantAction: "sync", wantForm: url.Values{"scope": {"users"}, "remove-vanished": {"entry"}, "enable-new": {"1"}}},
+		{name: "a sync that removes nothing reaches no other realm: passes", realm: "p.m",
+			body: `{"scope":"users","remove_vanished":"none"}`, domain: `{"data":{"type":"ldap"}}`, wantStatus: 200,
+			wantAction: "sync", wantForm: url.Values{"scope": {"users"}, "remove-vanished": {"none"}, "enable-new": {"1"}}},
+		{name: "a groups sync whose groups' ending is another realm's: refused", realm: "ldap", userGroups: groups(`"ops"`),
+			body: `{"scope":"groups","remove_vanished":"entry"}`, wantStatus: fiber.StatusConflict,
+			wantInReason: "the groups of realm test-ldap"},
 		{name: "the same realm, groups only: passes, as it rewrites no user", realm: "p.m",
 			body: `{"scope":"groups","remove_vanished":"none"}`, userGroups: groups(`"ops"`), wantStatus: 200,
 			wantAction: "sync", wantForm: url.Values{"scope": {"groups"}, "remove-vanished": {"none"}, "enable-new": {"1"}}},
@@ -93,6 +111,11 @@ func TestAccessRealmSync(t *testing.T) {
 				pve.reply(ownUser, tc.userGroups)
 			}
 			pve.reply("POST /api2/json/access/domains/"+tc.realm+"/sync", `{"data":"`+realmSyncUPID+`"}`)
+			pve.reply("GET /api2/json/access/domains", `{"data":[{"realm":"pam","type":"pam"},{"realm":"pve","type":"pve"},{"realm":"realm01","type":"ldap"},{"realm":"real.m01","type":"ldap"},{"realm":"test-ldap","type":"ldap"}]}`)
+			pve.reply("GET /api2/json/access/groups", `{"data":[{"groupid":"devs-realm01"},{"groupid":"ops-real.m01"}]}`)
+			if tc.listsFail {
+				pve.refuse("GET /api2/json/access/domains", http.StatusInternalServerError, `{"data":null}`)
+			}
 			body := tc.body
 			if body == "" {
 				body = `{}`

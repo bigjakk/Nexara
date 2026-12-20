@@ -472,7 +472,12 @@ func TestGuard_CredentialReadsAreShapedBeforeResponding(t *testing.T) {
 			},
 		},
 		{clientCall: "GetNodeSubscription", shaper: "nodeSubscriptionForRead"},
-		{clientCall: "GetAccessDomains", shaper: "accessDomainsForRead"},
+		{
+			clientCall: "GetAccessDomains", shaper: "accessDomainsForRead",
+			exempt: map[string]string{
+				"guardRealmSyncReach": "reads the realm ids alone, to tell which a realm sync reaches; names at most two in its 409",
+			},
+		},
 		{
 			clientCall: "GetAccessDomainForEdit", shaper: "accessDomainViewOf",
 			exempt: map[string]string{

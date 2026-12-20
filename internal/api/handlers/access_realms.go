@@ -2,6 +2,8 @@ package handlers
 
 import (
 	"context"
+	"fmt"
+	"log/slog"
 	"regexp"
 	"strings"
 
@@ -46,20 +48,84 @@ func realmSyncRemovesOwn(o ownCredential, realm, scope string, userGroups []stri
 	return ""
 }
 
-// realmSyncReachesRootPam reports whether a sync of realm in scope would treat root@pam
-// as one of the realm's users, rewriting its enable and expire from the directory:
-// Proxmox reads the realm id in a pattern where "." is any character, so "p.m" matches
-// "pam". A groups-only sync rewrites no user.
-func realmSyncReachesRootPam(realm, scope string) bool {
-	return scope != "groups" && !strings.EqualFold(realm, "pam") && realmPattern("@", realm).MatchString("root@pam")
+// realmSyncReach is what a sync of realm in scope that removes what vanished would take
+// as its own beyond its realm. Proxmox finds the realm's users by their "@<realm>" ending
+// and its groups by their "-<realm>" ending, and before libpve-access-control 9.2.4 reads
+// a "." in the realm id as any character: with users in scope, every other realm a
+// dotted id matches ("p.m" matches pam, root@pam's); with groups in scope, every other
+// realm whose groups end the same way ("ldap" reaches test-ldap's), and, for a dotted
+// id, every group it matches that is not its own. An empty scope is the defaults': both.
+func realmSyncReach(realm, scope string, realms, groups []string) []string {
+	var reached []string
+	dotted := strings.Contains(realm, ".")
+	if scope != "groups" && dotted {
+		whole := regexp.MustCompile(`(?i)^` + strings.ReplaceAll(regexp.QuoteMeta(realm), `\.`, ".") + `$`)
+		for _, r := range realms {
+			if !strings.EqualFold(r, realm) && whole.MatchString(r) {
+				reached = append(reached, "realm "+r)
+			}
+		}
+	}
+	if scope != "users" {
+		pattern, own := realmPattern("-", realm), "-"+strings.ToLower(realm)
+		for _, r := range realms {
+			if !strings.EqualFold(r, realm) && pattern.MatchString("-"+r) {
+				reached = append(reached, "the groups of realm "+r)
+			}
+		}
+		for _, g := range groups {
+			if dotted && !strings.HasSuffix(strings.ToLower(g), own) && pattern.MatchString(g) {
+				reached = append(reached, "group "+g)
+			}
+		}
+	}
+	return reached
 }
 
-// rootPamSyncRefusal is the 409 of a sync, or of a sync job, that reaches root@pam
-// (realmSyncReachesRootPam), which force gets past.
-func rootPamSyncRefusal(realm string) error {
-	return credentialGuardRefusal("The sync of realm " + realm + " reaches root@pam: Proxmox reads a \".\" in " +
-		"a realm name as any character, so the sync would treat root@pam as one of the realm's users. " +
-		"Retry with force=true to proceed anyway.")
+// guardRealmSyncReach refuses a sync of realm in scope that removes what vanished
+// (removes) and would reach another realm's users or groups (realmSyncReach), read from
+// the cluster's realms and groups, and one whose lists cannot be read, with the 409 force
+// gets past. A sync that removes nothing touches only its own realm's entries.
+func guardRealmSyncReach(ctx context.Context, px *proxmox.Client, realm, scope string, removes, force bool) error {
+	dotted := strings.Contains(realm, ".")
+	needRealms, needGroups := scope != "users" || dotted, scope != "users" && dotted
+	if force || !removes || !needRealms {
+		return nil
+	}
+	const why = `Proxmox takes a realm's users and groups by the "@<realm>" and "-<realm>" endings of their names, ` +
+		`and before libpve-access-control 9.2.4 reads a "." in the realm name as any character`
+	unreadable := func(err error) error {
+		slog.Warn("realm sync guard could not read the realms or groups; asking for confirmation", "realm", realm, "error", err)
+		return credentialGuardRefusal("Nexara could not read this cluster's realms and groups to check whether the sync of realm " +
+			realm + " removes another realm's users or groups (" + why + "). Retry with force=true to proceed anyway.")
+	}
+	var realms, groups []string
+	domains, err := px.GetAccessDomains(ctx)
+	if err != nil {
+		return unreadable(err)
+	}
+	for _, d := range domains {
+		realms = append(realms, d.Realm)
+	}
+	if needGroups {
+		gs, err := px.GetAccessGroups(ctx)
+		if err != nil {
+			return unreadable(err)
+		}
+		for _, g := range gs {
+			groups = append(groups, g.GroupID)
+		}
+	}
+	reached := realmSyncReach(realm, scope, realms, groups)
+	if len(reached) == 0 {
+		return nil
+	}
+	named := strings.Join(reached[:min(2, len(reached))], " and ")
+	if len(reached) > 2 {
+		named = fmt.Sprintf("%s and %d more", strings.Join(reached[:2], ", "), len(reached)-2)
+	}
+	return credentialGuardRefusal("The sync of realm " + realm + " reaches " + named + ": " + why +
+		", so what vanished from the directory would be removed from them too. Retry with force=true to proceed anyway.")
 }
 
 // syncGroupsInScope reports whether a scope reaches groups.
@@ -132,9 +198,6 @@ func (h *AccessHandler) SyncDomain(c fiber.Ctx, p *apischema.Params) error {
 			applied := appliedEnableNew == "1"
 			req.EnableNew = &applied
 		}
-		if !force && realmSyncReachesRootPam(realm, appliedScope) {
-			return rootPamSyncRefusal(realm)
-		}
 		if err := h.guardCredentialDependency(c, clusterID, force, func(ctx context.Context, o ownCredential) (string, error) {
 			var groups []string
 			if syncGroupsInScope(appliedScope) && o.userEntriesCount() {
@@ -145,6 +208,9 @@ func (h *AccessHandler) SyncDomain(c fiber.Ctx, p *apischema.Params) error {
 			}
 			return realmSyncRemovesOwn(o, realm, appliedScope, groups), nil
 		}); err != nil {
+			return err
+		}
+		if err := guardRealmSyncReach(c.Context(), pxClient, realm, appliedScope, applied != "" && applied != "none", force); err != nil {
 			return err
 		}
 	}

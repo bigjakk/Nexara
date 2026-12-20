@@ -18,8 +18,8 @@ import (
 // manage:access, which is what a sync that removes users needs.
 //
 // A job that is enabled runs unattended, so it is held to what a real sync is
-// (realmSyncRemovesOwn, realmSyncReachesRootPam): one that reaches the token Nexara
-// authenticates with, or root@pam, is refused with 409 unless force. A disabled job is
+// (realmSyncRemovesOwn, guardRealmSyncReach): one that reaches the token Nexara
+// authenticates with, or users of another realm, is refused with 409 unless force. A disabled job is
 // held to it when run.
 
 // syncJobFields are the names of what a job write sent, never a value.
@@ -50,21 +50,22 @@ func syncJobParams(p *apischema.Params) proxmox.RealmSyncJobParams {
 
 // guardRealmSyncJob holds a job that will run on its own to the guards of a real
 // sync of its realm and scope. A scope left empty is the realm's defaults' when the
-// job runs, which may reach users: realmSyncReachesRootPam counts it as reaching them.
-func (h *AccessHandler) guardRealmSyncJob(c fiber.Ctx, clusterID uuid.UUID, px *proxmox.Client, realm, scope string, force bool) error {
-	if !force && realmSyncReachesRootPam(realm, scope) {
-		return rootPamSyncRefusal(realm)
-	}
-	return h.guardCredentialDependency(c, clusterID, force, func(ctx context.Context, o ownCredential) (string, error) {
+// job runs, which may reach users: guardRealmSyncReach counts it as reaching them.
+func (h *AccessHandler) guardRealmSyncJob(c fiber.Ctx, clusterID uuid.UUID, px *proxmox.Client, realm, scope, removal string, force bool) error {
+	if err := h.guardCredentialDependency(c, clusterID, force, func(ctx context.Context, o ownCredential) (string, error) {
 		var groups []string
-		if syncGroupsInScope(scope) && o.userEntriesCount() {
+		if (syncGroupsInScope(scope) || scope == "") && o.userEntriesCount() { // "": the defaults may sync groups
 			var err error
 			if groups, err = userGroupsOf(ctx, px, o); err != nil {
 				return "", err
 			}
 		}
 		return realmSyncRemovesOwn(o, realm, scope, groups), nil
-	})
+	}); err != nil {
+		return err
+	}
+	// A removal left empty is the realm's defaults' when the job runs: it may remove.
+	return guardRealmSyncReach(c.Context(), px, realm, scope, removal != "none", force)
 }
 
 func (h *AccessHandler) syncJobAudit(c fiber.Ctx, clusterID uuid.UUID, id, action string, details map[string]any) {
@@ -121,7 +122,7 @@ func (h *AccessHandler) CreateRealmSyncJob(c fiber.Ctx, p *apischema.Params) err
 		return err
 	}
 	if req.Enabled == nil || *req.Enabled {
-		if err := h.guardRealmSyncJob(c, clusterID, px, req.Realm, req.Scope, force); err != nil {
+		if err := h.guardRealmSyncJob(c, clusterID, px, req.Realm, req.Scope, req.RemoveVanished, force); err != nil {
 			return err
 		}
 	}
@@ -164,12 +165,18 @@ func (h *AccessHandler) UpdateRealmSyncJob(c fiber.Ctx, p *apischema.Params) err
 	if slices.Contains(req.Delete, "enabled") {
 		enabled = true
 	}
-	scope := stored.Scope
+	scope, removal := stored.Scope, stored.RemoveVanished
 	if req.Scope != "" {
 		scope = req.Scope
 	}
+	if req.RemoveVanished != "" {
+		removal = req.RemoveVanished
+	}
+	if slices.Contains(req.Delete, "remove-vanished") {
+		removal = ""
+	}
 	if enabled {
-		if err := h.guardRealmSyncJob(c, clusterID, px, stored.Realm, scope, force); err != nil {
+		if err := h.guardRealmSyncJob(c, clusterID, px, stored.Realm, scope, removal, force); err != nil {
 			return err
 		}
 	}

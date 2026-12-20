@@ -23,6 +23,7 @@ func TestAccessRealmSyncJobs(t *testing.T) {
 	const storedOwn = `{"data":{"type":"realm-sync","realm":"p.e","schedule":"daily","scope":"users","enabled":0}}`
 	// A job written elsewhere may name no scope: the realm's defaults decide it when it runs.
 	const storedRootPam = `{"data":{"type":"realm-sync","realm":"p.m","schedule":"daily","enabled":0}}`
+	const storedNoScope = `{"data":{"type":"realm-sync","realm":"realm01","schedule":"daily","enabled":0}}`
 	for _, tc := range []struct {
 		name         string
 		method       string
@@ -33,6 +34,7 @@ func TestAccessRealmSyncJobs(t *testing.T) {
 		wantForm     url.Values // what Proxmox received; nil: nothing was written
 		wantAction   string
 		wantInDetail string
+		userGroups   string // the token user's read
 	}{
 		{name: "create", method: "POST", body: `{"job_id":"job01","realm":"realm01","schedule":"daily","scope":"both","remove-vanished":"none"}`,
 			wantStatus: 201, wantForm: url.Values{"realm": {"realm01"}, "schedule": {"daily"}, "scope": {"both"}, "remove-vanished": {"none"}},
@@ -61,6 +63,8 @@ func TestAccessRealmSyncJobs(t *testing.T) {
 			body: `{"enabled":true}`, wantStatus: fiber.StatusConflict},
 		{name: "enabling a job that matches root@pam with no scope is refused", method: "PUT", job: "job01", read: storedRootPam,
 			body: `{"enabled":true}`, wantStatus: fiber.StatusConflict},
+		{name: "enabling a job with no scope, the token user in one of the realm's groups, is refused", method: "PUT", job: "job01",
+			read: storedNoScope, body: `{"enabled":true}`, userGroups: `{"data":{"groups":["ops-realm01"]}}`, wantStatus: fiber.StatusConflict},
 		{name: "remove", method: "DELETE", job: "job01", wantStatus: 204, wantForm: url.Values{}, wantAction: "deleted"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -73,6 +77,11 @@ func TestAccessRealmSyncJobs(t *testing.T) {
 						{fiber.MethodDelete, jobsRoute + "/:job_id", h.DeleteRealmSyncJob},
 					}
 				})
+			if tc.userGroups != "" {
+				pve.reply("GET /api2/json/access/users/nexara@pve", tc.userGroups)
+			}
+			pve.reply("GET /api2/json/access/domains", `{"data":[{"realm":"pam","type":"pam"},{"realm":"pve","type":"pve"},{"realm":"realm01","type":"ldap"},{"realm":"real.m01","type":"ldap"}]}`)
+			pve.reply("GET /api2/json/access/groups", `{"data":[{"groupid":"devs-realm01"},{"groupid":"ops-real.m01"}]}`)
 			if tc.read != "" {
 				pve.reply("GET /api2/json/cluster/jobs/realm-sync/job01", tc.read)
 			}

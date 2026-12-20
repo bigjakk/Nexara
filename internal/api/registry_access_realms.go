@@ -29,7 +29,10 @@ func registerAccessRealmEndpoints(reg *Registry, h *handlers.AccessHandler) {
 			"entries, which is the manage:access permission this route needs, as deleting a user is. A " +
 			"real sync of the realm of the token Nexara authenticates with, or a groups sync of a realm one of whose groups " +
 			"its user is in, is refused with 409 unless force=true, whatever remove_vanished says: the sync overwrites enable " +
-			"and expire and replaces group members. A sync with no scope, sent or in the realm's defaults, is refused with 400. Scope, remove_vanished and enable_new not sent " +
+			"and expire and replaces group members. So is one that removes what vanished and would reach another realm: Proxmox " +
+			"takes a realm's users and groups by the @<realm> and -<realm> endings of their names, and before libpve-access-control " +
+			"9.2.4 reads a \".\" in the realm id as any character, so a dotted id can match another realm's users (with users in " +
+			"scope; p.m matches pam) and an id can match another realm's groups (with groups in scope; ldap reaches test-ldap's). A sync with no scope, sent or in the realm's defaults, is refused with 400. Scope, remove_vanished and enable_new not sent " +
 			"are read from the realm's defaults and sent. Proxmox asks Realm.AllocateUser on the realm and User.Modify on /access/groups. " +
 			"Audited as pve_realm sync, or sync_preview for a dry run.",
 		Group:       "Proxmox Access Control",
@@ -231,8 +234,8 @@ func accessSyncJobSettings() apischema.Properties {
 // registerAccessRealmSyncJobEndpoints declares the realm sync jobs.
 func registerAccessRealmSyncJobEndpoints(reg *Registry, h *handlers.AccessHandler) {
 	const guard = "A job that is enabled runs on its own, so one for the realm of the token Nexara authenticates with " +
-		"(or a groups sync of a realm one of whose groups its user is in), or one whose realm id matches root@pam's " +
-		"(a \".\" in it matches any character) and that syncs users or leaves its scope to the realm's defaults, " +
+		"(or a groups sync of a realm one of whose groups its user is in), or one that removes what vanished and would reach " +
+		"another realm's users or groups, as a sync is (a scope or removal left to the realm's defaults counts as both), " +
 		"is refused with 409 unless force=true, as a sync is. " +
 		"A job that removes (remove-vanished naming acl, entry or properties) deletes PVE users, groups or their ACL entries " +
 		"when it runs, which is the manage:access permission deleting a user needs. "
@@ -303,10 +306,10 @@ func withRequired(p apischema.Property) apischema.Property {
 func realmSyncForceParam() apischema.Property {
 	prop := accessForceParam("")
 	prop.Description = "Proceed even though the sync would overwrite the users of the realm of the credential " +
-		"Nexara uses to reach this cluster, or, with users in scope, root@pam (a realm id whose \".\" matches \"pam\", which Proxmox " +
+		"Nexara uses to reach this cluster, or, with users in scope, users of another realm, root@pam among them (a realm id whose \".\" Proxmox " +
 		"reads as any character), or replace the members of a group its user is in. Omitted, " +
 		"such a sync is refused with 409 and an explanation, as is one Nexara could not check because it " +
-		"could not read the user's groups; 500 (404 if the cluster does not exist) when it cannot read the " +
+		"could not read the user's groups or the cluster's users; 500 (404 if the cluster does not exist) when it cannot read the " +
 		"cluster's record, and nothing is changed."
 	return prop
 }
