@@ -38,6 +38,7 @@ var auditReadsExemptFromScope = map[string]string{
 	"portal_accounts.sql.CountPortalInvitesSince":               "counts the caller's own portal_invite rows for the hourly cap and returns a number, never a row",
 	"portal_restores_engine.sql.CountGuestFirewallChangesSince": "the leader's restore engine counts staff firewall edits on one guest of one cluster since its restore was sent; it answers no user and returns a number, never a row",
 	"portal_accounts.sql.CountPortalAddressInvitesSince":        "counts the portal_invite rows that mailed one address for the per-address daily cap and returns a number, never a row",
+	"portal_accounts.sql.CountPasswordResetRequests":            "counts one account's password_reset_requested rows for the per-address bounds and returns numbers, never a row",
 	"portal_people.sql.CountPortalMachineInvitesSince":          "counts one machine's portal_invite rows for the per-machine hourly cap and returns a number, never a row",
 	"portal_activity.sql.ListPortalActivity":                    "a portal machine's own feed, pinned by the machine's cluster and VMID or id; portal routes are scoped by the machine, not RBAC",
 	"portal_activity.sql.CountPortalPasswordResets":             "counts one machine's reset attempts and returns a number; portal routes are scoped by the machine, not RBAC",

@@ -43,11 +43,14 @@ type InviteWorld struct {
 	ResetSuperseded []uuid.UUID
 	// Staff are the accounts that hold a role: no customer accounts, as GetPasswordResetAccount says.
 	Staff map[uuid.UUID]bool
-	// ResetLinksThisHour are the reset links the accounts were sent in the last hour, before this test's.
+	// ResetLinksThisHour are the reset links staff sent the accounts in the last hour, before this test's.
 	ResetLinksThisHour int64
-	Audits             []db.InsertAuditLogParams
-	Invites            int64 // audit rows the inviter already has this hour
-	MachineInvites     int64 // audit rows the machine already has this hour
+	// ResetRequestsThisHour and ResetRequestsToday are the password_reset_requested rows of the last
+	// hour and of the day (the hour's included), before this test's.
+	ResetRequestsThisHour, ResetRequestsToday int64
+	Audits                                    []db.InsertAuditLogParams
+	Invites                                   int64 // audit rows the inviter already has this hour
+	MachineInvites                            int64 // audit rows the machine already has this hour
 	// Rows older than an hour but inside the day (the hourly ones count in the day too).
 	InvitesDay, MachineInvitesDay int64
 	AddressInvites                int64 // invite mails the address was sent in the last day, from any machine
@@ -243,8 +246,40 @@ func (w *InviteWorld) GetPasswordResetAccount(ctx context.Context, id uuid.UUID)
 	return db.GetPasswordResetAccountRow{ID: id, Email: u.Email, AuthEpoch: u.AuthEpoch, Pending: u.PasswordHash == "",
 		Customer: u.AuthSource == "local" && u.IsActive && !w.Staff[id] && (member || id == w.Owner)}, nil
 }
-func (w *InviteWorld) CountPasswordResetLinksSince(context.Context, db.CountPasswordResetLinksSinceParams) (int64, error) {
-	return w.ResetLinksThisHour + int64(len(w.ResetTokens)), nil
+
+// CountPasswordResetLinksSince counts the bucket asked for: staff's (made by someone) or the
+// person's own requests'.
+func (w *InviteWorld) CountPasswordResetLinksSince(_ context.Context, a db.CountPasswordResetLinksSinceParams) (int64, error) {
+	var n int64
+	if a.ByStaff {
+		n = w.ResetLinksThisHour
+	}
+	for _, t := range w.ResetTokens {
+		if t.CreatedBy.Valid == a.ByStaff {
+			n++
+		}
+	}
+	return n, nil
+}
+func (w *InviteWorld) CountPasswordResetRequests(context.Context, uuid.UUID) (db.CountPasswordResetRequestsRow, error) {
+	n := db.CountPasswordResetRequestsRow{LastHour: w.ResetRequestsThisHour, LastDay: w.ResetRequestsToday}
+	for _, a := range w.Audits {
+		if a.Action == "password_reset_requested" {
+			n.LastHour++
+			n.LastDay++
+		}
+	}
+	return n, nil
+}
+
+// FindPasswordResetAccounts answers as FindInviteeAccounts does.
+func (w *InviteWorld) FindPasswordResetAccounts(ctx context.Context, email string) ([]db.FindPasswordResetAccountsRow, error) {
+	found, err := w.FindInviteeAccounts(ctx, email)
+	out := make([]db.FindPasswordResetAccountsRow, 0, len(found))
+	for _, f := range found {
+		out = append(out, db.FindPasswordResetAccountsRow{ID: f.ID, Email: f.Email})
+	}
+	return out, err
 }
 func (w *InviteWorld) SupersedePasswordResetTokens(_ context.Context, id uuid.UUID) error {
 	w.ResetSuperseded = append(w.ResetSuperseded, id)

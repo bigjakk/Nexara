@@ -131,7 +131,7 @@ func registerPortalStaffEndpoints(reg *Registry, h *handlers.PortalStaffHandler)
 		"404 when the guest is not handed over or the account is not its owner or one of its people; 409 no_password_yet "+
 		"when the person has not set a password yet (Resend instead), not_customer_account when the account holds a role, "+
 		"signs in through a directory or single sign-on, or is deactivated, invites_not_set_up when mail is not set up; "+
-		"429 too_many_reset_links after 5 links to the account in an hour, its own requests included."+
+		"429 too_many_reset_links after staff sent the account 5 links in an hour (its own requests count apart)."+
 		machineView, h.SendPasswordReset, userParam)
 
 	reg.Register(Endpoint{

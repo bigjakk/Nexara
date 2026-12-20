@@ -562,7 +562,7 @@ func (s *Server) registerSettingsAndKeys(d *serverDeps) {
 			s.portalBackupMade = handlers.NewPortalBackupMadeHandler(d.queries, d.app.PortalBackups, d.eventPub)
 		}
 		s.portalRestoreStaff = handlers.NewPortalRestoreStaffHandler(d.queries, d.eventPub, d.encryptionKey)
-		s.passwordSetupHandler = handlers.NewPasswordSetupHandler(d.pool, d.queries, d.eventPub)
+		s.passwordSetupHandler = handlers.NewPasswordSetupHandler(d.pool, d.queries, d.eventPub, mailer)
 	}
 	s.apiDocsHandler = handlers.NewAPIDocsHandler()
 

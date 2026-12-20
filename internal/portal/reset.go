@@ -23,8 +23,9 @@ import (
 // ResetLinkTTL is how long a reset link works.
 const ResetLinkTTL = 24 * time.Hour
 
-// MaxResetLinksPerHour bounds the reset mails one account is sent in an hour, by staff and by
-// its own requests together, so neither can flood a customer's mailbox.
+// MaxResetLinksPerHour bounds the reset mails one account is sent in an hour by staff, and
+// apart from those the ones its own requests send, so nobody floods a customer's mailbox and an
+// anonymous flood of requests cannot keep staff from sending one.
 const MaxResetLinksPerHour = 5
 
 var (
@@ -33,7 +34,7 @@ var (
 	// ErrResetNotCustomer: the account holds a role, signs in through a directory or single
 	// sign-on, is deactivated or holds no place on a machine: the portal resets no such password.
 	ErrResetNotCustomer = errors.New("portal: the account is not a portal customer account")
-	// ErrResetRateLimited: the account was sent MaxResetLinksPerHour links in the last hour.
+	// ErrResetRateLimited: the account was sent MaxResetLinksPerHour links of the kind in the last hour.
 	ErrResetRateLimited = errors.New("portal: too many password reset links in the last hour")
 )
 
@@ -71,7 +72,7 @@ func IssueReset(ctx context.Context, tx ResetTx, userID uuid.UUID, createdBy pgt
 	if acct.Pending {
 		return ResetLink{}, ErrResetPending
 	}
-	sent, err := tx.CountPasswordResetLinksSince(ctx, db.CountPasswordResetLinksSinceParams{UserID: userID, Since: now.Add(-time.Hour)})
+	sent, err := tx.CountPasswordResetLinksSince(ctx, db.CountPasswordResetLinksSinceParams{UserID: userID, ByStaff: createdBy.Valid})
 	if err != nil {
 		return ResetLink{}, fmt.Errorf("count reset links: %w", err)
 	}

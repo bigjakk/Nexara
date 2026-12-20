@@ -87,6 +87,7 @@ func TestGuard_CredentialRoutesKeepTheirRateLimit(t *testing.T) {
 		"/api/v1/auth/password-setup/check":           "anonymous, guesses a link's token",
 		"/api/v1/auth/password-reset":                 "anonymous, guesses a reset link's token, and a right one costs a bcrypt",
 		"/api/v1/auth/password-reset/check":           "anonymous, guesses a reset link's token",
+		"/api/v1/auth/password-reset/request":         "anonymous, and each request may mail a customer",
 	}
 
 	for path, why := range mustBeLimited {

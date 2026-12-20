@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -19,6 +20,7 @@ import (
 	"github.com/bigjakk/nexara/internal/auth"
 	"github.com/bigjakk/nexara/internal/crypto"
 	db "github.com/bigjakk/nexara/internal/db/generated"
+	"github.com/bigjakk/nexara/internal/portal"
 )
 
 const (
@@ -220,6 +222,47 @@ func TestPasswordReset(t *testing.T) {
 				t.Errorf("a session cookie was issued: %+v", cookies)
 			}
 		})
+	}
+}
+
+// A request for a reset link is answered 202 with one text for every address before anything is
+// looked up (portal.RequestReset does the work, after); past the in-flight bound the work is
+// dropped and the answer is the same. An issued link is mailed once the request's slot is free.
+func TestPasswordResetRequestAnswersAlike(t *testing.T) {
+	t.Parallel()
+	a := newEpochApp(t, newEpochStore(pendingUser("customer@example.com")), epochOptions{})
+	var held []func()
+	var asked []string
+	a.setup.mailer, a.setup.resetSlots, a.setup.resetMailSlots = a.mail, make(chan struct{}, 2), make(chan struct{}, 1)
+	a.setup.spawn = func(fn func()) { held = append(held, fn) }
+	a.setup.requestReset = func(_ context.Context, _ portal.ResetRequestDeps, email, ip string) (portal.ResetLink, bool, func()) {
+		asked = append(asked, email+" "+ip)
+		return portal.ResetLink{Email: email}, true, nil
+	}
+	a.store.putSetting(portal.KeyPublicURL, `"https://portal.example.com"`)
+	slotsAtSend := -1
+	a.mail.onSend = func() { slotsAtSend = len(a.setup.resetSlots) }
+	var first string
+	for i, email := range []string{"customer@example.com", "nobody@example.com", "third@example.com"} {
+		resp := a.post(t, "/auth/password-reset/request", `{"email":"`+email+`"}`)
+		raw, _ := io.ReadAll(resp.Body)
+		if i == 0 {
+			first = string(raw)
+		}
+		if resp.StatusCode != http.StatusAccepted || string(raw) != first || strings.Contains(first, "customer@") {
+			t.Errorf("%s: %d %s, want 202 and the first answer, naming no address", email, resp.StatusCode, raw)
+		}
+	}
+	if len(held) != 2 || len(a.store.auditActions()) != 0 {
+		t.Fatalf("work handed on %d times, audits %v; want 2 (the third is past the bound) and nothing done before", len(held), a.store.auditActions())
+	}
+	held[0]()
+	if len(asked) != 1 || !strings.HasPrefix(asked[0], "customer@example.com ") || strings.HasSuffix(asked[0], " ") {
+		t.Errorf("the work asked for %v, want the address and the client's address", asked)
+	}
+	// Two slots were taken and one is let go before the mail: its time holds no other request back.
+	if !slices.Equal(a.mail.to, []string{"customer@example.com"}) || slotsAtSend != 1 {
+		t.Errorf("mailed %v with %d request slots taken, want the link mailed after its own slot is free (1 left)", a.mail.to, slotsAtSend)
 	}
 }
 

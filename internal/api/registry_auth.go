@@ -550,4 +550,24 @@ func registerPasswordSetupEndpoints(reg *Registry, h *handlers.PasswordSetupHand
 		},
 		Handler: h.Reset,
 	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPost,
+		Path:   authScope + "/password-reset/request",
+		Description: "Ask for a password-reset link (the sign-in page's Forgot your password?). Answers 202 and the " +
+			"same message for every address, before anything is looked up, so it never says whether the address " +
+			"has an account. Only a portal customer account the address names is emailed a link (as for " +
+			"POST /auth/password-reset), and only while the portal is on and its mail is set up. An account takes " +
+			"5 such requests an hour and 10 a day; later ones are not acted on. A request for an account is audited " +
+			"under it as password_reset_requested, with the client's address and outcome issued or not_eligible; one for an " +
+			"address with no account writes nothing.",
+		Group:       "Authentication",
+		Permissions: Permissions{Public: "the person cannot sign in; the answer is the same for every address and says nothing"},
+		Parameters: apischema.Properties{
+			"email": {
+				Type: apischema.String, MinLength: apischema.Ptr(1), MaxLength: apischema.Ptr(320), Typetext: "<email>",
+				Description: "The address of the account, as signing in takes it. Never recorded.",
+			},
+		},
+		Handler: h.RequestReset,
+	})
 }

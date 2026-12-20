@@ -264,6 +264,9 @@ func TestPasswordResetQueries(t *testing.T) {
 		defer cancel()
 		_, _ = pool.Exec(pctx, `DELETE FROM clusters WHERE id = $1`, clusterID)
 		for _, id := range ids {
+			// The audit rows first: the user's delete would leave them with no user, which a
+			// migration chain going down past 000051 refuses.
+			_, _ = pool.Exec(pctx, `DELETE FROM audit_log WHERE user_id = $1`, id)
 			_, _ = pool.Exec(pctx, `DELETE FROM users WHERE id = $1`, id)
 		}
 	}
@@ -357,8 +360,22 @@ func TestPasswordResetQueries(t *testing.T) {
 	}
 
 	// The cap counts the account's reset links of the hour, spent ones included, and no invite.
-	if n, err := q.CountPasswordResetLinksSince(ctx, gen.CountPasswordResetLinksSinceParams{UserID: ids["owner"], Since: time.Now().Add(-time.Hour)}); err != nil || n != 2 {
-		t.Errorf("owner's reset links this hour = %d (%v), want 2", n, err)
+	exec(`INSERT INTO account_setup_tokens (user_id, token_hash, purpose, expires_at, created_by) VALUES ($1, 'reset-by-staff', 'reset', $2, $3)`,
+		ids["owner"], soon, ids["host"])
+	for byStaff, want := range map[bool]int64{false: 2, true: 1} {
+		if n, err := q.CountPasswordResetLinksSince(ctx, gen.CountPasswordResetLinksSinceParams{UserID: ids["owner"], ByStaff: byStaff}); err != nil || n != want {
+			t.Errorf("owner's reset links this hour by staff %t = %d (%v), want %d", byStaff, n, err, want)
+		}
+	}
+	exec(`INSERT INTO audit_log (user_id, resource_type, resource_id, action) VALUES ($1, 'auth', $2, 'password_reset_requested'), ($1, 'auth', $2, 'password_reset')`,
+		ids["owner"], ids["owner"].String())
+	exec(`INSERT INTO audit_log (user_id, resource_type, resource_id, action, created_at)
+	      VALUES ($1, 'auth', $2, 'password_reset_requested', now() - interval '2 hours')`, ids["owner"], ids["owner"].String())
+	if n, err := q.CountPasswordResetRequests(ctx, ids["owner"]); err != nil || n.LastHour != 1 || n.LastDay != 2 {
+		t.Errorf("owner's reset requests = %+v (%v), want 1 this hour and 2 today", n, err)
+	}
+	if rows, err := q.FindPasswordResetAccounts(ctx, "RESET-OWNER@example.com"); err != nil || len(rows) != 1 || rows[0].ID != ids["owner"] {
+		t.Errorf("accounts for the address in capitals = %+v (%v), want the owner", rows, err)
 	}
 
 	// A new link replaces the account's reset links, not its invite link.

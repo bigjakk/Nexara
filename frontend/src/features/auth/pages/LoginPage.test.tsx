@@ -134,6 +134,13 @@ describe("LoginPage, after a refused single sign-on", () => {
     ).toBeInTheDocument();
     expect(document.body.textContent).not.toContain(crafted);
   });
+
+  it("links to Forgot your password?", async () => {
+    renderLoginAt("/login");
+    expect(
+      await screen.findByRole("link", { name: "Forgot your password?" }),
+    ).toHaveAttribute("href", "/forgot-password");
+  });
 });
 
 describe("ssoErrorKey", () => {

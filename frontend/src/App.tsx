@@ -13,6 +13,7 @@ import { CONSOLE_SESSION_PATH } from "@/features/console/lib/console-session";
 import { PORTAL_CONSOLE_ROUTE } from "@/features/portal/lib/console-page";
 import { LoginPage } from "@/features/auth/pages/LoginPage";
 import { SetupPasswordPage } from "@/features/auth/pages/SetupPasswordPage";
+import { ForgotPasswordPage } from "@/features/auth/pages/ForgotPasswordPage";
 import { RegisterPage } from "@/features/auth/pages/RegisterPage";
 import { DashboardPage } from "@/features/dashboard/pages/DashboardPage";
 import { OIDCCallbackPage } from "@/features/auth/pages/OIDCCallbackPage";
@@ -238,6 +239,11 @@ export const routes: RouteObject[] = [
   {
     path: "/reset",
     element: <SetupPasswordPage kind="reset" />,
+    errorElement: routeError,
+  },
+  {
+    path: "/forgot-password",
+    element: <ForgotPasswordPage />,
     errorElement: routeError,
   },
   {

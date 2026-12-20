@@ -138,10 +138,37 @@ WHERE u.id = $1
 FOR NO KEY UPDATE OF u;
 
 -- name: CountPasswordResetLinksSince :one
--- The reset links issued for the account since the cut-off, replaced or used ones
--- included: the cap on reset mails to one account, read under the account's lock.
+-- The reset links issued for the account in the last hour, replaced or used ones
+-- included, by staff (created_by set) or by the person's own requests (none): the cap
+-- on reset mails to one account, read under the account's lock. Two buckets, so a
+-- flood of anonymous requests cannot use up staff's; the database's clock on both sides.
 SELECT count(*) FROM account_setup_tokens
-WHERE user_id = sqlc.arg(user_id)::uuid AND purpose = 'reset' AND created_at > sqlc.arg(since)::timestamptz;
+WHERE user_id = sqlc.arg(user_id)::uuid AND purpose = 'reset' AND created_at > now() - interval '1 hour'
+  AND (created_by IS NOT NULL) = sqlc.arg(by_staff)::boolean;
+
+-- name: CountPasswordResetRequests :one
+-- The requests for a reset link audited under the account (password_reset_requested)
+-- in the last hour and the last day: the bound on those rows, an address's own budget.
+SELECT count(*) FILTER (WHERE created_at > now() - interval '1 hour') AS last_hour,
+       count(*) AS last_day
+FROM audit_log
+WHERE user_id = sqlc.arg(user_id)::uuid AND action = 'password_reset_requested'
+  AND created_at > now() - interval '1 day';
+
+-- name: FindPasswordResetAccounts :many
+-- The accounts an address names, by the rule of FindInviteeAccounts, for a request for
+-- a reset link. Locked FOR NO KEY UPDATE, not FOR UPDATE: two requests for one account
+-- still wait for each other, but a foreign-key check on the account (a failed
+-- sign-in's audit row) does not wait on a request, so its timing says nothing.
+SELECT id, email
+FROM users
+WHERE email = sqlc.arg(email)::text
+   OR (octet_length(sqlc.arg(email)::text) = char_length(sqlc.arg(email)::text)
+       AND octet_length(email) = char_length(email)
+       AND lower(email) = lower(sqlc.arg(email)::text))
+ORDER BY (email = sqlc.arg(email)::text) DESC, created_at
+LIMIT 2
+FOR NO KEY UPDATE;
 
 -- name: SupersedePasswordResetTokens :exec
 -- Spends every unused reset link of the account: a new one replaces them.

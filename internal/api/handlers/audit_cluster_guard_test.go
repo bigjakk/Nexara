@@ -68,6 +68,7 @@ var auditClusterExempt = map[string]string{
 	"password_setup.go.Setup":               "credential change for one user, by the person the link was sent to; install-global",
 	"passwordreset.go.Reset":                "nexara reset-password's credential change for one user, from the server's shell; install-global",
 	"password_reset.go.Reset":               "credential change for one user, by the person the link was sent to; install-global",
+	"reset_request.go.RequestReset":         "an anonymous request for one user's reset link, recorded under the account; install-global",
 	"portal_admin.go.UpdateSettings":        "the portal's install-wide settings, gated on global manage:portal",
 	"portal_admin.go.TestMail":              "the portal's install-wide mail check, gated on global manage:portal",
 	"users.go.ResetSSOLink":                 "users is install-global; no cluster column",

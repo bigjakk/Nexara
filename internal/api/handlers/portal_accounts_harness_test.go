@@ -360,15 +360,19 @@ func (s *epochStore) portalQueryRow(name string, args []any, remember func(func(
 	return nil, false
 }
 
-// fakeMailer records what the portal would send; err fails the send.
+// fakeMailer records what the portal would send; err fails the send; onSend, when set, runs first.
 type fakeMailer struct {
-	mu   sync.Mutex
-	to   []string
-	msgs []portal.Message
-	err  error
+	mu     sync.Mutex
+	to     []string
+	msgs   []portal.Message
+	err    error
+	onSend func()
 }
 
 func (m *fakeMailer) Send(_ context.Context, to string, msg portal.Message) error {
+	if m.onSend != nil {
+		m.onSend()
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.err != nil {
@@ -395,6 +399,9 @@ func (a *epochApp) mountPortalAccounts(t *testing.T, app *fiber.App, rdb *redis.
 		"token": token, "password": {Type: apischema.String, MinLength: apischema.Ptr(1), MaxLength: apischema.Ptr(1024)},
 	}, nil, a.setup.Setup))
 	app.Post("/auth/password-reset/check", withRequestParams(t, apischema.Properties{"token": token}, nil, a.setup.CheckReset))
+	app.Post("/auth/password-reset/request", withRequestParams(t, apischema.Properties{
+		"email": {Type: apischema.String, MinLength: apischema.Ptr(1), MaxLength: apischema.Ptr(320)},
+	}, nil, a.setup.RequestReset))
 	app.Post("/auth/password-reset", withRequestParams(t, apischema.Properties{
 		"token": token, "password": {Type: apischema.String, MinLength: apischema.Ptr(1), MaxLength: apischema.Ptr(1024)},
 	}, nil, a.setup.Reset))

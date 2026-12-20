@@ -358,6 +358,14 @@ export function LoginPage() {
             </Button>
           </>
         )}
+        <p className="text-center text-sm">
+          <Link
+            to="/forgot-password"
+            className="text-muted-foreground underline-offset-4 hover:underline"
+          >
+            {t("forgotPassword")}
+          </Link>
+        </p>
         {needsSetup && (
           <p className="text-sm text-muted-foreground">
             {t("firstTime")}{" "}

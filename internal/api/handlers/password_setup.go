@@ -1,9 +1,11 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"sync/atomic"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/jackc/pgx/v5"
@@ -14,20 +16,33 @@ import (
 	"github.com/bigjakk/nexara/internal/auth"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/events"
+	"github.com/bigjakk/nexara/internal/portal"
 )
 
-// PasswordSetupHandler serves the two public routes behind the emailed set-password
-// link. The link's token is read from the request body only: never from a query
-// string, and never written to a log, an audit row or a response.
+// PasswordSetupHandler serves the public routes behind the emailed set-password and
+// password-reset links, and the request for a reset link (password_reset.go). A link's
+// token is read from the request body only: never from a query string, and never
+// written to a log, an audit row or a response.
 type PasswordSetupHandler struct {
 	pool     txOptionsBeginner
 	queries  *db.Queries
 	eventPub *events.Publisher
+	mailer   portal.Mailer // nil: no encryption key, so no reset link can be mailed
+	// spawn runs a reset request's work after its answer (a goroutine; tests hold it), within
+	// resetSlots requests at once; requestReset is that work (portal.RequestReset), and its link
+	// is mailed within resetMailSlots mails at once.
+	spawn          func(func())
+	resetSlots     chan struct{}
+	resetMailSlots chan struct{}
+	requestReset   func(ctx context.Context, deps portal.ResetRequestDeps, email, ip string) (portal.ResetLink, bool, func())
+	resetDropped   atomic.Int64
 }
 
-// NewPasswordSetupHandler creates the handler.
-func NewPasswordSetupHandler(pool *pgxpool.Pool, queries *db.Queries, eventPub *events.Publisher) *PasswordSetupHandler {
-	h := &PasswordSetupHandler{queries: queries, eventPub: eventPub}
+// NewPasswordSetupHandler creates the handler. mailer may be nil.
+func NewPasswordSetupHandler(pool *pgxpool.Pool, queries *db.Queries, eventPub *events.Publisher, mailer portal.Mailer) *PasswordSetupHandler {
+	h := &PasswordSetupHandler{queries: queries, eventPub: eventPub, mailer: mailer,
+		spawn: func(fn func()) { go fn() }, resetSlots: make(chan struct{}, resetRequestsInFlight),
+		resetMailSlots: make(chan struct{}, resetMailsInFlight), requestReset: portal.RequestReset}
 	if pool != nil { // a nil *pgxpool.Pool in the interface would not compare equal to nil
 		h.pool = pool
 	}

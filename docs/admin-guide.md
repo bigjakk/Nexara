@@ -1056,7 +1056,7 @@ A handover names the guest by its cluster and VMID, and Nexara also remembers th
 
 - **Leave this machine** — a person who was added can leave; the owner cannot.
 
-A customer who has forgotten their password asks you for a reset link (see [A Customer's Own Password](#a-customers-own-password)): the email's link opens a page where they choose a new one, and then they sign in with it.
+A customer who has forgotten their password clicks **Forgot your password?** on the sign-in page, or asks you for a reset link (see [A Customer's Own Password](#a-customers-own-password)): the email's link opens a page where they choose a new one, and then they sign in with it.
 
 While a restore runs, the overview says *Restoring the backup from …* and power, console, snapshots and the guest password reset are refused. The other tabs are described below; **Settings** is the guest password reset.
 
@@ -1196,9 +1196,11 @@ Usage and activity start at the beginning of the **current owner's tenure**. A n
 
 ### A Customer's Own Password
 
-A customer who forgets the password they sign in with can ask you for a link to choose a new one: on the machine's **Portal** tab, **Send a password reset link** beside an **Active** owner or person emails it. The link works once, for 24 hours, and a newer one replaces it. Their current password keeps working until the link is used, and using it signs them out everywhere. The link also stops working when the account's credentials change meanwhile (a new password, a sign-out of all devices, a deactivation, an administrator's reset of its second factor) or when it is no longer a customer account. An account is sent at most 5 links an hour.
+A customer who forgets the password they sign in with gets a link to choose a new one in either of two ways. They click **Forgot your password?** on the sign-in page and enter their address; or they ask you, and on the machine's **Portal** tab **Send a password reset link** beside an **Active** owner or person emails it. The link works once, for 24 hours, and a newer one replaces it. Their current password keeps working until the link is used, and using it signs them out everywhere. The link also stops working when the account's credentials change meanwhile (a new password, a sign-out of all devices, a deactivation, an administrator's reset of its second factor) or when it is no longer a customer account.
 
-It is only for customer accounts: a local account that holds no role and is an owner or a person on a machine that is not detached. An account that holds a role, or signs in through a directory or single sign-on, is refused, so nobody takes over a staff account through the portal. An **Invited** person has no password yet: **Resend invite** is their link. The email needs the portal address and the mail channel, as invites do. The audit log records `portal_password_reset_sent` (who sent it, for which account) and `password_reset` when the link is used, with the address it was used from.
+It is only for customer accounts: a local account that holds no role and is an owner or a person on a machine that is not detached. An account that holds a role, or signs in through a directory or single sign-on, is refused, so nobody takes over a staff account through the portal. An **Invited** person has no password yet: **Resend invite** is their link. The email needs the portal address and the mail channel, as invites do. An account is sent at most 5 links an hour by staff, and apart from those it takes 5 requests of its own an hour and 10 a day, so a stranger requesting links for it cannot stop you from sending one.
+
+**Forgot your password?** answers the same for every address, whether or not it belongs to an account, and says nothing about what was sent; a link goes only to a customer account the address names, while the portal is on. Requests count toward the sign-in limit of 15 a minute per client address. The audit log records `portal_password_reset_sent` (who sent it, for which account), `password_reset_requested` under the account a request named (the client's address and whether a link was issued; a request for an address with no account writes nothing) and `password_reset` when a link is used, with the address it was used from.
 
 ### Password Reset
 

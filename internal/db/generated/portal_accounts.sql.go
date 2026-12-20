@@ -156,21 +156,46 @@ func (q *Queries) CheckPasswordResetToken(ctx context.Context, tokenHash string)
 
 const countPasswordResetLinksSince = `-- name: CountPasswordResetLinksSince :one
 SELECT count(*) FROM account_setup_tokens
-WHERE user_id = $1::uuid AND purpose = 'reset' AND created_at > $2::timestamptz
+WHERE user_id = $1::uuid AND purpose = 'reset' AND created_at > now() - interval '1 hour'
+  AND (created_by IS NOT NULL) = $2::boolean
 `
 
 type CountPasswordResetLinksSinceParams struct {
-	UserID uuid.UUID `json:"user_id"`
-	Since  time.Time `json:"since"`
+	UserID  uuid.UUID `json:"user_id"`
+	ByStaff bool      `json:"by_staff"`
 }
 
-// The reset links issued for the account since the cut-off, replaced or used ones
-// included: the cap on reset mails to one account, read under the account's lock.
+// The reset links issued for the account in the last hour, replaced or used ones
+// included, by staff (created_by set) or by the person's own requests (none): the cap
+// on reset mails to one account, read under the account's lock. Two buckets, so a
+// flood of anonymous requests cannot use up staff's; the database's clock on both sides.
 func (q *Queries) CountPasswordResetLinksSince(ctx context.Context, arg CountPasswordResetLinksSinceParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countPasswordResetLinksSince, arg.UserID, arg.Since)
+	row := q.db.QueryRow(ctx, countPasswordResetLinksSince, arg.UserID, arg.ByStaff)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const countPasswordResetRequests = `-- name: CountPasswordResetRequests :one
+SELECT count(*) FILTER (WHERE created_at > now() - interval '1 hour') AS last_hour,
+       count(*) AS last_day
+FROM audit_log
+WHERE user_id = $1::uuid AND action = 'password_reset_requested'
+  AND created_at > now() - interval '1 day'
+`
+
+type CountPasswordResetRequestsRow struct {
+	LastHour int64 `json:"last_hour"`
+	LastDay  int64 `json:"last_day"`
+}
+
+// The requests for a reset link audited under the account (password_reset_requested)
+// in the last hour and the last day: the bound on those rows, an address's own budget.
+func (q *Queries) CountPasswordResetRequests(ctx context.Context, userID uuid.UUID) (CountPasswordResetRequestsRow, error) {
+	row := q.db.QueryRow(ctx, countPasswordResetRequests, userID)
+	var i CountPasswordResetRequestsRow
+	err := row.Scan(&i.LastHour, &i.LastDay)
+	return i, err
 }
 
 const countPortalAddressInvitesSince = `-- name: CountPortalAddressInvitesSince :one
@@ -321,6 +346,47 @@ func (q *Queries) FindInviteeAccounts(ctx context.Context, email string) ([]Find
 			&i.IsActive,
 			&i.Pending,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const findPasswordResetAccounts = `-- name: FindPasswordResetAccounts :many
+SELECT id, email
+FROM users
+WHERE email = $1::text
+   OR (octet_length($1::text) = char_length($1::text)
+       AND octet_length(email) = char_length(email)
+       AND lower(email) = lower($1::text))
+ORDER BY (email = $1::text) DESC, created_at
+LIMIT 2
+FOR NO KEY UPDATE
+`
+
+type FindPasswordResetAccountsRow struct {
+	ID    uuid.UUID `json:"id"`
+	Email string    `json:"email"`
+}
+
+// The accounts an address names, by the rule of FindInviteeAccounts, for a request for
+// a reset link. Locked FOR NO KEY UPDATE, not FOR UPDATE: two requests for one account
+// still wait for each other, but a foreign-key check on the account (a failed
+// sign-in's audit row) does not wait on a request, so its timing says nothing.
+func (q *Queries) FindPasswordResetAccounts(ctx context.Context, email string) ([]FindPasswordResetAccountsRow, error) {
+	rows, err := q.db.Query(ctx, findPasswordResetAccounts, email)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []FindPasswordResetAccountsRow{}
+	for rows.Next() {
+		var i FindPasswordResetAccountsRow
+		if err := rows.Scan(&i.ID, &i.Email); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

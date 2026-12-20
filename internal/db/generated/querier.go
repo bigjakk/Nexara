@@ -577,9 +577,14 @@ type Querier interface {
 	CountOpenPortalBackupsOfMachine(ctx context.Context, machineID uuid.UUID) (int64, error)
 	// As HasOpenPortalRestore: a 'checking' claim a crashed request left behind (10 minutes) is not open.
 	CountOpenPortalRestoresOfMachine(ctx context.Context, machineID uuid.UUID) (int64, error)
-	// The reset links issued for the account since the cut-off, replaced or used ones
-	// included: the cap on reset mails to one account, read under the account's lock.
+	// The reset links issued for the account in the last hour, replaced or used ones
+	// included, by staff (created_by set) or by the person's own requests (none): the cap
+	// on reset mails to one account, read under the account's lock. Two buckets, so a
+	// flood of anonymous requests cannot use up staff's; the database's clock on both sides.
 	CountPasswordResetLinksSince(ctx context.Context, arg CountPasswordResetLinksSinceParams) (int64, error)
+	// The requests for a reset link audited under the account (password_reset_requested)
+	// in the last hour and the last day: the bound on those rows, an address's own budget.
+	CountPasswordResetRequests(ctx context.Context, userID uuid.UUID) (CountPasswordResetRequestsRow, error)
 	// The invite mails the accounts an address names were sent since the cut-off, from the
 	// portal_invite rows each invite and resend writes (details.invitee_id), whoever sent them and on
 	// whatever machine: the per-address cap. The address matches ignoring case for any script (a cap may over-match, unlike the account rule); no row
@@ -1198,6 +1203,11 @@ type Querier interface {
 	// not stop a DELETE that already holds its own snapshot; the cleanup's second
 	// statement re-checks everything after the locks are held.)
 	FindInviteeAccounts(ctx context.Context, email string) ([]FindInviteeAccountsRow, error)
+	// The accounts an address names, by the rule of FindInviteeAccounts, for a request for
+	// a reset link. Locked FOR NO KEY UPDATE, not FOR UPDATE: two requests for one account
+	// still wait for each other, but a foreign-key check on the account (a failed
+	// sign-in's audit row) does not wait on a request, so its timing says nothing.
+	FindPasswordResetAccounts(ctx context.Context, email string) ([]FindPasswordResetAccountsRow, error)
 	// The current-tenure present or deleting row of the machine that names the volume, for a route that
 	// resolved the listing's backup to its place. No row: not made in the portal.
 	FindPortalBackupByVolume(ctx context.Context, arg FindPortalBackupByVolumeParams) (FindPortalBackupByVolumeRow, error)

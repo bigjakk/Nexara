@@ -4,7 +4,7 @@ package api
 // registerPortalAdminEndpoints and registerPasswordSetupEndpoints declare.
 const (
 	portalAdminRouteCount   = 3
-	passwordSetupRouteCount = 4
+	passwordSetupRouteCount = 5
 )
 
 // portalAdminRoutesOutsideTheClusterCheckShape is every route of both domains: the
@@ -17,4 +17,5 @@ var portalAdminRoutesOutsideTheClusterCheckShape = map[string]string{
 	"POST /api/v1/auth/password-setup":             "Public: the single-use link's token in the body is the credential",
 	"POST /api/v1/auth/password-reset/check":       "Public: the single-use link's token in the body is the credential",
 	"POST /api/v1/auth/password-reset":             "Public: the single-use link's token in the body is the credential",
+	"POST /api/v1/auth/password-reset/request":     "Public: the answer is the same for every address",
 }
