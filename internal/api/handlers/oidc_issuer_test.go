@@ -68,6 +68,7 @@ func TestOIDCConfigWrites_AskToConfirmAPrivateIssuer(t *testing.T) {
 		{"create, confirmed", http.MethodPost, "/oidc/configs", body("https://10.0.0.5/realms/main", true), nil, 201, true, "", 0},
 		{"create, loopback confirmed", http.MethodPost, "/oidc/configs", body("https://127.0.0.1/realms/main", true), nil, 400, false, "", 0},
 		{"create, a zoned private address confirmed", http.MethodPost, "/oidc/configs", body("https://[fd12::1%25eth0]/realms/main", true), nil, 400, false, "", 0},
+		{"create, an issuer with a fragment", http.MethodPost, "/oidc/configs", body("https://10.0.0.5/realms/main#", true), nil, 400, false, "", 0},
 		{"update, issuer kept", http.MethodPut, "/oidc/configs/" + confirmed.ID.String(), body(confirmed.IssuerUrl, false), confirmed, 200, true, "", 0},
 		{"update, a new private issuer", http.MethodPut, "/oidc/configs/" + confirmed.ID.String(), body("https://10.0.0.6/realms/main", false), confirmed, 422, false, "10.0.0.6", 0},
 		{"test, not confirmed", http.MethodPost, "/oidc/configs/" + confirmed.ID.String() + "/test", "",
@@ -198,12 +199,22 @@ func TestJudgeOIDCDiscovery(t *testing.T) {
 		{name: "an endpoint a sign-in refuses", doc: `{"authorization_endpoint":"javascript:alert(1)//x",` +
 			`"claims_supported":["auth_time"]}`},
 		{name: "not a document", doc: `<html>`},
+		{name: "another issuer than the configured one", doc: `{"issuer":"https://idp.example.com/other",` +
+			`"authorization_endpoint":"https://idp.example.com/auth","claims_supported":["auth_time"]}`},
 	} {
-		got := judgeOIDCDiscovery([]byte(tc.doc))
+		if !strings.Contains(tc.doc, `"issuer"`) && strings.HasPrefix(tc.doc, "{") {
+			tc.doc = `{"issuer":"https://idp.example.com",` + tc.doc[1:]
+		}
+		got := judgeOIDCDiscovery([]byte(tc.doc), "https://idp.example.com")
 		if got.Success != tc.pass || (got.AuthTimeAdvertised == nil) != (tc.advertised == nil) ||
 			tc.advertised != nil && *got.AuthTimeAdvertised != *tc.advertised {
 			t.Errorf("%s: %+v, want pass %v, auth_time advertised %v", tc.name, got, tc.pass, tc.advertised)
 		}
+	}
+	// The issuer a document names is quoted back, but not at any length.
+	long := judgeOIDCDiscovery([]byte(`{"issuer":"https://idp.example.com/`+strings.Repeat("a", 300)+`"}`), "https://idp.example.com")
+	if strings.Contains(long.Message, strings.Repeat("a", 250)) {
+		t.Errorf("the refusal quotes the whole issuer: %d bytes", len(long.Message))
 	}
 }
 

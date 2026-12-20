@@ -656,7 +656,7 @@ func (h *OIDCHandler) TestConnection(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		doc = nil // judged as no OpenID configuration
 	}
-	return c.JSON(judgeOIDCDiscovery(doc))
+	return c.JSON(judgeOIDCDiscovery(doc, cfg.IssuerUrl))
 }
 
 // oidcDiscoveryMaxBytes bounds the discovery document the test reads; one larger is
@@ -674,17 +674,23 @@ type oidcTestResponse struct {
 }
 
 // judgeOIDCDiscovery is the test's verdict on the discovery document doc: a document
-// that does not parse, or whose authorization endpoint a sign-in would refuse
-// (auth.CheckAuthorizationEndpoint), fails; else it passes, saying whether the provider
-// says it sends auth_time.
-func judgeOIDCDiscovery(doc []byte) oidcTestResponse {
+// that does not parse, that names an issuer other than issuer, the configured one, which
+// a sign-in refuses as go-oidc compares them exactly (oidc.NewProvider), or whose
+// authorization endpoint a sign-in would refuse (auth.CheckAuthorizationEndpoint),
+// fails; else it passes, saying whether the provider says it sends auth_time.
+func judgeOIDCDiscovery(doc []byte, issuer string) oidcTestResponse {
 	var meta struct {
+		Issuer                string   `json:"issuer"`
 		AuthorizationEndpoint string   `json:"authorization_endpoint"`
 		ClaimsSupported       []string `json:"claims_supported"`
 	}
 	if json.Unmarshal(doc, &meta) != nil {
 		return oidcTestResponse{Message: "The discovery endpoint answered, but not with an OpenID configuration " +
 			"Nexara can read."}
+	}
+	if meta.Issuer != issuer {
+		return oidcTestResponse{Message: fmt.Sprintf("The discovery document names the issuer %.200q, not %q as configured, "+
+			"so every sign-in through this provider would be refused. Set the issuer URL to the one it names.", meta.Issuer, issuer)}
 	}
 	if auth.CheckAuthorizationEndpoint(meta.AuthorizationEndpoint) != nil {
 		return oidcTestResponse{Message: "The discovery document's authorization endpoint is not an http or https " +
@@ -1754,6 +1760,11 @@ func checkOIDCIssuer(ctx context.Context, rawURL string, allow notifications.All
 	if !strings.HasPrefix(rawURL, "https://") {
 		return false, fiber.NewError(fiber.StatusBadRequest, "issuer_url must use https:// scheme")
 	}
+	// An issuer has no query or fragment (OpenID Connect Discovery 1.0, section 4): with
+	// one, the Test's discovery request would go to whatever the issuer names.
+	if strings.ContainsAny(rawURL, "?#") {
+		return false, fiber.NewError(fiber.StatusBadRequest, "issuer_url must not have a query or a fragment")
+	}
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return false, fiber.NewError(fiber.StatusBadRequest, "invalid issuer URL")
@@ -1770,8 +1781,8 @@ func checkOIDCIssuer(ctx context.Context, rawURL string, allow notifications.All
 			"address with a zone, or one that cannot be read, which an OIDC issuer may never use."}
 	case errors.As(err, &refused) && !refused.Overridable:
 		return false, &addressPolicyError{HardReject: true, IP: refused.IP, Reason: fmt.Sprintf(
-			"The issuer URL resolves to %s, a loopback, link-local or unspecified address, "+
-				"which an OIDC issuer may never use.", refused.IP)}
+			"The issuer URL resolves to %s, a loopback, link-local, unspecified, multicast, reserved or cloud "+
+				"metadata address, which an OIDC issuer may never use.", refused.IP)}
 	case errors.As(err, &refused):
 		return false, &addressPolicyError{IP: refused.IP, Reason: fmt.Sprintf(
 			"The issuer URL resolves to %s, an address on a private network. %s", refused.IP, todo)}
