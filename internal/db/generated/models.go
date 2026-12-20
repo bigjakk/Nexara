@@ -21,6 +21,7 @@ type AccountSetupToken struct {
 	UsedAt    pgtype.Timestamptz `json:"used_at"`
 	CreatedBy pgtype.UUID        `json:"created_by"`
 	CreatedAt time.Time          `json:"created_at"`
+	AuthEpoch int64              `json:"auth_epoch"`
 }
 
 type AlertHistory struct {

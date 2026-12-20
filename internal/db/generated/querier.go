@@ -100,6 +100,10 @@ type Querier interface {
 	// is deactivated or holds no place on an active machine (the setup would refuse
 	// it, so the page must not show it).
 	CheckAccountSetupToken(ctx context.Context, tokenHash string) (string, error)
+	// The address a reset link is for, without spending it. No row when the link is
+	// unknown, used, expired or an invite's, or its account is not a customer account or
+	// its epoch moved (the reset would refuse it, so the page must not show it).
+	CheckPasswordResetToken(ctx context.Context, tokenHash string) (string, error)
 	CheckUserPermission(ctx context.Context, arg CheckUserPermissionParams) (bool, error)
 	// Atomically claims due tasks so concurrent schedulers (e.g. during leader
 	// takeover) don't double-run the same row. SKIP LOCKED makes each
@@ -1533,6 +1537,18 @@ type Querier interface {
 	// tell". Used by ChangePassword, and only to settle a COMMIT whose answer was
 	// lost.
 	GetPasswordHashForSettle(ctx context.Context, id uuid.UUID) (string, error)
+	// A customer account, the one a password-reset link is for (migrations/000187): a local
+	// account (not a directory's or an SSO's) with a password already (an invited one
+	// uses its invite), active, holding no role assignment (nor the legacy admin role,
+	// nor the system account), and an owner or a person on a machine that is not
+	// detached. A link also carries the account's auth_epoch when it was issued, and
+	// works only while that has not moved (a password change, a sign-out everywhere, a
+	// deactivation or an earlier reset moves it). The three statements below each state
+	// the rule in full; internal/db's TestPasswordResetQueries holds them to one matrix.
+	// Whether an account may be sent a reset link: pending when it has no password yet,
+	// customer when it meets the rule above but for the password. Locked, so two links
+	// issued at once are serialised and the later one supersedes the earlier.
+	GetPasswordResetAccount(ctx context.Context, id uuid.UUID) (GetPasswordResetAccountRow, error)
 	GetPermission(ctx context.Context, id uuid.UUID) (Permission, error)
 	GetPermissionByActionResource(ctx context.Context, arg GetPermissionByActionResourceParams) (Permission, error)
 	// Self-service portal (migrations/000177). A machine is keyed on (cluster_id,
@@ -1863,6 +1879,7 @@ type Querier interface {
 	// no VMID field a guest could own, so vmid stays NULL. ON CONFLICT: a second dispatch
 	// of the same UPID, or the collector, never replaces a row already on record.
 	InsertPBSTaskHistory(ctx context.Context, arg InsertPBSTaskHistoryParams) error
+	InsertPasswordResetToken(ctx context.Context, arg InsertPasswordResetTokenParams) error
 	// Zero rows: a snapshot of that name is already recorded.
 	InsertPendingPortalSnapshot(ctx context.Context, arg InsertPendingPortalSnapshotParams) (int64, error)
 	// The claim: a 'starting' row holding the machine's one open slot until the call is made.
@@ -4033,6 +4050,12 @@ type Querier interface {
 	SetPBSSyncJobConfig(ctx context.Context, arg SetPBSSyncJobConfigParams) error
 	// SetPBSSyncJobConfig for a verify job.
 	SetPBSVerifyJobConfig(ctx context.Context, arg SetPBSVerifyJobConfigParams) error
+	// The password a reset link sets, on a customer account whose epoch is the link's
+	// only: a role given, a deactivation, the last place lost or a credential change
+	// committed since the link was sent refuses it here. (A role or a place change that
+	// commits while this statement runs is not waited for: that is a reset a moment
+	// before it.)
+	SetPasswordFromResetLink(ctx context.Context, arg SetPasswordFromResetLinkParams) (int64, error)
 	SetPortalBackupDeleteUPID(ctx context.Context, arg SetPortalBackupDeleteUPIDParams) (int64, error)
 	SetPortalBackupRotated(ctx context.Context, id uuid.UUID) (int64, error)
 	SetPortalBackupRunning(ctx context.Context, arg SetPortalBackupRunningParams) (uuid.UUID, error)
@@ -4145,10 +4168,15 @@ type Querier interface {
 	SkipRollingUpdateNode(ctx context.Context, arg SkipRollingUpdateNodeParams) (int64, error)
 	SkipRollingUpdateNodeAny(ctx context.Context, arg SkipRollingUpdateNodeAnyParams) error
 	// The one statement that spends a link: of two requests presenting it, one
-	// gets the row and the other none.
+	// gets the row and the other none. A reset link is not a set-password link.
 	SpendAccountSetupToken(ctx context.Context, tokenHash string) (uuid.UUID, error)
+	// The one statement that spends a reset link: of two requests presenting it, one
+	// gets the row and the other none.
+	SpendPasswordResetToken(ctx context.Context, tokenHash string) (SpendPasswordResetTokenRow, error)
 	StartRollingUpdateJob(ctx context.Context, id uuid.UUID) error
 	StartVMImportJob(ctx context.Context, id uuid.UUID) error
+	// Spends every unused reset link of the account: a new one replaces them.
+	SupersedePasswordResetTokens(ctx context.Context, userID uuid.UUID) error
 	// Spends every unused link of the account: a new link replaces them.
 	SupersedePendingSetupTokens(ctx context.Context, userID uuid.UUID) error
 	// Keeps the first suspension time when it is already suspended.

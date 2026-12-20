@@ -74,6 +74,8 @@ var publicRoutes = map[string]string{
 	"POST /api/v1/auth/totp/verify-login":    "second factor of an in-progress login",
 	"POST /api/v1/auth/password-setup":       "the person has no password yet; the single-use link's token in the body is the credential",
 	"POST /api/v1/auth/password-setup/check": "the person has no password yet; the single-use link's token in the body is the credential",
+	"POST /api/v1/auth/password-reset":       "the person cannot sign in; the single-use link's token in the body is the credential",
+	"POST /api/v1/auth/password-reset/check": "the person cannot sign in; the single-use link's token in the body is the credential",
 	"GET /api/v1/version":                    "build version; the SPA reads it before login to render the shell",
 	"GET /api/v1/changelog":                  "release notes proxied from the public GitHub releases feed",
 	"GET /api/v1/downloads/:ticket":          "a one-use ticket bound to the browser that minted it; the redeem re-checks the credential and every permission the mint checked",

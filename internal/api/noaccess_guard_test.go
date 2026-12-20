@@ -47,6 +47,8 @@ var reachableWithNoRole = map[string]string{
 	"POST /api/v1/auth/totp/verify-login":    "public: second factor of a login",
 	"POST /api/v1/auth/password-setup":       "public: the single-use link's token is the credential; the account has no password yet",
 	"POST /api/v1/auth/password-setup/check": "public: reads the address behind a single-use link, spending nothing",
+	"POST /api/v1/auth/password-reset":       "public: the single-use reset link's token is the credential",
+	"POST /api/v1/auth/password-reset/check": "public: reads the address behind a single-use reset link, spending nothing",
 	"POST /api/v1/auth/logout":               "public (legacy): revokes the caller's own session",
 	"POST /api/v1/auth/register":             "public (legacy): first user only; afterwards the handler needs a caller who may create accounts",
 	"GET /api/v1/version":                    "public: the build version",

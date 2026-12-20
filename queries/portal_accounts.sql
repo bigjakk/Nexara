@@ -84,7 +84,7 @@ ON CONFLICT (machine_id, user_id) DO NOTHING;
 SELECT u.email
 FROM account_setup_tokens t
 JOIN users u ON u.id = t.user_id
-WHERE t.token_hash = $1 AND t.used_at IS NULL AND t.expires_at > now()
+WHERE t.token_hash = $1 AND t.purpose = 'invite' AND t.used_at IS NULL AND t.expires_at > now()
   AND u.password_hash = '' AND u.auth_source = 'local' AND u.is_active
   AND (EXISTS (SELECT 1 FROM portal_machines m WHERE m.owner_id = u.id AND m.detached_at IS NULL)
        OR EXISTS (SELECT 1 FROM portal_machine_users mu
@@ -93,9 +93,9 @@ WHERE t.token_hash = $1 AND t.used_at IS NULL AND t.expires_at > now()
 
 -- name: SpendAccountSetupToken :one
 -- The one statement that spends a link: of two requests presenting it, one
--- gets the row and the other none.
+-- gets the row and the other none. A reset link is not a set-password link.
 UPDATE account_setup_tokens SET used_at = now()
-WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()
+WHERE token_hash = $1 AND purpose = 'invite' AND used_at IS NULL AND expires_at > now()
 RETURNING user_id;
 
 -- name: SetInvitedAccountPassword :execrows
@@ -107,6 +107,79 @@ RETURNING user_id;
 -- place left on another machine keeps it working there.
 UPDATE users SET password_hash = sqlc.arg(password_hash)
 WHERE users.id = sqlc.arg(id) AND users.password_hash = '' AND users.auth_source = 'local' AND users.is_active
+  AND (EXISTS (SELECT 1 FROM portal_machines m WHERE m.owner_id = users.id AND m.detached_at IS NULL)
+       OR EXISTS (SELECT 1 FROM portal_machine_users mu
+                  JOIN portal_machines m ON m.id = mu.machine_id AND m.detached_at IS NULL
+                  WHERE mu.user_id = users.id));
+
+-- A customer account, the one a password-reset link is for (migrations/000187): a local
+-- account (not a directory's or an SSO's) with a password already (an invited one
+-- uses its invite), active, holding no role assignment (nor the legacy admin role,
+-- nor the system account), and an owner or a person on a machine that is not
+-- detached. A link also carries the account's auth_epoch when it was issued, and
+-- works only while that has not moved (a password change, a sign-out everywhere, a
+-- deactivation or an earlier reset moves it). The three statements below each state
+-- the rule in full; internal/db's TestPasswordResetQueries holds them to one matrix.
+
+-- name: GetPasswordResetAccount :one
+-- Whether an account may be sent a reset link: pending when it has no password yet,
+-- customer when it meets the rule above but for the password. Locked, so two links
+-- issued at once are serialised and the later one supersedes the earlier.
+SELECT u.id, u.email, u.auth_epoch, (u.password_hash = '')::boolean AS pending,
+  (u.auth_source = 'local' AND u.is_active AND u.role <> 'admin'
+   AND u.id <> '00000000-0000-0000-0000-000000000001'
+   AND NOT EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = u.id)
+   AND (EXISTS (SELECT 1 FROM portal_machines m WHERE m.owner_id = u.id AND m.detached_at IS NULL)
+        OR EXISTS (SELECT 1 FROM portal_machine_users mu
+                   JOIN portal_machines m ON m.id = mu.machine_id AND m.detached_at IS NULL
+                   WHERE mu.user_id = u.id)))::boolean AS customer
+FROM users u
+WHERE u.id = $1
+FOR NO KEY UPDATE OF u;
+
+-- name: SupersedePasswordResetTokens :exec
+-- Spends every unused reset link of the account: a new one replaces them.
+UPDATE account_setup_tokens SET used_at = now()
+WHERE user_id = $1 AND purpose = 'reset' AND used_at IS NULL;
+
+-- name: InsertPasswordResetToken :exec
+INSERT INTO account_setup_tokens (user_id, token_hash, purpose, expires_at, created_by, auth_epoch)
+VALUES ($1, $2, 'reset', $3, $4, $5);
+
+-- name: CheckPasswordResetToken :one
+-- The address a reset link is for, without spending it. No row when the link is
+-- unknown, used, expired or an invite's, or its account is not a customer account or
+-- its epoch moved (the reset would refuse it, so the page must not show it).
+SELECT u.email
+FROM account_setup_tokens t
+JOIN users u ON u.id = t.user_id
+WHERE t.token_hash = $1 AND t.purpose = 'reset' AND t.used_at IS NULL AND t.expires_at > now()
+  AND u.auth_epoch = t.auth_epoch AND u.password_hash <> '' AND u.auth_source = 'local' AND u.is_active AND u.role <> 'admin'
+  AND u.id <> '00000000-0000-0000-0000-000000000001'
+  AND NOT EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = u.id)
+  AND (EXISTS (SELECT 1 FROM portal_machines m WHERE m.owner_id = u.id AND m.detached_at IS NULL)
+       OR EXISTS (SELECT 1 FROM portal_machine_users mu
+                  JOIN portal_machines m ON m.id = mu.machine_id AND m.detached_at IS NULL
+                  WHERE mu.user_id = u.id));
+
+-- name: SpendPasswordResetToken :one
+-- The one statement that spends a reset link: of two requests presenting it, one
+-- gets the row and the other none.
+UPDATE account_setup_tokens SET used_at = now()
+WHERE token_hash = $1 AND purpose = 'reset' AND used_at IS NULL AND expires_at > now()
+RETURNING user_id, auth_epoch;
+
+-- name: SetPasswordFromResetLink :execrows
+-- The password a reset link sets, on a customer account whose epoch is the link's
+-- only: a role given, a deactivation, the last place lost or a credential change
+-- committed since the link was sent refuses it here. (A role or a place change that
+-- commits while this statement runs is not waited for: that is a reset a moment
+-- before it.)
+UPDATE users SET password_hash = sqlc.arg(password_hash)
+WHERE users.id = sqlc.arg(id) AND users.auth_epoch = sqlc.arg(auth_epoch) AND users.password_hash <> '' AND users.auth_source = 'local'
+  AND users.is_active AND users.role <> 'admin'
+  AND users.id <> '00000000-0000-0000-0000-000000000001'
+  AND NOT EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = users.id)
   AND (EXISTS (SELECT 1 FROM portal_machines m WHERE m.owner_id = users.id AND m.detached_at IS NULL)
        OR EXISTS (SELECT 1 FROM portal_machine_users mu
                   JOIN portal_machines m ON m.id = mu.machine_id AND m.detached_at IS NULL

@@ -223,3 +223,148 @@ func TestAdoptPendingLocalAccount(t *testing.T) {
 		t.Errorf("an SSO adoption with no identity: %v, want no row", err)
 	}
 }
+
+// TestPasswordResetQueries: the statements that state the customer-account rule agree on one
+// matrix of accounts, a moved epoch included; a reset link is spent once, and only as a reset
+// link (an invite's link is none, nor the reverse); a new link supersedes the reset links alone.
+// Skipped without NEXARA_TEST_DB_URL.
+func TestPasswordResetQueries(t *testing.T) {
+	env := setupMigration(t)
+	defer env.Cleanup()
+	migrateUp(t, env.Migrate)
+	ctx, pool, q := env.Ctx, env.Pool, gen.New(env.Pool)
+
+	type seed struct {
+		hash, role, source string
+		active             bool
+		place              string // owner, member, detached or none
+		customer           bool   // GetPasswordResetAccount's flag: the rule but for the password
+		epoch              int64  // the account's; every link below is issued at 0
+	}
+	seeds := map[string]seed{
+		"owner":    {"set", "user", "local", true, "owner", true, 0},
+		"member":   {"set", "user", "local", true, "member", true, 0},
+		"pending":  {"", "user", "local", true, "owner", true, 0},
+		"moved":    {"set", "user", "local", true, "owner", true, 1},
+		"role":     {"set", "user", "local", true, "owner", false, 0},
+		"admin":    {"set", "admin", "local", true, "owner", false, 0},
+		"ldap":     {"set", "user", "ldap", true, "owner", false, 0},
+		"oidc":     {"set", "user", "oidc", true, "owner", false, 0},
+		"inactive": {"set", "user", "local", false, "owner", false, 0},
+		"detached": {"set", "user", "local", true, "detached", false, 0},
+		"none":     {"set", "user", "local", true, "none", false, 0},
+	}
+	ids := map[string]uuid.UUID{"host": uuid.New()}
+	for n := range seeds {
+		ids[n] = uuid.New()
+	}
+	clusterID := uuid.New()
+	purge := func() {
+		pctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_, _ = pool.Exec(pctx, `DELETE FROM clusters WHERE id = $1`, clusterID)
+		for _, id := range ids {
+			_, _ = pool.Exec(pctx, `DELETE FROM users WHERE id = $1`, id)
+		}
+	}
+	purge()
+	defer purge()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatalf("seed %q: %v", sql, err)
+		}
+	}
+	exec(`INSERT INTO users (id, email, password_hash) VALUES ($1, 'reset-host@example.com', 'set')`, ids["host"])
+	exec(`INSERT INTO clusters (id, name, api_url, token_id, token_secret_encrypted)
+	      VALUES ($1, 'reset-token-test', 'https://invalid.local', 'tok', 'enc')`, clusterID)
+	vmid := int32(200)
+	machine := func(owner uuid.UUID, detached bool) uuid.UUID {
+		id := uuid.New()
+		vmid++
+		exec(`INSERT INTO portal_machines (id, cluster_id, vmid, guest_type, guest_first_seen, owner_id, detached_at)
+		      VALUES ($1, $2, $3, 'qemu', now(), $4, CASE WHEN $5 THEN now() END)`, id, clusterID, vmid, owner, detached)
+		return id
+	}
+	hosted := machine(ids["host"], false)
+	soon := time.Now().Add(time.Hour)
+	link := func(user uuid.UUID, hash, purpose string, expires time.Time) {
+		exec(`INSERT INTO account_setup_tokens (user_id, token_hash, purpose, expires_at) VALUES ($1, $2, $3, $4)`,
+			user, hash, purpose, expires)
+	}
+	for n, s := range seeds {
+		exec(`INSERT INTO users (id, email, password_hash, role, auth_source, is_active, auth_epoch) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+			ids[n], "reset-"+n+"@example.com", s.hash, s.role, s.source, s.active, s.epoch)
+		switch s.place {
+		case "owner":
+			machine(ids[n], false)
+		case "member":
+			exec(`INSERT INTO portal_machine_users (machine_id, user_id) VALUES ($1, $2)`, hosted, ids[n])
+		case "detached":
+			machine(ids[n], true)
+			exec(`INSERT INTO portal_machine_users (machine_id, user_id) VALUES ($1, $2)`, machine(ids["host"], true), ids[n])
+		}
+		link(ids[n], "reset-"+n, "reset", soon)
+	}
+	exec(`INSERT INTO user_roles (user_id, role_id) SELECT $1, id FROM roles LIMIT 1`, ids["role"])
+
+	for n, s := range seeds {
+		resettable := s.customer && s.hash != "" && s.epoch == 0
+		acct, err := q.GetPasswordResetAccount(ctx, ids[n])
+		if err != nil || acct.Customer != s.customer || acct.Pending != (s.hash == "") || acct.AuthEpoch != s.epoch {
+			t.Errorf("%s: account = %+v, %v; want customer %t", n, acct, err, s.customer)
+		}
+		_, checkErr := q.CheckPasswordResetToken(ctx, "reset-"+n)
+		set, err := q.SetPasswordFromResetLink(ctx, gen.SetPasswordFromResetLinkParams{ID: ids[n], PasswordHash: "new"})
+		if err != nil || (checkErr == nil) != resettable || (set == 1) != resettable {
+			t.Errorf("%s: check %v, password set on %d rows (%v); want the link to work: %t", n, checkErr, set, err, resettable)
+		}
+	}
+
+	// Two requests presenting one link: exactly one spends it.
+	var wg sync.WaitGroup
+	wins := make(chan uuid.UUID, 2)
+	for range 2 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if row, err := q.SpendPasswordResetToken(ctx, "reset-member"); err == nil {
+				wins <- row.UserID
+			} else if !errors.Is(err, pgx.ErrNoRows) {
+				t.Errorf("spend: %v", err)
+			}
+		}()
+	}
+	wg.Wait()
+	close(wins)
+	if got := len(wins); got != 1 {
+		t.Errorf("%d requests spent the same reset link, want exactly 1", got)
+	}
+
+	// A link is only ever what its purpose says, and an expired one is nothing.
+	link(ids["owner"], "invite-owner", "invite", soon)
+	link(ids["owner"], "reset-expired", "reset", time.Now().Add(-time.Minute))
+	for _, h := range []string{"invite-owner", "reset-expired"} {
+		if _, err := q.CheckPasswordResetToken(ctx, h); !errors.Is(err, pgx.ErrNoRows) {
+			t.Errorf("reset check of %s: %v, want no row", h, err)
+		}
+		if _, err := q.SpendPasswordResetToken(ctx, h); !errors.Is(err, pgx.ErrNoRows) {
+			t.Errorf("reset spend of %s: %v, want no row", h, err)
+		}
+	}
+	if _, err := q.SpendAccountSetupToken(ctx, "reset-owner"); !errors.Is(err, pgx.ErrNoRows) {
+		t.Errorf("a reset link spent as a set-password link: %v", err)
+	}
+
+	// A new link replaces the account's reset links, not its invite link.
+	link(ids["owner"], "reset-owner-2", "reset", soon)
+	if err := q.SupersedePasswordResetTokens(ctx, ids["owner"]); err != nil {
+		t.Fatal(err)
+	}
+	for h, want := range map[string]bool{"reset-owner": true, "reset-owner-2": true, "invite-owner": false} {
+		var used bool
+		if err := pool.QueryRow(ctx, `SELECT used_at IS NOT NULL FROM account_setup_tokens WHERE token_hash = $1`, h).Scan(&used); err != nil || used != want {
+			t.Errorf("%s used after the supersede = %v (%v), want %v", h, used, err, want)
+		}
+	}
+}

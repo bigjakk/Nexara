@@ -153,6 +153,76 @@ func TestPasswordSetupRace(t *testing.T) {
 	}
 }
 
+// A reset link sets the password of a customer account once and ends its sessions; any
+// other link, one older than the account's last credential change, or an account no longer
+// a customer one gets the set-password 410 and keeps its password and sessions. The check
+// answers as the reset would, spending nothing. (The rule itself: TestPasswordResetQueries.)
+func TestPasswordReset(t *testing.T) {
+	t.Parallel()
+	const resetToken = "token-of-a-password-reset-0123456789abcdefghi"
+	tests := []struct {
+		name     string
+		prepare  func(s *epochStore, id uuid.UUID)
+		password string
+		check    int // the check's answer, before the reset; 0: not asked
+		want     int
+	}{
+		{"a live link", nil, setupPassword, http.StatusOK, http.StatusNoContent},
+		{"a weak password keeps the link", nil, "weak", http.StatusOK, http.StatusUnprocessableEntity},
+		{"a used link", func(s *epochStore, _ uuid.UUID) { s.portal.tokens[auth.HashToken(resetToken)].used = true }, setupPassword, http.StatusGone, http.StatusGone},
+		{"an invite's link", func(s *epochStore, _ uuid.UUID) { s.portal.tokens[auth.HashToken(resetToken)].purpose = "invite" }, setupPassword, http.StatusGone, http.StatusGone},
+		{"a link older than a credential change", func(s *epochStore, id uuid.UUID) { s.users[id].AuthEpoch++ }, setupPassword, http.StatusGone, http.StatusGone},
+		{"an account that lost its place after the check", func(s *epochStore, _ uuid.UUID) {
+			s.after["CheckPasswordResetToken"] = func(s *epochStore) { s.portal.places[0].removed = true }
+		}, setupPassword, 0, http.StatusGone},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			u := epochUser(t, "customer@example.com", 3)
+			store := newEpochStore(u)
+			store.placeOn(u.ID, uuid.New(), 100)
+			store.addResetToken(auth.HashToken(resetToken), u.ID, time.Now().Add(time.Hour))
+			store.sessions = []db.Session{{ID: uuid.New(), UserID: u.ID, ExpiresAt: time.Now().Add(time.Hour)}}
+			if tc.prepare != nil {
+				tc.prepare(store, u.ID)
+			}
+			a := newEpochApp(t, store, epochOptions{})
+			if tc.check != 0 {
+				resp := a.post(t, "/auth/password-reset/check", `{"token":"`+resetToken+`"}`)
+				if body := decodeObject(t, resp); resp.StatusCode != tc.check || tc.check == http.StatusOK && body["email"] != u.Email {
+					t.Fatalf("check = %d %v, want %d", resp.StatusCode, body, tc.check)
+				}
+			}
+			resp := a.post(t, "/auth/password-reset", setupBody(resetToken, tc.password))
+			if resp.StatusCode != tc.want {
+				t.Fatalf("status = %d, want %d", resp.StatusCode, tc.want)
+			}
+			if tc.want == http.StatusGone {
+				if body := decodeObject(t, resp); messageOf(body) != linkExpiredMsg {
+					t.Errorf("message = %q, want the set-password link's", messageOf(body))
+				}
+			}
+			done := tc.want == http.StatusNoContent
+			if got := auth.CheckPassword(store.user(u.ID).PasswordHash, setupPassword) == nil; got != done {
+				t.Errorf("new password set = %v, want %v", got, done)
+			}
+			if got := len(store.liveSessionsOf(u.ID)) == 0 && store.user(u.ID).AuthEpoch == 4; got != done {
+				t.Errorf("sessions ended = %v, want %v", got, done)
+			}
+			if spent := store.tokenUsed(auth.HashToken(resetToken)); tc.name != "a used link" && spent != done {
+				t.Errorf("link spent = %v, want %v", spent, done)
+			}
+			if got := slices.Contains(store.auditActions(), "password_reset"); got != done {
+				t.Errorf("password_reset audited = %v, want %v", got, done)
+			}
+			if cookies := refreshCookies(resp); len(cookies) != 0 {
+				t.Errorf("a session cookie was issued: %+v", cookies)
+			}
+		})
+	}
+}
+
 // A pending account is refused like an unknown address: the same 401 and reason class.
 func TestLoginRefusesAPendingAccountLikeAnUnknownOne(t *testing.T) {
 	t.Parallel()

@@ -4,7 +4,7 @@ package api
 // registerPortalAdminEndpoints and registerPasswordSetupEndpoints declare.
 const (
 	portalAdminRouteCount   = 3
-	passwordSetupRouteCount = 2
+	passwordSetupRouteCount = 4
 )
 
 // portalAdminRoutesOutsideTheClusterCheckShape is every route of both domains: the
@@ -15,4 +15,6 @@ var portalAdminRoutesOutsideTheClusterCheckShape = map[string]string{
 	"POST /api/v1/portal-admin/settings/test-mail": "instance-wide settings: manage:portal at the global scope, no cluster",
 	"POST /api/v1/auth/password-setup/check":       "Public: the single-use link's token in the body is the credential",
 	"POST /api/v1/auth/password-setup":             "Public: the single-use link's token in the body is the credential",
+	"POST /api/v1/auth/password-reset/check":       "Public: the single-use link's token in the body is the credential",
+	"POST /api/v1/auth/password-reset":             "Public: the single-use link's token in the body is the credential",
 }

@@ -85,6 +85,8 @@ func TestGuard_CredentialRoutesKeepTheirRateLimit(t *testing.T) {
 		"/api/v1/auth/oidc/callback":                  "anonymous, and every call writes a Redis state key",
 		"/api/v1/auth/password-setup":                 "anonymous, guesses a link's token, and a right one costs a bcrypt",
 		"/api/v1/auth/password-setup/check":           "anonymous, guesses a link's token",
+		"/api/v1/auth/password-reset":                 "anonymous, guesses a reset link's token, and a right one costs a bcrypt",
+		"/api/v1/auth/password-reset/check":           "anonymous, guesses a reset link's token",
 	}
 
 	for path, why := range mustBeLimited {

@@ -476,8 +476,16 @@ var passwordSetupTokenParam = apischema.Property{
 	Description: "The token from the set-password link. Write-only: never returned, logged or recorded in an audit row.",
 }
 
-// registerPasswordSetupEndpoints declares the two public routes behind the set-password
-// link an invited person is emailed. Both share the sign-in limiter (authLimitedPaths).
+// passwordResetTokenParam is the token of an emailed password-reset link, sent in the body
+// of a POST and never in a URL.
+var passwordResetTokenParam = apischema.Property{
+	Type: apischema.String, MinLength: apischema.Ptr(1), MaxLength: apischema.Ptr(256), Typetext: "<token>",
+	Description: "The token from the password-reset link. Write-only: never returned, logged or recorded in an audit row.",
+}
+
+// registerPasswordSetupEndpoints declares the public routes behind the links a portal
+// customer is emailed: the set-password link of an invite and the password-reset link.
+// All share the sign-in limiter (authLimitedPaths).
 func registerPasswordSetupEndpoints(reg *Registry, h *handlers.PasswordSetupHandler) {
 	reg.Register(Endpoint{
 		Method: fiber.MethodPost,
@@ -507,5 +515,38 @@ func registerPasswordSetupEndpoints(reg *Registry, h *handlers.PasswordSetupHand
 			},
 		},
 		Handler: h.Setup,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPost,
+		Path:   authScope + "/password-reset/check",
+		Description: "Read the address a password-reset link is for, without spending the link, so the page can " +
+			"show it. 410 link_expired for a link that is unknown, already used, expired or replaced by a newer " +
+			"one alike; for one whose account's credentials changed since it was sent (a password change or reset, " +
+			"a sign-out of all devices, a deactivation, a change of its second factor); and for one whose account " +
+			"is no longer a portal customer account (it holds a role, is deactivated, or is no longer an owner or a " +
+			"person on a machine that is not detached).",
+		Group:       "Authentication",
+		Permissions: Permissions{Public: "the person cannot sign in; the single-use link's token in the body is the credential"},
+		Parameters:  apischema.Properties{"token": passwordResetTokenParam},
+		Handler:     h.CheckReset,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPost,
+		Path:   authScope + "/password-reset",
+		Description: "Set a new password on a portal customer account with a password-reset link's token: one " +
+			"transaction spends the link, sets the password and ends every session of the account. Answers 204 " +
+			"and issues no session; the person then signs in. Until the link is used the old password keeps " +
+			"working. 410 link_expired as for the check, and the link is left unspent when its account is no " +
+			"longer a customer account; 422 weak_password, with the policy's message, leaves the link unspent.",
+		Group:       "Authentication",
+		Permissions: Permissions{Public: "the person cannot sign in; the single-use link's token in the body is the credential"},
+		Parameters: apischema.Properties{
+			"token": passwordResetTokenParam,
+			"password": {
+				Type: apischema.String, MinLength: apischema.Ptr(1), MaxLength: apischema.Ptr(1024), Typetext: "<string>",
+				Description: "The new password. Write-only: never returned, logged or recorded in an audit row.",
+			},
+		},
+		Handler: h.Reset,
 	})
 }

@@ -1307,6 +1307,8 @@ var (
 		"/api/v1/auth/oidc/callback":                  true,
 		"/api/v1/auth/password-setup":                 true,
 		"/api/v1/auth/password-setup/check":           true,
+		"/api/v1/auth/password-reset":                 true,
+		"/api/v1/auth/password-reset/check":           true,
 	}
 
 	// authProbePaths are the anonymous reads capped at 60 a minute per IP, in one

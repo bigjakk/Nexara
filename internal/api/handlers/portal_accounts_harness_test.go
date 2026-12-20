@@ -29,6 +29,8 @@ import (
 
 type fakeSetupToken struct {
 	user    uuid.UUID
+	purpose string // "invite" or "reset"
+	epoch   int64  // a reset link's: the account's auth epoch when it was issued
 	expires time.Time
 	used    bool
 }
@@ -107,7 +109,16 @@ func (s *epochStore) addSetupToken(hash string, user uuid.UUID, expires time.Tim
 	if s.portal.tokens == nil {
 		s.portal.tokens = map[string]*fakeSetupToken{}
 	}
-	s.portal.tokens[hash] = &fakeSetupToken{user: user, expires: expires}
+	s.portal.tokens[hash] = &fakeSetupToken{user: user, purpose: "invite", expires: expires}
+}
+
+// addResetToken stores a password-reset link of the account, at its epoch now.
+func (s *epochStore) addResetToken(hash string, user uuid.UUID, expires time.Time) {
+	s.addSetupToken(hash, user, expires)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t := s.portal.tokens[hash]
+	t.purpose, t.epoch = "reset", s.users[user].AuthEpoch
 }
 
 func (s *epochStore) tokenUsed(hash string) bool {
@@ -154,8 +165,33 @@ func (s *epochStore) holdsPlace(id uuid.UUID) bool {
 		slices.ContainsFunc(s.portal.places, func(p *fakePlace) bool { return p.user == id && !p.removed })
 }
 
+// customer: the account a reset link is for, with a password (queries/portal_accounts.sql).
+// Called with the store's lock held.
+func (s *epochStore) customer(u *db.User) bool {
+	return u.PasswordHash != "" && u.AuthSource == "local" && u.IsActive && u.Role != "admin" &&
+		u.ID != auth.SystemUserID && len(s.userRoles[u.ID]) == 0 && s.holdsPlace(u.ID)
+}
+
+// liveToken is the link the hash names while it is unused, unexpired and of the purpose.
+func (s *epochStore) liveToken(hash, purpose string) *fakeSetupToken {
+	t := s.portal.tokens[hash]
+	if t == nil || t.purpose != purpose || t.used || !t.expires.After(time.Now()) {
+		return nil
+	}
+	return t
+}
+
 func (s *epochStore) portalExec(name string, args []any, remember func(func())) (pgconn.CommandTag, bool, error) {
 	switch name {
+	case "SetPasswordFromResetLink": // password_hash, id, auth_epoch
+		u, ok := s.users[args[1].(uuid.UUID)]
+		if !ok || !s.customer(u) || u.AuthEpoch != args[2].(int64) {
+			return pgconn.NewCommandTag("UPDATE 0"), true, nil
+		}
+		before := *u
+		remember(func() { *u = before })
+		u.PasswordHash = args[0].(string)
+		return pgconn.NewCommandTag("UPDATE 1"), true, nil
 	case "SupersedePendingSetupTokens": // user_id
 		for _, tok := range s.portal.tokens {
 			if tok.user == args[0].(uuid.UUID) && !tok.used {
@@ -281,21 +317,35 @@ func (s *epochStore) portalQueryRow(name string, args []any, remember func(func(
 	case "UpdateNotificationChannel":
 		return authFakeRow{value: s.portal.channels[args[0].(uuid.UUID)]}, true
 	case "CheckAccountSetupToken": // token_hash
-		t := s.portal.tokens[args[0].(string)]
-		if t == nil || t.used || !t.expires.After(time.Now()) {
+		t := s.liveToken(args[0].(string), "invite")
+		if t == nil {
 			return authFakeRow{err: pgx.ErrNoRows}, true
 		}
 		if u := s.users[t.user]; u != nil && pending(u) && u.IsActive && s.holdsPlace(u.ID) {
 			return authFakeScalar{value: u.Email}, true
 		}
 		return authFakeRow{err: pgx.ErrNoRows}, true
-	case "SpendAccountSetupToken": // token_hash
-		t := s.portal.tokens[args[0].(string)]
-		if t == nil || t.used || !t.expires.After(time.Now()) {
+	case "CheckPasswordResetToken": // token_hash
+		if t := s.liveToken(args[0].(string), "reset"); t != nil {
+			if u := s.users[t.user]; u != nil && s.customer(u) && u.AuthEpoch == t.epoch {
+				return authFakeScalar{value: u.Email}, true
+			}
+		}
+		return authFakeRow{err: pgx.ErrNoRows}, true
+	case "SpendAccountSetupToken", "SpendPasswordResetToken": // token_hash
+		purpose := "invite"
+		if name == "SpendPasswordResetToken" {
+			purpose = "reset"
+		}
+		t := s.liveToken(args[0].(string), purpose)
+		if t == nil {
 			return authFakeRow{err: pgx.ErrNoRows}, true
 		}
 		remember(func() { t.used = false })
 		t.used = true
+		if purpose == "reset" {
+			return authFakeRow{value: db.SpendPasswordResetTokenRow{UserID: t.user, AuthEpoch: t.epoch}}, true
+		}
 		return authFakeScalar{value: t.user}, true
 	case "CountPortalMachinesForUser":
 		return authFakeScalar{value: s.portal.machines[args[0].(uuid.UUID)]}, true
@@ -344,6 +394,10 @@ func (a *epochApp) mountPortalAccounts(t *testing.T, app *fiber.App, rdb *redis.
 	app.Post("/auth/password-setup", withRequestParams(t, apischema.Properties{
 		"token": token, "password": {Type: apischema.String, MinLength: apischema.Ptr(1), MaxLength: apischema.Ptr(1024)},
 	}, nil, a.setup.Setup))
+	app.Post("/auth/password-reset/check", withRequestParams(t, apischema.Properties{"token": token}, nil, a.setup.CheckReset))
+	app.Post("/auth/password-reset", withRequestParams(t, apischema.Properties{
+		"token": token, "password": {Type: apischema.String, MinLength: apischema.Ptr(1), MaxLength: apischema.Ptr(1024)},
+	}, nil, a.setup.Reset))
 	app.Get("/portal-admin/settings", withRequestParams(t, apischema.Properties{}, nil, a.portalAdmin.GetSettings))
 	app.Put("/portal-admin/settings", withRequestParams(t, apischema.Properties{
 		"enabled":         {Type: apischema.Boolean, Optional: true},

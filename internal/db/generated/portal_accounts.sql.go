@@ -111,7 +111,7 @@ const checkAccountSetupToken = `-- name: CheckAccountSetupToken :one
 SELECT u.email
 FROM account_setup_tokens t
 JOIN users u ON u.id = t.user_id
-WHERE t.token_hash = $1 AND t.used_at IS NULL AND t.expires_at > now()
+WHERE t.token_hash = $1 AND t.purpose = 'invite' AND t.used_at IS NULL AND t.expires_at > now()
   AND u.password_hash = '' AND u.auth_source = 'local' AND u.is_active
   AND (EXISTS (SELECT 1 FROM portal_machines m WHERE m.owner_id = u.id AND m.detached_at IS NULL)
        OR EXISTS (SELECT 1 FROM portal_machine_users mu
@@ -125,6 +125,30 @@ WHERE t.token_hash = $1 AND t.used_at IS NULL AND t.expires_at > now()
 // it, so the page must not show it).
 func (q *Queries) CheckAccountSetupToken(ctx context.Context, tokenHash string) (string, error) {
 	row := q.db.QueryRow(ctx, checkAccountSetupToken, tokenHash)
+	var email string
+	err := row.Scan(&email)
+	return email, err
+}
+
+const checkPasswordResetToken = `-- name: CheckPasswordResetToken :one
+SELECT u.email
+FROM account_setup_tokens t
+JOIN users u ON u.id = t.user_id
+WHERE t.token_hash = $1 AND t.purpose = 'reset' AND t.used_at IS NULL AND t.expires_at > now()
+  AND u.auth_epoch = t.auth_epoch AND u.password_hash <> '' AND u.auth_source = 'local' AND u.is_active AND u.role <> 'admin'
+  AND u.id <> '00000000-0000-0000-0000-000000000001'
+  AND NOT EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = u.id)
+  AND (EXISTS (SELECT 1 FROM portal_machines m WHERE m.owner_id = u.id AND m.detached_at IS NULL)
+       OR EXISTS (SELECT 1 FROM portal_machine_users mu
+                  JOIN portal_machines m ON m.id = mu.machine_id AND m.detached_at IS NULL
+                  WHERE mu.user_id = u.id))
+`
+
+// The address a reset link is for, without spending it. No row when the link is
+// unknown, used, expired or an invite's, or its account is not a customer account or
+// its epoch moved (the reset would refuse it, so the page must not show it).
+func (q *Queries) CheckPasswordResetToken(ctx context.Context, tokenHash string) (string, error) {
+	row := q.db.QueryRow(ctx, checkPasswordResetToken, tokenHash)
 	var email string
 	err := row.Scan(&email)
 	return email, err
@@ -288,6 +312,53 @@ func (q *Queries) FindInviteeAccounts(ctx context.Context, email string) ([]Find
 	return items, nil
 }
 
+const getPasswordResetAccount = `-- name: GetPasswordResetAccount :one
+
+SELECT u.id, u.email, u.auth_epoch, (u.password_hash = '')::boolean AS pending,
+  (u.auth_source = 'local' AND u.is_active AND u.role <> 'admin'
+   AND u.id <> '00000000-0000-0000-0000-000000000001'
+   AND NOT EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = u.id)
+   AND (EXISTS (SELECT 1 FROM portal_machines m WHERE m.owner_id = u.id AND m.detached_at IS NULL)
+        OR EXISTS (SELECT 1 FROM portal_machine_users mu
+                   JOIN portal_machines m ON m.id = mu.machine_id AND m.detached_at IS NULL
+                   WHERE mu.user_id = u.id)))::boolean AS customer
+FROM users u
+WHERE u.id = $1
+FOR NO KEY UPDATE OF u
+`
+
+type GetPasswordResetAccountRow struct {
+	ID        uuid.UUID `json:"id"`
+	Email     string    `json:"email"`
+	AuthEpoch int64     `json:"auth_epoch"`
+	Pending   bool      `json:"pending"`
+	Customer  bool      `json:"customer"`
+}
+
+// A customer account, the one a password-reset link is for (migrations/000187): a local
+// account (not a directory's or an SSO's) with a password already (an invited one
+// uses its invite), active, holding no role assignment (nor the legacy admin role,
+// nor the system account), and an owner or a person on a machine that is not
+// detached. A link also carries the account's auth_epoch when it was issued, and
+// works only while that has not moved (a password change, a sign-out everywhere, a
+// deactivation or an earlier reset moves it). The three statements below each state
+// the rule in full; internal/db's TestPasswordResetQueries holds them to one matrix.
+// Whether an account may be sent a reset link: pending when it has no password yet,
+// customer when it meets the rule above but for the password. Locked, so two links
+// issued at once are serialised and the later one supersedes the earlier.
+func (q *Queries) GetPasswordResetAccount(ctx context.Context, id uuid.UUID) (GetPasswordResetAccountRow, error) {
+	row := q.db.QueryRow(ctx, getPasswordResetAccount, id)
+	var i GetPasswordResetAccountRow
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.AuthEpoch,
+		&i.Pending,
+		&i.Customer,
+	)
+	return i, err
+}
+
 const getPortalMachineForInvite = `-- name: GetPortalMachineForInvite :one
 SELECT m.id, m.cluster_id, m.vmid, m.owner_id, m.display_name, m.people_limit
 FROM portal_machines m
@@ -340,6 +411,30 @@ func (q *Queries) InsertAccountSetupToken(ctx context.Context, arg InsertAccount
 		arg.TokenHash,
 		arg.ExpiresAt,
 		arg.CreatedBy,
+	)
+	return err
+}
+
+const insertPasswordResetToken = `-- name: InsertPasswordResetToken :exec
+INSERT INTO account_setup_tokens (user_id, token_hash, purpose, expires_at, created_by, auth_epoch)
+VALUES ($1, $2, 'reset', $3, $4, $5)
+`
+
+type InsertPasswordResetTokenParams struct {
+	UserID    uuid.UUID   `json:"user_id"`
+	TokenHash string      `json:"token_hash"`
+	ExpiresAt time.Time   `json:"expires_at"`
+	CreatedBy pgtype.UUID `json:"created_by"`
+	AuthEpoch int64       `json:"auth_epoch"`
+}
+
+func (q *Queries) InsertPasswordResetToken(ctx context.Context, arg InsertPasswordResetTokenParams) error {
+	_, err := q.db.Exec(ctx, insertPasswordResetToken,
+		arg.UserID,
+		arg.TokenHash,
+		arg.ExpiresAt,
+		arg.CreatedBy,
+		arg.AuthEpoch,
 	)
 	return err
 }
@@ -425,6 +520,37 @@ func (q *Queries) SetInvitedAccountPassword(ctx context.Context, arg SetInvitedA
 	return result.RowsAffected(), nil
 }
 
+const setPasswordFromResetLink = `-- name: SetPasswordFromResetLink :execrows
+UPDATE users SET password_hash = $1
+WHERE users.id = $2 AND users.auth_epoch = $3 AND users.password_hash <> '' AND users.auth_source = 'local'
+  AND users.is_active AND users.role <> 'admin'
+  AND users.id <> '00000000-0000-0000-0000-000000000001'
+  AND NOT EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = users.id)
+  AND (EXISTS (SELECT 1 FROM portal_machines m WHERE m.owner_id = users.id AND m.detached_at IS NULL)
+       OR EXISTS (SELECT 1 FROM portal_machine_users mu
+                  JOIN portal_machines m ON m.id = mu.machine_id AND m.detached_at IS NULL
+                  WHERE mu.user_id = users.id))
+`
+
+type SetPasswordFromResetLinkParams struct {
+	PasswordHash string    `json:"-"`
+	ID           uuid.UUID `json:"id"`
+	AuthEpoch    int64     `json:"auth_epoch"`
+}
+
+// The password a reset link sets, on a customer account whose epoch is the link's
+// only: a role given, a deactivation, the last place lost or a credential change
+// committed since the link was sent refuses it here. (A role or a place change that
+// commits while this statement runs is not waited for: that is a reset a moment
+// before it.)
+func (q *Queries) SetPasswordFromResetLink(ctx context.Context, arg SetPasswordFromResetLinkParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setPasswordFromResetLink, arg.PasswordHash, arg.ID, arg.AuthEpoch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setPortalMachineOwner = `-- name: SetPortalMachineOwner :execrows
 UPDATE portal_machines
 SET owner_id = $2,
@@ -451,17 +577,48 @@ func (q *Queries) SetPortalMachineOwner(ctx context.Context, arg SetPortalMachin
 
 const spendAccountSetupToken = `-- name: SpendAccountSetupToken :one
 UPDATE account_setup_tokens SET used_at = now()
-WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()
+WHERE token_hash = $1 AND purpose = 'invite' AND used_at IS NULL AND expires_at > now()
 RETURNING user_id
 `
 
 // The one statement that spends a link: of two requests presenting it, one
-// gets the row and the other none.
+// gets the row and the other none. A reset link is not a set-password link.
 func (q *Queries) SpendAccountSetupToken(ctx context.Context, tokenHash string) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, spendAccountSetupToken, tokenHash)
 	var user_id uuid.UUID
 	err := row.Scan(&user_id)
 	return user_id, err
+}
+
+const spendPasswordResetToken = `-- name: SpendPasswordResetToken :one
+UPDATE account_setup_tokens SET used_at = now()
+WHERE token_hash = $1 AND purpose = 'reset' AND used_at IS NULL AND expires_at > now()
+RETURNING user_id, auth_epoch
+`
+
+type SpendPasswordResetTokenRow struct {
+	UserID    uuid.UUID `json:"user_id"`
+	AuthEpoch int64     `json:"auth_epoch"`
+}
+
+// The one statement that spends a reset link: of two requests presenting it, one
+// gets the row and the other none.
+func (q *Queries) SpendPasswordResetToken(ctx context.Context, tokenHash string) (SpendPasswordResetTokenRow, error) {
+	row := q.db.QueryRow(ctx, spendPasswordResetToken, tokenHash)
+	var i SpendPasswordResetTokenRow
+	err := row.Scan(&i.UserID, &i.AuthEpoch)
+	return i, err
+}
+
+const supersedePasswordResetTokens = `-- name: SupersedePasswordResetTokens :exec
+UPDATE account_setup_tokens SET used_at = now()
+WHERE user_id = $1 AND purpose = 'reset' AND used_at IS NULL
+`
+
+// Spends every unused reset link of the account: a new one replaces them.
+func (q *Queries) SupersedePasswordResetTokens(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, supersedePasswordResetTokens, userID)
+	return err
 }
 
 const supersedePendingSetupTokens = `-- name: SupersedePendingSetupTokens :exec

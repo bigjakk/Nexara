@@ -249,6 +249,9 @@ func TestGuard_TheSessionsEpochIsAlwaysTheOneTheCheckRead(t *testing.T) {
 			// only while its account still has it (login_device.go); neither issues a session.
 			"internal/api/handlers/login_device.go:rememberLoginDevice": {"account"},
 			"internal/api/handlers/login_device.go:trustedLoginDevice":  {"owner"},
+			// A reset link carries the epoch it was issued at; the password is set only while the
+			// account still has it (password_reset.go). It issues no session.
+			"internal/api/handlers/password_reset.go:Reset": {"spent"},
 		}
 		got := map[string][]string{}
 		for where, who := range readers {
