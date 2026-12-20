@@ -395,6 +395,21 @@ export function MetricServerDialog({
             {t("metricServerDialog.headersHint")}
           </p>
         )}
+        {def.key === "token" && editing && (
+          <div className="flex items-center gap-2">
+            <Checkbox
+              id="metric-server-clear-token"
+              checked={values["clear-token"] === "1"}
+              disabled={value !== ""}
+              onCheckedChange={(v) => {
+                set("clear-token", v === true ? "1" : "");
+              }}
+            />
+            <Label htmlFor="metric-server-clear-token">
+              {t("metricServerDialog.clearToken")}
+            </Label>
+          </div>
+        )}
         {error !== undefined && (
           <p className="text-xs text-destructive">{error}</p>
         )}

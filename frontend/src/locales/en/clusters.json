@@ -340,6 +340,7 @@
     "creatingACMEPluginId": "Creating ACME plugin {{id}}"
   },
   "metricServerDialog": {
+    "clearToken": "Remove the stored token",
     "addTitle": "Add metric server",
     "editTitle": "Edit {{id}}",
     "testsWhenEnabled": "Proxmox tests the connection when you save an enabled server.",

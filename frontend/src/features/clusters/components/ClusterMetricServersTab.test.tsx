@@ -231,6 +231,28 @@ describe("ClusterMetricServersTab — editing a server", () => {
     });
   });
 
+  // Proxmox never returns a token: removing it is how a server never given
+  // one moves without a token typed.
+  it("sends a removed token as deleted", async () => {
+    const user = renderTab();
+    await user.click(
+      await screen.findByRole("button", { name: "Edit influx01" }),
+    );
+    await user.click(
+      await screen.findByRole("checkbox", { name: "Remove the stored token" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => {
+      expect(writes).toEqual([`PUT ${SERVERS_PATH}/influx01`]);
+    });
+    expect(bodies[0]).toEqual({
+      server: "192.0.2.10",
+      port: 8089,
+      delete: "token",
+    });
+  });
+
   it("adds Proxmox's way out to a refused save of an enabled server", async () => {
     refusal = json(502, {
       error: "bad_gateway",

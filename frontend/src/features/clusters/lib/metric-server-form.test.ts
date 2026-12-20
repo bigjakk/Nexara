@@ -37,6 +37,12 @@ describe("metricServerUpdateBody", () => {
     ["the bucket emptied", HTTPS, { bucket: "" }, { delete: "bucket" }],
     ["a token typed", HTTPS, { token: " t0ken " }, { token: "t0ken" }],
     [
+      "the stored token removed",
+      HTTPS,
+      { "clear-token": "1" },
+      { delete: "token" },
+    ],
+    [
       "back to UDP, which clears the protocol and leaves the HTTPS options",
       HTTPS,
       { influxdbproto: "udp" },

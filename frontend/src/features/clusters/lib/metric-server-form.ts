@@ -273,6 +273,14 @@ export function metricServerUpdateBody(
     if (outcome.kind === "set") body[o.key] = wire(o, outcome.value);
     else if (outcome.kind === "clear") cleared.push(o.key);
   }
+  // Proxmox never returns a token, so the only way to know there is none to
+  // re-enter is to remove it: a server never given one moves that way too.
+  if (
+    type === "influxdb" &&
+    values["clear-token"] === "1" &&
+    body["token"] === undefined
+  )
+    cleared.push("token");
   if (cleared.length > 0) body["delete"] = cleared.join(",");
   return body;
 }
