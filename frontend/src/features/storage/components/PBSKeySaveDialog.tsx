@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Check, Copy, Download } from "lucide-react";
+import { Trans, useTranslation } from "react-i18next";
 
 import {
   AlertDialog,
@@ -66,6 +67,7 @@ export function PBSKeySaveDialog({
   replacedBy,
   onDone,
 }: PBSKeySaveDialogProps) {
+  const { t } = useTranslation("storage");
   const [saved, setSaved] = useState(false);
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
@@ -74,20 +76,25 @@ export function PBSKeySaveDialog({
   const savedBox = useRef<HTMLButtonElement>(null);
   const delivered = keyText !== "";
   const fingerprint = pbsKeyFileFingerprint(keyText);
-  const storageOnCluster = (
-    <>
-      <span className="font-mono">{storage}</span> on{" "}
-      {cluster.name !== null ? (
-        <>
-          cluster <span className="font-medium">{cluster.name}</span>
-        </>
-      ) : (
-        <>
-          the cluster with ID <span className="font-mono">{cluster.id}</span>
-        </>
-      )}
-    </>
-  );
+  const storageOnCluster =
+    cluster.name !== null ? (
+      <Trans
+        t={t}
+        i18nKey="pbsKeySaveDialog.storageOnClusterNamed"
+        values={{ storage, name: cluster.name }}
+        components={{
+          mono: <span className="font-mono" />,
+          name: <span className="font-medium" />,
+        }}
+      />
+    ) : (
+      <Trans
+        t={t}
+        i18nKey="pbsKeySaveDialog.storageOnClusterById"
+        values={{ storage, id: cluster.id }}
+        components={{ mono: <span className="font-mono" /> }}
+      />
+    );
 
   useEffect(() => {
     if (!copied) return;
@@ -146,24 +153,27 @@ export function PBSKeySaveDialog({
         }}
       >
         <AlertDialogHeader>
-          <AlertDialogTitle>Save the encryption key</AlertDialogTitle>
+          <AlertDialogTitle>
+            {t("pbsKeySaveDialog.saveTheEncryptionKey")}
+          </AlertDialogTitle>
           <AlertDialogDescription>
             {delivered ? (
-              <>
-                Proxmox generated a new client encryption key for{" "}
-                {storageOnCluster}. This is the only time it is shown.
-              </>
+              <Trans
+                t={t}
+                i18nKey="pbsKeySaveDialog.proxmoxGeneratedANewClient"
+                components={{ where: storageOnCluster }}
+              />
             ) : (
-              <>
-                Proxmox generated a new client encryption key for{" "}
-                {storageOnCluster}, but did not send it back, so Nexara cannot
-                show it.
-              </>
+              <Trans
+                t={t}
+                i18nKey="pbsKeySaveDialog.proxmoxGeneratedANewClientNotSent"
+                components={{ where: storageOnCluster }}
+              />
             )}
           </AlertDialogDescription>
           {fingerprint && (
             <p className="text-sm">
-              Fingerprint{" "}
+              {t("pbsKeySaveDialog.fingerprint")}{" "}
               <code
                 className="font-mono text-xs"
                 title={fingerprint.fingerprint}
@@ -177,27 +187,37 @@ export function PBSKeySaveDialog({
         {replacedBy && (
           <div className="space-y-1 rounded-md bg-destructive/10 p-3 text-sm">
             <p>
-              <strong>Not the current key.</strong> Another key was generated
-              for {storageOnCluster} after this one, and only the last one
-              generated is current
               {replacedBy.fingerprint ? (
-                <>
-                  {" "}
-                  — fingerprint{" "}
-                  <code className="font-mono text-xs">
-                    {replacedBy.fingerprint}
-                  </code>
-                </>
-              ) : null}
-              . It is shown after this one.
+                <Trans
+                  t={t}
+                  i18nKey="pbsKeySaveDialog.notTheCurrentKeyAnotherFingerprint"
+                  values={{ fingerprint: replacedBy.fingerprint }}
+                  components={{
+                    strong: <strong />,
+                    where: storageOnCluster,
+                    code: <code className="font-mono text-xs" />,
+                  }}
+                />
+              ) : (
+                <Trans
+                  t={t}
+                  i18nKey="pbsKeySaveDialog.notTheCurrentKeyAnother"
+                  components={{
+                    strong: <strong />,
+                    where: storageOnCluster,
+                  }}
+                />
+              )}
             </p>
             <p>
-              Save this one too if a backup may have been made with it: Proxmox
-              keeps it, if at all, only as{" "}
-              <code className="font-mono text-xs break-all">
-                /etc/pve/priv/storage/{storage}.enc.old
-              </code>
-              , until another key is generated.
+              <Trans
+                t={t}
+                i18nKey="pbsKeySaveDialog.saveThisOneTooIf"
+                values={{ storage }}
+                components={{
+                  code: <code className="font-mono text-xs break-all" />,
+                }}
+              />
             </p>
           </div>
         )}
@@ -206,11 +226,9 @@ export function PBSKeySaveDialog({
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
           <p className="text-sm text-amber-800 dark:text-amber-200">
             {replacedBy
-              ? "Nexara does not keep a copy of this key."
-              : "Nexara does not keep a copy of this key, and Proxmox keeps it only on this cluster."}{" "}
-            Backups encrypted with it cannot be restored without it, so if the
-            cluster is lost and you have no copy, those backups are lost too.
-            Keep a copy somewhere off the cluster, such as a password manager.
+              ? t("pbsKeySaveDialog.nexaraDoesNotKeepACopy")
+              : t("pbsKeySaveDialog.nexaraDoesNotKeepACopyAndProxmox")}{" "}
+            {t("pbsKeySaveDialog.backupsEncryptedWithItCannot")}
           </p>
         </div>
 
@@ -218,7 +236,7 @@ export function PBSKeySaveDialog({
           <div className="space-y-2">
             <Textarea
               ref={keyField}
-              aria-label="Encryption key"
+              aria-label={t("pbsKeySaveDialog.encryptionKey")}
               readOnly
               value={keyText}
               rows={6}
@@ -240,22 +258,22 @@ export function PBSKeySaveDialog({
                 ) : (
                   <Copy className="mr-1 h-4 w-4" />
                 )}
-                Copy
+                {t("pbsKeySaveDialog.copy")}
               </Button>
               <Button type="button" variant="outline" onClick={handleDownload}>
                 <Download className="mr-1 h-4 w-4" />
-                Download
+                {t("pbsKeySaveDialog.download")}
               </Button>
             </div>
             {copyFailed && (
               <p className="text-sm text-destructive">
-                Copy failed. Select the key above and copy it manually (Ctrl+C).
+                {t("pbsKeySaveDialog.copyFailedSelectTheKey")}
               </p>
             )}
           </div>
         ) : (
           <p className="text-sm">
-            Copy it from any node of the cluster now:{" "}
+            {t("pbsKeySaveDialog.copyItFromAnyNode")}{" "}
             <code className="font-mono text-xs break-all">
               /etc/pve/priv/storage/{storage}.enc
             </code>
@@ -272,13 +290,13 @@ export function PBSKeySaveDialog({
             }}
           />
           <Label htmlFor="pbs-key-saved" className="text-sm font-normal">
-            I have saved this key
+            {t("pbsKeySaveDialog.iHaveSavedThisKey")}
           </Label>
         </div>
 
         <AlertDialogFooter>
           <Button disabled={!saved} onClick={onDone}>
-            Done
+            {t("pbsKeySaveDialog.done")}
           </Button>
         </AlertDialogFooter>
       </AlertDialogContent>

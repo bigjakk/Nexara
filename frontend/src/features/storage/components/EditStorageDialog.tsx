@@ -108,6 +108,7 @@ const SHOWN_ELSEWHERE = new Set([
 ]);
 
 function UnknownTypeConfig({ config }: { config: StorageConfigResponse }) {
+  const { t } = useTranslation("storage");
   // Every setting that carries a value, modelled or not. The server leaves out the
   // credential-looking ones (password, keyring and the keys among them).
   const rows = Object.entries({
@@ -124,9 +125,9 @@ function UnknownTypeConfig({ config }: { config: StorageConfigResponse }) {
     .map(([k, v]): [string, string] => [k, String(v)]);
   return (
     <div className="space-y-1.5">
-      <Label>Configuration</Label>
+      <Label>{t("editStorageDialog.configuration")}</Label>
       <p className="text-xs text-muted-foreground">
-        Nexara has no form for this storage type, so these are shown read-only.
+        {t("editStorageDialog.nexaraHasNoFormFor")}
       </p>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
         {rows.map(([k, v]) => (
@@ -153,15 +154,16 @@ function SetOutsideNexara({
   /** The keys the form has a field for: not listed again. */
   shown: ReadonlySet<string>;
 }) {
+  const { t } = useTranslation("storage");
   const rows = Object.entries(other ?? {})
     .filter(([k, v]) => v !== "" && !shown.has(k))
     .sort(([a], [b]) => a.localeCompare(b));
   if (rows.length === 0) return null;
   return (
     <div className="space-y-1.5">
-      <Label>Set outside Nexara</Label>
+      <Label>{t("editStorageDialog.setOutsideNexara")}</Label>
       <p className="text-xs text-muted-foreground">
-        Nexara has no field for these, so they are shown read-only.
+        {t("editStorageDialog.nexaraHasNoFieldFor")}
       </p>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
         {rows.map(([k, v]) => (
@@ -403,7 +405,7 @@ export function EditStorageDialog({
 
     if (retentionOn) {
       if (retentionErrors !== undefined) {
-        setError("Check the values on the Backup Retention tab.");
+        setError(t("editStorageDialog.checkTheValuesOnThe"));
         return;
       }
       const change = storageRetentionEdit(initialRetention, retention);
@@ -447,7 +449,7 @@ export function EditStorageDialog({
     }
 
     if (Object.keys(submitParams).length === 0 && deleteKeys.length === 0) {
-      setError("No changes to save");
+      setError(t("editStorageDialog.noChangesToSave"));
       return;
     }
 
@@ -477,7 +479,9 @@ export function EditStorageDialog({
             return;
           }
           setError(
-            err instanceof Error ? err.message : "Failed to update storage",
+            err instanceof Error
+              ? err.message
+              : t("editStorageDialog.failedToUpdateStorage"),
           );
         },
       },
@@ -502,7 +506,7 @@ export function EditStorageDialog({
           ) : (
             <>
               <Pencil className="h-3.5 w-3.5" />
-              Edit
+              {t("editStorageDialog.edit")}
             </>
           )}
         </Button>
@@ -510,7 +514,9 @@ export function EditStorageDialog({
       <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle className="flex flex-wrap items-baseline gap-x-2.5">
-            {readOnly ? storageName : `Edit ${storageName}`}
+            {readOnly
+              ? storageName
+              : t("editStorageDialog.editStorageName", { storageName })}
             <span className="text-sm font-normal text-muted-foreground">
               {typeLabel}
             </span>
@@ -527,7 +533,7 @@ export function EditStorageDialog({
 
         {configQuery.isError && (
           <p className="py-4 text-sm text-destructive">
-            Failed to load storage configuration.
+            {t("editStorageDialog.failedToLoadStorageConfiguration")}
           </p>
         )}
 
@@ -541,9 +547,11 @@ export function EditStorageDialog({
           >
             {tabbed && (
               <TabsList>
-                <TabsTrigger value="settings">General</TabsTrigger>
+                <TabsTrigger value="settings">
+                  {t("editStorageDialog.general")}
+                </TabsTrigger>
                 <TabsTrigger value="retention" disabled={!retentionOn}>
-                  Backup Retention
+                  {t("editStorageDialog.backupRetention")}
                 </TabsTrigger>
               </TabsList>
             )}
@@ -557,13 +565,13 @@ export function EditStorageDialog({
               <fieldset disabled={readOnly} className="min-w-0 space-y-4">
                 {/* Storage name (read-only) */}
                 <div className="space-y-1.5">
-                  <Label>ID</Label>
+                  <Label>{t("editStorageDialog.id")}</Label>
                   <Input value={storageName} disabled />
                 </div>
 
                 {/* Type (read-only) */}
                 <div className="space-y-1.5">
-                  <Label>Type</Label>
+                  <Label>{t("editStorageDialog.type")}</Label>
                   <Input value={typeLabel} disabled />
                 </div>
 
@@ -586,8 +594,7 @@ export function EditStorageDialog({
                             disabled
                           />
                           <p className="text-xs text-muted-foreground">
-                            Set when the storage was created — Proxmox does not
-                            allow changing it.
+                            {t("editStorageDialog.setWhenTheStorageWas")}
                           </p>
                         </>
                       ) : field.scan === "iscsi" && !readOnly ? (
@@ -618,7 +625,9 @@ export function EditStorageDialog({
                           disabled={readOnly}
                         >
                           <SelectTrigger id={`edit-${field.key}`}>
-                            <SelectValue placeholder="Select..." />
+                            <SelectValue
+                              placeholder={t("editStorageDialog.select")}
+                            />
                           </SelectTrigger>
                           <SelectContent>
                             {field.options.map((opt) => (
@@ -648,7 +657,7 @@ export function EditStorageDialog({
                             htmlFor={`edit-${field.key}`}
                             className="text-sm font-normal"
                           >
-                            {field.help ?? "Enable"}
+                            {field.help ?? t("editStorageDialog.enable")}
                           </Label>
                         </div>
                       ) : (
@@ -683,8 +692,7 @@ export function EditStorageDialog({
                         )}
                       {field.fixedOnEdit === true && (
                         <p className="text-xs text-muted-foreground">
-                          Set when the storage was created — Proxmox does not
-                          allow changing it.
+                          {t("editStorageDialog.setWhenTheStorageWas")}
                         </p>
                       )}
                       <FieldNotes
@@ -697,8 +705,7 @@ export function EditStorageDialog({
 
                 {clearsMonhost && (
                   <p className="text-xs text-muted-foreground">
-                    Without monitor hosts the storage uses this cluster&apos;s
-                    own Ceph.
+                    {t("editStorageDialog.withoutMonitorHostsTheStorage")}
                   </p>
                 )}
 
@@ -762,7 +769,9 @@ export function EditStorageDialog({
 
                 {/* Nodes */}
                 <div className="space-y-1.5">
-                  <Label htmlFor="edit-nodes">Nodes (optional)</Label>
+                  <Label htmlFor="edit-nodes">
+                    {t("editStorageDialog.nodesOptional")}
+                  </Label>
                   <NodeRestrictionField
                     id="edit-nodes"
                     clusterId={clusterId}
@@ -770,7 +779,7 @@ export function EditStorageDialog({
                     onChange={setNodes}
                   />
                   <p className="text-xs text-muted-foreground">
-                    Restrict storage to specific cluster nodes.
+                    {t("editStorageDialog.restrictStorageToSpecificCluster")}
                   </p>
                 </div>
 
@@ -789,12 +798,11 @@ export function EditStorageDialog({
                       htmlFor="edit-storage-enabled"
                       className="text-sm font-normal"
                     >
-                      Enable
+                      {t("editStorageDialog.enable")}
                     </Label>
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    Disabled storage stays configured but is not mounted or used
-                    by any node.
+                    {t("editStorageDialog.disabledStorageStaysConfiguredBut")}
                   </p>
                 </div>
 
@@ -820,14 +828,14 @@ export function EditStorageDialog({
 
             {stale && (
               <p className="text-sm text-destructive">
-                The storage configuration changed since this opened.{" "}
+                {t("editStorageDialog.theStorageConfigurationChangedSince")}{" "}
                 <Button
                   variant="link"
                   size="sm"
                   className="h-auto p-0"
                   onClick={reload}
                 >
-                  Reload
+                  {t("editStorageDialog.reload")}
                 </Button>
               </p>
             )}
@@ -838,7 +846,7 @@ export function EditStorageDialog({
                   it is by Escape or the close button — the key Proxmox
                   generates still reaches the must-save dialog. */}
               <Button variant="outline" onClick={closeEditor}>
-                {readOnly ? t("common:close") : "Cancel"}
+                {readOnly ? t("common:close") : t("editStorageDialog.cancel")}
               </Button>
               {!readOnly && (
                 <Button
@@ -850,7 +858,9 @@ export function EditStorageDialog({
                     (cephSecretRequired && !cephSecret.trim())
                   }
                 >
-                  {updateMutation.isPending ? "Saving..." : "Save changes"}
+                  {updateMutation.isPending
+                    ? t("editStorageDialog.saving")
+                    : t("editStorageDialog.saveChanges")}
                 </Button>
               )}
             </div>

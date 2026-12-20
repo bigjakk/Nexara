@@ -1,4 +1,5 @@
 import { useState, useCallback, useRef } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import {
   ArrowRightLeft,
   Loader2,
@@ -71,6 +72,7 @@ export function BulkMoveDialog({
   open: openProp,
   onOpenChange,
 }: BulkMoveDialogProps) {
+  const { t } = useTranslation("storage");
   const [internalOpen, setInternalOpen] = useState(false);
   const controlled = openProp !== undefined;
   const open = controlled ? openProp : internalOpen;
@@ -143,7 +145,7 @@ export function BulkMoveDialog({
           diskKey: "unknown",
           volid: item.volid,
           status: "failed",
-          error: "VM not found in cluster",
+          error: t("bulkMoveDialog.vmNotFoundInCluster"),
         });
         continue;
       }
@@ -184,7 +186,11 @@ export function BulkMoveDialog({
       try {
         const vmUuid = vmidToUuid.get(job.vmid);
         if (!vmUuid) {
-          newJobs[i] = { ...job, status: "failed", error: "VM not found" };
+          newJobs[i] = {
+            ...job,
+            status: "failed",
+            error: t("bulkMoveDialog.vmNotFound"),
+          };
           setJobs([...newJobs]);
           continue;
         }
@@ -221,7 +227,8 @@ export function BulkMoveDialog({
         newJobs[i] = {
           ...job,
           status: "failed",
-          error: err instanceof Error ? err.message : "Move failed",
+          error:
+            err instanceof Error ? err.message : t("bulkMoveDialog.moveFailed"),
         };
         setJobs([...newJobs]);
       }
@@ -235,7 +242,7 @@ export function BulkMoveDialog({
       );
     }
     setRunning(false);
-  }, [targetStorage, imageItems, clusterId, deleteOriginal]);
+  }, [targetStorage, imageItems, clusterId, deleteOriginal, t]);
 
   const completedCount = jobs.filter((j) => j.status === "completed").length;
   const failedCount = jobs.filter((j) => j.status === "failed").length;
@@ -251,38 +258,56 @@ export function BulkMoveDialog({
         <DialogTrigger asChild>
           <Button variant="outline" size="sm" className="gap-1.5">
             <ArrowRightLeft className="h-3.5 w-3.5" />
-            Evacuate
+            {t("bulkMoveDialog.evacuate")}
           </Button>
         </DialogTrigger>
       )}
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>Evacuate {storageName}</DialogTitle>
+          <DialogTitle>
+            {t("bulkMoveDialog.evacuateStorageName", { storageName })}
+          </DialogTitle>
         </DialogHeader>
 
         <p className="text-sm text-muted-foreground">
-          Move all VM disk images off <strong>{storageName}</strong> to another
-          store.
+          <Trans
+            t={t}
+            i18nKey="bulkMoveDialog.moveAllVmDiskImages"
+            values={{ storageName }}
+            components={{ strong: <strong /> }}
+          />
           {imageItems.length > 0 && (
             <>
               {" "}
-              Found <strong>{imageItems.length}</strong> disk
-              {imageItems.length !== 1 ? "s" : ""} across{" "}
-              <strong>{vmCount}</strong> VM{vmCount !== 1 ? "s" : ""}.
+              <Trans
+                t={t}
+                i18nKey="bulkMoveDialog.foundDisksAcrossVms"
+                values={{
+                  disks: imageItems.length,
+                  diskWord: t("bulkMoveDialog.disk", {
+                    count: imageItems.length,
+                  }),
+                  vms: vmCount,
+                  vmWord: t("bulkMoveDialog.vm", { count: vmCount }),
+                }}
+                components={{ strong: <strong /> }}
+              />
             </>
           )}
         </p>
 
         {imageItems.length === 0 && (
           <p className="text-sm text-muted-foreground">
-            No VM disk images found on this storage.
+            {t("bulkMoveDialog.noVmDiskImagesFound")}
           </p>
         )}
 
         {imageItems.length > 0 && (
           <>
             <div className="space-y-2">
-              <Label htmlFor="bulk-target-storage">Target storage</Label>
+              <Label htmlFor="bulk-target-storage">
+                {t("bulkMoveDialog.targetStorage")}
+              </Label>
               <select
                 id="bulk-target-storage"
                 className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring"
@@ -292,7 +317,7 @@ export function BulkMoveDialog({
                 }}
                 disabled={running}
               >
-                <option value="">Select target...</option>
+                <option value="">{t("bulkMoveDialog.selectTarget")}</option>
                 {targetOptions.map((s) => (
                   <option key={s} value={s}>
                     {s}
@@ -313,7 +338,7 @@ export function BulkMoveDialog({
                 className="h-4 w-4 rounded accent-primary"
               />
               <Label htmlFor="bulk-delete-original">
-                Delete originals after move completes
+                {t("bulkMoveDialog.deleteOriginalsAfterMoveCompletes")}
               </Label>
             </div>
 
@@ -340,7 +365,9 @@ export function BulkMoveDialog({
                     {job.status === "skipped" && (
                       <CircleMinus className="h-3 w-3 text-muted-foreground" />
                     )}
-                    <span className="font-mono">VM {job.vmid}</span>
+                    <span className="font-mono">
+                      {t("bulkMoveDialog.vmVmid", { vmid: job.vmid })}
+                    </span>
                     <span className="text-muted-foreground">{job.diskKey}</span>
                     {(job.status === "detached" ||
                       job.status === "unknown" ||
@@ -358,7 +385,10 @@ export function BulkMoveDialog({
                 ))}
                 {!running && jobs.length > 0 && (
                   <p className="mt-1 text-xs text-muted-foreground">
-                    {completedCount} completed, {failedCount} failed
+                    {t("bulkMoveDialog.completedCountCompletedFailedCount", {
+                      completed: completedCount,
+                      failed: failedCount,
+                    })}
                   </p>
                 )}
               </div>
@@ -374,7 +404,7 @@ export function BulkMoveDialog({
                   }}
                   disabled={stopping}
                 >
-                  Stop
+                  {t("bulkMoveDialog.stop")}
                 </Button>
               ) : (
                 <Button
@@ -384,7 +414,9 @@ export function BulkMoveDialog({
                   }}
                   disabled={running}
                 >
-                  {jobs.length > 0 ? "Close" : "Cancel"}
+                  {jobs.length > 0
+                    ? t("bulkMoveDialog.close")
+                    : t("bulkMoveDialog.cancel")}
                 </Button>
               )}
               <Button
@@ -397,18 +429,18 @@ export function BulkMoveDialog({
               >
                 {buildingJobs ? (
                   <>
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Resolving
-                    disks...
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />{" "}
+                    {t("bulkMoveDialog.resolvingDisks")}
                   </>
                 ) : running ? (
                   <>
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />{" "}
-                    Evacuating...
+                    {t("bulkMoveDialog.evacuating")}
                   </>
                 ) : jobs.length > 0 ? (
-                  "Evacuation complete"
+                  t("bulkMoveDialog.evacuationComplete")
                 ) : (
-                  "Start evacuation"
+                  t("bulkMoveDialog.startEvacuation")
                 )}
               </Button>
             </DialogFooter>

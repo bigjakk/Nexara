@@ -30,7 +30,7 @@ import {
   useDownloadURL,
 } from "../api/storage-queries";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 
 interface URLDownloadDialogProps {
   clusterId: string;
@@ -73,9 +73,10 @@ export function URLDownloadDialog({
   const [verifyCerts, setVerifyCerts] = useState(true);
   // What Query URL found, and for which URL and certificate setting: Query is
   // offered again once either changes, as in Proxmox's dialog.
-  const [meta, setMeta] = useState<{ size: string; mimetype: string } | null>(
-    null,
-  );
+  const [meta, setMeta] = useState<{
+    size: string | null;
+    mimetype: string | null;
+  } | null>(null);
   const [queriedFor, setQueriedFor] = useState<string | null>(null);
   const queryMutation = useQueryURLMetadata();
   const [taskUpid, setTaskUpid] = useState<string | null>(null);
@@ -125,8 +126,8 @@ export function URLDownloadDialog({
           if (name) setFilename(name);
           setDecompression(compression);
           setMeta({
-            size: data.size ? formatBytes(data.size) : "Unknown",
-            mimetype: data.mimetype ?? "Unknown",
+            size: data.size ? formatBytes(data.size) : null,
+            mimetype: data.mimetype ?? null,
           });
         },
       },
@@ -211,19 +212,19 @@ export function URLDownloadDialog({
       <DialogTrigger asChild>
         <Button size="sm" variant="outline" className="gap-1.5">
           <Download className="h-4 w-4" />
-          Download from URL
+          {t("urlDownloadDialog.downloadFromUrl")}
         </Button>
       </DialogTrigger>
       <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Download from URL</DialogTitle>
+          <DialogTitle>{t("urlDownloadDialog.downloadFromUrl")}</DialogTitle>
         </DialogHeader>
         <div className="space-y-4">
           <div className="space-y-2">
-            <Label>Content type</Label>
+            <Label>{t("urlDownloadDialog.contentType")}</Label>
             <div>
               <Segmented<ContentType>
-                aria-label="Content type"
+                aria-label={t("urlDownloadDialog.contentType")}
                 size="md"
                 value={content}
                 onValueChange={setContent}
@@ -232,7 +233,7 @@ export function URLDownloadDialog({
                     ? [
                         {
                           value: "iso" as const,
-                          label: "ISO image",
+                          label: t("urlDownloadDialog.isoImage"),
                           disabled: isBusy,
                         },
                       ]
@@ -241,7 +242,7 @@ export function URLDownloadDialog({
                     ? [
                         {
                           value: "vztmpl" as const,
-                          label: "CT template",
+                          label: t("urlDownloadDialog.ctTemplate"),
                           disabled: isBusy,
                         },
                       ]
@@ -250,7 +251,7 @@ export function URLDownloadDialog({
                     ? [
                         {
                           value: "import" as const,
-                          label: "Import",
+                          label: t("urlDownloadDialog.import"),
                           disabled: isBusy,
                         },
                       ]
@@ -261,7 +262,7 @@ export function URLDownloadDialog({
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="url-input">URL</Label>
+            <Label htmlFor="url-input">{t("urlDownloadDialog.url")}</Label>
             <div className="flex gap-2">
               <Input
                 id="url-input"
@@ -288,18 +289,20 @@ export function URLDownloadDialog({
                   queriedFor === queryKey
                 }
               >
-                Query URL
+                {t("urlDownloadDialog.queryUrl")}
               </Button>
             </div>
             {url !== "" && !urlValid && (
               <p className="text-xs text-destructive">
-                Must be an http(s) URL up to 2048 characters.
+                {t("urlDownloadDialog.mustBeAnHttpS")}
               </p>
             )}
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="url-filename">Filename</Label>
+            <Label htmlFor="url-filename">
+              {t("urlDownloadDialog.filename")}
+            </Label>
             <Input
               id="url-filename"
               placeholder="file.iso"
@@ -313,13 +316,19 @@ export function URLDownloadDialog({
             />
             {filename !== "" && !filenameValid && (
               <p className="text-xs text-destructive">
-                Filename must be ≤255 chars; no <code>/</code>, <code>\</code>,
-                or <code>..</code>.
+                <Trans
+                  t={t}
+                  i18nKey="urlDownloadDialog.filenameMustBe255"
+                  components={{ code: <code /> }}
+                />
               </p>
             )}
             {meta && (
               <p className="text-xs text-muted-foreground">
-                File size: {meta.size} · MIME type: {meta.mimetype}
+                {t("urlDownloadDialog.fileSizeMetaSize", {
+                  size: meta.size ?? t("urlDownloadDialog.unknown"),
+                  mimetype: meta.mimetype ?? t("urlDownloadDialog.unknown"),
+                })}
               </p>
             )}
           </div>
@@ -332,17 +341,21 @@ export function URLDownloadDialog({
             className="text-xs text-muted-foreground hover:text-foreground"
             disabled={isBusy}
           >
-            {showAdvanced ? "Hide" : "Show"} advanced options
+            {showAdvanced
+              ? t("urlDownloadDialog.hideAdvancedOptions")
+              : t("urlDownloadDialog.showAdvancedOptions")}
           </button>
 
           {showAdvanced && (
             <div className="space-y-3 border-t pt-4">
               <div className="grid grid-cols-3 gap-2">
                 <div className="col-span-2 space-y-1">
-                  <Label htmlFor="checksum">Checksum</Label>
+                  <Label htmlFor="checksum">
+                    {t("urlDownloadDialog.checksum")}
+                  </Label>
                   <Input
                     id="checksum"
-                    placeholder="hex-encoded digest"
+                    placeholder={t("urlDownloadDialog.hexEncodedDigest")}
                     value={checksum}
                     onChange={(e) => {
                       setChecksum(e.target.value);
@@ -353,7 +366,7 @@ export function URLDownloadDialog({
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label>Algorithm</Label>
+                  <Label>{t("urlDownloadDialog.algorithm")}</Label>
                   <Select
                     value={checksumAlgorithm}
                     onValueChange={(v) => {
@@ -376,7 +389,9 @@ export function URLDownloadDialog({
               </div>
               {content === "iso" && (
                 <div className="space-y-1">
-                  <Label htmlFor="url-decompression">Decompression</Label>
+                  <Label htmlFor="url-decompression">
+                    {t("urlDownloadDialog.decompression")}
+                  </Label>
                   <Select
                     value={decompression || "none"}
                     onValueChange={(v) => {
@@ -390,7 +405,9 @@ export function URLDownloadDialog({
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="none">None</SelectItem>
+                      <SelectItem value="none">
+                        {t("urlDownloadDialog.none")}
+                      </SelectItem>
                       <SelectItem value="gz">gzip</SelectItem>
                       <SelectItem value="zst">zstd</SelectItem>
                       <SelectItem value="bz2">bzip2</SelectItem>
@@ -410,7 +427,7 @@ export function URLDownloadDialog({
                   disabled={isBusy}
                 />
                 <Label htmlFor="verify-certs" className="text-sm font-normal">
-                  Verify TLS certificates
+                  {t("urlDownloadDialog.verifyTlsCertificates")}
                 </Label>
               </div>
             </div>
@@ -420,7 +437,9 @@ export function URLDownloadDialog({
             <TaskProgressBanner
               clusterId={clusterId}
               upid={taskUpid ?? failedUpid}
-              description={`Download ${filenameTrimmed}`}
+              description={t("urlDownloadDialog.downloadFilename", {
+                filenameTrimmed,
+              })}
               onComplete={(success) => {
                 void queryClient.invalidateQueries({
                   queryKey: [
@@ -449,7 +468,9 @@ export function URLDownloadDialog({
               disabled={!urlValid || !filenameValid || isBusy}
               className="w-full"
             >
-              {downloadMutation.isPending ? "Dispatching…" : "Download"}
+              {downloadMutation.isPending
+                ? t("urlDownloadDialog.dispatching")
+                : t("urlDownloadDialog.download")}
             </Button>
           )}
 
@@ -457,7 +478,7 @@ export function URLDownloadDialog({
             <p className="text-sm text-destructive">
               {downloadMutation.error instanceof Error
                 ? downloadMutation.error.message
-                : "Download failed"}
+                : t("urlDownloadDialog.downloadFailed")}
             </p>
           )}
         </div>

@@ -24,7 +24,7 @@ import { TaskProgressBanner } from "@/features/vms/components/TaskProgressBanner
 import { useAppliances, useDownloadAppliance } from "../api/storage-queries";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import type { ApplianceTemplate } from "../types/storage";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 
 interface ApplianceBrowserDialogProps {
   clusterId: string;
@@ -140,25 +140,31 @@ export function ApplianceBrowserDialog({
         <DialogTrigger asChild>
           <Button size="sm" variant="outline">
             <LibraryBig className="mr-2 h-4 w-4" />
-            Browse appliances
+            {ts("applianceBrowserDialog.browseAppliances")}
           </Button>
         </DialogTrigger>
       )}
       <DialogContent className="max-h-[90vh] max-w-4xl overflow-hidden">
         <DialogHeader>
-          <DialogTitle>Proxmox appliance catalog</DialogTitle>
+          <DialogTitle>
+            {ts("applianceBrowserDialog.proxmoxApplianceCatalog")}
+          </DialogTitle>
         </DialogHeader>
         <div className="flex flex-col gap-3 overflow-hidden">
           <p className="text-[12.5px] text-muted-foreground">
-            Official templates curated by Proxmox. Downloads go to{" "}
-            <span className="font-mono">{storageName}</span>.
+            <Trans
+              t={ts}
+              i18nKey="applianceBrowserDialog.officialTemplatesCuratedByProxmox"
+              values={{ storageName }}
+              components={{ mono: <span className="font-mono" /> }}
+            />
           </p>
 
           <div className="flex items-center gap-2">
             <div className="relative flex-1">
               <Search className="absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
-                placeholder="Search by name, OS, or description…"
+                placeholder={ts("applianceBrowserDialog.searchByNameOsOr")}
                 value={search}
                 onChange={(e) => {
                   setSearch(e.target.value);
@@ -168,7 +174,7 @@ export function ApplianceBrowserDialog({
               />
             </div>
             <Button
-              aria-label="Refresh appliance list"
+              aria-label={ts("applianceBrowserDialog.refreshApplianceList")}
               size="sm"
               variant="outline"
               onClick={() => {
@@ -185,12 +191,12 @@ export function ApplianceBrowserDialog({
           {sections.length > 1 && (
             <div>
               <Segmented
-                aria-label="Section"
+                aria-label={ts("applianceBrowserDialog.section")}
                 value={section}
                 onValueChange={setSection}
                 options={sections.map((s) => ({
                   value: s,
-                  label: s === "all" ? "All" : s,
+                  label: s === "all" ? ts("applianceBrowserDialog.all") : s,
                   disabled: isBusy,
                 }))}
               />
@@ -201,7 +207,9 @@ export function ApplianceBrowserDialog({
             <TaskProgressBanner
               clusterId={clusterId}
               upid={taskUpid ?? failedUpid}
-              description={`Download ${activeTemplate}`}
+              description={ts("applianceBrowserDialog.downloadTemplate", {
+                template: activeTemplate,
+              })}
               onComplete={(success) => {
                 void queryClient.invalidateQueries({
                   queryKey: [
@@ -236,22 +244,30 @@ export function ApplianceBrowserDialog({
               </div>
             ) : appliancesQuery.isError ? (
               <p className="py-4 text-sm text-destructive">
-                Failed to load appliance catalog.
+                {ts("applianceBrowserDialog.failedToLoadApplianceCatalog")}
               </p>
             ) : filtered.length === 0 ? (
               <p className="p-4 text-center text-sm text-muted-foreground">
-                No matching appliances.
+                {ts("applianceBrowserDialog.noMatchingAppliances")}
               </p>
             ) : (
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>OS</TableHead>
-                    <TableHead>Version</TableHead>
-                    <TableHead>Section</TableHead>
-                    <TableHead>Description</TableHead>
+                    <TableHead>{ts("applianceBrowserDialog.os")}</TableHead>
+                    <TableHead>
+                      {ts("applianceBrowserDialog.version")}
+                    </TableHead>
+                    <TableHead>
+                      {ts("applianceBrowserDialog.section")}
+                    </TableHead>
+                    <TableHead>
+                      {ts("applianceBrowserDialog.description")}
+                    </TableHead>
                     <TableHead className="text-right">
-                      <span className="sr-only">Download</span>
+                      <span className="sr-only">
+                        {ts("applianceBrowserDialog.download")}
+                      </span>
                     </TableHead>
                   </TableRow>
                 </TableHeader>
@@ -285,7 +301,7 @@ export function ApplianceBrowserDialog({
                           {downloadMutation.isPending &&
                           activeTemplate === a.template
                             ? "…"
-                            : "Download"}
+                            : ts("applianceBrowserDialog.download")}
                         </Button>
                       </TableCell>
                     </TableRow>
@@ -299,7 +315,7 @@ export function ApplianceBrowserDialog({
             <p className="text-sm text-destructive">
               {downloadMutation.error instanceof Error
                 ? downloadMutation.error.message
-                : "Download failed"}
+                : ts("applianceBrowserDialog.downloadFailed")}
             </p>
           )}
         </div>

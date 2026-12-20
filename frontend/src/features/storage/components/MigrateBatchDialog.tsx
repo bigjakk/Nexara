@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   ArrowRightLeft,
   CheckCircle2,
@@ -71,6 +72,7 @@ export function MigrateBatchDialog({
   targetOptions,
   title,
 }: MigrateBatchDialogProps) {
+  const { t } = useTranslation("storage");
   const [targetStorage, setTargetStorage] = useState("");
   const [deleteOriginal, setDeleteOriginal] = useState(true);
   const [running, setRunning] = useState(false);
@@ -179,7 +181,10 @@ export function MigrateBatchDialog({
           setFocusedTask({
             clusterId,
             upid: resp.upid,
-            description: `Migrate ${job.label} → ${targetStorage}`,
+            description: t("migrateBatchDialog.migrate", {
+              label: job.label,
+              target: targetStorage,
+            }),
           });
         }
 
@@ -210,7 +215,10 @@ export function MigrateBatchDialog({
         working[i] = {
           ...job,
           status: "failed",
-          error: err instanceof Error ? err.message : "Migration failed",
+          error:
+            err instanceof Error
+              ? err.message
+              : t("migrateBatchDialog.migrationFailed"),
         };
         show([...working]);
       }
@@ -224,7 +232,7 @@ export function MigrateBatchDialog({
       );
     }
     if (batchRef.current === batch) setRunning(false);
-  }, [clusterId, deleteOriginal, jobs, setFocusedTask, targetStorage]);
+  }, [clusterId, deleteOriginal, jobs, setFocusedTask, targetStorage, t]);
 
   const total = jobs.length;
   const done = states.filter((s) => s.status === "completed").length;
@@ -242,11 +250,14 @@ export function MigrateBatchDialog({
         </DialogHeader>
         <div className="space-y-4">
           <p className="text-sm text-muted-foreground">
-            {total} {total === 1 ? "volume" : "volumes"} will move sequentially.
-            Each one runs as a separate Proxmox task.
+            {t("migrateBatchDialog.volumesWillMoveSequentially", {
+              count: total,
+            })}
           </p>
           <div className="space-y-2">
-            <Label htmlFor="batch-target-storage">Target storage</Label>
+            <Label htmlFor="batch-target-storage">
+              {t("migrateBatchDialog.targetStorage")}
+            </Label>
             <select
               id="batch-target-storage"
               className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring"
@@ -256,7 +267,7 @@ export function MigrateBatchDialog({
               }}
               disabled={running || finished}
             >
-              <option value="">Select storage…</option>
+              <option value="">{t("migrateBatchDialog.selectStorage")}</option>
               {targetOptions.map((s) => (
                 <option key={s} value={s}>
                   {s}
@@ -276,7 +287,7 @@ export function MigrateBatchDialog({
               className="h-4 w-4 rounded accent-primary"
             />
             <Label htmlFor="batch-delete-original">
-              Delete original after move completes
+              {t("migrateBatchDialog.deleteOriginalAfterMoveCompletes")}
             </Label>
           </div>
 
@@ -312,8 +323,13 @@ export function MigrateBatchDialog({
 
           {finished && (
             <p className="text-sm">
-              {done} of {total} completed
-              {failed > 0 ? `, ${String(failed)} failed` : ""}.
+              {failed > 0
+                ? t("migrateBatchDialog.doneOfTotalCompletedFailed", {
+                    done,
+                    total,
+                    failed,
+                  })
+                : t("migrateBatchDialog.doneOfTotalCompleted", { done, total })}
             </p>
           )}
         </div>
@@ -327,7 +343,7 @@ export function MigrateBatchDialog({
               }}
               disabled={stopping}
             >
-              Stop
+              {t("migrateBatchDialog.stop")}
             </Button>
           ) : (
             <Button
@@ -336,7 +352,9 @@ export function MigrateBatchDialog({
                 handleOpenChange(false);
               }}
             >
-              {finished ? "Close" : "Cancel"}
+              {finished
+                ? t("migrateBatchDialog.close")
+                : t("migrateBatchDialog.cancel")}
             </Button>
           )}
           {!finished && (
@@ -346,7 +364,9 @@ export function MigrateBatchDialog({
               }}
               disabled={!targetStorage || running || jobs.length === 0}
             >
-              {running ? "Migrating…" : "Migrate"}
+              {running
+                ? t("migrateBatchDialog.migrating")
+                : t("migrateBatchDialog.migrateAction")}
             </Button>
           )}
         </DialogFooter>

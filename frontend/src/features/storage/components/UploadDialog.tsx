@@ -149,19 +149,19 @@ export function UploadDialog({
       <DialogTrigger asChild>
         <Button size="sm" className="gap-1.5">
           <Upload className="h-4 w-4" />
-          Upload
+          {t("uploadDialog.upload")}
         </Button>
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Upload to storage</DialogTitle>
+          <DialogTitle>{t("uploadDialog.uploadToStorage")}</DialogTitle>
         </DialogHeader>
         <div className="space-y-4">
           <div className="space-y-2">
-            <Label>Content type</Label>
+            <Label>{t("uploadDialog.contentType")}</Label>
             <div>
               <Segmented<ContentType>
-                aria-label="Content type"
+                aria-label={t("uploadDialog.contentType")}
                 size="md"
                 value={contentType}
                 onValueChange={setContentType}
@@ -170,7 +170,7 @@ export function UploadDialog({
                     ? [
                         {
                           value: "iso" as const,
-                          label: "ISO image",
+                          label: t("uploadDialog.isoImage"),
                           disabled: isBusy,
                         },
                       ]
@@ -179,7 +179,7 @@ export function UploadDialog({
                     ? [
                         {
                           value: "vztmpl" as const,
-                          label: "CT template",
+                          label: t("uploadDialog.ctTemplate"),
                           disabled: isBusy,
                         },
                       ]
@@ -189,7 +189,7 @@ export function UploadDialog({
             </div>
           </div>
           <div className="space-y-2">
-            <Label htmlFor="upload-file">File</Label>
+            <Label htmlFor="upload-file">{t("uploadDialog.file")}</Label>
             <Input
               id="upload-file"
               ref={fileInputRef}
@@ -212,7 +212,9 @@ export function UploadDialog({
           )}
           <div className="grid grid-cols-3 gap-2">
             <div className="space-y-1">
-              <Label htmlFor="upload-checksum-algorithm">Hash algorithm</Label>
+              <Label htmlFor="upload-checksum-algorithm">
+                {t("uploadDialog.hashAlgorithm")}
+              </Label>
               <Select
                 value={checksumAlgorithm || "none"}
                 onValueChange={(v) => {
@@ -227,7 +229,7 @@ export function UploadDialog({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="none">None</SelectItem>
+                  <SelectItem value="none">{t("uploadDialog.none")}</SelectItem>
                   {CHECKSUM_ALGORITHMS.map((a) => (
                     <SelectItem key={a.value} value={a.value}>
                       {a.label}
@@ -237,10 +239,12 @@ export function UploadDialog({
               </Select>
             </div>
             <div className="col-span-2 space-y-1">
-              <Label htmlFor="upload-checksum">Checksum</Label>
+              <Label htmlFor="upload-checksum">
+                {t("uploadDialog.checksum")}
+              </Label>
               <Input
                 id="upload-checksum"
-                placeholder="none"
+                placeholder={t("uploadDialog.noneLower")}
                 value={checksum}
                 onChange={(e) => {
                   setChecksum(e.target.value);
@@ -256,7 +260,7 @@ export function UploadDialog({
           {progress !== null && (
             <div className="space-y-1.5">
               <div className="flex justify-between text-[12.5px] tabular-nums text-muted-foreground">
-                <span>Uploading to Proxmox...</span>
+                <span>{t("uploadDialog.uploadingToProxmox")}</span>
                 <span>{String(progress)}%</span>
               </div>
               <UsageBar percent={progress} progress />
@@ -268,7 +272,9 @@ export function UploadDialog({
             <TaskProgressBanner
               clusterId={clusterId}
               upid={taskUpid ?? failedUpid}
-              description={`Upload: ${selectedFile?.name ?? "file"}`}
+              description={t("uploadDialog.uploadName", {
+                name: selectedFile?.name ?? t("uploadDialog.fileLower"),
+              })}
               onComplete={handleTaskComplete}
             />
           )}
@@ -279,14 +285,16 @@ export function UploadDialog({
               disabled={!selectedFile || isBusy || checksumMissing}
               className="w-full"
             >
-              {uploadMutation.isPending ? "Uploading..." : "Upload"}
+              {uploadMutation.isPending
+                ? t("uploadDialog.uploading")
+                : t("uploadDialog.upload")}
             </Button>
           )}
           {uploadMutation.isError && (
             <p className="text-sm text-destructive">
               {uploadMutation.error instanceof Error
                 ? uploadMutation.error.message
-                : "Upload failed"}
+                : t("uploadDialog.uploadFailed")}
             </p>
           )}
         </div>

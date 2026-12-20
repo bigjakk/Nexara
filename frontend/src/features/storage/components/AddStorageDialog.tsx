@@ -397,7 +397,7 @@ export function AddStorageDialog({
     if (!hasAllRequired) return;
     setError(null);
     if (retentionOn && retentionErrors !== undefined) {
-      setError("Check the values on the Backup Retention tab.");
+      setError(t("addStorageDialog.checkTheValuesOnThe"));
       return;
     }
 
@@ -483,7 +483,9 @@ export function AddStorageDialog({
         },
         onError: (err) => {
           setError(
-            err instanceof Error ? err.message : "Failed to create storage",
+            err instanceof Error
+              ? err.message
+              : t("addStorageDialog.failedToCreateStorage"),
           );
         },
       },
@@ -512,17 +514,17 @@ export function AddStorageDialog({
         <DialogTrigger asChild>
           <Button size="sm" variant={triggerVariant} className="gap-1.5">
             <Plus className="h-4 w-4" />
-            Add storage
+            {t("addStorageDialog.addStorage")}
           </Button>
         </DialogTrigger>
       )}
       <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle className="flex flex-wrap items-baseline gap-x-2.5">
-            Add storage
+            {t("addStorageDialog.addStorage")}
             {clusterName !== undefined && (
               <span className="text-sm font-normal text-muted-foreground">
-                to {clusterName}
+                {t("addStorageDialog.toClusterName", { clusterName })}
               </span>
             )}
           </DialogTitle>
@@ -537,9 +539,11 @@ export function AddStorageDialog({
         >
           {tabbed && (
             <TabsList>
-              <TabsTrigger value="settings">General</TabsTrigger>
+              <TabsTrigger value="settings">
+                {t("addStorageDialog.general")}
+              </TabsTrigger>
               <TabsTrigger value="retention" disabled={!retentionOn}>
-                Backup Retention
+                {t("addStorageDialog.backupRetention")}
               </TabsTrigger>
             </TabsList>
           )}
@@ -550,7 +554,7 @@ export function AddStorageDialog({
           >
             {/* Storage Name */}
             <div className="space-y-1.5">
-              <Label htmlFor="storage-name">ID</Label>
+              <Label htmlFor="storage-name">{t("addStorageDialog.id")}</Label>
               <Input
                 id="storage-name"
                 value={storageName}
@@ -563,23 +567,23 @@ export function AddStorageDialog({
                 autoFocus
               />
               <p className="text-xs text-muted-foreground">
-                Letters, digits, dots, dashes and underscores.
+                {t("addStorageDialog.lettersDigitsDotsDashesAnd")}
               </p>
               {isPBS &&
                 datastore !== "" &&
                 storageName !== "" &&
                 storageName !== datastore && (
                   <p className="text-xs text-muted-foreground">
-                    Backup coverage ties a PBS storage to its datastore by ID:
-                    with an ID other than &ldquo;{datastore}&rdquo;, backups
-                    made to it won&apos;t count.
+                    {t("addStorageDialog.backupCoverageTiesAPbs", {
+                      datastore,
+                    })}
                   </p>
                 )}
             </div>
 
             {/* Storage Type */}
             <div className="space-y-1.5">
-              <Label htmlFor="storage-type">Type</Label>
+              <Label htmlFor="storage-type">{t("addStorageDialog.type")}</Label>
               <Select
                 value={storageType}
                 onValueChange={(v) => {
@@ -590,11 +594,15 @@ export function AddStorageDialog({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {offeredTypes.map((t) => (
-                    <SelectItem key={t} value={t}>
-                      {isFormStorageType(t)
-                        ? STORAGE_TYPE_LABELS[t]
-                        : `${customPlugins?.find((p) => p.type === t)?.display_name ?? t} (plugin)`}
+                  {offeredTypes.map((type) => (
+                    <SelectItem key={type} value={type}>
+                      {isFormStorageType(type)
+                        ? STORAGE_TYPE_LABELS[type]
+                        : t("addStorageDialog.namePlugin", {
+                            name:
+                              customPlugins?.find((p) => p.type === type)
+                                ?.display_name ?? type,
+                          })}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -717,7 +725,9 @@ export function AddStorageDialog({
                       }}
                     >
                       <SelectTrigger id={`field-${field.key}`}>
-                        <SelectValue placeholder="Select..." />
+                        <SelectValue
+                          placeholder={t("addStorageDialog.select")}
+                        />
                       </SelectTrigger>
                       <SelectContent>
                         {field.options.map((opt) => (
@@ -746,7 +756,7 @@ export function AddStorageDialog({
                         htmlFor={`field-${field.key}`}
                         className="text-sm font-normal"
                       >
-                        {field.help ?? "Enable"}
+                        {field.help ?? t("addStorageDialog.enable")}
                       </Label>
                     </div>
                   ) : (
@@ -834,7 +844,9 @@ export function AddStorageDialog({
 
             {/* Nodes restriction */}
             <div className="space-y-1.5">
-              <Label htmlFor="storage-nodes">Nodes (optional)</Label>
+              <Label htmlFor="storage-nodes">
+                {t("addStorageDialog.nodesOptional")}
+              </Label>
               <NodeRestrictionField
                 id="storage-nodes"
                 clusterId={clusterId}
@@ -842,7 +854,7 @@ export function AddStorageDialog({
                 onChange={setNodes}
               />
               <p className="text-xs text-muted-foreground">
-                Restrict storage to specific cluster nodes.
+                {t("addStorageDialog.restrictStorageToSpecificCluster")}
               </p>
             </div>
 
@@ -860,12 +872,11 @@ export function AddStorageDialog({
                   htmlFor="storage-enabled"
                   className="text-sm font-normal"
                 >
-                  Enable
+                  {t("addStorageDialog.enable")}
                 </Label>
               </div>
               <p className="text-xs text-muted-foreground">
-                Disabled storage stays configured but is not mounted or used by
-                any node.
+                {t("addStorageDialog.disabledStorageStaysConfiguredBut")}
               </p>
             </div>
           </TabsContent>
@@ -894,13 +905,15 @@ export function AddStorageDialog({
                 forgetSecrets();
               }}
             >
-              Cancel
+              {t("addStorageDialog.cancel")}
             </Button>
             <Button
               onClick={handleSubmit}
               disabled={!hasAllRequired || createMutation.isPending}
             >
-              {createMutation.isPending ? "Creating..." : "Create storage"}
+              {createMutation.isPending
+                ? t("addStorageDialog.creating")
+                : t("addStorageDialog.createStorage")}
             </Button>
           </div>
         </Tabs>

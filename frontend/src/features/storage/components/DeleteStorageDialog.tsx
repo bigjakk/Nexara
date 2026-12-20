@@ -13,7 +13,7 @@ import { Label } from "@/components/ui/label";
 import { CopyableName } from "@/components/CopyableName";
 import { useDeleteStorage } from "../api/storage-queries";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 
 interface DeleteStorageDialogProps {
   clusterId: string;
@@ -79,7 +79,9 @@ export function DeleteStorageDialog({
       },
       onError: (err) => {
         setError(
-          err instanceof Error ? err.message : "Failed to delete storage",
+          err instanceof Error
+            ? err.message
+            : t("deleteStorageDialog.failedToDeleteStorage"),
         );
       },
     });
@@ -101,7 +103,7 @@ export function DeleteStorageDialog({
         <DialogTrigger asChild>
           <Button variant="destructive" size="sm">
             <Trash2 className="mr-1 h-3.5 w-3.5" />
-            Delete
+            {t("deleteStorageDialog.delete")}
           </Button>
         </DialogTrigger>
       )}
@@ -109,29 +111,37 @@ export function DeleteStorageDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-destructive">
             <AlertTriangle className="h-5 w-5" />
-            Delete storage
+            {t("deleteStorageDialog.deleteStorage")}
           </DialogTitle>
         </DialogHeader>
 
         <div className="space-y-4 pt-2">
           <p className="text-sm text-muted-foreground">
-            This will permanently remove the store{" "}
-            <CopyableName name={storageName} /> from the Proxmox cluster
-            configuration. Any data on this storage will become inaccessible.
+            <Trans
+              t={t}
+              i18nKey="deleteStorageDialog.thisWillPermanentlyRemoveThe"
+              components={{ name: <CopyableName name={storageName} /> }}
+            />
           </p>
 
           <div className="rounded-md bg-destructive/10 p-3 text-sm">
-            <p className="font-medium text-destructive">Before you delete</p>
+            <p className="font-medium text-destructive">
+              {t("deleteStorageDialog.beforeYouDelete")}
+            </p>
             <ul className="mt-1 list-inside list-disc text-muted-foreground">
-              <li>Guests using this storage may become unbootable</li>
-              <li>Backups stored here will be inaccessible</li>
-              <li>This action cannot be undone</li>
+              <li>{t("deleteStorageDialog.guestsUsingThisStorageMay")}</li>
+              <li>{t("deleteStorageDialog.backupsStoredHereWillBe")}</li>
+              <li>{t("deleteStorageDialog.thisActionCannotBeUndone")}</li>
             </ul>
           </div>
 
           <div className="space-y-1.5">
             <Label htmlFor="confirm-name">
-              Type <CopyableName name={storageName} /> to confirm
+              <Trans
+                t={t}
+                i18nKey="deleteStorageDialog.typeToConfirm"
+                components={{ name: <CopyableName name={storageName} /> }}
+              />
             </Label>
             <Input
               id="confirm-name"
@@ -154,14 +164,16 @@ export function DeleteStorageDialog({
               }}
               disabled={deleteMutation.isPending}
             >
-              Cancel
+              {t("deleteStorageDialog.cancel")}
             </Button>
             <Button
               variant="destructive"
               onClick={handleDelete}
               disabled={confirmName !== storageName || deleteMutation.isPending}
             >
-              {deleteMutation.isPending ? "Deleting..." : "Delete storage"}
+              {deleteMutation.isPending
+                ? t("deleteStorageDialog.deleting")
+                : t("deleteStorageDialog.deleteStorage")}
             </Button>
           </div>
         </div>
