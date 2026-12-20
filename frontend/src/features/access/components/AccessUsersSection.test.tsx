@@ -570,15 +570,16 @@ describe("an edit refused as Nexara's own credential", () => {
       }
     }
 
-    // The form still saves, as an ordinary edit.
+    // The form still saves, as an ordinary edit (ticked back, enable is no change).
     await user.click(enabled());
+    fill(within(edit).getByRole("textbox", { name: "Comment" }), "kept");
     await user.click(within(edit).getByRole("button", { name: "Save" }));
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).toBeNull();
     });
     expect(mockedPut.mock.calls).toEqual([
       ...Array.from({ length: 4 }, () => [OWN_URL, DISABLE]),
-      [OWN_URL, { enable: true }],
+      [OWN_URL, { comment: "kept" }],
     ]);
     expect(mockedDelete).not.toHaveBeenCalled();
   });

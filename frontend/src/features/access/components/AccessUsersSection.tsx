@@ -647,7 +647,8 @@ function EditUserDialog({
 
   const currentComment = comment ?? userQuery.data?.comment ?? "";
   const currentEmail = email ?? userQuery.data?.email ?? "";
-  const currentEnable = enable ?? userQuery.data?.enable ?? true;
+  const storedEnable = userQuery.data?.enable ?? true;
+  const currentEnable = enable ?? storedEnable;
   const currentFirstname = firstname ?? userQuery.data?.firstname ?? "";
   const currentLastname = lastname ?? userQuery.data?.lastname ?? "";
   const currentGroups = groups ?? userQuery.data?.groups ?? [];
@@ -662,7 +663,8 @@ function EditUserDialog({
   const changes = {
     ...(comment !== null ? { comment } : {}),
     ...(email !== null ? { email } : {}),
-    ...(enable !== null ? { enable } : {}),
+    // Ticked back to what was read is no change.
+    ...(enable !== null && enable !== storedEnable ? { enable } : {}),
     ...(firstname !== null ? { firstname } : {}),
     ...(lastname !== null ? { lastname } : {}),
     ...(groups !== null ? { groups: groups.join(",") } : {}),
