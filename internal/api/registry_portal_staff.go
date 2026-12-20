@@ -81,7 +81,7 @@ func registerPortalStaffEndpoints(reg *Registry, h *handlers.PortalStaffHandler)
 	route(fiber.MethodPost, "/resume", "Lift a suspension. 404 when the guest is not handed over."+machineView, h.Resume, nil)
 	route(fiber.MethodPost, "/confirm-identity", "Confirm that the guest now on this VMID is the machine that was handed "+
 		"over: the record takes its uid and first-seen time and leaves review. The body names the guest staff "+
-		"reviewed (GET's identity.current); 409 identity_changed when the guest now holding the VMID differs, is a "+
+		"reviewed (GET's identity.current); 409 identity_changed when the guest on the VMID differs, is gone, is a "+
 		"template or is of another type, and 409 not_in_review when the machine's identity check is not waiting for "+
 		"it. Needs view, execute, console, manage and delete on the guest's kind at the cluster. A container with "+
 		"host-level access needs acknowledge_risks, as a handover does (422 container_risks, 503 when unreadable)."+machineView, h.ConfirmIdentity,

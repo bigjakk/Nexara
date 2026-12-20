@@ -1205,6 +1205,9 @@ func (h *PortalStaffHandler) ConfirmIdentity(c fiber.Ctx, p *apischema.Params) e
 		}
 		// Confirming gives the owner this guest, container risks included.
 		vm, ok, err := h.riskGuest(c.Context(), sc, kind)
+		if errors.Is(err, errStaffConfigUnread) {
+			return errStaffIdentityChanged // the container's row is gone: no guest is there to confirm
+		}
 		if err != nil {
 			return err // change answers it: staffError writes the response and returns nil
 		}

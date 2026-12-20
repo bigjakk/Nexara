@@ -1258,6 +1258,15 @@ func TestPortalStaffContainerRisksOtherPaths(t *testing.T) {
 			t.Fatalf("status %d %v, audit %v", status, out, w.rows)
 		}
 	})
+	t.Run("confirm-identity with the container's row gone is identity_changed, not an unread configuration", func(t *testing.T) {
+		t.Parallel()
+		w, app := setup()
+		inReview(w)
+		delete(w.vms, staffVmid)
+		if status, out := staffDo(t, app, w, http.MethodPost, "/confirm-identity", confirmBody("uid-1")); status != 409 || out["error"] != "identity_changed" {
+			t.Fatalf("status %d %v, want 409 identity_changed", status, out)
+		}
+	})
 	t.Run("adding a person asks only when they get the console, on the container's grants", func(t *testing.T) {
 		t.Parallel()
 		w, app := setup()
