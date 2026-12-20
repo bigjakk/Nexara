@@ -289,7 +289,8 @@ func (s *Syncer) syncClusterResources(ctx context.Context, cluster db.Cluster) e
 				Type:      r.Type,
 			})
 		} else {
-			_, writeErr = s.queries.UpsertVM(ctx, db.UpsertVMParams{
+			var written db.Vm
+			written, writeErr = s.queries.UpsertVM(ctx, db.UpsertVMParams{
 				ClusterID: cluster.ID,
 				NodeID:    nodeID,
 				Vmid:      vmid,
@@ -307,6 +308,11 @@ func (s *Syncer) syncClusterResources(ctx context.Context, cluster db.Cluster) e
 				LockState: r.Lock,
 				RunState:  runState,
 			})
+			// What the row holds now: a suspended container listed stopped
+			// keeps "suspended" (UpsertVM), which is no change.
+			if writeErr == nil {
+				status = written.Status
+			}
 		}
 		if writeErr != nil {
 			s.logger.Warn("fast sync: guest write failed",

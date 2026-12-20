@@ -273,9 +273,15 @@ func (m *mockQueries) UpsertVM(_ context.Context, arg db.UpsertVMParams) (db.Vm,
 	key := fmt.Sprintf("%s:%d", arg.ClusterID.String(), arg.Vmid)
 	// Like the real ON CONFLICT (cluster_id, vmid) upsert, an existing row
 	// keeps its id across syncs.
-	id := uuid.New()
+	id, status := uuid.New(), arg.Status
 	if existing, ok := m.vms[key]; ok {
 		id = existing.ID
+		// Like the real upsert's CASE (queries/vms.sql): a container kept
+		// "suspended" stays so while listed stopped on its node.
+		if existing.Type == "lxc" && arg.Type == "lxc" && existing.Status == "suspended" &&
+			arg.Status == "stopped" && existing.NodeID == arg.NodeID {
+			status = existing.Status
+		}
 	}
 	vm := db.Vm{
 		ID:        id,
@@ -284,7 +290,7 @@ func (m *mockQueries) UpsertVM(_ context.Context, arg db.UpsertVMParams) (db.Vm,
 		Vmid:      arg.Vmid,
 		Name:      arg.Name,
 		Type:      arg.Type,
-		Status:    arg.Status,
+		Status:    status,
 		CpuCount:  arg.CpuCount,
 		MemTotal:  arg.MemTotal,
 		DiskTotal: arg.DiskTotal,

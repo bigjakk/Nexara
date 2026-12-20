@@ -207,31 +207,45 @@ func TestSyncClusterResources(t *testing.T) {
 		}
 	})
 
-	t.Run("status flip upserts and publishes both events", func(t *testing.T) {
-		stopped := guestRunning
-		stopped.Status = "stopped"
-		srv := newResourceServer(t, []proxmox.ClusterResource{nodeOnline, stopped})
-		defer srv.Close()
-		mq := newMockQueries()
-		pub := &mockEventPub{}
-		s := newTestSyncer(mq)
-		s.SetEventPublisher(pub)
-		cluster := makeCluster(t, srv.URL)
-		seedFastSync(mq, cluster, "online", "running", "web-server")
+	// A container whose row keeps "suspended" while listed stopped (UpsertVM)
+	// has no status change to announce.
+	for _, tc := range []struct {
+		name, kind, rowStatus string
+		stateChanges          int
+	}{
+		{"status flip upserts and publishes both events", "qemu", "running", 1},
+		{"a kept suspended container announces no status change", "lxc", "suspended", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stopped := guestRunning
+			stopped.Type, stopped.Status = tc.kind, "stopped"
+			srv := newResourceServer(t, []proxmox.ClusterResource{nodeOnline, stopped})
+			defer srv.Close()
+			mq := newMockQueries()
+			pub := &mockEventPub{}
+			s := newTestSyncer(mq)
+			s.SetEventPublisher(pub)
+			cluster := makeCluster(t, srv.URL)
+			seedFastSync(mq, cluster, "online", tc.rowStatus, "web-server")
+			key := fmt.Sprintf("%s:%d", cluster.ID.String(), 100)
+			row := mq.vms[key]
+			row.Type = tc.kind
+			mq.vms[key] = row
 
-		if err := s.syncClusterResources(context.Background(), cluster); err != nil {
-			t.Fatalf("syncClusterResources: %v", err)
-		}
-		if len(mq.upsertVMCalls) != 1 {
-			t.Fatalf("expected 1 upsert, got %d", len(mq.upsertVMCalls))
-		}
-		if got := pub.countKind(events.KindVMStateChange); got != 1 {
-			t.Errorf("vm_state_change = %d, want 1", got)
-		}
-		if got := pub.countKind(events.KindInventoryChange); got != 1 {
-			t.Errorf("inventory_change = %d, want 1", got)
-		}
-	})
+			if err := s.syncClusterResources(context.Background(), cluster); err != nil {
+				t.Fatalf("syncClusterResources: %v", err)
+			}
+			if len(mq.upsertVMCalls) != 1 {
+				t.Fatalf("expected 1 upsert, got %d", len(mq.upsertVMCalls))
+			}
+			if got := pub.countKind(events.KindVMStateChange); got != tc.stateChanges {
+				t.Errorf("vm_state_change = %d, want %d", got, tc.stateChanges)
+			}
+			if got := pub.countKind(events.KindInventoryChange); got != 1 {
+				t.Errorf("inventory_change = %d, want 1", got)
+			}
+		})
+	}
 
 	// /cluster/resources reads a running VM's QEMU run state; the slow pass
 	// stores "suspended" for paused and "running" for every other state. Storing
