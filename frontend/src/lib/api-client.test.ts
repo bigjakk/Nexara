@@ -140,6 +140,33 @@ describe("request()", () => {
   });
 });
 
+// A POST that answers a collection (a CIFS scan, a PBS prune) read .items
+// unchecked: a bare array came back as undefined rows instead of an error.
+describe("apiClient.postList()", () => {
+  it("returns a list envelope's rows, and refuses any other answer", async () => {
+    signIn();
+    const answer = (body: string) =>
+      new Response(body, {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    fetchSpy
+      .mockResolvedValueOnce(
+        answer('{"items":[{"share":"backups"}],"total":1}'),
+      )
+      .mockResolvedValueOnce(answer('[{"share":"backups"}]'));
+
+    await expect(
+      api.apiClient.postList(apiPath`/api/v1/scan`, {}),
+    ).resolves.toEqual([{ share: "backups" }]);
+    await expect(
+      api.apiClient.postList(apiPath`/api/v1/scan`, {}),
+    ).rejects.toThrow(
+      "POST /api/v1/scan: expected a {items,total} list envelope, got a bare array",
+    );
+  });
+});
+
 describe("request(), when the answer is not OK", () => {
   /** What a read of /api/v1/version fails with, given what the server answered. */
   async function failureOf(init: ResponseInit, body: string) {

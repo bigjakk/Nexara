@@ -1455,7 +1455,11 @@ export interface ListResponse<T> {
  * A thrown error names the path, so a missed endpoint surfaces as a broken
  * query with a usable message instead of an empty list.
  */
-function unwrapList<T>(path: string, body: unknown): ListResponse<T> {
+function unwrapList<T>(
+  method: string,
+  path: string,
+  body: unknown,
+): ListResponse<T> {
   if (
     typeof body === "object" &&
     body !== null &&
@@ -1464,7 +1468,7 @@ function unwrapList<T>(path: string, body: unknown): ListResponse<T> {
     return body as ListResponse<T>;
   }
   throw new Error(
-    `GET ${path}: expected a {items,total} list envelope, got ${
+    `${method} ${path}: expected a {items,total} list envelope, got ${
       Array.isArray(body) ? "a bare array" : typeof body
     }`,
   );
@@ -1483,11 +1487,15 @@ export const apiClient = {
    * `page` instead when the caller needs `total` for pagination.
    */
   list: async <T>(path: ApiPath): Promise<T[]> =>
-    unwrapList<T>(path, await request<unknown>("GET", path)).items,
+    unwrapList<T>("GET", path, await request<unknown>("GET", path)).items,
   /** GET a collection with its total, for paginated views. */
   page: async <T>(path: ApiPath): Promise<ListResponse<T>> =>
-    unwrapList<T>(path, await request<unknown>("GET", path)),
+    unwrapList<T>("GET", path, await request<unknown>("GET", path)),
   post: <T>(path: ApiPath, body?: unknown) => request<T>("POST", path, body),
+  /** POST that answers a collection (a scan, a prune), returning its rows, checked as `list` checks a GET's. */
+  postList: async <T>(path: ApiPath, body?: unknown): Promise<T[]> =>
+    unwrapList<T>("POST", path, await request<unknown>("POST", path, body))
+      .items,
   put: <T>(path: ApiPath, body?: unknown) => request<T>("PUT", path, body),
   patch: <T>(path: ApiPath, body?: unknown) => request<T>("PATCH", path, body),
   delete: <T>(path: ApiPath, body?: unknown) =>

@@ -4,7 +4,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { apiClient, openApiRequest, type ListResponse } from "@/lib/api-client";
+import { apiClient, openApiRequest } from "@/lib/api-client";
 import { apiPath, queryParams } from "@/lib/api-path";
 import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
 import { signedInUserID, usePBSKeyStore } from "@/stores/pbs-key-store";
@@ -648,9 +648,7 @@ export function useStorageScan(
         const password = params["password"] ?? "";
         if (password !== "") body["password"] = password;
         const path = apiPath`/api/v1/clusters/${clusterId}/scan/cifs`;
-        rows = (
-          await apiClient.post<ListResponse<Record<string, string>>>(path, body)
-        ).items;
+        rows = await apiClient.postList<Record<string, string>>(path, body);
       } else {
         const q = queryParams({
           node,

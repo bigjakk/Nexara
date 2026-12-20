@@ -938,9 +938,8 @@ describe("AddStorageDialog — scan pickers", () => {
   });
 
   it("scans CIFS only when asked, with the password in the body and in no cache key", async () => {
-    mockedPost.mockResolvedValue({
-      items: [{ share: "backups", description: "" }],
-    });
+    const mockedPostList = vi.mocked(apiClient.postList);
+    mockedPostList.mockResolvedValue([{ share: "backups", description: "" }]);
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const queryClient = await openAdd("CIFS/SMB");
     fill(screen.getByLabelText(/^Server/), "nas01");
@@ -951,16 +950,19 @@ describe("AddStorageDialog — scan pickers", () => {
     });
     // Past the debounce an NFS scan would have fired; a login must wait for the click.
     await act(() => vi.advanceTimersByTimeAsync(SCAN_DEBOUNCE_MS + 100));
-    expect(mockedPost).not.toHaveBeenCalled();
+    expect(mockedPostList).not.toHaveBeenCalled();
 
     await user.click(scanButton);
 
     await waitFor(() => {
-      expect(mockedPost).toHaveBeenCalledWith("/api/v1/clusters/c1/scan/cifs", {
-        server: "nas01",
-        node: "pve-01",
-        password: "CANARY-share-password",
-      });
+      expect(mockedPostList).toHaveBeenCalledWith(
+        "/api/v1/clusters/c1/scan/cifs",
+        {
+          server: "nas01",
+          node: "pve-01",
+          password: "CANARY-share-password",
+        },
+      );
     });
     expect(JSON.stringify(mockedList.mock.calls)).not.toContain("CANARY");
     expect(

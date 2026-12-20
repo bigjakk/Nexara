@@ -26,18 +26,15 @@ beforeEach(() => {
     snap("100", 2),
     snap("101", 1),
   ]);
-  vi.mocked(apiClient.post).mockResolvedValue({
-    items: [
-      {
-        "backup-type": "vm",
-        "backup-id": "100",
-        "backup-time": 1,
-        keep: false,
-      },
-      { "backup-type": "vm", "backup-id": "100", "backup-time": 2, keep: true },
-    ],
-    total: 2,
-  });
+  vi.mocked(apiClient.postList).mockResolvedValue([
+    {
+      "backup-type": "vm",
+      "backup-id": "100",
+      "backup-time": 1,
+      keep: false,
+    },
+    { "backup-type": "vm", "backup-id": "100", "backup-time": 2, keep: true },
+  ]);
 });
 
 // PBS prunes one group at a time and requires its type and id, so the dialog
@@ -55,7 +52,7 @@ describe("PruneDialog", () => {
     await user.click(screen.getByRole("button", { name: "Preview" }));
 
     await waitFor(() => {
-      expect(apiClient.post).toHaveBeenCalledWith(
+      expect(apiClient.postList).toHaveBeenCalledWith(
         "/api/v1/pbs-servers/pbs-1/datastores/datastore01/prune",
         expect.objectContaining({
           backup_type: "vm",
@@ -112,9 +109,9 @@ describe("PruneDialog", () => {
   // would delete a group the operator never previewed.
   it("drops a preview answered after the group changed", async () => {
     const user = setupUser();
-    let answer: (v: unknown) => void = () => undefined;
-    vi.mocked(apiClient.post).mockReturnValueOnce(
-      new Promise((resolve) => {
+    let answer: (v: unknown[]) => void = () => undefined;
+    vi.mocked(apiClient.postList).mockReturnValueOnce(
+      new Promise<unknown[]>((resolve) => {
         answer = resolve;
       }),
     );
@@ -130,17 +127,14 @@ describe("PruneDialog", () => {
       expect(select).toBeDisabled();
     });
     fireEvent.change(select, { target: { value: "vm/101" } });
-    answer({
-      items: [
-        {
-          "backup-type": "vm",
-          "backup-id": "100",
-          "backup-time": 1,
-          keep: false,
-        },
-      ],
-      total: 1,
-    });
+    answer([
+      {
+        "backup-type": "vm",
+        "backup-id": "100",
+        "backup-time": 1,
+        keep: false,
+      },
+    ]);
 
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Preview" })).toBeEnabled();
@@ -172,7 +166,7 @@ describe("PruneDialog while the groups are unknown", () => {
     await screen.findByRole("option", { name: "vm/100" });
     await user.click(screen.getByRole("button", { name: "Preview" }));
     await waitFor(() => {
-      expect(apiClient.post).toHaveBeenCalledWith(
+      expect(apiClient.postList).toHaveBeenCalledWith(
         "/api/v1/pbs-servers/pbs-1/datastores/datastore01/prune",
         expect.objectContaining({ backup_type: "vm", backup_id: "100" }),
       );
