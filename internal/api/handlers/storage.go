@@ -617,7 +617,7 @@ func storageSectionMasks(cfg proxmox.StorageConfig) bool {
 // withholdDigestWhenAnySectionMasks drops the digest of a read when any section of storage.cfg
 // withholds a value: the digest covers the whole file (Config.pm), so an unmasked store's read would
 // otherwise let a guess at another store's withheld value be checked offline. A list that could not be
-// read (listErr) fails closed.
+// read (listErr), or one of a file changed since the read (another digest), fails closed.
 func withholdDigestWhenAnySectionMasks(resp *storageConfigResponse, all []proxmox.StorageConfig, listErr error) {
 	if resp.Digest == "" {
 		return
@@ -627,7 +627,7 @@ func withholdDigestWhenAnySectionMasks(resp *storageConfigResponse, all []proxmo
 		return
 	}
 	for _, s := range all {
-		if storageSectionMasks(s) {
+		if storageSectionMasks(s) || s.Digest != resp.Digest {
 			resp.Digest = ""
 			return
 		}

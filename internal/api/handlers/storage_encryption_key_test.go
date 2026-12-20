@@ -939,11 +939,11 @@ func TestNewStorageConfigResponseOther(t *testing.T) {
 }
 
 // storage.cfg's digest covers every section, so one store's read withholds it whenever any section
-// (or the list read itself) is masked.
+// (or the list read itself) is masked, or the list read a file changed since.
 func TestWithholdDigestWhenAnySectionMasks(t *testing.T) {
 	t.Parallel()
-	clean := proxmox.StorageConfig{Type: "dir"}
-	masked := proxmox.StorageConfig{Type: "custom01", Other: map[string]string{"bindpass": "x"}}
+	clean := proxmox.StorageConfig{Type: "dir", Digest: "d1"}
+	masked := proxmox.StorageConfig{Type: "custom01", Other: map[string]string{"bindpass": "x"}, Digest: "d1"}
 	for _, tt := range []struct {
 		name    string
 		all     []proxmox.StorageConfig
@@ -953,6 +953,7 @@ func TestWithholdDigestWhenAnySectionMasks(t *testing.T) {
 		{"no section masks", []proxmox.StorageConfig{clean, clean}, nil, "d1"},
 		{"a sibling masks", []proxmox.StorageConfig{clean, masked}, nil, ""},
 		{"the list failed", nil, errors.New("boom"), ""},
+		{"a section changed between the reads", []proxmox.StorageConfig{clean, {Type: "dir", Digest: "d2"}}, nil, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

@@ -5,6 +5,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api-client";
 import { useAuthStore } from "@/stores/auth-store";
 import { usePBSKeyStore } from "@/stores/pbs-key-store";
+import { deferred } from "@/test/fake-server";
 import { renderWithProviders } from "@/test/test-utils";
 import type { User } from "@/types/api";
 import { EditStorageDialog } from "./EditStorageDialog";
@@ -787,6 +788,30 @@ describe("EditStorageDialog — digest", () => {
     vi.clearAllMocks();
     mockedList.mockResolvedValue([]);
     mockedPut.mockResolvedValue({ status: "updated", storage: "store01" });
+  });
+
+  // A failed refresh stands until the next read ends: reopened, the dialog
+  // reads again and shows the form loading, not the failure before.
+  it("shows no earlier failure while a reopen reads the storage again", async () => {
+    const dir = { storage: "store01", type: "dir", path: "/srv/store01" };
+    const { user, queryClient } = await openEditor(dir, "dir");
+    const read = queryClient
+      .getQueryCache()
+      .find({ queryKey: ["clusters", "c1", "storage", "s1", "config"] });
+    read?.setOptions({ ...read.options, gcTime: 60_000 });
+    mockedGet.mockRejectedValue(new Error("unreachable"));
+    await act(async () => {
+      await queryClient.refetchQueries();
+    });
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    mockedGet.mockReturnValue(deferred<typeof dir>().promise);
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    await waitFor(() => {
+      expect(mockedGet).toHaveBeenCalledTimes(3);
+    });
+    expect(
+      screen.queryByText("Failed to load storage configuration."),
+    ).not.toBeInTheDocument();
   });
 
   // The digest belongs to the read the form came from: a refetch while the

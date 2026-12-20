@@ -219,6 +219,9 @@ export function EditStorageDialog({
     open ? clusterId : "",
     open ? storageId : "",
   );
+  // A failed read stands until the next read ends: a reopen shows the form
+  // loading, not the failure before it.
+  const readFailed = configQuery.isError && !configQuery.isFetching;
   const { data: clusterNodes } = useClusterNodes(open ? clusterId : "");
   const updateMutation = useUpdateStorage();
   // The dialog shows a failure itself (the hook opts out of the app's toast),
@@ -523,7 +526,7 @@ export function EditStorageDialog({
           </DialogTitle>
         </DialogHeader>
 
-        {!initialized && !configQuery.isError && (
+        {!initialized && !readFailed && (
           <div className="space-y-3 pt-2">
             {Array.from({ length: 4 }).map((_, i) => (
               <Skeleton key={i} className="h-10 w-full" />
@@ -531,7 +534,7 @@ export function EditStorageDialog({
           </div>
         )}
 
-        {configQuery.isError && (
+        {readFailed && (
           <p className="py-4 text-sm text-destructive">
             {t("editStorageDialog.failedToLoadStorageConfiguration")}
           </p>
