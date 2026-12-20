@@ -224,7 +224,11 @@ func TestPreFlightChecksAContainersVolumes(t *testing.T) {
 	}{
 		{"a stopped container", "stopped", "0", ModeStorage, "dir", nil, SeverityPass, ""},
 		{"a running container on its node", "running", "0", ModeStorage, "dir", nil, SeverityFail, ""},
-		{"a running container's local volume", "running", "0", ModeBoth, "dir", StorageMapping{"rootfs": "store02"}, SeverityPass, ""},
+		{"a running container's local volume", "running", "0", ModeBoth, "dir", StorageMapping{"rootfs": "store03"}, SeverityPass, ""},
+		// Its map sends a storage the target node has too, and the copy takes a
+		// directory volume only to a Directory or BTRFS storage.
+		{"a running container's directory volume to LVM", "running", "0", ModeBoth, "dir",
+			StorageMapping{"rootfs": "store02"}, SeverityFail, "rootfs"},
 		{"a running container's shared volume", "running", "0", ModeBoth, "dir", StorageMapping{"mp0": "store02"}, SeverityFail, "mp0"},
 		{"a running container's ZFS volume to other storage", "running", "0", ModeBoth, "zfspool",
 			StorageMapping{"rootfs": "store02"}, SeverityFail, "rootfs"},
@@ -238,10 +242,11 @@ func TestPreFlightChecksAContainersVolumes(t *testing.T) {
 				"/api2/json/nodes/pve-01/lxc/101/config": `{"data":{"rootfs":"store01:subvol-101-disk-0,size=8G",` +
 					`"mp0":"store05:vm-101-disk-1,mp=/srv,size=8G"}}`,
 				"/api2/json/nodes/pve-01/storage": `{"data":[{"storage":"store01","type":"` + tt.rootfsType +
-					`","shared":0},{"storage":"store02","type":"lvmthin","shared":0},{"storage":"store05","shared":1}]}`,
+					`","shared":0},{"storage":"store02","type":"lvmthin","shared":0},{"storage":"store03","type":"dir"},` +
+					`{"storage":"store05","shared":1}]}`,
 				"/api2/json/nodes/pve-02/storage": `{"data":[{"storage":"store01","type":"` + tt.rootfsType +
 					`","active":1,"enabled":1},{"storage":"store02","type":"lvmthin","active":1,"enabled":1},` +
-					`{"storage":"store05","shared":1,"active":1,"enabled":1}]}`,
+					`{"storage":"store03","type":"dir","active":1,"enabled":1},{"storage":"store05","shared":1,"active":1,"enabled":1}]}`,
 			}, VMTypeLXC, tt.mode, tt.perDisk, "", "container_volumes")
 			other := map[string]string{"mp0": "rootfs", "rootfs": "mp0"}[tt.names]
 			if c.Severity != tt.want || !strings.Contains(c.Message, tt.names) ||
@@ -261,6 +266,7 @@ func TestPreFlightChecksAGuestsDisks(t *testing.T) {
 	volumes := `"scsi0":"store01:vm-101-disk-0,size=8G","efidisk0":"store01:vm-101-disk-1,size=4M",` +
 		`"tpmstate0":"store01:vm-101-disk-2,size=4M","ide2":"store01:vm-101-cloudinit,media=cdrom","unused0":"store01:vm-101-disk-3"`
 	const zfsLacks, zfsHas, lvmLacks = `"type":"zfspool","active":0`, `"type":"zfspool","active":1,"enabled":1`, `"type":"lvmthin","active":0`
+	const dirLacks, qcow2 = `"type":"dir","active":0`, `"scsi0":"store01:101/vm-101-disk-0.qcow2,size=8G"`
 	for _, tt := range []struct {
 		name, vmType, status string
 		config               string // the guest's volumes, by default one disk on store01
@@ -284,6 +290,19 @@ func TestPreFlightChecksAGuestsDisks(t *testing.T) {
 		{"a stopped container's ZFS volume on a storage the target node has", VMTypeLXC, `"stopped"`, "", nil, "", zfsHas, ""},
 		{"a running container's volume kept on a storage the target node lacks", VMTypeLXC, `"running"`, "",
 			StorageMapping{"rootfs": ""}, "", lvmLacks, "rootfs"},
+		// Beyond ZFS: QemuMigrate sends a qcow2 whole, which only a file storage
+		// takes and LVM never sends; a directory volume goes as a tar stream.
+		{"a stopped VM's qcow2 disk sent to LVM", VMTypeQEMU, `"stopped"`, qcow2, nil, "", dirLacks, "scsi0"},
+		{"a stopped VM's qcow2 disk sent to a Directory storage", VMTypeQEMU, `"stopped"`, qcow2,
+			StorageMapping{"scsi0": "store03"}, "", dirLacks, ""},
+		{"a stopped VM's qcow2 disk on an LVM storage the target node has", VMTypeQEMU, `"stopped"`,
+			`"scsi0":"store01:vm-101-disk-0.qcow2,size=8G"`, nil, "", `"type":"lvm","active":1,"enabled":1`, "scsi0"},
+		{"a stopped VM's qcow2 disk on LVM sent to a Directory storage", VMTypeQEMU, `"stopped"`,
+			`"scsi0":"store01:vm-101-disk-0.qcow2,size=8G"`, StorageMapping{"scsi0": "store03"}, "", `"type":"lvm","active":0`, "scsi0"},
+		{"a stopped VM's disk sent to an iSCSI storage", VMTypeQEMU, `"stopped"`, "", StorageMapping{"scsi0": "store04"}, "",
+			lvmLacks, "scsi0"},
+		{"a stopped container's directory volume sent to LVM", VMTypeLXC, `"stopped"`,
+			`"rootfs":"store01:101/subvol-101-disk-0.subvol,size=0"`, nil, "", dirLacks, "rootfs"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -297,7 +316,8 @@ func TestPreFlightChecksAGuestsDisks(t *testing.T) {
 				guest + "status/current": `{"data":{"status":` + tt.status + `}}`,
 				guest + "config":         `{"data":{` + config + `}}`,
 				"/api2/json/nodes/pve-02/storage": `{"data":[{"storage":"store01",` + tt.store01 +
-					`},{"storage":"store02","type":"lvmthin","active":1,"enabled":1}]}`,
+					`},{"storage":"store02","type":"lvmthin","active":1,"enabled":1},` +
+					`{"storage":"store03","type":"dir","active":1,"enabled":1},{"storage":"store04","type":"iscsi","active":1,"enabled":1}]}`,
 			}, tt.vmType, ModeBoth, tt.perDisk, tt.diskFormat, check)
 			if (tt.names == "") != (c.Severity == SeverityPass) ||
 				(tt.names != "" && (c.Severity != SeverityFail || !strings.Contains(c.Message, "cannot take "+tt.names+":"))) {
