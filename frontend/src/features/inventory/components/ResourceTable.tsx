@@ -1,9 +1,11 @@
 import { GuestTags } from "@/components/tags/GuestTags";
 import {
+  createContext,
   useState,
   useEffect,
   useMemo,
   useCallback,
+  useContext,
   useRef,
   type ReactNode,
 } from "react";
@@ -269,6 +271,53 @@ function toContextTarget(row: InventoryRow): VMContextTarget | null {
   };
 }
 
+/** Marks a row's Actions button, which opens and closes its row's menu. */
+const ROW_MENU_TRIGGER = "data-row-menu-trigger";
+
+/** Which row a menu is for: what the Actions button's aria-expanded compares. */
+function menuKey(target: VMContextTarget): string {
+  return `${target.clusterId}:${target.resourceId}`;
+}
+
+/**
+ * The menuKey of the row whose menu is open, read by its Actions button. A
+ * context, not a column argument: new column definitions would remount the
+ * rows, and the menu gives focus back to the element that opened it.
+ */
+const OpenMenuKeyContext = createContext<string | null>(null);
+
+function RowActionsButton({
+  target,
+  openMenu,
+}: {
+  target: VMContextTarget;
+  openMenu: (
+    target: VMContextTarget,
+    x: number,
+    y: number,
+    opener: HTMLElement | null,
+  ) => void;
+}) {
+  const open = useContext(OpenMenuKeyContext) === menuKey(target);
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      className="h-8 w-8"
+      aria-label={`Actions for ${target.name}`}
+      aria-expanded={open}
+      data-row-menu-trigger=""
+      onClick={(e) => {
+        e.stopPropagation();
+        const rect = e.currentTarget.getBoundingClientRect();
+        openMenu(target, rect.left, rect.bottom + 4, e.currentTarget);
+      }}
+    >
+      <MoreVertical className="h-4 w-4" />
+    </Button>
+  );
+}
+
 interface MenuState {
   target: VMContextTarget;
   x: number;
@@ -321,9 +370,17 @@ function RowContextMenu({
 
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        onDismiss();
-      }
+      const at = e.target as Node;
+      if (!ref.current || ref.current.contains(at)) return;
+      // A press on the Actions button of the row whose menu is open: that
+      // button's click closes the menu, which an outside press here would
+      // close first for the click to open again.
+      if (
+        at instanceof Element &&
+        at.closest(`[${ROW_MENU_TRIGGER}][aria-expanded="true"]`)
+      )
+        return;
+      onDismiss();
     }
     function handleEscape(e: KeyboardEvent) {
       if (e.key === "Escape") onClose();
@@ -531,21 +588,7 @@ function buildColumns(
     cell: ({ row }) => {
       const target = toContextTarget(row.original);
       if (!target) return null;
-      return (
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-8 w-8"
-          aria-label={`Actions for ${target.name}`}
-          onClick={(e) => {
-            e.stopPropagation();
-            const rect = e.currentTarget.getBoundingClientRect();
-            openMenu(target, rect.left, rect.bottom + 4, e.currentTarget);
-          }}
-        >
-          <MoreVertical className="h-4 w-4" />
-        </Button>
-      );
+      return <RowActionsButton target={target} openMenu={openMenu} />;
     },
     enableSorting: false,
     enableHiding: false,
@@ -842,7 +885,13 @@ export function ResourceTable({
       y: number,
       opener: HTMLElement | null,
     ) => {
-      setContextMenu({ target, x, y, opener });
+      // A click on the Actions button of the row whose menu is open, however
+      // it was opened, closes it.
+      setContextMenu((prev) =>
+        prev !== null && menuKey(prev.target) === menuKey(target)
+          ? null
+          : { target, x, y, opener },
+      );
     },
     [],
   );
@@ -977,223 +1026,232 @@ export function ResourceTable({
   );
 
   return (
-    <Panel flush aria-label={label} bodyClassName="pb-0 pt-0">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-[18px] pb-3 pt-3.5">
-        <div className="flex min-w-[min(100%,16rem)] flex-[1_1_20rem] items-start gap-2 sm:max-w-2xl">
-          <ListSearch
-            handle={searchHandle}
-            schema={inventorySearch}
-            rows={data}
-            query={query}
-            onQueryChange={setQuery}
-            aria-label="Search resources"
-            placeholder="Search, or type a node, tag or state"
-            className="flex-1"
-          />
-          <FiltersToggle
-            open={filtersPanel.open}
-            onOpenChange={filtersPanel.setOpen}
-            count={query.filters.length}
-          />
-        </div>
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          {/* Returns nothing until a row is selected, then takes the place of
+    <OpenMenuKeyContext.Provider
+      value={contextMenu ? menuKey(contextMenu.target) : null}
+    >
+      <Panel flush aria-label={label} bodyClassName="pb-0 pt-0">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-[18px] pb-3 pt-3.5">
+          <div className="flex min-w-[min(100%,16rem)] flex-[1_1_20rem] items-start gap-2 sm:max-w-2xl">
+            <ListSearch
+              handle={searchHandle}
+              schema={inventorySearch}
+              rows={data}
+              query={query}
+              onQueryChange={setQuery}
+              aria-label="Search resources"
+              placeholder="Search, or type a node, tag or state"
+              className="flex-1"
+            />
+            <FiltersToggle
+              open={filtersPanel.open}
+              onOpenChange={filtersPanel.setOpen}
+              count={query.filters.length}
+            />
+          </div>
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            {/* Returns nothing until a row is selected, then takes the place of
               the view controls: the row never grows a second line under the
               checkbox that was just clicked. */}
-          <BulkActionToolbar table={table} />
-          {selectedCount === 0 && (
-            <>
-              <Segmented<QuickStatus>
-                aria-label="Show"
-                value={quickStatus}
-                onValueChange={handleQuickStatusChange}
-                options={[
-                  {
-                    value: "all",
-                    label: <>All {count(quickCounts.all)}</>,
-                  },
-                  {
-                    value: "running",
-                    label: <>Running {count(quickCounts.running)}</>,
-                  },
-                  {
-                    value: "stopped",
-                    label: <>Stopped {count(quickCounts.stopped)}</>,
-                  },
-                ]}
-              />
-              <ColumnToggle table={table} />
-            </>
-          )}
+            <BulkActionToolbar table={table} />
+            {selectedCount === 0 && (
+              <>
+                <Segmented<QuickStatus>
+                  aria-label="Show"
+                  value={quickStatus}
+                  onValueChange={handleQuickStatusChange}
+                  options={[
+                    {
+                      value: "all",
+                      label: <>All {count(quickCounts.all)}</>,
+                    },
+                    {
+                      value: "running",
+                      label: <>Running {count(quickCounts.running)}</>,
+                    },
+                    {
+                      value: "stopped",
+                      label: <>Stopped {count(quickCounts.stopped)}</>,
+                    },
+                  ]}
+                />
+                <ColumnToggle table={table} />
+              </>
+            )}
+          </div>
         </div>
-      </div>
 
-      <FacetLayout
-        open={filtersPanel.open}
-        onOpenChange={filtersPanel.setOpen}
-        panel={
-          <FacetPanel
-            schema={inventorySearch}
-            rows={data}
-            query={query}
-            onQueryChange={setQuery}
-          />
-        }
-      >
-        <HighlightWords words={words}>
-          <Table>
-            <TableHeader>
-              {table.getHeaderGroups().map((headerGroup) => (
-                <TableRow key={headerGroup.id} className="hover:bg-transparent">
-                  {headerGroup.headers.map((header) => {
-                    const sorted = header.column.getIsSorted();
-                    return (
-                      <TableHead
-                        key={header.id}
-                        aria-sort={
-                          !header.column.getCanSort()
-                            ? undefined
-                            : sorted === "asc"
-                              ? "ascending"
-                              : sorted === "desc"
-                                ? "descending"
-                                : "none"
-                        }
-                        className={cn(
-                          "whitespace-nowrap px-2.5",
-                          header.column.id === "select" && "w-9",
-                          header.column.id === "actions" && "w-10",
-                        )}
-                      >
-                        {header.isPlaceholder
-                          ? null
-                          : flexRender(
-                              header.column.columnDef.header,
-                              header.getContext(),
-                            )}
-                      </TableHead>
-                    );
-                  })}
-                </TableRow>
-              ))}
-            </TableHeader>
-            <TableBody>
-              {table.getRowModel().rows.length > 0 ? (
-                table.getRowModel().rows.map((row) => {
-                  const target = toContextTarget(row.original);
-                  return (
-                    <TableRow
-                      key={row.id}
-                      data-state={row.getIsSelected() ? "selected" : undefined}
-                      onContextMenu={
-                        target
-                          ? (e) => {
-                              e.preventDefault();
-                              setContextMenu({
-                                target,
-                                x: e.clientX,
-                                y: e.clientY,
-                                opener: menuOpener(e),
-                              });
-                            }
-                          : undefined
-                      }
-                    >
-                      {row.getVisibleCells().map((cell) => (
-                        <TableCell
-                          key={cell.id}
+        <FacetLayout
+          open={filtersPanel.open}
+          onOpenChange={filtersPanel.setOpen}
+          panel={
+            <FacetPanel
+              schema={inventorySearch}
+              rows={data}
+              query={query}
+              onQueryChange={setQuery}
+            />
+          }
+        >
+          <HighlightWords words={words}>
+            <Table>
+              <TableHeader>
+                {table.getHeaderGroups().map((headerGroup) => (
+                  <TableRow
+                    key={headerGroup.id}
+                    className="hover:bg-transparent"
+                  >
+                    {headerGroup.headers.map((header) => {
+                      const sorted = header.column.getIsSorted();
+                      return (
+                        <TableHead
+                          key={header.id}
+                          aria-sort={
+                            !header.column.getCanSort()
+                              ? undefined
+                              : sorted === "asc"
+                                ? "ascending"
+                                : sorted === "desc"
+                                  ? "descending"
+                                  : "none"
+                          }
                           className={cn(
-                            "whitespace-nowrap px-2.5 py-2",
-                            // The name is what gives way when the row runs out
-                            // of room, so the row stays one line tall.
-                            cell.column.id === "name" &&
-                              "max-w-[11rem] md:max-w-[15rem]",
-                            cell.column.id === "actions" && "w-10 py-1 pl-0",
+                            "whitespace-nowrap px-2.5",
+                            header.column.id === "select" && "w-9",
+                            header.column.id === "actions" && "w-10",
                           )}
                         >
-                          {flexRender(
-                            cell.column.columnDef.cell,
-                            cell.getContext(),
-                          )}
-                        </TableCell>
-                      ))}
-                    </TableRow>
-                  );
-                })
-              ) : (
-                <TableRow className="hover:bg-transparent">
-                  <TableCell
-                    colSpan={table.getVisibleLeafColumns().length}
-                    className="h-24 text-center text-muted-foreground"
-                  >
-                    {data.length === 0 ? (
-                      "No resources found."
-                    ) : (
-                      <NoMatches
-                        schema={inventorySearch}
-                        rows={data}
-                        query={query}
-                        onQueryChange={setQuery}
-                        onDone={() => {
-                          searchHandle.current?.focus();
-                        }}
-                      />
-                    )}
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
-        </HighlightWords>
+                          {header.isPlaceholder
+                            ? null
+                            : flexRender(
+                                header.column.columnDef.header,
+                                header.getContext(),
+                              )}
+                        </TableHead>
+                      );
+                    })}
+                  </TableRow>
+                ))}
+              </TableHeader>
+              <TableBody>
+                {table.getRowModel().rows.length > 0 ? (
+                  table.getRowModel().rows.map((row) => {
+                    const target = toContextTarget(row.original);
+                    return (
+                      <TableRow
+                        key={row.id}
+                        data-state={
+                          row.getIsSelected() ? "selected" : undefined
+                        }
+                        onContextMenu={
+                          target
+                            ? (e) => {
+                                e.preventDefault();
+                                setContextMenu({
+                                  target,
+                                  x: e.clientX,
+                                  y: e.clientY,
+                                  opener: menuOpener(e),
+                                });
+                              }
+                            : undefined
+                        }
+                      >
+                        {row.getVisibleCells().map((cell) => (
+                          <TableCell
+                            key={cell.id}
+                            className={cn(
+                              "whitespace-nowrap px-2.5 py-2",
+                              // The name is what gives way when the row runs out
+                              // of room, so the row stays one line tall.
+                              cell.column.id === "name" &&
+                                "max-w-[11rem] md:max-w-[15rem]",
+                              cell.column.id === "actions" && "w-10 py-1 pl-0",
+                            )}
+                          >
+                            {flexRender(
+                              cell.column.columnDef.cell,
+                              cell.getContext(),
+                            )}
+                          </TableCell>
+                        ))}
+                      </TableRow>
+                    );
+                  })
+                ) : (
+                  <TableRow className="hover:bg-transparent">
+                    <TableCell
+                      colSpan={table.getVisibleLeafColumns().length}
+                      className="h-24 text-center text-muted-foreground"
+                    >
+                      {data.length === 0 ? (
+                        "No resources found."
+                      ) : (
+                        <NoMatches
+                          schema={inventorySearch}
+                          rows={data}
+                          query={query}
+                          onQueryChange={setQuery}
+                          onDone={() => {
+                            searchHandle.current?.focus();
+                          }}
+                        />
+                      )}
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </HighlightWords>
 
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t px-[18px] py-2.5">
-          <p className="text-[12.5px] text-muted-foreground">
-            {String(filteredData.length)} resource
-            {filteredData.length !== 1 ? "s" : ""} total
-            {isFiltered && ` (${String(data.length)} unfiltered)`}
-          </p>
-          {pageCount > 1 && (
-            <div className="flex items-center gap-1.5">
-              <p className="mr-1.5 text-[12.5px] tabular-nums text-muted-foreground">
-                Page {String(table.getState().pagination.pageIndex + 1)} of{" "}
-                {String(pageCount)}
-              </p>
-              <Button
-                aria-label="Previous page"
-                variant="outline"
-                size="sm"
-                className="h-7 w-7 p-0"
-                onClick={() => {
-                  table.previousPage();
-                }}
-                disabled={!table.getCanPreviousPage()}
-              >
-                <ChevronLeft />
-              </Button>
-              <Button
-                aria-label="Next page"
-                variant="outline"
-                size="sm"
-                className="h-7 w-7 p-0"
-                onClick={() => {
-                  table.nextPage();
-                }}
-                disabled={!table.getCanNextPage()}
-              >
-                <ChevronRight />
-              </Button>
-            </div>
-          )}
-        </div>
-      </FacetLayout>
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t px-[18px] py-2.5">
+            <p className="text-[12.5px] text-muted-foreground">
+              {String(filteredData.length)} resource
+              {filteredData.length !== 1 ? "s" : ""} total
+              {isFiltered && ` (${String(data.length)} unfiltered)`}
+            </p>
+            {pageCount > 1 && (
+              <div className="flex items-center gap-1.5">
+                <p className="mr-1.5 text-[12.5px] tabular-nums text-muted-foreground">
+                  Page {String(table.getState().pagination.pageIndex + 1)} of{" "}
+                  {String(pageCount)}
+                </p>
+                <Button
+                  aria-label="Previous page"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 w-7 p-0"
+                  onClick={() => {
+                    table.previousPage();
+                  }}
+                  disabled={!table.getCanPreviousPage()}
+                >
+                  <ChevronLeft />
+                </Button>
+                <Button
+                  aria-label="Next page"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 w-7 p-0"
+                  onClick={() => {
+                    table.nextPage();
+                  }}
+                  disabled={!table.getCanNextPage()}
+                >
+                  <ChevronRight />
+                </Button>
+              </div>
+            )}
+          </div>
+        </FacetLayout>
 
-      {contextMenu && (
-        <RowContextMenu
-          menu={contextMenu}
-          onClose={handleCloseMenu}
-          onDismiss={handleDismissMenu}
-        />
-      )}
-    </Panel>
+        {contextMenu && (
+          <RowContextMenu
+            menu={contextMenu}
+            onClose={handleCloseMenu}
+            onDismiss={handleDismissMenu}
+          />
+        )}
+      </Panel>
+    </OpenMenuKeyContext.Provider>
   );
 }

@@ -335,6 +335,35 @@ describe("ResourceTable — the row menu gives focus back", () => {
     useVMContextMenuStore.getState().closeDialog();
   });
 
+  // A second click closed the menu as an outside press, and its click opened
+  // it again.
+  it("closes on a second click of the Actions button, which says whether it is open", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<ResourceTable data={[makeRow({ key: "c1:vm:0" })]} />);
+    const actions = screen.getByRole("button", { name: "Actions for test-vm" });
+    expect(actions).toHaveAttribute("aria-expanded", "false");
+
+    await user.click(actions);
+    expect(screen.getByRole("button", { name: "Clone" })).toBeInTheDocument();
+    expect(actions).toHaveAttribute("aria-expanded", "true");
+
+    await user.click(actions);
+    expect(screen.queryByRole("button", { name: "Clone" })).toBeNull();
+    expect(actions).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("closes on a click of the Actions button of a row opened by a right click", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<ResourceTable data={[makeRow({ key: "c1:vm:0" })]} />);
+    fireEvent.contextMenu(screen.getByRole("link", { name: "test-vm" }));
+    const actions = screen.getByRole("button", { name: "Actions for test-vm" });
+    expect(actions).toHaveAttribute("aria-expanded", "true");
+
+    await user.click(actions);
+    expect(screen.queryByRole("button", { name: "Clone" })).toBeNull();
+    expect(actions).toHaveAttribute("aria-expanded", "false");
+  });
+
   it("to the row's Actions button when one of its items is chosen", async () => {
     const user = userEvent.setup();
     renderWithProviders(<ResourceTable data={[makeRow({ key: "c1:vm:0" })]} />);
