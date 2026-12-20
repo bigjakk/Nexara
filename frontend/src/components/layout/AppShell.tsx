@@ -43,6 +43,7 @@ import { useLoadBranding } from "@/hooks/useLoadBranding";
 import { useClusters } from "@/features/dashboard/api/dashboard-queries";
 import { useBrandingStore } from "@/stores/branding-store";
 import { MyMachinesMenuItem } from "@/features/portal/components/MyMachinesMenuItem";
+import { TwoFactorRecommendedDot } from "@/features/settings/components/TwoFactorRecommendedDot";
 import { useSidebarStore } from "@/stores/sidebar-store";
 import { useTreeVisibility } from "@/hooks/useTreeVisibility";
 import { useChangelogStore } from "@/stores/changelog-store";
@@ -321,6 +322,7 @@ export function AppShell() {
                 >
                   <ShieldCheck className="mr-2 h-4 w-4" />
                   {t("security")}
+                  <TwoFactorRecommendedDot />
                 </DropdownMenuItem>
                 <MyMachinesMenuItem />
                 {canUseAPIKeys && (

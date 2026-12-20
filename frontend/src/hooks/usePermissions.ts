@@ -52,9 +52,11 @@ export function usePermissions() {
     [hasPermission],
   );
 
+  // Admin-level: may manage users and roles, which the server checks only
+  // install-wide (a grant on one cluster manages neither).
   const isAdmin =
-    user?.role === "admin" ||
-    (hasPermission("manage", "user") && hasPermission("manage", "role"));
+    hasGlobalPermission("manage", "user") &&
+    hasGlobalPermission("manage", "role");
 
   return {
     permissions,

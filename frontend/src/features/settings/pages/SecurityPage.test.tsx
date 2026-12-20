@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useLocation } from "react-router-dom";
@@ -6,6 +6,8 @@ import { toast } from "sonner";
 import { renderWithProviders } from "@/test/test-utils";
 import { servePlainHttp } from "@/test/plain-http";
 import { apiClient, ApiClientError } from "@/lib/api-client";
+import { useAuthStore } from "@/stores/auth-store";
+import { useTwoFactorTipStore } from "@/stores/two-factor-tip-store";
 import { SecurityPage } from "./SecurityPage";
 
 vi.mock("@/lib/api-client", async () =>
@@ -318,5 +320,47 @@ describe("SecurityPage: copying recovery codes", () => {
     } finally {
       http.restore();
     }
+  });
+});
+
+// An admin-level account without 2FA is told, quietly, on this page; Dismiss
+// stands for that account in this browser.
+describe("SecurityPage: the 2FA recommendation", () => {
+  afterEach(() => {
+    useAuthStore.setState({
+      user: null,
+      permissions: [],
+      globalPermissions: [],
+    });
+    useTwoFactorTipStore.setState({ dismissed: [] });
+    localStorage.clear();
+  });
+
+  it("recommends 2FA to an admin without it, until dismissed", async () => {
+    vi.clearAllMocks();
+    serve("local");
+    useAuthStore.setState({
+      user: {
+        id: "user-1",
+        email: "alice@example.com",
+        display_name: "Alice",
+        role: "admin",
+      },
+    });
+    const user = userEvent.setup({ delay: null });
+    renderWithProviders(<SecurityPage />);
+
+    expect(
+      await screen.findByText(/Recommended for your account/),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Dismiss" }));
+
+    expect(
+      screen.queryByText(/Recommended for your account/),
+    ).not.toBeInTheDocument();
+    expect(useTwoFactorTipStore.getState().dismissed).toEqual(["user-1"]);
+    expect(
+      JSON.parse(localStorage.getItem("nexara-2fa-tip-dismissed") ?? "[]"),
+    ).toEqual(["user-1"]);
   });
 });

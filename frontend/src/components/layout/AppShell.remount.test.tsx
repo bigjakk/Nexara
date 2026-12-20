@@ -220,3 +220,33 @@ describe("AppShell — What's new", () => {
     },
   );
 });
+
+describe("AppShell — the 2FA recommendation in the user menu", () => {
+  afterEach(() => {
+    useAuthStore.setState({
+      user: null,
+      permissions: [],
+      globalPermissions: [],
+    });
+  });
+
+  it("marks Security for an admin without 2FA", async () => {
+    useAuthStore.setState({ user: ADMIN });
+    server.routes["POST /api/v1/auth/refresh"] = () =>
+      json(authResponse(ADMIN));
+    server.routes["GET /api/v1/auth/totp/status"] = () =>
+      json({ enabled: false, recovery_codes_remaining: 0 });
+    const user = userEvent.setup();
+    const { qc } = renderShell("/clusters/c1");
+    await user.click(await screen.findByRole("button", { name: /Admin$/ }));
+    await waitUntil(() => {
+      expect(qc.getQueryState(["totp", "status"])?.status).toBe("success");
+    });
+
+    expect(
+      await screen.findByRole("menuitem", {
+        name: /^Security ?\(Two-factor authentication recommended\)$/,
+      }),
+    ).toBeInTheDocument();
+  });
+});

@@ -3,13 +3,14 @@ import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import { QRCodeSVG } from "qrcode.react";
 import { toast } from "sonner";
-import { Copy, Download, Loader2, RefreshCw } from "lucide-react";
+import { Copy, Download, Loader2, RefreshCw, ShieldAlert } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { PageHeader } from "@/components/page/PageHeader";
+import { WarningCallout } from "@/components/WarningCallout";
 import { Panel } from "@/components/page/Panel";
 import { SettingRow, SettingsSection } from "@/components/page/Settings";
 import {
@@ -24,6 +25,7 @@ import { ApiClientError } from "@/lib/api-client";
 import { copyText } from "@/lib/clipboard";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { ActiveSessionsCard } from "../components/ActiveSessionsCard";
+import { useTwoFactorRecommendation } from "../hooks/useTwoFactorRecommendation";
 import { useProfile } from "../api/profile-queries";
 import {
   useTOTPStatus,
@@ -53,6 +55,7 @@ const STEP_UP_REFUSALS: Record<string, string> = {
 export function SecurityPage() {
   const { t } = useTranslation("settings");
   const { data: status, isLoading: statusLoading } = useTOTPStatus();
+  const recommendation = useTwoFactorRecommendation();
   // How the account proves it is the owner before the secret is shown: its
   // Nexara password (local), its directory password (LDAP), or a fresh sign-in
   // at its identity provider (single sign-on). Undecided until the profile has
@@ -368,19 +371,33 @@ export function SecurityPage() {
               </SettingRow>
             </>
           ) : setupStep === "idle" ? (
-            <SettingRow
-              label="Authenticator app"
-              description="Not set up. Enabling it shows a QR code to scan, then asks for a first code to confirm."
-            >
-              <Button
-                onClick={() => {
-                  setError("");
-                  setSetupDialogOpen(true);
-                }}
+            <>
+              {recommendation.recommended && (
+                <WarningCallout icon={ShieldAlert} className="mb-3">
+                  <p>{t("twoFactorRecommended")}</p>
+                  <Button
+                    variant="link"
+                    className="h-auto p-0 text-[13px]"
+                    onClick={recommendation.dismiss}
+                  >
+                    {t("dismissTwoFactorRecommendation")}
+                  </Button>
+                </WarningCallout>
+              )}
+              <SettingRow
+                label="Authenticator app"
+                description="Not set up. Enabling it shows a QR code to scan, then asks for a first code to confirm."
               >
-                Enable 2FA
-              </Button>
-            </SettingRow>
+                <Button
+                  onClick={() => {
+                    setError("");
+                    setSetupDialogOpen(true);
+                  }}
+                >
+                  Enable 2FA
+                </Button>
+              </SettingRow>
+            </>
           ) : setupStep === "qr" ? (
             <div className="flex flex-wrap items-start gap-x-6 gap-y-4 pt-1">
               <div className="rounded-lg bg-white p-3 ring-1 ring-border">

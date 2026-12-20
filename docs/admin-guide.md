@@ -489,6 +489,8 @@ The user menu (your name, top right) holds **Profile**, **Security**, **API keys
 
 **Security** has [two-factor authentication](#two-factor-authentication-totp) and **Active sessions**: each sign-in's device and address, when it was last active and **This device**. **Revoke** ends one, and asks first for your own. That sign-in is refused at its next request. Once an hour Nexara deletes the records of sessions that have expired.
 
+An account that can manage users and roles and has no second factor is recommended to add one: a note on **Security**, and a dot beside it in the user menu, until 2FA is on or the note is dismissed (in that browser). Nothing requires it.
+
 **Sign out all devices** asks first, then ends every session, and each is refused at its next request. An API key is not affected.
 
 ### API Keys

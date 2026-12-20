@@ -19,6 +19,7 @@ import { resetSessionState } from "./session-reset";
 import { useSidebarStore } from "./sidebar-store";
 import { useTaskLogStore } from "./task-log-store";
 import { useThemeStore } from "./theme-store";
+import { useTwoFactorTipStore } from "./two-factor-tip-store";
 
 // Synthetic key file, as in PendingPBSKey.test.tsx.
 const PBS_KEY =
@@ -80,6 +81,12 @@ const BROWSER_STORES: Record<string, { set: () => void; read: () => unknown }> =
       },
       read: () => useBrandingStore.getState().appTitle,
     },
+    "two-factor-tip-store.ts": {
+      set: () => {
+        useTwoFactorTipStore.getState().dismiss("user-admin");
+      },
+      read: () => useTwoFactorTipStore.getState().dismissed,
+    },
   };
 
 /** Stores that are neither, and why. */
@@ -106,6 +113,7 @@ function leaveNothingBehind() {
   useBrandingStore.setState({ appTitle: "Nexara" });
   useChangelogStore.setState({ lastSeenVersion: null });
   useHealthMuteStore.setState({ mutedTypes: [] });
+  useTwoFactorTipStore.setState({ dismissed: [] });
   usePreferencesStore.setState({
     preferences: {
       byteUnit: "binary",

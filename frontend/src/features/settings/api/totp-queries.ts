@@ -8,11 +8,12 @@ import type {
   TOTPStatusResponse,
 } from "@/types/api";
 
-export function useTOTPStatus() {
+export function useTOTPStatus({ enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: ["totp", "status"],
     queryFn: () =>
       apiClient.get<TOTPStatusResponse>(apiPath`/api/v1/auth/totp/status`),
+    enabled,
   });
 }
 

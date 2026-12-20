@@ -112,7 +112,9 @@ import { useVMContextMenuStore } from "@/stores/vm-context-menu-store";
  *   for one with none saved; for one who never picked a theme, the theme
  *   stays as this browser last showed it).
  *   health-mute-store (issue-type names, a standing setting "until the user
- *   restores it"), and the column layouts and presets in localStorage.
+ *   restores it"), two-factor-tip-store (the accounts, by opaque id, that
+ *   dismissed the 2FA recommendation: each one's standing choice), and the
+ *   column layouts and presets in localStorage.
  *
  *   NOT reset, and never to be: pbs-key-store. It is owner-scoped on purpose:
  *   a PBS encryption key Proxmox generated is shown once, to the user whose
