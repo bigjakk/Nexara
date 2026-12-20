@@ -1,4 +1,5 @@
 import { ShieldAlert } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { WarningCallout } from "@/components/WarningCallout";
 
@@ -29,6 +30,7 @@ export function ConfirmRequiredWarning({
   onCancel,
   pending = false,
 }: ConfirmRequiredWarningProps) {
+  const { t } = useTranslation("common");
   return (
     <WarningCallout
       data-testid="confirm-required-warning"
@@ -44,10 +46,10 @@ export function ConfirmRequiredWarning({
           onClick={onConfirm}
           disabled={pending}
         >
-          {pending ? "Confirming…" : confirmLabel}
+          {pending ? t("confirming") : confirmLabel}
         </Button>
         <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
-          Cancel
+          {t("cancel")}
         </Button>
       </div>
     </WarningCallout>

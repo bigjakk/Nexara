@@ -63,7 +63,7 @@ describe("PruneDialog", () => {
       );
     });
     expect(
-      await screen.findByRole("button", { name: "Remove 1 snapshots" }),
+      await screen.findByRole("button", { name: "Remove 1 snapshot" }),
     ).toBeEnabled();
 
     fill(screen.getByLabelText("Keep last"), "2");
@@ -98,7 +98,7 @@ describe("PruneDialog", () => {
     await user.click(screen.getByRole("button", { name: "Preview" }));
 
     expect(
-      await screen.findByRole("button", { name: "Remove 1 snapshots" }),
+      await screen.findByRole("button", { name: "Remove 1 snapshot" }),
     ).toBeDisabled();
     expect(
       screen.getByText(/needs the delete:backup permission/),

@@ -116,7 +116,7 @@ describe("UpsDetailPage", () => {
     expect(screen.getAllByText("192.0.2.11").length).toBeGreaterThan(0);
 
     await user.click(screen.getByRole("button", { name: "Remove pve-03 (cluster01)" }));
-    expect(await screen.findByText(/A upsmon login from it will not add it back/)).toBeInTheDocument();
+    expect(await screen.findByText(/Its upsmon logging in will not add it back/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Remove" }));
     expect(apiClient.delete).toHaveBeenCalledWith(expect.stringContaining("/ups-devices/u1/feeds/f2"));
   });

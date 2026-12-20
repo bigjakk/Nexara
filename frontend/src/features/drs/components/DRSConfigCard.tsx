@@ -351,7 +351,7 @@ export function DRSConfigCard({ clusterId }: DRSConfigCardProps) {
         <SettingsFooter>
           {saveStatus === "saved" && (
             <span className="text-sm text-muted-foreground">
-              {t("drsConfigCard.savedSuccessfully")}
+              {t("drsConfigCard.saved")}
             </span>
           )}
           {saveStatus === "error" && (

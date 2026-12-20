@@ -16,7 +16,7 @@ export function protectionView(f: UpsFeed): ProtectionView {
       return {
         label: "Protected",
         tone: "ok",
-        hint: f.login_address === "" ? "A upsmon on it is logged in" : `upsmon logged in from ${f.login_address}`,
+        hint: f.login_address === "" ? "Its upsmon is logged in" : `upsmon logged in from ${f.login_address}`,
       };
     case "not_protected":
       return {

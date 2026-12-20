@@ -483,7 +483,8 @@
     "removeStatus": "remove",
     "preview": "Preview",
     "pruning": "Pruning...",
-    "removeSnapshots": "Remove {{n}} snapshots",
+    "removeSnapshots_one": "Remove {{count}} snapshot",
+    "removeSnapshots_other": "Remove {{count}} snapshots",
     "removeNeedsDelete": "Removing snapshots needs the delete:backup permission."
   },
   "snapshotNotesDialog": {

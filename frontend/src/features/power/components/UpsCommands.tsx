@@ -244,7 +244,9 @@ function WhatItPowers({ device }: { device: UpsDevice }) {
               <li key={f.id}>
                 <span className="font-medium">{f.node_name}</span>{" "}
                 <span className="text-muted-foreground">
-                  ({f.cluster_name}){n === null ? "" : n === 1 ? t("upsCommands.n1GuestRunning") : t("upsCommands.nGuestsRunning", { n: String(n) })}
+                  {n === null
+                    ? t("upsCommands.inCluster", { cluster: f.cluster_name })
+                    : t("upsCommands.inClusterGuestsRunning", { cluster: f.cluster_name, count: n })}
                 </span>
               </li>
             );

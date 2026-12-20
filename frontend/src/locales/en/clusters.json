@@ -125,7 +125,7 @@
     "containerMigrationRequiresDowntimeUnlike": "Container migration requires downtime. Unlike VMs which support live migration, containers must be stopped, moved, and restarted. Only enable this if container downtime during rebalancing is acceptable.",
     "neverMigrateVeeamSOwn": "Never migrate Veeam's own guests",
     "drsMayThenMigrateA": "DRS may then migrate a Veeam worker appliance mid-backup, which fails the job running on it and leaves nothing behind but a failed session. Veeam's guests are still counted toward node load either way.",
-    "savedSuccessfully": "Saved successfully",
+    "saved": "Saved.",
     "failedToSave": "Failed to save",
     "saving": "Saving...",
     "saveConfiguration": "Save configuration"

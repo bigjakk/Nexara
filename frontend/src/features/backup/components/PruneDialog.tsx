@@ -369,7 +369,7 @@ export function PruneDialog({
             >
               {pruneMutation.isPending
                 ? t("pruneDialog.pruning")
-                : t("pruneDialog.removeSnapshots", { n: toRemove.length })}
+                : t("pruneDialog.removeSnapshots", { count: toRemove.length })}
             </Button>
           )}
         </DialogFooter>
