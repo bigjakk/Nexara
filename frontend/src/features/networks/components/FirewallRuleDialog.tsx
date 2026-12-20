@@ -46,6 +46,7 @@ import {
   ruleEditDiff,
   ruleFormFrom,
   scopedRef,
+  type LockOut,
   type RuleForm,
 } from "../lib/firewall-rules";
 import type { FirewallRule } from "../types/network";
@@ -69,6 +70,8 @@ interface FirewallRuleDialogProps {
   /** The rule list as it is cached now, for the lock-out check; without it,
    *  only the rule being saved is looked at. */
   rules?: readonly FirewallRule[];
+  /** For a node's rule, the cluster's rules behind it, for the same check. */
+  clusterRules?: readonly FirewallRule[] | undefined;
 }
 
 /**
@@ -81,6 +84,7 @@ export function FirewallRuleDialog({
   state,
   onClose,
   rules,
+  clusterRules,
 }: FirewallRuleDialogProps) {
   return (
     <Dialog
@@ -99,6 +103,7 @@ export function FirewallRuleDialog({
             state={state}
             onClose={onClose}
             rules={rules ?? (state.rule !== undefined ? [state.rule] : [])}
+            clusterRules={clusterRules}
           />
         </DialogContent>
       )}
@@ -111,11 +116,13 @@ function RuleEditor({
   state,
   onClose,
   rules,
+  clusterRules,
 }: {
   target: RuleSetRef;
   state: RuleDialogState;
   onClose: () => void;
   rules: readonly FirewallRule[];
+  clusterRules: readonly FirewallRule[] | undefined;
 }) {
   const { t } = useTranslation("networks");
   const id = useId();
@@ -128,7 +135,7 @@ function RuleEditor({
   const [error, setError] = useState("");
   // Open, at the position of the rule it is about, while a save that could
   // lock the hosts out waits on its confirmation.
-  const [confirmBlock, setConfirmBlock] = useState<number | null>(null);
+  const [confirmBlock, setConfirmBlock] = useState<LockOut | null>(null);
   const isGroupRule = form.type === "group";
   const editing = state.mode === "edit" ? state.rule : undefined;
 
@@ -175,6 +182,7 @@ function RuleEditor({
       editing !== undefined
         ? { kind: "edit", pos: editing.pos, rule: form }
         : { kind: "create", rule: form },
+      clusterRules,
     );
     if (risk !== null) {
       setConfirmBlock(risk);
@@ -578,9 +586,13 @@ function RuleEditor({
           setConfirmBlock(null);
         }}
         onConfirm={send}
-        title={() => t(lockOutKeys(target.ruleSet).title, { node: target.id })}
-        description={(pos) =>
-          t(lockOutKeys(target.ruleSet).description, { pos: String(pos) })
+        title={(risk) =>
+          t(lockOutKeys(target.ruleSet, risk).title, { node: target.id })
+        }
+        description={(risk) =>
+          t(lockOutKeys(target.ruleSet, risk).description, {
+            pos: String(risk.pos),
+          })
         }
         confirmLabel={
           state.mode === "edit"

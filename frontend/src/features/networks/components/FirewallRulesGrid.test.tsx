@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { bodiesOf, listOf, stubApi } from "@/test/fetch-stub";
 import { grantPermissions } from "@/test/permissions";
 import { renderWithProviders } from "@/test/test-utils";
+import { rulesKey } from "../api/firewall-rule-queries";
 import { FirewallRulesGrid } from "./FirewallRulesGrid";
 import type { FirewallRule } from "../types/network";
 
@@ -117,3 +118,67 @@ it("asks before moving a node's drop-all above the rule that lets SSH in", async
     ]);
   });
 });
+
+// A node's rules come ahead of the cluster's on the node: unticking the node's
+// ACCEPT leaves the cluster's drop-all to cut it off, so it asks first, from
+// the row and from the editor the grid opens.
+it.each<[string, [string, string][]]>([
+  ["in its row", [["checkbox", "Rule 0 on"]]],
+  [
+    "from Edit",
+    [
+      ["button", "Edit rule 0"],
+      ["checkbox", "Enable"],
+      ["button", "Save"],
+    ],
+  ],
+])(
+  "asks before unticking a node's rule that shields the cluster's drop-all, %s",
+  async (_how, clicks) => {
+    grantPermissions("manage:network");
+    const nodeRules = "/api/v1/clusters/c1/nodes/pve-01/firewall/rules";
+    const api = stubApi({
+      [nodeRules]: listOf([
+        {
+          pos: 0,
+          type: "in",
+          action: "ACCEPT",
+          proto: "tcp",
+          dport: "22",
+          enable: 1,
+          digest: DIGEST,
+        },
+      ]),
+      "/api/v1/clusters/c1/firewall/rules": listOf([
+        { pos: 0, type: "in", action: "DROP", enable: 1, digest: DIGEST },
+      ]),
+      "/api/v1/clusters/c1/firewall/macros": listOf([]),
+    });
+    const user = userEvent.setup();
+    const { queryClient } = renderWithProviders(
+      <FirewallRulesGrid
+        target={{ ruleSet: "node", clusterId: "c1", id: "pve-01" }}
+        title="Rules"
+        subject="this node's firewall rules"
+      />,
+      { router: false },
+    );
+
+    await screen.findByRole("checkbox", { name: "Rule 0 on" });
+    await waitFor(() => {
+      expect(
+        queryClient.getQueryData(
+          rulesKey({ ruleSet: "cluster", clusterId: "c1", id: "" }),
+        ),
+      ).toHaveLength(1);
+    });
+    for (const [role, name] of clicks) {
+      await user.click(await screen.findByRole(role, { name }));
+    }
+    const confirm = await screen.findByRole("alertdialog");
+    expect(confirm).toHaveTextContent(
+      "the cluster's rule 0, which comes after",
+    );
+    expect(api.writes()).toEqual([]);
+  },
+);

@@ -39,6 +39,8 @@ const DROP: FirewallRule = {
 };
 const HOST = [SSH, DROP];
 const DROP_ALL = form({ action: "DROP", enable: true });
+/** lockOutRisk's answer for a rule of the set written to. */
+const own = (pos: number) => ({ pos, cluster: false });
 const OLD_ICMP: FirewallRule = {
   ...RULE,
   proto: "icmp",
@@ -188,13 +190,13 @@ describe("firewall rule editor rules", () => {
     {
       name: "a new match-all inbound DROP on a node asks first",
       got: () => lockOutRisk("node", [], { kind: "create", rule: DROP_ALL }),
-      want: 0,
+      want: own(0),
     },
     {
       name: "on the cluster too: its rules reach every node",
       got: () =>
         lockOutRisk("cluster", HOST, { kind: "create", rule: DROP_ALL }),
-      want: 0,
+      want: own(0),
     },
     {
       name: "a guest's never does",
@@ -213,18 +215,18 @@ describe("firewall rule editor rules", () => {
     {
       name: "moving the DROP above the ACCEPT asks",
       got: () => lockOutRisk("node", HOST, { kind: "move", pos: 1, moveto: 0 }),
-      want: 0,
+      want: own(0),
     },
     {
       name: "unticking the ACCEPT ahead of it asks",
       got: () =>
         lockOutRisk("node", HOST, { kind: "enable", pos: 0, on: false }),
-      want: 1,
+      want: own(1),
     },
     {
       name: "deleting the ACCEPT ahead of it asks",
       got: () => lockOutRisk("cluster", HOST, { kind: "delete", pos: 0 }),
-      want: 0,
+      want: own(0),
     },
     {
       name: "a drop-all on one interface counts: moving it above the ACCEPT asks",
@@ -234,7 +236,7 @@ describe("firewall rule editor rules", () => {
           pos: 1,
           moveto: 0,
         }),
-      want: 0,
+      want: own(0),
     },
     {
       name: "a security group rule ahead of it shields it: unticking that asks",
@@ -247,7 +249,15 @@ describe("firewall rule editor rules", () => {
           ],
           { kind: "enable", pos: 0, on: false },
         ),
-      want: 1,
+      want: own(1),
+    },
+    {
+      name: "a node's ACCEPT shields the cluster's drop-all behind it: unticking it asks",
+      got: () =>
+        lockOutRisk("node", [SSH], { kind: "enable", pos: 0, on: false }, [
+          { ...DROP, pos: 0 },
+        ]),
+      want: { pos: 0, cluster: true },
     },
     {
       name: "unticking a DROP ahead of it lets nothing more through, and asks nothing",

@@ -436,6 +436,15 @@ interface Slot {
   was: number;
   pos: number;
   form: RuleForm;
+  /** One of the cluster's rules, behind a node's own. */
+  cluster?: boolean;
+}
+
+/** The rule lockOutRisk finds: its position, in the cluster's rule set when
+ *  cluster is set. */
+export interface LockOut {
+  pos: number;
+  cluster: boolean;
 }
 
 /** The list after one write, as Proxmox would hold it: a create goes in at
@@ -476,20 +485,27 @@ function applyWrite(before: readonly Slot[], write: RuleWrite): Slot[] {
  * moved up, or such a rule ahead of it unticked, moved or deleted. The
  * position it ends at, or null. On a node or the cluster that can cut off
  * access to the hosts, so the write asks first; a DROP ahead of it (a
- * blocklist entry) lets nothing through, and changing it asks nothing.
+ * blocklist entry) lets nothing through, and changing it asks nothing. A
+ * node's write is also held against clusterRules, which pve-firewall puts
+ * behind the node's own in its PVEFW-HOST-IN (Firewall.pm
+ * enable_host_firewall): a node's ACCEPT can shield a cluster drop-all.
  */
 export function lockOutRisk(
   ruleSet: RuleSet,
   rules: readonly FirewallRule[],
   write: RuleWrite,
-): number | null {
+  clusterRules: readonly FirewallRule[] = [],
+): LockOut | null {
   if (ruleSet !== "node" && ruleSet !== "cluster") return null;
-  const before = rules.map((r, i) => ({
-    was: i,
-    pos: r.pos,
-    form: ruleFormFrom(r),
-  }));
-  const after = applyWrite(before, write);
+  const slots = (list: readonly FirewallRule[], from: number) =>
+    list.map((r, i) => ({ was: from + i, pos: r.pos, form: ruleFormFrom(r) }));
+  const own = slots(rules, 0);
+  const behind =
+    ruleSet === "node"
+      ? slots(clusterRules, rules.length).map((s) => ({ ...s, cluster: true }))
+      : [];
+  const before = [...own, ...behind];
+  const after = [...applyWrite(own, write), ...behind];
   const shieldsAhead = (list: readonly Slot[], index: number) =>
     list
       .slice(0, index)
@@ -500,21 +516,28 @@ export function lockOutRisk(
             s.form.type === "group"),
       ).length;
   for (const [i, slot] of after.entries()) {
-    if (!blocksAllInbound(ruleSet, slot.form)) continue;
+    const set = slot.cluster === true ? "cluster" : ruleSet;
+    if (!blocksAllInbound(set, slot.form)) continue;
     const prior = before[slot.was];
     if (
       prior === undefined ||
-      !blocksAllInbound(ruleSet, prior.form) ||
+      !blocksAllInbound(set, prior.form) ||
       shieldsAhead(after, i) < shieldsAhead(before, slot.was)
     ) {
-      return i;
+      return slot.cluster === true
+        ? { pos: slot.pos, cluster: true }
+        : { pos: i, cluster: false };
     }
   }
   return null;
 }
 
-/** The networks i18n keys of the lock-out confirm (lockOutRisk) for a set. */
-export function lockOutKeys(ruleSet: RuleSet): {
+/** The networks i18n keys of the lock-out confirm (lockOutRisk) for a set and
+ *  the rule it found. */
+export function lockOutKeys(
+  ruleSet: RuleSet,
+  risk?: LockOut,
+): {
   title: string;
   description: string;
 } {
@@ -525,7 +548,10 @@ export function lockOutKeys(ruleSet: RuleSet): {
       }
     : {
         title: "firewallRulesGrid.blockTitleNode",
-        description: "firewallRulesGrid.blockDescriptionNode",
+        description:
+          risk?.cluster === true
+            ? "firewallRulesGrid.blockDescriptionNodeCluster"
+            : "firewallRulesGrid.blockDescriptionNode",
       };
 }
 

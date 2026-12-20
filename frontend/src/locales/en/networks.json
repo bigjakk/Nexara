@@ -118,6 +118,7 @@
     "blockTitleNode": "Block all inbound traffic to {{node}}?",
     "blockTitleCluster": "Block all inbound traffic to every node?",
     "blockDescriptionNode": "After this change, rule {{pos}} drops every inbound packet no rule ahead of it accepts. While the node's firewall is on, that can cut off access to the node, Nexara's own connection included.",
+    "blockDescriptionNodeCluster": "After this change, the cluster's rule {{pos}}, which comes after the node's rules, drops every inbound packet no rule ahead of it accepts. While the firewall is on, that can cut off access to the node, Nexara's own connection included.",
     "blockDescriptionCluster": "After this change, rule {{pos}} drops every inbound packet no rule ahead of it accepts, on every node. While the firewall is on, that can cut off access to the nodes, Nexara's own connection included.",
     "blockConfirm": "Turn it on",
     "blockOffConfirm": "Turn it off",

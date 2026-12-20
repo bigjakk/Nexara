@@ -28,6 +28,7 @@ import {
   lockOutRisk,
   moveTarget,
   RULE_LEVELS,
+  type LockOut,
   type RuleWrite,
 } from "../lib/firewall-rules";
 import type { FirewallRule } from "../types/network";
@@ -62,6 +63,13 @@ export function FirewallRulesGrid({
   const level = RULE_LEVELS[target.ruleSet];
   const rulesQuery = useFirewallRules(target);
   const rules = rulesQuery.data;
+  // A node's rules come ahead of the cluster's on the node, so the lock-out
+  // check of a node's write reads the cluster's too; unread, it goes without.
+  const clusterRules = useFirewallRules({
+    ruleSet: "cluster",
+    clusterId: target.ruleSet === "node" ? target.clusterId : "",
+    id: "",
+  }).data;
   const update = useUpdateFirewallRule(target);
   const remove = useDeleteFirewallRule(target);
   // Adding, editing, toggling and moving a rule take manage:network on the
@@ -76,7 +84,7 @@ export function FirewallRulesGrid({
   const [pendingWrite, setPendingWrite] = useState<{
     rule: FirewallRule;
     write: RuleWrite;
-    risk: number;
+    risk: LockOut;
   } | null>(null);
   // Every write moves positions or re-reads them: until the list is in again
   // a position clicked may name another rule.
@@ -96,21 +104,22 @@ export function FirewallRulesGrid({
   };
   /** On or a move, asked first when it could lock the hosts out. */
   const write = (rule: FirewallRule, w: RuleWrite) => {
-    const risk = lockOutRisk(target.ruleSet, rules ?? [], w);
+    const risk = lockOutRisk(target.ruleSet, rules ?? [], w, clusterRules);
     if (risk !== null) {
       setPendingWrite({ rule, write: w, risk });
       return;
     }
     send(rule, w);
   };
-  const lockOut = lockOutKeys(target.ruleSet);
   const deleteRisk =
     pendingDelete === null
       ? null
-      : lockOutRisk(target.ruleSet, rules ?? [], {
-          kind: "delete",
-          pos: pendingDelete.pos,
-        });
+      : lockOutRisk(
+          target.ruleSet,
+          rules ?? [],
+          { kind: "delete", pos: pendingDelete.pos },
+          clusterRules,
+        );
 
   /** A cell, red with Proxmox's message when the rule's field did not parse. */
   const cell = (
@@ -411,6 +420,7 @@ export function FirewallRulesGrid({
         target={target}
         state={editor}
         rules={rules ?? []}
+        clusterRules={clusterRules}
         onClose={() => {
           setEditor(null);
         }}
@@ -429,7 +439,9 @@ export function FirewallRulesGrid({
         warning={
           deleteRisk === null
             ? undefined
-            : t(lockOut.description, { pos: String(deleteRisk) })
+            : t(lockOutKeys(target.ruleSet, deleteRisk).description, {
+                pos: String(deleteRisk.pos),
+              })
         }
       />
 
@@ -441,8 +453,14 @@ export function FirewallRulesGrid({
         onConfirm={(p) => {
           send(p.rule, p.write);
         }}
-        title={() => t(lockOut.title, { node: target.id })}
-        description={(p) => t(lockOut.description, { pos: String(p.risk) })}
+        title={(p) =>
+          t(lockOutKeys(target.ruleSet, p.risk).title, { node: target.id })
+        }
+        description={(p) =>
+          t(lockOutKeys(target.ruleSet, p.risk).description, {
+            pos: String(p.risk.pos),
+          })
+        }
         confirmLabel={(p) =>
           p.write.kind === "move"
             ? t("firewallRulesGrid.blockMoveConfirm")
