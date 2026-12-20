@@ -967,10 +967,9 @@ export function AddUSBDialog({
                 </p>
               ) : mappings.length === 0 ? (
                 <p className="text-xs text-muted-foreground">
-                  {t("addDeviceMenu.thisClusterHasNoUSB")}{" "}
                   {canCreateMapping
-                    ? t("addDeviceMenu.pickAHostDeviceOr")
-                    : t("addDeviceMenu.creatingOneNeedsTheManage")}
+                    ? t("addDeviceMenu.noUSBMappingsPickHost")
+                    : t("addDeviceMenu.noUSBMappingsAskAdmin")}
                 </p>
               ) : (
                 <select
@@ -1488,10 +1487,9 @@ export function AddPCIDialog({
                 </p>
               ) : mappings.length === 0 ? (
                 <p className="text-xs text-muted-foreground">
-                  {t("addDeviceMenu.thisClusterHasNoPCI")}{" "}
                   {canCreateMapping
-                    ? t("addDeviceMenu.pickAHostDeviceInstead")
-                    : t("addDeviceMenu.creatingOneNeedsTheManage")}
+                    ? t("addDeviceMenu.noPCIMappingsPickHost")
+                    : t("addDeviceMenu.noPCIMappingsAskAdmin")}
                 </p>
               ) : (
                 <select

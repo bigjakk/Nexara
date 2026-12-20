@@ -81,6 +81,10 @@ describe("BackupPanel", () => {
       expect(
         screen.queryByRole("button", { name: "Delete backup" }) !== null,
       ).toBe(del);
+      // A role with none of them keeps no empty Actions column.
+      expect(
+        screen.queryByRole("columnheader", { name: "Actions" }) !== null,
+      ).toBe(manage || del);
     },
   );
 

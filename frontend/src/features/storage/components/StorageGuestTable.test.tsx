@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/test-utils";
 import { GUEST_ACTION_PERMISSIONS, grantPermissions } from "@/test/permissions";
 import { apiClient } from "@/lib/api-client";
@@ -114,4 +115,30 @@ it.each([
   const items = screen.getAllByRole("menuitem").map((i) => i.textContent);
   expect(items[0]).toBe("Migrate disk");
   expect(items).toEqual(expect.arrayContaining(["Start", "Clone"]));
+});
+
+// A second click on the actions button closes the menu it opened (its press is
+// an outside press, which closes it first), and the button says whether it is open.
+it("closes the guest menu on a second click of its actions button", async () => {
+  grantPermissions("view:storage", ...GUEST_ACTION_PERMISSIONS);
+  const user = userEvent.setup();
+  renderWithProviders(
+    <StorageGuestTable
+      items={[volume("images", 101)]}
+      clusterId="c1"
+      migrateTargets={["store02"]}
+    />,
+  );
+  const actions = await screen.findByRole("button", {
+    name: "Actions for linux01",
+  });
+  await user.click(actions);
+  expect(await screen.findByRole("menu")).toBeInTheDocument();
+  expect(actions).toHaveAttribute("aria-expanded", "true");
+
+  await user.click(actions);
+  await waitFor(() => {
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+  expect(actions).toHaveAttribute("aria-expanded", "false");
 });

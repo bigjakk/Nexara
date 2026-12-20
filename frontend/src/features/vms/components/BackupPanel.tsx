@@ -86,6 +86,12 @@ export function BackupPanel({
     error,
   } = usePBSSnapshotsByBackupID(clusterId, backupId);
   const snapshots = backups?.items;
+  // No Actions column where no row offers one: a role with none of them, or a
+  // list read from the cluster's last storage reading (see the cell).
+  const anyRowAction =
+    backups?.storage_unread !== true &&
+    (canBackUp ||
+      (snapshots ?? []).some((s) => canDeleteFrom(s.pbs_server_id)));
   const [deleteTarget, setDeleteTarget] = useState<PBSSnapshot | null>(null);
   const [browsing, setBrowsing] = useState<PBSSnapshot | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -214,9 +220,11 @@ export function BackupPanel({
                     <TableHead className="hidden md:table-cell">
                       Protected
                     </TableHead>
-                    <TableHead className="w-24">
-                      <span className="sr-only">Actions</span>
-                    </TableHead>
+                    {anyRowAction && (
+                      <TableHead className="w-24">
+                        <span className="sr-only">Actions</span>
+                      </TableHead>
+                    )}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -269,52 +277,54 @@ export function BackupPanel({
                           <span className="text-muted-foreground">No</span>
                         )}
                       </TableCell>
-                      <TableCell>
-                        {/* Listed by the cluster's last storage reading, not a
-                            live one: whose guest it is rests on remembered
-                            data, so nothing is restored or deleted from here. */}
-                        {!backups.storage_unread && (
-                          <div className="flex items-center justify-end gap-1">
-                            {canBackUp && (
-                              <RestoreDialog
-                                snapshot={snap}
-                                pbsId={snap.pbs_server_id}
-                                defaultClusterId={clusterId}
-                                defaultNode={nodeName}
-                              />
-                            )}
-                            {canBackUp && canViewGuest && (
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                className="h-7 w-7 p-0 text-muted-foreground"
-                                title={t("fileRestore.action")}
-                                aria-label={t("fileRestore.action")}
-                                onClick={() => {
-                                  setBrowsing(snap);
-                                }}
-                              >
-                                <FolderOpen className="h-4 w-4" />
-                              </Button>
-                            )}
-                            {canDeleteFrom(snap.pbs_server_id) && (
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
-                                title="Delete backup"
-                                aria-label="Delete backup"
-                                onClick={() => {
-                                  setDeleteTarget(snap);
-                                }}
-                                disabled={snap.protected}
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </Button>
-                            )}
-                          </div>
-                        )}
-                      </TableCell>
+                      {anyRowAction && (
+                        <TableCell>
+                          {/* Listed by the cluster's last storage reading, not a
+                              live one: whose guest it is rests on remembered
+                              data, so nothing is restored or deleted from here. */}
+                          {!backups.storage_unread && (
+                            <div className="flex items-center justify-end gap-1">
+                              {canBackUp && (
+                                <RestoreDialog
+                                  snapshot={snap}
+                                  pbsId={snap.pbs_server_id}
+                                  defaultClusterId={clusterId}
+                                  defaultNode={nodeName}
+                                />
+                              )}
+                              {canBackUp && canViewGuest && (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-7 w-7 p-0 text-muted-foreground"
+                                  title={t("fileRestore.action")}
+                                  aria-label={t("fileRestore.action")}
+                                  onClick={() => {
+                                    setBrowsing(snap);
+                                  }}
+                                >
+                                  <FolderOpen className="h-4 w-4" />
+                                </Button>
+                              )}
+                              {canDeleteFrom(snap.pbs_server_id) && (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
+                                  title="Delete backup"
+                                  aria-label="Delete backup"
+                                  onClick={() => {
+                                    setDeleteTarget(snap);
+                                  }}
+                                  disabled={snap.protected}
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </Button>
+                              )}
+                            </div>
+                          )}
+                        </TableCell>
+                      )}
                     </TableRow>
                   ))}
                 </TableBody>

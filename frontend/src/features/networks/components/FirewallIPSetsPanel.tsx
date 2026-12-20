@@ -54,6 +54,8 @@ export function FirewallIPSetsPanel({ scope }: { scope: FirewallSetScope }) {
   const permissions = usePermissions();
   const canManage = permissions.canManage("network");
   const canRemove = permissions.canDelete("network");
+  // No Actions column for a user who may take none of them.
+  const anyRowAction = canManage || canRemove;
   const setsQuery = useFirewallIPSets(scope);
   const createSet = useCreateFirewallIPSet(scope);
   const deleteSet = useDeleteFirewallIPSet(scope);
@@ -152,9 +154,11 @@ export function FirewallIPSetsPanel({ scope }: { scope: FirewallSetScope }) {
                 <TableRow>
                   <TableHead>Name</TableHead>
                   <TableHead>Comment</TableHead>
-                  <TableHead className="w-0">
-                    <span className="sr-only">Actions</span>
-                  </TableHead>
+                  {anyRowAction && (
+                    <TableHead className="w-0">
+                      <span className="sr-only">Actions</span>
+                    </TableHead>
+                  )}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -182,36 +186,38 @@ export function FirewallIPSetsPanel({ scope }: { scope: FirewallSetScope }) {
                     <TableCell className="text-muted-foreground">
                       {s.comment}
                     </TableCell>
-                    <TableCell className="py-1 text-right">
-                      {canManage && (
-                        <Button
-                          aria-label={`Edit IP set ${s.name}`}
-                          variant="ghost"
-                          size="icon"
-                          className={ROW_EDIT_CLASS}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setEditing(s);
-                          }}
-                        >
-                          <Pencil className="h-4 w-4" />
-                        </Button>
-                      )}
-                      {canRemove && (
-                        <Button
-                          aria-label={`Delete IPSet ${s.name}`}
-                          variant="ghost"
-                          size="icon"
-                          className={ROW_DELETE_CLASS}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setPendingDelete(s);
-                          }}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      )}
-                    </TableCell>
+                    {anyRowAction && (
+                      <TableCell className="py-1 text-right">
+                        {canManage && (
+                          <Button
+                            aria-label={`Edit IP set ${s.name}`}
+                            variant="ghost"
+                            size="icon"
+                            className={ROW_EDIT_CLASS}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setEditing(s);
+                            }}
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </Button>
+                        )}
+                        {canRemove && (
+                          <Button
+                            aria-label={`Delete IPSet ${s.name}`}
+                            variant="ghost"
+                            size="icon"
+                            className={ROW_DELETE_CLASS}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setPendingDelete(s);
+                            }}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        )}
+                      </TableCell>
+                    )}
                   </TableRow>
                 ))}
               </TableBody>
@@ -283,6 +289,7 @@ function IPSetEntriesCard({
   canManage: boolean;
   canRemove: boolean;
 }) {
+  const anyRowAction = canManage || canRemove;
   const entriesQuery = useFirewallIPSetEntries(scope, setName);
   const deleteEntry = useDeleteFirewallIPSetEntry(scope, setName);
   const [pendingDelete, setPendingDelete] = useState<FirewallIPSetEntry | null>(
@@ -322,9 +329,11 @@ function IPSetEntriesCard({
                 <TableHead>CIDR</TableHead>
                 <TableHead>Match</TableHead>
                 <TableHead>Comment</TableHead>
-                <TableHead className="w-0">
-                  <span className="sr-only">Actions</span>
-                </TableHead>
+                {anyRowAction && (
+                  <TableHead className="w-0">
+                    <span className="sr-only">Actions</span>
+                  </TableHead>
+                )}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -357,34 +366,36 @@ function IPSetEntriesCard({
                   <TableCell className="text-muted-foreground">
                     {e.comment}
                   </TableCell>
-                  <TableCell className="py-1 text-right">
-                    {canManage && (
-                      <Button
-                        aria-label={`Edit entry ${e.cidr}`}
-                        variant="ghost"
-                        size="icon"
-                        className={ROW_EDIT_CLASS}
-                        onClick={() => {
-                          setEditor({ mode: "edit", entry: e });
-                        }}
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </Button>
-                    )}
-                    {canRemove && (
-                      <Button
-                        aria-label={`Delete entry ${e.cidr}`}
-                        variant="ghost"
-                        size="icon"
-                        className={ROW_DELETE_CLASS}
-                        onClick={() => {
-                          setPendingDelete(e);
-                        }}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    )}
-                  </TableCell>
+                  {anyRowAction && (
+                    <TableCell className="py-1 text-right">
+                      {canManage && (
+                        <Button
+                          aria-label={`Edit entry ${e.cidr}`}
+                          variant="ghost"
+                          size="icon"
+                          className={ROW_EDIT_CLASS}
+                          onClick={() => {
+                            setEditor({ mode: "edit", entry: e });
+                          }}
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </Button>
+                      )}
+                      {canRemove && (
+                        <Button
+                          aria-label={`Delete entry ${e.cidr}`}
+                          variant="ghost"
+                          size="icon"
+                          className={ROW_DELETE_CLASS}
+                          onClick={() => {
+                            setPendingDelete(e);
+                          }}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      )}
+                    </TableCell>
+                  )}
                 </TableRow>
               ))}
             </TableBody>

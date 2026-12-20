@@ -46,6 +46,8 @@ export function FirewallAliasesPanel({ scope }: { scope: FirewallSetScope }) {
   const permissions = usePermissions();
   const canManage = permissions.canManage("network");
   const canRemove = permissions.canDelete("network");
+  // No Actions column for a user who may take none of them.
+  const anyRowAction = canManage || canRemove;
   const owner =
     scope.vmid === undefined ? "the cluster firewall" : "this guest's firewall";
   const aliasesQuery = useFirewallAliases(scope);
@@ -152,9 +154,11 @@ export function FirewallAliasesPanel({ scope }: { scope: FirewallSetScope }) {
                 <TableHead>Name</TableHead>
                 <TableHead>CIDR</TableHead>
                 <TableHead>Comment</TableHead>
-                <TableHead className="w-0">
-                  <span className="sr-only">Actions</span>
-                </TableHead>
+                {anyRowAction && (
+                  <TableHead className="w-0">
+                    <span className="sr-only">Actions</span>
+                  </TableHead>
+                )}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -178,34 +182,36 @@ export function FirewallAliasesPanel({ scope }: { scope: FirewallSetScope }) {
                   <TableCell className="text-muted-foreground">
                     {a.comment}
                   </TableCell>
-                  <TableCell className="py-1 text-right">
-                    {canManage && (
-                      <Button
-                        aria-label={`Edit alias ${a.name}`}
-                        variant="ghost"
-                        size="icon"
-                        className={ROW_EDIT_CLASS}
-                        onClick={() => {
-                          setEditing(a);
-                        }}
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </Button>
-                    )}
-                    {canRemove && (
-                      <Button
-                        aria-label={`Delete alias ${a.name}`}
-                        variant="ghost"
-                        size="icon"
-                        className={ROW_DELETE_CLASS}
-                        onClick={() => {
-                          setPendingDelete(a);
-                        }}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    )}
-                  </TableCell>
+                  {anyRowAction && (
+                    <TableCell className="py-1 text-right">
+                      {canManage && (
+                        <Button
+                          aria-label={`Edit alias ${a.name}`}
+                          variant="ghost"
+                          size="icon"
+                          className={ROW_EDIT_CLASS}
+                          onClick={() => {
+                            setEditing(a);
+                          }}
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </Button>
+                      )}
+                      {canRemove && (
+                        <Button
+                          aria-label={`Delete alias ${a.name}`}
+                          variant="ghost"
+                          size="icon"
+                          className={ROW_DELETE_CLASS}
+                          onClick={() => {
+                            setPendingDelete(a);
+                          }}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      )}
+                    </TableCell>
+                  )}
                 </TableRow>
               ))}
             </TableBody>

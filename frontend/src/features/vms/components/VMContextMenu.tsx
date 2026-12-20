@@ -48,6 +48,8 @@ interface VMContextMenuProps {
   /** The host page's own actions on the guest, as the first group: a storage
    * page's Guests leads with moving the guest's disks off that store. */
   pageItems?: readonly ReactElement[] | undefined;
+  /** Told when the menu opens and closes, for a button that opens it to say so. */
+  onOpenChange?: ((open: boolean) => void) | undefined;
 }
 
 export function VMContextMenu({
@@ -55,6 +57,7 @@ export function VMContextMenu({
   children,
   onAction,
   pageItems = [],
+  onOpenChange,
 }: VMContextMenuProps) {
   const {
     openSnapshot,
@@ -243,7 +246,7 @@ export function VMContextMenu({
     .filter((items) => items.length > 0);
 
   return (
-    <ContextMenu modal={false}>
+    <ContextMenu modal={false} onOpenChange={onOpenChange}>
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
       <ContextMenuContent className="w-52">
         <ContextMenuLabel className="flex items-baseline gap-2 font-normal">

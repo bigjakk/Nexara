@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRightLeft, MoreVertical } from "lucide-react";
 import {
@@ -76,6 +76,11 @@ export function StorageGuestTable({
   const [selectedVmids, setSelectedVmids] = useState<Set<number>>(new Set());
   const [migrating, setMigrating] = useState<MigrateBatchJob[] | null>(null);
   const [migrateTitle, setMigrateTitle] = useState("");
+  // The row whose menu is open, for its actions button to say so. A press on
+  // that button closes the menu as an outside press, so its click must not
+  // open it again (pressedOpen).
+  const [menuRow, setMenuRow] = useState<string | null>(null);
+  const pressedOpen = useRef(false);
 
   const vmsQuery = useQuery({
     queryKey: ["clusters", clusterId, "vms"],
@@ -375,7 +380,15 @@ export function StorageGuestTable({
                         className="h-7 w-7"
                         aria-label={`Actions for ${row.name}`}
                         aria-haspopup="menu"
+                        aria-expanded={menuRow === key}
+                        onPointerDown={() => {
+                          pressedOpen.current = menuRow === key;
+                        }}
                         onClick={(e) => {
+                          if (pressedOpen.current) {
+                            pressedOpen.current = false;
+                            return;
+                          }
                           openRowMenu(e.currentTarget);
                         }}
                       >
@@ -393,6 +406,9 @@ export function StorageGuestTable({
             return (
               <VMContextMenu
                 key={key}
+                onOpenChange={(open) => {
+                  setMenuRow((was) => (open ? key : was === key ? null : was));
+                }}
                 target={{
                   clusterId,
                   resourceId: row.guestId,
