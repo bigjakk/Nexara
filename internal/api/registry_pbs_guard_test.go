@@ -30,7 +30,7 @@ const pbsJobRouteCount = 9
 const pbsDatastoreRouteCount = 3
 
 // pbsHostRouteCount is how many endpoints registerPBSHostEndpoints declares.
-const pbsHostRouteCount = 1
+const pbsHostRouteCount = 2
 
 // pbsCertificateRouteCount is how many endpoints registerPBSCertificateEndpoints declares.
 const pbsCertificateRouteCount = 22

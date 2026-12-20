@@ -11,8 +11,10 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/google/uuid"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
+	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
@@ -216,5 +218,22 @@ func TestMapPBSConfigErrorClasses(t *testing.T) {
 				t.Errorf("= %v, want %d", fe, tt.status)
 			}
 		})
+	}
+}
+
+// The storages that read the server are listed on the clusters whose storage the caller may view, and
+// no other.
+func TestListPBSPVEStoragesLeavesOutAClusterTheCallerMayNotView(t *testing.T) {
+	t.Parallel()
+	h := newPBSHarness(t)
+	seen, hidden := uuid.New(), uuid.New()
+	h.engine = newGrantEngine("view:pbs", "view:storage@"+seen.String())
+	h.mount(http.MethodGet, "/pve-storages", nil, h.handler.ListPBSPVEStorages)
+	h.dbtx.allow("ListPVEStoragesOfPBSServer",
+		db.ListPVEStoragesOfPBSServerRow{ClusterID: seen, ClusterName: "cluster01", Storage: "store01"},
+		db.ListPVEStoragesOfPBSServerRow{ClusterID: hidden, ClusterName: "cluster02", Storage: "store02"})
+	status, body := h.call(t, http.MethodGet, "/pve-storages", "")
+	if want := `{"items":[{"cluster_id":"` + seen.String() + `","cluster":"cluster01","storage":"store01"}],"total":1}`; status != http.StatusOK || body != want {
+		t.Errorf("status %d %s, want %s", status, body, want)
 	}
 }

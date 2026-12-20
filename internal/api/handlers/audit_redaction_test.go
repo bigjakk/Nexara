@@ -30,7 +30,7 @@ import (
 // "action:resource" grants, so a caller can hold view:audit without holding
 // manage:audit. That distinction is the whole subject of these tests and the
 // shared admin/viewer stub cannot express it — it answers every permission the
-// same way.
+// same way. A grant "action:resource@<cluster id>" holds on that cluster only.
 type grantEngine struct{ granted map[string]bool }
 
 func newGrantEngine(perms ...string) *grantEngine {
@@ -41,8 +41,8 @@ func newGrantEngine(perms ...string) *grantEngine {
 	return &grantEngine{granted: granted}
 }
 
-func (e *grantEngine) HasPermission(_ context.Context, _ uuid.UUID, action, resource, _ string, _ uuid.UUID) (bool, error) {
-	return e.granted[action+":"+resource], nil
+func (e *grantEngine) HasPermission(_ context.Context, _ uuid.UUID, action, resource, _ string, scopeID uuid.UUID) (bool, error) {
+	return e.granted[action+":"+resource] || e.granted[action+":"+resource+"@"+scopeID.String()], nil
 }
 
 func (e *grantEngine) HasGlobalPermission(_ context.Context, _ uuid.UUID, action, resource string) (bool, error) {
@@ -52,10 +52,13 @@ func (e *grantEngine) HasGlobalPermission(_ context.Context, _ uuid.UUID, action
 func (e *grantEngine) LoadUserPermissions(_ context.Context, _ uuid.UUID) (*auth.UserPermissions, error) {
 	perms := &auth.UserPermissions{}
 	for p := range e.granted {
-		action, resource, _ := strings.Cut(p, ":")
-		perms.Permissions = append(perms.Permissions, auth.ScopedPermission{
-			Action: action, Resource: resource, ScopeType: "global",
-		})
+		grant, cluster, scoped := strings.Cut(p, "@")
+		action, resource, _ := strings.Cut(grant, ":")
+		sp := auth.ScopedPermission{Action: action, Resource: resource, ScopeType: "global"}
+		if scoped {
+			sp.ScopeType, sp.ScopeID = "cluster", cluster
+		}
+		perms.Permissions = append(perms.Permissions, sp)
 	}
 	return perms, nil
 }

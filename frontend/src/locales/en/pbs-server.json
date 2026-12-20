@@ -124,7 +124,8 @@
       "running_one": "{{count}} task is running on it.",
       "running_other": "{{count}} tasks are running on it.",
       "runningMany": "{{count}} or more tasks are running on it.",
-      "missing": "PBS does not grant Nexara's token Sys.PowerManagement on /system/status, so it will probably refuse."
+      "missing": "PBS does not grant Nexara's token Sys.PowerManagement on /system/status, so it will probably refuse.",
+      "storages": "Proxmox VE storages that read it: {{list}}."
     },
     "subscription": {
       "title": "Subscription",

@@ -638,6 +638,42 @@ func (q *Queries) ListPVEBackupStorages(ctx context.Context, accessibleClusterId
 	return items, nil
 }
 
+const listPVEStoragesOfPBSServer = `-- name: ListPVEStoragesOfPBSServer :many
+SELECT DISTINCT l.cluster_id, c.name AS cluster_name, l.storage
+FROM pve_backup_listings l
+JOIN clusters c ON c.id = l.cluster_id
+WHERE l.pbs_server_id = $1::uuid AND l.state = 'registered_pbs'
+ORDER BY c.name, l.storage
+`
+
+type ListPVEStoragesOfPBSServerRow struct {
+	ClusterID   uuid.UUID `json:"cluster_id"`
+	ClusterName string    `json:"cluster_name"`
+	Storage     string    `json:"storage"`
+}
+
+// The Proxmox VE storages that read a PBS server, as the last archive pass tied them (a registered pbs
+// listing), with their cluster's name: what a power action on the server takes away from Proxmox VE.
+func (q *Queries) ListPVEStoragesOfPBSServer(ctx context.Context, pbsServerID uuid.UUID) ([]ListPVEStoragesOfPBSServerRow, error) {
+	rows, err := q.db.Query(ctx, listPVEStoragesOfPBSServer, pbsServerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPVEStoragesOfPBSServerRow{}
+	for rows.Next() {
+		var i ListPVEStoragesOfPBSServerRow
+		if err := rows.Scan(&i.ClusterID, &i.ClusterName, &i.Storage); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updatePVEBackupArchiveAttributes = `-- name: UpdatePVEBackupArchiveAttributes :execrows
 UPDATE pve_backup_archives
 SET notes     = COALESCE($1, notes),

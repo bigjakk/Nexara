@@ -224,3 +224,12 @@ FROM (
 ) ranked
 WHERE ranked.rn <= 10
 ORDER BY ranked.cluster_id, ranked.vmid, ranked.finished_at DESC;
+
+-- name: ListPVEStoragesOfPBSServer :many
+-- The Proxmox VE storages that read a PBS server, as the last archive pass tied them (a registered pbs
+-- listing), with their cluster's name: what a power action on the server takes away from Proxmox VE.
+SELECT DISTINCT l.cluster_id, c.name AS cluster_name, l.storage
+FROM pve_backup_listings l
+JOIN clusters c ON c.id = l.cluster_id
+WHERE l.pbs_server_id = sqlc.arg(pbs_server_id)::uuid AND l.state = 'registered_pbs'
+ORDER BY c.name, l.storage;

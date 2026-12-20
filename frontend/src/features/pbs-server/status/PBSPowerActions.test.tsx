@@ -42,7 +42,13 @@ describe("PBSPowerActions", () => {
   ])(
     "$item states the consequence and the running tasks, then posts",
     async ({ item, command, note }) => {
-      vi.mocked(apiClient.list).mockResolvedValue(RUNNING(3));
+      vi.mocked(apiClient.list).mockImplementation((path) =>
+        Promise.resolve(
+          path.endsWith("/pve-storages")
+            ? [{ cluster_id: "c1", cluster: "cluster01", storage: "store01" }]
+            : RUNNING(3),
+        ),
+      );
       const user = setupUser();
       renderWithProviders(<PBSPowerActions pbsId="p1" />);
 
@@ -52,6 +58,11 @@ describe("PBSPowerActions", () => {
       expect(dialog).toHaveTextContent(note);
       expect(
         await screen.findByText("3 tasks are running on it."),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          "Proxmox VE storages that read it: store01 (cluster01).",
+        ),
       ).toBeInTheDocument();
 
       await user.click(screen.getByRole("button", { name: item }));

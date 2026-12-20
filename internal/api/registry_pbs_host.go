@@ -44,4 +44,16 @@ func registerPBSHostEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		}),
 		Handler: h.GetPBSPermissions,
 	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   pbsBackupScope + "/pve-storages",
+		Description: "List the Proxmox VE storages that read a PBS server, as the last archive pass tied them: " +
+			"each {cluster_id, cluster, storage}, leaving out those of a cluster whose storage the caller may not " +
+			"view (view:storage). They fail while the server is down, so the power confirm names them. Requires " +
+			"view:pbs on the server's cluster, or the instance-wide view:pbs when it is standalone.",
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsHostDeferredReason},
+		Parameters:  pbsParams(nil),
+		Handler:     h.ListPBSPVEStorages,
+	})
 }

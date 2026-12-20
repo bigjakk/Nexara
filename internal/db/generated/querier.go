@@ -2863,6 +2863,9 @@ type Querier interface {
 	// ListPVEBackupStorages feeds the Backup page's storage list: every listing
 	// with what it holds. Scoped as ListAllPVEBackupArchives is.
 	ListPVEBackupStorages(ctx context.Context, accessibleClusterIds []uuid.UUID) ([]ListPVEBackupStoragesRow, error)
+	// The Proxmox VE storages that read a PBS server, as the last archive pass tied them (a registered pbs
+	// listing), with their cluster's name: what a power action on the server takes away from Proxmox VE.
+	ListPVEStoragesOfPBSServer(ctx context.Context, pbsServerID uuid.UUID) ([]ListPVEStoragesOfPBSServerRow, error)
 	ListPermissions(ctx context.Context) ([]Permission, error)
 	// ListPinnedVirtioWinVersions returns every version any cluster has pinned.
 	// The prune keep-set is built from this plus the newest release, so a pin held

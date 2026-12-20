@@ -23,6 +23,7 @@ import { describeError } from "@/lib/api-error";
 import { missingNeeds, usePBSProbe } from "../api/pbs-server-queries";
 import {
   usePBSPower,
+  usePBSPVEStorages,
   useRunningTasks,
   type PBSPowerCommand,
 } from "./status-queries";
@@ -91,6 +92,7 @@ function PowerConfirm({
 }) {
   const { t } = useTranslation("pbs-server");
   const running = useRunningTasks(pbsId);
+  const storages = usePBSPVEStorages(pbsId).data ?? [];
   const probe = usePBSProbe(pbsId);
   const power = usePBSPower(pbsId);
   const settle = useSaveOutcome(pbsId);
@@ -120,6 +122,15 @@ function PowerConfirm({
               {count >= RUNNING_LIMIT
                 ? t("status.power.runningMany", { count: RUNNING_LIMIT })
                 : t("status.power.running", { count })}
+            </p>
+          )}
+          {storages.length > 0 && (
+            <p>
+              {t("status.power.storages", {
+                list: storages
+                  .map((s) => `${s.storage} (${s.cluster})`)
+                  .join(", "),
+              })}
             </p>
           )}
           {refused && (

@@ -69,3 +69,42 @@ func (h *BackupHandler) GetPBSPermissions(c fiber.Ctx, p *apischema.Params) erro
 	defer cancel()
 	return c.JSON(probePBS(ctx, client))
 }
+
+// pbsPVEStorage is one Proxmox VE storage that reads a PBS server.
+type pbsPVEStorage struct {
+	ClusterID string `json:"cluster_id"`
+	Cluster   string `json:"cluster"`
+	Storage   string `json:"storage"`
+}
+
+// ListPBSPVEStorages handles GET /api/v1/pbs-servers/:pbs_id/pve-storages: the Proxmox VE storages
+// that read the server, as the last archive pass tied them, on the clusters whose storage the
+// caller may view. The power confirm names them: they fail while the server is down.
+func (h *BackupHandler) ListPBSPVEStorages(c fiber.Ctx, p *apischema.Params) error {
+	pbsID, err := pbsIDFromParams(p)
+	if err != nil {
+		return err
+	}
+	if _, err := h.requirePBSHostPerm(c, pbsID, "view"); err != nil {
+		return err
+	}
+	rows, err := h.queries.ListPVEStoragesOfPBSServer(c.Context(), pbsID)
+	if err != nil {
+		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list the storages")
+	}
+	items := []pbsPVEStorage{}
+	mayView := map[uuid.UUID]bool{}
+	for _, r := range rows {
+		ok, asked := mayView[r.ClusterID]
+		if !asked {
+			if ok, err = hasClusterPerm(c, "view", "storage", r.ClusterID); err != nil {
+				return err
+			}
+			mayView[r.ClusterID] = ok
+		}
+		if ok {
+			items = append(items, pbsPVEStorage{ClusterID: r.ClusterID.String(), Cluster: r.ClusterName, Storage: r.Storage})
+		}
+	}
+	return RespondItems(c, items)
+}

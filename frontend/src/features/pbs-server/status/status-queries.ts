@@ -54,6 +54,26 @@ export function useRunningTasks(pbsId: string) {
   });
 }
 
+/** A Proxmox VE storage that reads the server, on a cluster whose storage the caller may view. */
+export interface PBSPVEStorage {
+  cluster_id: string;
+  cluster: string;
+  storage: string;
+}
+
+/** The Proxmox VE storages that read the server: a power action takes them away. */
+export function usePBSPVEStorages(pbsId: string) {
+  return useQuery({
+    queryKey: [...pbsHostKey(pbsId), "pve-storages"],
+    queryFn: () =>
+      apiClient.list<PBSPVEStorage>(
+        apiPath`/api/v1/pbs-servers/${pbsId}/pve-storages`,
+      ),
+    enabled: pbsId.length > 0,
+    retry: false,
+  });
+}
+
 export type PBSPowerCommand = "reboot" | "shutdown";
 
 /** Reboot or shut the server down (POST …/reboot or …/shutdown). The caller words a failure. */
