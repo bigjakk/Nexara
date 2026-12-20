@@ -441,9 +441,11 @@ function NotificationsEditor({ opened, version, footer }: EditorProps) {
   const offersMode =
     pbsOffers(version, PBS_FEATURES.NOTIFICATION_MODE) ||
     opened["notification-mode"] !== undefined;
-  const [mode, setMode] = useState<NotificationMode>(
-    opened["notification-mode"] ?? unsetNotificationMode(version),
-  );
+  // Until the user picks one, an unset mode follows the version, whose read may land after the
+  // configuration's: what an unset mode means depends on it.
+  const [picked, setMode] = useState<NotificationMode | null>(null);
+  const mode =
+    picked ?? opened["notification-mode"] ?? unsetNotificationMode(version);
   const [recipient, setRecipient] = useState(opened["notify-user"] ?? "");
   const [choices, setChoices] = useState(() => parseNotify(opened.notify));
   const legacy = !offersMode || mode === "legacy-sendmail";
