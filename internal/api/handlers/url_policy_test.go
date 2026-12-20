@@ -75,6 +75,7 @@ func TestClassifyIP(t *testing.T) {
 		{name: "limited broadcast", ip: "255.255.255.255", allowPrivate: true, wantOK: false, wantHard: true},
 		{name: "class E", ip: "240.0.0.1", allowPrivate: true, wantOK: false, wantHard: true},
 		{name: "ipv4-mapped metadata", ip: "::ffff:169.254.169.254", allowPrivate: true, wantOK: false, wantHard: true},
+		{name: "IPv6 metadata", ip: "fd00:ec2::254", allowPrivate: true, wantOK: false, wantHard: true},
 
 		// Private + lab classes — gated by allowPrivate.
 		{name: "loopback IPv4 blocked", ip: "127.0.0.1", allowPrivate: false, wantOK: false, wantHard: false},
@@ -123,6 +124,9 @@ func TestClassifyIP(t *testing.T) {
 			}
 			if pErr.IP == "" {
 				t.Errorf("expected IP populated, got empty")
+			}
+			if pErr.HardReject && !strings.Contains(pErr.Reason, ip.String()) {
+				t.Errorf("Reason = %q, want it to name %s", pErr.Reason, ip)
 			}
 		})
 	}

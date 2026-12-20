@@ -14,20 +14,21 @@ import (
 	"time"
 
 	db "github.com/bigjakk/nexara/internal/db/generated"
+	"github.com/bigjakk/nexara/internal/netguard"
 	"github.com/bigjakk/nexara/internal/redact"
 )
 
 // TargetAddressError refuses a notification target by the address its name
 // resolves to. Overridable is true for a private address (RFC 1918, IPv6
-// unique-local, carrier-grade NAT), which a channel the operator confirmed may
-// use; false for a loopback, link-local, unspecified or cloud metadata one,
-// which no channel may.
+// unique-local and site-local, carrier-grade NAT), which a channel the operator
+// confirmed may use; false for a loopback, link-local, unspecified, multicast,
+// broadcast, reserved or cloud metadata one, which no channel may.
 //
 // Unreadable marks an address that does not parse as one IP — an IPv6 zone
 // ("::1%1") is the case that matters — refused like a loopback one.
 //
-// Metadata marks a cloud metadata service's address that sits in a range a
-// confirmation relaxes (cloudMetadata), so the refusal names it as one.
+// Metadata marks a cloud metadata service's address (netguard.IsCloudMetadataIP),
+// so the refusal names it as one.
 type TargetAddressError struct {
 	IP          string
 	Overridable bool
@@ -47,7 +48,7 @@ func (e *TargetAddressError) Error() string {
 	if e.Metadata {
 		return "a cloud metadata address, which no channel may use"
 	}
-	return "a loopback, link-local or unspecified address, which no channel may use"
+	return "a loopback, link-local, unspecified, multicast, broadcast or reserved address, which no channel may use"
 }
 
 // Allowance is what a target may resolve to beyond the public internet.
@@ -61,34 +62,24 @@ type Allowance struct {
 	CGNAT   bool
 }
 
-// checkTargetIP is the rule every notification send applies to an address:
-// loopback, link-local (the cloud metadata addresses included) and unspecified
-// are refused always; a private address unless allow.Private, the channel's
-// confirmation (ChannelContext), or, in carrier-grade NAT space, allow.CGNAT.
-func checkTargetIP(ip net.IP, allow Allowance) error {
+// checkTargetIP is the rule every notification send applies to an address, or to the
+// IPv4 address an IPv6 one carries (netguard.ViaNAT64): a cloud metadata,
+// loopback, link-local, unspecified, multicast, broadcast or reserved one is refused
+// always; a private one unless allow.Private, the channel's confirmation
+// (ChannelContext), or, in carrier-grade NAT space, allow.CGNAT.
+func checkTargetIP(written net.IP, allow Allowance) error {
+	shown, ip := written.String(), netguard.ViaNAT64(written)
 	switch {
-	case cloudMetadata(ip):
-		return &TargetAddressError{IP: ip.String(), Metadata: true}
-	case ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified():
-		return &TargetAddressError{IP: ip.String()}
-	case allow.Private || (allow.CGNAT && cgnat.Contains(ip)):
+	case netguard.IsCloudMetadataIP(ip):
+		return &TargetAddressError{IP: shown, Metadata: true}
+	case ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || netguard.IsAlwaysBlocked(ip):
+		return &TargetAddressError{IP: shown}
+	case allow.Private || (allow.CGNAT && netguard.IsCGNAT(ip)):
 		return nil
-	case ip.IsPrivate() || cgnat.Contains(ip):
-		return &TargetAddressError{IP: ip.String(), Overridable: true}
+	case netguard.IsPrivateOrReserved(written): // carrier-grade NAT, IPv6 site-local and local-use NAT64 included
+		return &TargetAddressError{IP: shown, Overridable: true}
 	}
 	return nil
-}
-
-// cgnat is RFC 6598 carrier-grade NAT space, 100.64.0.0/10: not public, so it
-// needs a channel's confirmation as a private address does (or Allowance.CGNAT).
-var cgnat = &net.IPNet{IP: net.IPv4(100, 64, 0, 0).To4(), Mask: net.CIDRMask(10, 32)}
-
-// cloudMetadata reports the cloud metadata services' addresses that sit in a
-// range a confirmation relaxes: AWS's and GCP's IPv6 ones (unique-local) and
-// Alibaba Cloud's 100.100.100.200 (carrier-grade NAT).
-func cloudMetadata(ip net.IP) bool {
-	return ip.Equal(net.ParseIP("fd00:ec2::254")) || ip.Equal(net.ParseIP("fd20:ce::254")) ||
-		ip.Equal(net.ParseIP("100.100.100.200"))
 }
 
 type allowanceKey struct{}
@@ -188,8 +179,9 @@ func SafeHTTPClient(timeout time.Duration) *http.Client {
 
 // SafeHTTPClientAllowing is SafeHTTPClient with the addresses allow admits
 // (checkTargetIP) for the host it is for: an OIDC issuer the operator confirmed
-// on the LAN, or one in carrier-grade NAT space from before v1.18.0. Loopback,
-// link-local, unspecified and zoned addresses stay refused at every dial.
+// on the LAN, or one in carrier-grade NAT space from before v1.18.0. Cloud metadata,
+// loopback, link-local, unspecified, multicast, broadcast, reserved and zoned addresses
+// stay refused at every dial.
 func SafeHTTPClientAllowing(timeout time.Duration, allow Allowance) *http.Client {
 	return safeHTTPClient(timeout, allow)
 }

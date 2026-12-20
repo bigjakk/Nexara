@@ -16,6 +16,17 @@ func TestIsCloudMetadataIP(t *testing.T) {
 	}{
 		{"169.254.169.254", true},
 		{"::ffff:169.254.169.254", true},
+		{"fd00:ec2::254", true},
+		{"fd20:ce::254", true},
+		{"100.100.100.200", true},
+		{"168.63.129.16", true},
+		{"192.0.0.192", true},
+		{"64:ff9b::a9fe:a9fe", true}, // 169.254.169.254 through a NAT64 gateway
+		{"64:ff9b:1::a9fe:a9fe", true},
+		{"::169.254.169.254", true},
+		{"::ffff:0:a9fe:a9fe", true},
+		{"169.254.170.2", true},
+		{"fd00:ec2::23", true},
 		{"169.254.169.253", false},
 		{"169.254.1.1", false},
 		{"127.0.0.1", false},

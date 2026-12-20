@@ -102,7 +102,7 @@ func classifyIP(ip net.IP, allowPrivate bool) error {
 	if netguard.IsAlwaysBlocked(ip) {
 		reason := fmt.Sprintf("Address resolves to a blocked IP class (%s). Cloud metadata, multicast, broadcast, Class E, and unspecified addresses are never allowed.", ip.String())
 		if netguard.IsCloudMetadataIP(ip) {
-			reason = "Address resolves to the cloud instance metadata service IP (169.254.169.254). Connections to this address are never allowed."
+			reason = fmt.Sprintf("Address resolves to a cloud instance metadata service IP (%s). Connections to this address are never allowed.", ip.String())
 		}
 		return &addressPolicyError{
 			HardReject: true,
@@ -110,7 +110,7 @@ func classifyIP(ip net.IP, allowPrivate bool) error {
 			Reason:     reason,
 		}
 	}
-	if isPrivateOrReservedIP(ip) && !allowPrivate {
+	if netguard.IsPrivateOrReserved(ip) && !allowPrivate {
 		return &addressPolicyError{
 			HardReject: false,
 			IP:         ip.String(),
@@ -135,40 +135,6 @@ func resolveHostIPs(ctx context.Context, host string) ([]net.IP, error) {
 		ips = append(ips, a.IP)
 	}
 	return ips, nil
-}
-
-// cgnatNet is RFC 6598 Carrier-Grade NAT space (100.64.0.0/10) — not
-// private under Go's IsPrivate(), but routes to ISP-internal infrastructure
-// and shouldn't be reachable from a public-facing service without the user
-// explicitly opting in.
-var cgnatNet = &net.IPNet{IP: net.IPv4(100, 64, 0, 0).To4(), Mask: net.CIDRMask(10, 32)}
-
-// ipv6SiteLocal is RFC 3879 deprecated site-local space (fec0::/10). Some
-// legacy IPv6 networks still use it; treat it the same as IPv6 ULA.
-var ipv6SiteLocal = &net.IPNet{
-	IP:   net.IP{0xfe, 0xc0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-	Mask: net.CIDRMask(10, 128),
-}
-
-// isPrivateOrReservedIP returns true for any address that should not be
-// reachable from a typical public-facing service: loopback, RFC1918,
-// IPv6 ULA (fc00::/7), link-local unicast (169.254/16, fe80::/10),
-// link-local multicast, RFC 6598 CGNAT (100.64/10), or RFC 3879 IPv6
-// site-local (fec0::/10).
-func isPrivateOrReservedIP(ip net.IP) bool {
-	if ip.IsLoopback() ||
-		ip.IsPrivate() ||
-		ip.IsLinkLocalUnicast() ||
-		ip.IsLinkLocalMulticast() {
-		return true
-	}
-	if ip4 := ip.To4(); ip4 != nil && cgnatNet.Contains(ip4) {
-		return true
-	}
-	if ipv6SiteLocal.Contains(ip) {
-		return true
-	}
-	return false
 }
 
 // renderAddressPolicyError converts an *addressPolicyError into a JSON

@@ -64,6 +64,10 @@ func TestCheckTargetIP(t *testing.T) {
 		{"100.100.100.200", true, true, true, false}, // Alibaba Cloud's metadata service, inside CGNAT
 		{"fd00:ec2::254", true, true, true, false},
 		{"fd20:ce::254", true, true, true, false},
+		{"fec0::5", true, false, true, true}, // IPv6 site-local, a private address as unique-local is
+		{"239.1.1.1", true, true, true, false},
+		{"64:ff9b::a00:5", true, false, true, true}, // 10.0.0.5 through a NAT64 gateway
+		{"64:ff9b:1::5", true, false, true, true},   // the local-use NAT64 prefix
 		{"203.0.113.10", false, false, false, false},
 	} {
 		ip := net.ParseIP(tt.ip)

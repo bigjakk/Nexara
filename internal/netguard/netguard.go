@@ -19,22 +19,83 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"slices"
 	"syscall"
 	"time"
 )
 
-// cloudMetadataIPv4 is the universally-blocked IMDS address used by
-// AWS, GCP, Azure, Oracle Cloud, and most Hetzner/DO setups.
-var cloudMetadataIPv4 = net.IPv4(169, 254, 169, 254)
+// cloudMetadataIPs are the cloud metadata services' addresses: the IPv4 one AWS,
+// GCP, Azure, Oracle Cloud and most Hetzner/DO setups use, AWS's and GCP's IPv6
+// ones (unique-local), Alibaba Cloud's (carrier-grade NAT), Azure's WireServer, Oracle
+// Cloud's legacy one, and AWS's container credential endpoints (ECS, EKS Pod Identity).
+var cloudMetadataIPs = []net.IP{
+	net.IPv4(169, 254, 169, 254), net.ParseIP("fd00:ec2::254"), net.ParseIP("fd20:ce::254"), net.IPv4(100, 100, 100, 200),
+	net.IPv4(168, 63, 129, 16), net.IPv4(192, 0, 0, 192),
+	net.IPv4(169, 254, 170, 2), net.IPv4(169, 254, 170, 23), net.ParseIP("fd00:ec2::23"),
+}
 
-// IsCloudMetadataIP reports whether ip is the IPv4 metadata address
-// 169.254.169.254. The IPv6 fe80::a9fe:a9fe variant is covered by the
+// nat64 is the NAT64 well-known prefix (RFC 6052, 64:ff9b::/96), whose last four
+// bytes are the IPv4 address a NAT64 gateway connects to; nat64Local is RFC 8215's
+// local-use prefix (64:ff9b:1::/48), private by definition.
+var (
+	nat64      = &net.IPNet{IP: net.ParseIP("64:ff9b::"), Mask: net.CIDRMask(96, 128)}
+	nat64Local = &net.IPNet{IP: net.ParseIP("64:ff9b:1::"), Mask: net.CIDRMask(48, 128)}
+)
+
+// ViaNAT64 is the IPv4 address an IPv6 ip carries in its last four bytes when it is a
+// form that hands it on to IPv4: NAT64's well-known prefix, its local-use prefix in the
+// /96 form, an IPv4-compatible address (::a.b.c.d) or an IPv4-translated one
+// (::ffff:0:a.b.c.d); ip itself otherwise. Every predicate here judges that address.
+func ViaNAT64(ip net.IP) net.IP {
+	ip16 := ip.To16()
+	if ip16 == nil || ip.To4() != nil {
+		return ip
+	}
+	zero := func(b []byte) bool { return !slices.ContainsFunc(b, func(x byte) bool { return x != 0 }) }
+	compatible := zero(ip16[:12]) && ip16[12] != 0 // :: and ::1 are not IPv4 addresses
+	translated := zero(ip16[:8]) && ip16[8] == 0xff && ip16[9] == 0xff && zero(ip16[10:12])
+	if nat64.Contains(ip16) || nat64Local.Contains(ip16) || compatible || translated {
+		return net.IPv4(ip16[12], ip16[13], ip16[14], ip16[15])
+	}
+	return ip
+}
+
+// IsCloudMetadataIP reports whether ip is a cloud metadata service's address
+// (cloudMetadataIPs). The IPv6 fe80::a9fe:a9fe variant is covered by the
 // link-local-unicast check (which is in the warn-and-confirm class).
 func IsCloudMetadataIP(ip net.IP) bool {
-	if ip4 := ip.To4(); ip4 != nil {
-		return ip4.Equal(cloudMetadataIPv4)
+	ip = ViaNAT64(ip)
+	for _, m := range cloudMetadataIPs {
+		if ip.Equal(m) {
+			return true
+		}
 	}
 	return false
+}
+
+// cgnat is RFC 6598 carrier-grade NAT space (100.64.0.0/10): not private under
+// Go's IsPrivate, but ISP-internal infrastructure.
+var cgnat = &net.IPNet{IP: net.IPv4(100, 64, 0, 0).To4(), Mask: net.CIDRMask(10, 32)}
+
+// ipv6SiteLocal is RFC 3879's deprecated site-local space (fec0::/10), which some
+// legacy IPv6 networks still use: treated as unique-local is.
+var ipv6SiteLocal = &net.IPNet{IP: net.ParseIP("fec0::"), Mask: net.CIDRMask(10, 128)}
+
+// IsCGNAT reports whether ip is in carrier-grade NAT space.
+func IsCGNAT(ip net.IP) bool { return cgnat.Contains(ViaNAT64(ip)) }
+
+// IsPrivateOrReserved reports an address no public-facing service should reach
+// without the operator's confirmation: loopback, RFC 1918, IPv6 unique-local
+// (fc00::/7), link-local unicast and multicast, carrier-grade NAT (100.64/10),
+// IPv6 site-local (fec0::/10) and the local-use NAT64 prefix, or one of them carried
+// in an IPv6 address (ViaNAT64). The one predicate every outbound policy asks.
+func IsPrivateOrReserved(ip net.IP) bool {
+	if nat64Local.Contains(ip) {
+		return true // local use, whatever IPv4 address it carries
+	}
+	ip = ViaNAT64(ip)
+	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
+		cgnat.Contains(ip) || ipv6SiteLocal.Contains(ip)
 }
 
 // IsAlwaysBlocked reports whether ip belongs to a class that is never
@@ -46,6 +107,7 @@ func IsAlwaysBlocked(ip net.IP) bool {
 	if ip == nil {
 		return false
 	}
+	ip = ViaNAT64(ip)
 	if IsCloudMetadataIP(ip) {
 		return true
 	}
