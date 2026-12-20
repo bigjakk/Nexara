@@ -18,6 +18,8 @@ import (
 // key is a no-op in PVE's Perl, so there is no error to map (DeleteRule classifies the no-op itself).
 var dieStringMappers = map[string]string{
 	"UpdateHARule": "mapHARuleError",
+	// 400 for a rule Proxmox refuses as the caller's to fix (haRuleRefusal).
+	"CreateHARule": "mapHARuleRefusal",
 	// 409 for a stale resources.cfg or groups.cfg digest (staleDigestPhrases).
 	"UpdateHAResource": "mapHAConfigError",
 	"UpdateHAGroup":    "mapHAConfigError",

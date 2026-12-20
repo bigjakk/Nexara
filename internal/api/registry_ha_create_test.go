@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -95,6 +96,12 @@ func (p *haCreatePVE) serve(t *testing.T) string {
 		if data == "toolarge" { // pveproxy refusing a body over its post limit
 			w.WriteHeader(http.StatusNotImplemented)
 			_, _ = w.Write([]byte("for data too large"))
+			return
+		}
+		if status, msg, ok := strings.Cut(strings.TrimPrefix(data, "fail"), ":"); ok && strings.HasPrefix(data, "fail") {
+			code, _ := strconv.Atoi(status) // "fail<status>:<message>", Proxmox refusing in its words
+			w.WriteHeader(code)
+			_, _ = w.Write([]byte(`{"data":null,"message":` + strconv.Quote(msg+"\n") + `}`))
 			return
 		}
 		if data == "unrouted" { // PVE's dispatcher on a path it has no handler for
@@ -396,6 +403,42 @@ func TestHACreateResourceKeepsAnExplicitZeroRetryCount(t *testing.T) {
 				if v, ok := details[key]; ok {
 					t.Errorf("the audit row records %s as %v for a body that omitted it", key, v)
 				}
+			}
+		})
+	}
+}
+
+// Proxmox refusing a rule (one its checks find invalid, or one naming a resource
+// HA does not manage) is the caller's to fix: 400 in its words, not 502.
+func TestHARuleRefusalsAnswerInProxmoxsWords(t *testing.T) {
+	t.Parallel()
+	// As lock_ha_domain hands them on: a plain 500, the check's own 400 inside.
+	invalid := "create ha rule failed: 400 Rule 'rule01' is invalid. resources: resource 'vm:101' is already used in another node affinity rule"
+	unmanaged := "create ha rule failed: cannot use unmanaged resource(s) vm:100."
+	create := `{"rule":"rule01","type":"node-affinity","resources":"vm:101","nodes":"pve-01"}`
+	for _, tt := range []struct {
+		name, method, route, path, body, key, reply, want string
+	}{
+		{"a create Proxmox finds invalid", fiber.MethodPost, haScope + "/rules", "/rules", create,
+			"POST /api2/json/cluster/ha/rules", "fail500:" + invalid, invalid},
+		{"a create naming an unmanaged guest", fiber.MethodPost, haScope + "/rules", "/rules", create,
+			"POST /api2/json/cluster/ha/rules", "fail500:" + unmanaged, unmanaged},
+		{"an update Proxmox finds invalid", fiber.MethodPut, haScope + "/rules/:rule", "/rules/rule01",
+			`{"type":"node-affinity","resources":"vm:101","nodes":"pve-01"}`, "PUT /api2/json/cluster/ha/rules/rule01",
+			"fail500:update ha rule failed: 400 Rule 'rule01' is invalid. resources: resource 'vm:101' is already used in another node affinity rule",
+			"update ha rule failed: 400 Rule 'rule01' is invalid. resources: resource 'vm:101' is already used in another node affinity rule"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			pve, dbtx := &haCreatePVE{replies: map[string]string{tt.key: tt.reply}}, &haCreateDBTX{}
+			e := declaredEndpoint(t, tt.method, tt.route)
+			h := handlers.NewHAHandler(db.New(dbtx), haCreateEncKey, nil)
+			e.Handler = map[string]Handler{fiber.MethodPost: h.CreateRule, fiber.MethodPut: h.UpdateRule}[tt.method]
+			app := newHAStandInApp(t, e, pve, dbtx, map[string]bool{"manage:ha": true})
+			req := jsonRequest(tt.method, haRoute(haScope+tt.path), tt.body)
+			req.Header.Set("X-Test-User", "yes")
+			if status, env := send(t, app, req); status != fiber.StatusBadRequest || env.Message != tt.want {
+				t.Errorf("status = %d (%q), want 400 with Proxmox's words", status, env.Message)
 			}
 		})
 	}

@@ -897,7 +897,7 @@ func (h *DRSHandler) CreateHARule(c fiber.Ctx, p *apischema.Params) error {
 		if proxmox.IsHARulesUnsupportedError(err) {
 			return fiber.NewError(fiber.StatusBadRequest, haRulesUnsupportedMessage)
 		}
-		return mapProxmoxError(err)
+		return mapHARuleRefusal(err, mapProxmoxError(err))
 	}
 
 	haDetails, _ := json.Marshal(map[string]interface{}{"rule_name": ruleName, "rule_type": ruleType, "vm_ids": vmIDs, "ha_type": haRuleType, "enabled": params.Disable == 0})

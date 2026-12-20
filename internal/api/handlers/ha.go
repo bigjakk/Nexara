@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -757,6 +758,24 @@ func mapHARuleError(err error) error {
 		haRuleMissingPhrases, err)
 }
 
+// haRuleRefusal is Proxmox's words for a rule it refuses as the caller's to fix
+// (pve-ha-manager Rules.pm): an invalid rule, a resource HA does not manage, a
+// node it lacks. lock_ha_domain re-raises each as a plain 500 ("create ha rule
+// failed: 400 Rule 'x' is invalid. …"), so the words decide, not the status.
+var haRuleRefusal = regexp.MustCompile(`Rule '[^']*' is invalid\.|cannot use unmanaged resource|cannot use non-existent node`)
+
+// mapHARuleRefusal answers Proxmox's own refusal of the rule (haRuleRefusal) as
+// 400 in its words, where mapped, the route's own mapping, answers 502.
+func mapHARuleRefusal(err, mapped error) error {
+	var apiErr *proxmox.APIError
+	var fe *fiber.Error
+	if errors.As(err, &apiErr) && errors.As(mapped, &fe) && fe.Code == fiber.StatusBadGateway &&
+		haRuleRefusal.MatchString(fe.Message) {
+		return fiber.NewError(fiber.StatusBadRequest, fe.Message)
+	}
+	return mapped
+}
+
 // haResourceMissingPhrases are Proxmox's words for an HA resource that is not
 // there: DELETE /cluster/ha/resources/{sid} dies "cannot delete service '<sid>',
 // not HA managed!" (API2/HA/Resources.pm), and the other routes "no such
@@ -835,7 +854,7 @@ func (h *HAHandler) CreateRule(c fiber.Ctx, p *apischema.Params) error {
 		if proxmox.IsHARulesUnsupportedError(err) {
 			return fiber.NewError(fiber.StatusBadRequest, haRulesUnsupportedMessage)
 		}
-		return mapProxmoxError(err)
+		return mapHARuleRefusal(err, mapProxmoxError(err))
 	}
 	detailMap := map[string]any{"rule": req.Rule, "type": ruleType}
 	if req.Resources != "" {
@@ -891,7 +910,7 @@ func (h *HAHandler) UpdateRule(c fiber.Ctx, p *apischema.Params) error {
 	}
 	before := read()
 	if err := pxClient.UpdateHARule(c.Context(), rule, ruleType, req); err != nil {
-		return mapHARuleError(err)
+		return mapHARuleRefusal(err, mapHARuleError(err))
 	}
 	moved, ok := movedFields(before, read(), pvefield.HARule)
 	set := map[string]any{}
