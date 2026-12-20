@@ -17,7 +17,7 @@ const portalBackupStoragesPath = clusterScope + "/portal/backup-storages"
 // for a cluster's handed-over machines.
 func registerPortalBackupEndpoints(reg *Registry, h *handlers.PortalBackupStorageHandler) {
 	const shape = "Each entry is {storage, type, shared, chosen, target, missing}: every storage of the cluster whose content " +
-		"includes backup, once, whether staff offer it to the portal, and whether it is the target the customers' own backups are made on (one at most, a chosen one); a chosen storage that is no longer a backup storage of the cluster is also listed, with missing true. Nothing shows to a portal user until a " +
+		"includes backup and that is enabled on a node, once, whether staff offer it to the portal, and whether it is the target the customers' own backups are made on (one at most, a chosen one); a chosen storage that is no longer a backup storage of the cluster is also listed, with missing true. Nothing shows to a portal user until a " +
 		"storage is chosen."
 	storageID := apischema.StdOption("storage-id")
 	reg.Register(Endpoint{
@@ -36,7 +36,7 @@ func registerPortalBackupEndpoints(reg *Registry, h *handlers.PortalBackupStorag
 		Method: fiber.MethodPut,
 		Path:   portalBackupStoragesPath,
 		Description: "Set the backup storages offered to the portal: the set becomes exactly the names sent, in one " +
-			"transaction (an empty list offers none). target is the one chosen storage customers' own backups are made on: \"\" for none, else one of the names sent, otherwise 422 invalid_target; left out it stays as it is (and goes if its storage leaves the set); without a target no customer can make a backup on the cluster, and a target on one node serves only that node's machines. A name that is not a backup-capable storage of this cluster " +
+			"transaction (an empty list offers none). target is the one chosen storage customers' own backups are made on: \"\" for none, else one of the names sent, otherwise 422 invalid_target; left out it stays as it is (and goes if its storage leaves the set); without a target no customer can make a backup on the cluster, and a target Proxmox restricts to some nodes serves only their machines. A name that is not a backup-capable storage of this cluster " +
 			"answers 422 invalid_storages naming those names, and nothing changes; a chosen storage that is no longer a " +
 			"backup storage of the cluster (missing in the list) can be kept or dropped, and kept as the target (customers " +
 			"can't make backups until it is one again), but not made the target (422 invalid_target). A restore overwrites a machine, so " +

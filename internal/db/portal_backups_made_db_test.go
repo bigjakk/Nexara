@@ -58,7 +58,7 @@ func TestPortalBackupsMade(t *testing.T) {
 	exec(`INSERT INTO portal_backup_storages (cluster_id, storage, portal_target) VALUES ($1, 'store01', true)`, cluster)
 	node := uuid.MustParse("18500000-0000-4000-8000-0000000000d1")
 	exec(`INSERT INTO nodes (id, cluster_id, name) VALUES ($1, $2, 'pve-01')`, node, cluster)
-	exec(`INSERT INTO storage_pools (cluster_id, node_id, storage, content) VALUES ($1, $2, 'store01', 'iso,backup')`, cluster, node)
+	exec(`INSERT INTO storage_pools (cluster_id, node_id, storage, content, enabled) VALUES ($1, $2, 'store01', 'iso,backup', true)`, cluster, node)
 	for id, vmid := range map[uuid.UUID]int{machineA: 100, machineB: 101} {
 		exec(`INSERT INTO portal_machines (id, cluster_id, vmid, guest_type, pve_uid, guest_first_seen, owner_id)
 		      VALUES ($1, $2, $3, 'qemu', $4, now() - interval '30 days', $5)`, id, cluster, vmid, uid, owner)
@@ -160,6 +160,24 @@ func TestPortalBackupsMade(t *testing.T) {
 		if got, err := q.GetLivePortalBackupTarget(ctx, gen.GetLivePortalBackupTargetParams{ClusterID: cluster, NodeID: uuid.New()}); !errors.Is(err, pgx.ErrNoRows) {
 			t.Errorf("a guest on a node without the target: %q, %v, want no row", got, err)
 		}
+		// Proxmox lists a storage on every node, disabled on those its nodes setting leaves out; the
+		// staff list shows it while one node has it enabled.
+		listed := func(step string, missing bool) {
+			t.Helper()
+			if rows, err := q.ListPortalBackupStorageChoices(ctx, cluster); err != nil || len(rows) != 1 || rows[0].Missing != missing {
+				t.Errorf("%s: %+v, %v, want missing %v", step, rows, err, missing)
+			}
+		}
+		node2 := uuid.MustParse("18500000-0000-4000-8000-0000000000d2")
+		exec(`INSERT INTO nodes (id, cluster_id, name) VALUES ($1, $2, 'pve-02')`, node2, cluster)
+		exec(`INSERT INTO storage_pools (cluster_id, node_id, storage, content, enabled) VALUES ($1, $2, 'store01', 'iso,backup', true)`, cluster, node2)
+		exec(`UPDATE storage_pools SET enabled = false WHERE node_id = $1`, node)
+		live("a target disabled on the guest's node, enabled on another", "")
+		listed("a storage enabled on one node of two", false)
+		exec(`UPDATE storage_pools SET enabled = false WHERE cluster_id = $1`, cluster)
+		listed("a storage enabled on no node", true)
+		exec(`DELETE FROM nodes WHERE id = $1`, node2)
+		exec(`UPDATE storage_pools SET enabled = true WHERE cluster_id = $1`, cluster)
 		exec(`UPDATE storage_pools SET content = 'iso' WHERE cluster_id = $1`, cluster)
 		live("a target that no longer holds backups", "")
 		exec(`UPDATE storage_pools SET content = 'iso,backup' WHERE cluster_id = $1`, cluster)

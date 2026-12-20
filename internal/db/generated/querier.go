@@ -1444,7 +1444,8 @@ type Querier interface {
 	// The target as the Backups tab offers it: only while it is still a backup storage of the cluster
 	// (as ListPortalBackupStorageChoices finds one) on the guest's node, where a run writes to it: a
 	// storage on one node serves only that node's guests. While it is not, the tab offers neither Back up
-	// now nor a schedule, and a schedule can't be turned on.
+	// now nor a schedule, and a schedule can't be turned on. Enabled: Proxmox lists a storage on every
+	// node, disabled on those its nodes setting leaves out.
 	GetLivePortalBackupTarget(ctx context.Context, arg GetLivePortalBackupTargetParams) (string, error)
 	GetMaintenanceWindow(ctx context.Context, id uuid.UUID) (MaintenanceWindow, error)
 	GetMigrationJob(ctx context.Context, id uuid.UUID) (MigrationJob, error)
@@ -2907,8 +2908,9 @@ type Querier interface {
 	ListPortalBackupRecords(ctx context.Context, clusterID uuid.UUID) ([]ListPortalBackupRecordsRow, error)
 	// The backup storages staff offer to a cluster's handed-over machines (migrations/000183).
 	// Every storage of the cluster whose content includes backup, once (storage_pools has a row per
-	// node), with whether staff chose it; then each chosen storage that is no longer one (gone, or its
-	// content lost backup), flagged missing, so staff can see and drop it.
+	// node), with whether staff chose it; then each chosen storage that is no longer one (gone, its
+	// content lost backup, or enabled on no node), flagged missing, so staff can see and drop it.
+	// Enabled: Proxmox lists a storage on every node, disabled on those its nodes setting leaves out.
 	ListPortalBackupStorageChoices(ctx context.Context, clusterID uuid.UUID) ([]ListPortalBackupStorageChoicesRow, error)
 	// The volumes of a storage that a present or deleting row already names: a backup is one row's at a time.
 	ListPortalBackupVolumesInUse(ctx context.Context, arg ListPortalBackupVolumesInUseParams) ([]ListPortalBackupVolumesInUseRow, error)

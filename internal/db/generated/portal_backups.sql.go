@@ -484,7 +484,7 @@ WITH live AS (
            bool_or(COALESCE(pbs.portal_target, false))::boolean AS target
     FROM storage_pools sp
     LEFT JOIN portal_backup_storages pbs ON pbs.cluster_id = sp.cluster_id AND pbs.storage = sp.storage
-    WHERE sp.cluster_id = $1::uuid
+    WHERE sp.cluster_id = $1::uuid AND sp.enabled
       AND 'backup' = ANY (string_to_array(replace(sp.content, ' ', ''), ','))
     GROUP BY sp.storage
 )
@@ -508,8 +508,9 @@ type ListPortalBackupStorageChoicesRow struct {
 
 // The backup storages staff offer to a cluster's handed-over machines (migrations/000183).
 // Every storage of the cluster whose content includes backup, once (storage_pools has a row per
-// node), with whether staff chose it; then each chosen storage that is no longer one (gone, or its
-// content lost backup), flagged missing, so staff can see and drop it.
+// node), with whether staff chose it; then each chosen storage that is no longer one (gone, its
+// content lost backup, or enabled on no node), flagged missing, so staff can see and drop it.
+// Enabled: Proxmox lists a storage on every node, disabled on those its nodes setting leaves out.
 func (q *Queries) ListPortalBackupStorageChoices(ctx context.Context, clusterID uuid.UUID) ([]ListPortalBackupStorageChoicesRow, error) {
 	rows, err := q.db.Query(ctx, listPortalBackupStorageChoices, clusterID)
 	if err != nil {

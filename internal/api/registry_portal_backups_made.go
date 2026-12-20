@@ -81,7 +81,7 @@ func registerPortalBackupMadeEndpoints(reg *Registry, h *handlers.PortalBackupMa
 		Path:   pathPrefix + "portal/machines/:machine_id/backup-schedule",
 		Description: "Set the machine's backup schedule: off, daily at hour, or weekly on weekday at hour (UTC; the minute is Nexara's). " +
 			"Answers the schedule as the GET does. A schedule turned on for a machine whose provider offers no backups, or whose " +
-			"guest's node has no storage of the target, answers 409 backups_off. A run that cannot start (a backup or restore running, the cluster busy) waits, and one missed by more than " +
+			"guest is on a node the target is not enabled on, answers 409 backups_off. A run that cannot start (a backup or restore running, the cluster busy) waits, and one missed by more than " +
 			"six hours is skipped. An interactive session only: an API key gets 403.",
 		Group:       "Portal",
 		Permissions: Permissions{Portal: "backup.create"},
