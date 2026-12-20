@@ -23,6 +23,7 @@ import (
 	"github.com/bigjakk/nexara/internal/events"
 	"github.com/bigjakk/nexara/internal/nodemember"
 	"github.com/bigjakk/nexara/internal/proxmox"
+	"github.com/bigjakk/nexara/internal/redact"
 )
 
 // cleanupCtxFor returns (ctx, no-op cancel) when ctx is still alive, or a
@@ -879,7 +880,8 @@ func (o *Orchestrator) executeBothMigration(ctx context.Context, client *proxmox
 		// reconciler already finalized.
 		//
 		// err.Error() is UNSCRUBBED, and deliberately so: waitForTask wraps
-		// status.ExitStatus verbatim, but this function is reachable only
+		// status.ExitStatus as redact.Text leaves it, which does not know the
+		// target's token, but this function is reachable only
 		// through Execute's `TypeIntraCluster && ModeBoth` gate, so no
 		// target-endpoint was ever assembled and there is no credential in
 		// play — mc.scrubber is nil here by construction. That is the ONLY
@@ -1020,7 +1022,7 @@ func (o *Orchestrator) waitForTask(ctx context.Context, client *proxmox.Client, 
 			if proxmox.TaskSucceeded(status.ExitStatus) {
 				return nil
 			}
-			return fmt.Errorf("task exit status: %s", status.ExitStatus)
+			return fmt.Errorf("task exit status: %s", redact.Text(status.ExitStatus))
 		}
 	}
 }
@@ -1592,8 +1594,8 @@ func (o *Orchestrator) pollTaskStatus(ctx context.Context, client *proxmox.Clien
 			//  3. collector ingestTask — raw PVE text at INSERT; the
 			//     ListCrossClusterMigrationUPIDs lookup withholds the UPID.
 			//  4. executeBothMigration, ~570 lines up — writes err.Error()
-			//     from waitForTask, which wraps status.ExitStatus verbatim and
-			//     does NOT scrub. Safe only because that function is reachable
+			//     from waitForTask, which wraps status.ExitStatus as redact.Text
+			//     leaves it and does NOT scrub the target's token. Safe only because that function is reachable
 			//     solely through the TypeIntraCluster && ModeBoth gate in
 			//     Execute, so no target-endpoint was ever assembled and
 			//     mc.scrubber is nil. Give ModeBoth a cross-cluster path and
@@ -1632,7 +1634,7 @@ func (o *Orchestrator) pollTaskStatus(ctx context.Context, client *proxmox.Clien
 				_, _ = o.queries.ReconcileTaskHistory(ctx, db.ReconcileTaskHistoryParams{
 					Upid:       upid,
 					Status:     taskStatus,
-					ExitStatus: mc.scrub(status.ExitStatus),
+					ExitStatus: mc.scrub(redact.Text(status.ExitStatus)),
 					FinishedAt: now,
 				})
 			}
@@ -1653,14 +1655,14 @@ func (o *Orchestrator) pollTaskStatus(ctx context.Context, client *proxmox.Clien
 				// PVE's worker die-message, straight from the vendor, on its
 				// way to migration_jobs.error_message — the same
 				// view:migration column the synchronous rejection lands in.
-				errMsg := mc.scrub(fmt.Sprintf("Task exit status: %s", status.ExitStatus))
+				errMsg := mc.scrub(fmt.Sprintf("Task exit status: %s", redact.Text(status.ExitStatus)))
 				_ = o.queries.CompleteMigrationJob(ctx, db.CompleteMigrationJobParams{
 					ID:           jobID,
 					Status:       StatusFailed,
 					CompletedAt:  now,
 					ErrorMessage: errMsg,
 				})
-				o.logger.Error("migration failed", "job_id", jobID, "exit_status", mc.scrub(status.ExitStatus))
+				o.logger.Error("migration failed", "job_id", jobID, "exit_status", mc.scrub(redact.Text(status.ExitStatus)))
 				o.eventPub.ClusterEvent(ctx, job.SourceClusterID.String(), events.KindMigrationUpdate, "migration", jobID.String(), "failed")
 				o.eventPub.ClusterEvent(ctx, job.SourceClusterID.String(), events.KindTaskUpdate, "task", upid, "failed")
 			}

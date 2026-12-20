@@ -27,6 +27,7 @@ import (
 	"github.com/bigjakk/nexara/internal/nodemember"
 	"github.com/bigjakk/nexara/internal/notifications"
 	"github.com/bigjakk/nexara/internal/proxmox"
+	"github.com/bigjakk/nexara/internal/redact"
 	"github.com/bigjakk/nexara/internal/reports"
 	"github.com/bigjakk/nexara/internal/rolling"
 	"github.com/bigjakk/nexara/internal/safeconv"
@@ -1664,7 +1665,7 @@ func (s *Scheduler) reconcileImportJob(ctx context.Context, client *proxmox.Clie
 		s.publishImport(ctx, job, "completed")
 		return
 	}
-	reason := status.ExitStatus
+	reason := redact.Text(status.ExitStatus)
 	if reason == "" {
 		reason = "import task failed"
 	}

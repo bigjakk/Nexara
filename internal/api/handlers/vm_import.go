@@ -17,6 +17,7 @@ import (
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/events"
 	"github.com/bigjakk/nexara/internal/proxmox"
+	"github.com/bigjakk/nexara/internal/redact"
 	"github.com/bigjakk/nexara/internal/safeconv"
 )
 
@@ -590,7 +591,7 @@ func (h *VMImportHandler) StartVMImport(c fiber.Ctx, p *apischema.Params) error 
 	if err != nil {
 		_ = h.queries.FailVMImportJob(c.Context(), db.FailVMImportJobParams{
 			ID:            job.ID,
-			FailureReason: err.Error(),
+			FailureReason: redact.Text(err.Error()),
 		})
 		h.eventPub.ClusterEvent(c.Context(), cluster.ID.String(), events.KindVMImport, "vm_import", job.ID.String(), "failed")
 		return mapProxmoxError(err)

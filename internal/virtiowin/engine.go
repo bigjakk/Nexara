@@ -16,6 +16,7 @@ import (
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/nodemember"
 	"github.com/bigjakk/nexara/internal/proxmox"
+	"github.com/bigjakk/nexara/internal/redact"
 )
 
 // Engine owns the periodic side of virtio-win ISO acquisition: refreshing the
@@ -499,7 +500,7 @@ func (e *Engine) reconcileOne(ctx context.Context, row db.VirtioWinDownload) {
 		e.pruneAfterDownload(ctx, client, row)
 		return
 	}
-	e.finish(ctx, row, "failed", status.ExitStatus)
+	e.finish(ctx, row, "failed", redact.Text(status.ExitStatus))
 }
 
 const (

@@ -10,6 +10,7 @@ import (
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/events"
 	"github.com/bigjakk/nexara/internal/proxmox"
+	"github.com/bigjakk/nexara/internal/redact"
 )
 
 // Public error codes published in the WS event stream when a Proxmox
@@ -98,7 +99,7 @@ func watchTaskAndUpdateStatus(
 					// `task_failed` code; mapping back to a friendly
 					// message is the client's responsibility.
 					slog.Info("task watcher: task failed, publishing failure event",
-						"upid", upid, "exit_status", status.ExitStatus)
+						"upid", upid, "exit_status", redact.Text(status.ExitStatus))
 					eventPub.ClusterEventWithError(context.Background(), clusterID.String(),
 						events.KindVMStateChange, resourceType, vmID.String(), action,
 						ErrTaskFailed)

@@ -24,6 +24,7 @@ import (
 	"github.com/bigjakk/nexara/internal/crypto"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/proxmox"
+	"github.com/bigjakk/nexara/internal/redact"
 )
 
 // Synthetic throughout. The token id is the house fixture, the secret is a
@@ -450,9 +451,10 @@ func TestPollTaskStatus_ScrubsTheTargetTokenFromTheWorkerFailure(t *testing.T) {
 		node = credTestNode
 		upid = "UPID:pve-01:00001234:00000000:68000000:qmigrate:100:root@pam:"
 	)
-	// What PVE's worker would say if it echoed the endpoint it was handed.
+	// What PVE's worker would say if it echoed the endpoint it was handed, which the exit text's
+	// redaction masks, then the secret bare, which only the armed scrub can know.
 	dieMessage := "migration aborted (duration 00:00:03): error - target endpoint " +
-		"apitoken=PVEAPIToken=" + credTestTokenID + "=" + credTestSecret + " refused"
+		"apitoken=PVEAPIToken=" + credTestTokenID + "=" + credTestSecret + " refused, key " + credTestSecret
 
 	var polled bool
 	mux := http.NewServeMux()
@@ -514,6 +516,9 @@ func TestPollTaskStatus_ScrubsTheTargetTokenFromTheWorkerFailure(t *testing.T) {
 			if !strings.Contains(got, redactedTokenSecret) {
 				t.Errorf("no %s marker in %s — the scrub did not run: %s",
 					redactedTokenSecret, sink.name, got)
+			}
+			if !strings.Contains(got, redact.Set) {
+				t.Errorf("no %s in %s — the exit text was not redacted: %s", redact.Set, sink.name, got)
 			}
 			// Survival: a scrubber that returned "" would pass both checks
 			// above while destroying the operator's only clue.

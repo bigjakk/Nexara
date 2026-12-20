@@ -16,6 +16,7 @@ import (
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/events"
 	"github.com/bigjakk/nexara/internal/proxmox"
+	"github.com/bigjakk/nexara/internal/redact"
 	"github.com/bigjakk/nexara/internal/safeconv"
 	"github.com/bigjakk/nexara/internal/virtiowin"
 )
@@ -434,7 +435,7 @@ func (e *Engine) waitForTask(ctx context.Context, client *proxmox.Client, node, 
 			if proxmox.TaskSucceeded(status.ExitStatus) {
 				return nil
 			}
-			return fmt.Errorf("task %s failed: %s", upid, status.ExitStatus)
+			return fmt.Errorf("task %s failed: %s", upid, redact.Text(status.ExitStatus))
 		}
 		select {
 		case <-ctx.Done():
