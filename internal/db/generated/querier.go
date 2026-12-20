@@ -605,6 +605,10 @@ type Querier interface {
 	// signal would permanently unstar guests for migrating.
 	// Same MATERIALIZED fence, and for the same reason, as ListFavoriteVMs.
 	CountResolvableFavorites(ctx context.Context, userID uuid.UUID) (int32, error)
+	// The disk imports (POST .../disks/import) still running in a cluster that read from a
+	// storage. They have no job row: Nexara's disk_import audit row names the source volume,
+	// and the task's row says whether it still runs. idx_audit_log_upid serves the join.
+	CountRunningDiskImportsReadingStorage(ctx context.Context, arg CountRunningDiskImportsReadingStorageParams) (int64, error)
 	// Power tasks of one guest still running since @since: a portal power request is
 	// refused while one is, so repeats do not each start a Proxmox task and a watcher.
 	CountRunningGuestPowerTasks(ctx context.Context, arg CountRunningGuestPowerTasksParams) (int64, error)

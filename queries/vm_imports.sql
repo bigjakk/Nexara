@@ -64,3 +64,14 @@ SELECT count(*) FROM vm_import_jobs
 WHERE cluster_id = sqlc.arg(cluster_id)
   AND status IN ('pending', 'running')
   AND split_part(source_ref, ':', 1) = sqlc.arg(storage)::text;
+
+-- name: CountRunningDiskImportsReadingStorage :one
+-- The disk imports (POST .../disks/import) still running in a cluster that read from a
+-- storage. They have no job row: Nexara's disk_import audit row names the source volume,
+-- and the task's row says whether it still runs. idx_audit_log_upid serves the join.
+SELECT count(*) FROM task_history t
+JOIN audit_log a ON a.details->>'upid' = t.upid
+WHERE t.cluster_id = sqlc.arg(cluster_id)
+  AND t.status = 'running'
+  AND a.action = 'disk_import'
+  AND split_part(a.details->>'source', ':', 1) = sqlc.arg(storage)::text;

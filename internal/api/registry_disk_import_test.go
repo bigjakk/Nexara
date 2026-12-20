@@ -104,9 +104,11 @@ func TestDiskImportRoute(t *testing.T) {
 			}
 			if tt.wantStatus == 200 {
 				row := oneAccessAuditRow(t, store.auditRows())
+				// source and upid are what removing the import source counts a running disk import by.
 				if row.action != "disk_import" || !strings.Contains(row.details, `"options":"discard=on,cache=none"`) ||
-					!strings.Contains(row.details, `"format":"raw"`) {
-					t.Errorf("audit row = %+v, want disk_import with the format and options", row)
+					!strings.Contains(row.details, `"format":"raw"`) || !strings.Contains(row.details, `"source":`) ||
+					!strings.Contains(row.details, `"upid":`) {
+					t.Errorf("audit row = %+v, want disk_import with the format, options, source and upid", row)
 				}
 			}
 		})

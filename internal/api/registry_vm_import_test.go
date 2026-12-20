@@ -229,19 +229,23 @@ func TestRemovingAnImportSourceKeepsAStoreThatHoldsOtherContent(t *testing.T) {
 		sent          string // the content an update sent; empty when none was sent
 		audits        []string
 		reading       any // the count of imports reading the source, or the error reading it
+		disks         any // the count of disk imports (no job row) still running on it
 	}{
 		{"a store holding only imports is deleted", "import", grantsOf("manage:vm_import"),
-			200, `"deleted"`, true, "", []string{"delete_import_source"}, reading(0)},
+			200, `"deleted"`, true, "", []string{"delete_import_source"}, reading(0), reading(0)},
 		{"a store holding other content loses only import", "images,import,iso",
 			grantsOf("manage:vm_import", "manage:storage"), 200, `"updated"`, false, "images,iso",
-			[]string{"remove_import_content"}, reading(0)},
+			[]string{"remove_import_content"}, reading(0), reading(0)},
 		{"without manage:storage that is refused, and nothing is sent", "images,import",
-			grantsOf("manage:vm_import"), 403, "requires manage:storage", false, "", nil, reading(0)},
+			grantsOf("manage:vm_import"), 403, "requires manage:storage", false, "", nil, reading(0), reading(0)},
 		{"a source an import still reads from is refused, and nothing is sent", "import",
 			grantsOf("manage:vm_import"), 409, "An import in progress reads from this source", false, "", nil,
-			reading(1)},
+			reading(1), reading(0)},
 		{"a count that could not be read removes nothing", "import", grantsOf("manage:vm_import"),
-			500, "Failed to check the imports", false, "", nil, errors.New("the database refused the read")},
+			500, "Failed to check the imports", false, "", nil, errors.New("the database refused the read"), reading(0)},
+		// A disk import (Import hard disk) has no job row; its running task counts.
+		{"a source a disk import still reads from is refused", "import", grantsOf("manage:vm_import"),
+			409, "An import in progress reads from this source", false, "", nil, reading(0), reading(1)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -274,7 +278,7 @@ func TestRemovingAnImportSourceKeepsAStoreThatHoldsOtherContent(t *testing.T) {
 					return handlers.NewVMImportHandler(q, backupRunEncKey, nil).DeleteImportSource
 				})
 			dbtx.lookups = map[string]any{"GetCluster": db.Cluster{ID: uuid.MustParse(testClusterID)},
-				"CountActiveVMImportJobsReadingStorage": tt.reading}
+				"CountActiveVMImportJobsReadingStorage": tt.reading, "CountRunningDiskImportsReadingStorage": tt.disks}
 			req := httptest.NewRequest(http.MethodDelete, vmImportRoute(path), nil)
 			req.Header.Set("X-Test-User", "yes")
 			status, body := sendBody(t, app, req)

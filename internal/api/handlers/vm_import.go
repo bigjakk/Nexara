@@ -849,6 +849,13 @@ func (h *VMImportHandler) DeleteImportSource(c fiber.Ctx, p *apischema.Params) e
 	if err != nil {
 		return fiber.NewError(fiber.StatusInternalServerError, "Failed to check the imports reading this source")
 	}
+	// A disk import (Import hard disk) has no job row: its task is counted.
+	disks, err := h.queries.CountRunningDiskImportsReadingStorage(c.Context(),
+		db.CountRunningDiskImportsReadingStorageParams{ClusterID: clusterID, Storage: storageName})
+	if err != nil {
+		return fiber.NewError(fiber.StatusInternalServerError, "Failed to check the imports reading this source")
+	}
+	reading += disks
 	switch {
 	case reading == 1:
 		return fiber.NewError(fiber.StatusConflict,

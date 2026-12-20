@@ -192,10 +192,20 @@ export function DRSRulesTable({
                     </span>
                   </TableCell>
                   <TableCell>
-                    <Badge variant={rule.enabled ? "healthy" : "secondary"}>
-                      {rule.enabled
-                        ? t("drsRulesTable.enabled")
-                        : t("drsRulesTable.disabled")}
+                    <Badge
+                      variant={
+                        !rule.enabled
+                          ? "secondary"
+                          : rule.has_errors
+                            ? "warning"
+                            : "healthy"
+                      }
+                    >
+                      {!rule.enabled
+                        ? t("drsRulesTable.disabled")
+                        : rule.has_errors
+                          ? t("drsRulesTable.withErrors")
+                          : t("drsRulesTable.enabled")}
                     </Badge>
                   </TableCell>
                   <TableCell className="whitespace-nowrap text-right">

@@ -57,6 +57,7 @@
     "manual": "Manual",
     "enabled": "Enabled",
     "disabled": "Disabled",
+    "withErrors": "Enabled, with errors",
     "ruleTypeRule": "{{ruleType}} rule",
     "deleteRuleTypeRuleForHaRuleName": "Delete {{ruleType}} rule for {{haRuleName}}",
     "deleteRule": "Delete rule",

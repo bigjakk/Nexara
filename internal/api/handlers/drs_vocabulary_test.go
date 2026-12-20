@@ -89,20 +89,21 @@ func TestHARuleToResponse_AvoidRuleIsNotAPin(t *testing.T) {
 	}
 }
 
-// A rule Proxmox lists as enabled but with errors is not applied, so the DRS Rules list must not say Enabled.
-func TestHARuleToResponse_ErroredRuleIsNotEnabled(t *testing.T) {
+// A rule Proxmox lists as enabled but with errors is not applied: the DRS Rules
+// list says it is on, with errors, as the HA tab does, neither Enabled nor Disabled.
+func TestHARuleToResponse_ErroredRuleIsEnabledWithErrors(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
-		name  string
-		entry proxmox.HARuleEntry
-		want  bool
+		name                string
+		entry               proxmox.HARuleEntry
+		enabled, withErrors bool
 	}{
-		{"enabled", proxmox.HARuleEntry{Type: "node-affinity"}, true},
-		{"disabled", proxmox.HARuleEntry{Type: "node-affinity", Disable: 1}, false},
-		{"enabled with errors", proxmox.HARuleEntry{Type: "node-affinity", Errors: proxmox.HARuleErrors{"resources": {"vm:100 is gone"}}}, false},
+		{"enabled", proxmox.HARuleEntry{Type: "node-affinity"}, true, false},
+		{"disabled", proxmox.HARuleEntry{Type: "node-affinity", Disable: 1}, false, false},
+		{"enabled with errors", proxmox.HARuleEntry{Type: "node-affinity", Errors: proxmox.HARuleErrors{"resources": {"vm:100 is gone"}}}, true, true},
 	} {
-		if got := haRuleToResponse(uuid.New(), tt.entry).Enabled; got != tt.want {
-			t.Errorf("%s: enabled = %v, want %v", tt.name, got, tt.want)
+		if got := haRuleToResponse(uuid.New(), tt.entry); got.Enabled != tt.enabled || got.HasErrors != tt.withErrors {
+			t.Errorf("%s: enabled %v, errors %v; want %v, %v", tt.name, got.Enabled, got.HasErrors, tt.enabled, tt.withErrors)
 		}
 	}
 }

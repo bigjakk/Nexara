@@ -63,8 +63,10 @@ type scheduleResponse struct {
 	NextRunAt    *string         `json:"next_run_at"`
 	LastStatus   *string         `json:"last_status"`
 	LastError    *string         `json:"last_error"`
-	CreatedAt    string          `json:"created_at"`
-	UpdatedAt    string          `json:"updated_at"`
+	// LastUpid is the last run's Proxmox task, while that run is the latest.
+	LastUpid  *string `json:"last_upid"`
+	CreatedAt string  `json:"created_at"`
+	UpdatedAt string  `json:"updated_at"`
 }
 
 func toScheduleResponse(t db.ScheduledTask) scheduleResponse {
@@ -94,6 +96,9 @@ func toScheduleResponse(t db.ScheduledTask) scheduleResponse {
 	}
 	if t.LastError.Valid {
 		r.LastError = &t.LastError.String
+	}
+	if t.LastUpid.Valid {
+		r.LastUpid = &t.LastUpid.String
 	}
 	return r
 }

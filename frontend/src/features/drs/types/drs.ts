@@ -59,6 +59,8 @@ export interface DRSRule {
   vm_ids: number[] | null;
   node_names: string[] | null;
   enabled: boolean;
+  /** A Proxmox HA rule Proxmox finds infeasible: on, but left out of scheduling. */
+  has_errors?: boolean;
   source: RuleSource;
   ha_rule_name?: string;
   created_at: string;

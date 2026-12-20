@@ -167,7 +167,8 @@ func registerScheduleEndpoints(reg *Registry, h *handlers.ScheduleHandler) {
 			"run that fails before reaching Proxmox reads \"failed\" at once. last_error says why the last run " +
 			"failed — Proxmox's exit status when its task failed; Nexara's own note when it could not follow " +
 			"the task to its end, in which case the run reads \"failed\" although its outcome is unknown; or " +
-			"why the run never reached Proxmox — and why the task was disabled if the scheduler disabled it.",
+			"why the run never reached Proxmox — and why the task was disabled if the scheduler disabled it. " +
+			"last_upid is the last run's Proxmox task, null before it has one.",
 		Group:       "Tasks",
 		Permissions: clusterCheck("view", "schedule"),
 		Parameters:  clusterParams(nil),

@@ -54,6 +54,7 @@ var auditReadsExemptFromScope = map[string]string{
 	// caller's own value, never an entry.
 	"tasks.sql.TaskUPIDOnRecord": "a yes or no about a UPID in any cluster, asked only once Proxmox has confirmed the " +
 		"caller's own cluster runs it",
+	"vm_imports.sql.CountRunningDiskImportsReadingStorage": "counts the running disk imports of the path cluster, which the caller holds manage:vm_import on, and returns a number, never a row",
 
 	// One object's History: both pin the cluster with a REQUIRED cluster_id
 	// argument, never a nullable filter, and the route's cluster-scoped

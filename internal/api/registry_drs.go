@@ -271,7 +271,8 @@ func registerDRSEndpoints(reg *Registry, h *handlers.DRSHandler) {
 		Method: fiber.MethodGet,
 		Path:   drsScope + "/ha-rules",
 		Description: "List Proxmox's own HA rules, rendered in DRS's vocabulary so the two rule sets read " +
-			"side by side.",
+			"side by side: enabled is the rule's own setting, and has_errors that Proxmox finds it infeasible " +
+			"and leaves it out of scheduling, as the HA tab shows.",
 		Group:       "DRS",
 		Permissions: clusterCheck("view", "drs"),
 		Parameters:  clusterParams(nil),

@@ -173,6 +173,7 @@ type drsRuleResponse struct {
 	VMIDs      json.RawMessage `json:"vm_ids"`
 	NodeNames  json.RawMessage `json:"node_names"`
 	Enabled    bool            `json:"enabled"`
+	HasErrors  bool            `json:"has_errors,omitempty"`
 	Source     string          `json:"source"`
 	HARuleName string          `json:"ha_rule_name,omitempty"`
 	CreatedAt  string          `json:"created_at"`
@@ -778,8 +779,10 @@ func haRuleToResponse(clusterID uuid.UUID, entry proxmox.HARuleEntry) drsRuleRes
 		RuleType:  ruleType,
 		VMIDs:     vmIDsJSON,
 		NodeNames: nodeNamesJSON,
-		// InEffect, not just enabled: a rule with errors is dropped before anything is scheduled.
-		Enabled:    entry.InEffect(),
+		// The rule's own setting, as the HA tab shows it; with errors Proxmox drops
+		// it before anything is scheduled (InEffect), which HasErrors says.
+		Enabled:    entry.Disable == 0,
+		HasErrors:  len(entry.Errors) > 0,
 		Source:     "ha",
 		HARuleName: entry.Rule,
 	}

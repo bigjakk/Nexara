@@ -55,6 +55,30 @@ func (q *Queries) CountActiveVMImportJobsReadingStorage(ctx context.Context, arg
 	return count, err
 }
 
+const countRunningDiskImportsReadingStorage = `-- name: CountRunningDiskImportsReadingStorage :one
+SELECT count(*) FROM task_history t
+JOIN audit_log a ON a.details->>'upid' = t.upid
+WHERE t.cluster_id = $1
+  AND t.status = 'running'
+  AND a.action = 'disk_import'
+  AND split_part(a.details->>'source', ':', 1) = $2::text
+`
+
+type CountRunningDiskImportsReadingStorageParams struct {
+	ClusterID uuid.UUID `json:"cluster_id"`
+	Storage   string    `json:"storage"`
+}
+
+// The disk imports (POST .../disks/import) still running in a cluster that read from a
+// storage. They have no job row: Nexara's disk_import audit row names the source volume,
+// and the task's row says whether it still runs. idx_audit_log_upid serves the join.
+func (q *Queries) CountRunningDiskImportsReadingStorage(ctx context.Context, arg CountRunningDiskImportsReadingStorageParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countRunningDiskImportsReadingStorage, arg.ClusterID, arg.Storage)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const failStalePendingVMImportJobs = `-- name: FailStalePendingVMImportJobs :exec
 UPDATE vm_import_jobs
 SET status = 'failed',
