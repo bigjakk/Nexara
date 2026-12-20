@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { screen } from "@testing-library/react";
 import { renderWithProviders } from "@/test/test-utils";
 import { apiClient } from "@/lib/api-client";
-import { useAuthStore } from "@/stores/auth-store";
+import { grantPermissions, grantScopedPermissions } from "@/test/permissions";
 import { AlertsPage } from "./AlertsPage";
 
 vi.mock("@/lib/api-client", async () =>
@@ -25,7 +25,7 @@ const QUIET = {
 };
 
 afterEach(() => {
-  useAuthStore.setState({ permissions: [], globalPermissions: [] });
+  grantPermissions();
 });
 
 describe("AlertsPage — permission", () => {
@@ -41,13 +41,9 @@ describe("AlertsPage — permission", () => {
   ])(
     "with the channel and queue grants %s (install-wide: %j) offers Add channel and the queue: %s",
     async (_held, globalPermissions, offered) => {
-      useAuthStore.setState({
-        permissions: [
-          "view:alert",
-          "manage:notification_channel",
-          "view:notification_dlq",
-        ],
-        globalPermissions: ["view:alert", ...globalPermissions],
+      grantScopedPermissions({
+        installWide: ["view:alert", ...globalPermissions],
+        onCluster: ["manage:notification_channel", "view:notification_dlq"],
       });
       vi.mocked(apiClient.list).mockResolvedValue([] as never);
       vi.mocked(apiClient.get).mockResolvedValue(QUIET);

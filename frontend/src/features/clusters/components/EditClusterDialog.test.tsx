@@ -2,9 +2,8 @@ import { afterEach, describe, it, expect, vi, beforeEach } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/test-utils";
-import { grantPermissions } from "@/test/permissions";
+import { grantPermissions, grantScopedPermissions } from "@/test/permissions";
 import { apiClient, ApiClientError } from "@/lib/api-client";
-import { useAuthStore } from "@/stores/auth-store";
 import { toast } from "sonner";
 import { EditClusterDialog } from "./EditClusterDialog";
 import type { ClusterResponse } from "@/types/api";
@@ -234,10 +233,9 @@ describe("EditClusterDialog Re-fetch certificate", () => {
   ])(
     "with manage:cluster on the cluster and $global install-wide: $offered",
     ({ global, offered }) => {
-      useAuthStore.setState({
-        user: null,
-        permissions: ["manage:cluster", ...global],
-        globalPermissions: global,
+      grantScopedPermissions({
+        installWide: global,
+        onCluster: ["manage:cluster"],
       });
       render();
 
@@ -254,11 +252,7 @@ describe("EditClusterDialog Re-fetch certificate", () => {
 
   // The stored token was saved for the pinned certificate too, as the server holds.
   it("requires the token secret once a new certificate is accepted", async () => {
-    useAuthStore.setState({
-      user: null,
-      permissions: ["manage:cluster"],
-      globalPermissions: ["manage:cluster"],
-    });
+    grantPermissions("manage:cluster");
     mockedPost.mockResolvedValue({
       fingerprint: "11:22:33:44",
       self_signed: false,

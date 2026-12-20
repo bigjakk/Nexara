@@ -8,6 +8,7 @@ import { AppRoot } from "@/components/AppRoot";
 import { clearTokens } from "@/lib/api-client";
 import { queryClient } from "@/lib/query-client";
 import { useAuthStore } from "@/stores/auth-store";
+import { grantScopedPermissions } from "@/test/permissions";
 import { useWebSocketStore } from "@/stores/websocket-store";
 import { emptyPerSessionStores } from "@/test/per-session-stores";
 import { useChangelogStore } from "@/stores/changelog-store";
@@ -146,9 +147,9 @@ describe("AppShell — API keys in the user menu", () => {
   ])(
     "with manage:api_key %s (install-wide: %j) offers API keys: %s",
     async (_held, globalPermissions, offered) => {
-      useAuthStore.setState({
-        permissions: ["manage:api_key"],
-        globalPermissions,
+      grantScopedPermissions({
+        installWide: globalPermissions,
+        onCluster: ["manage:api_key"],
       });
       const user = userEvent.setup();
       renderShell("/clusters/c1");

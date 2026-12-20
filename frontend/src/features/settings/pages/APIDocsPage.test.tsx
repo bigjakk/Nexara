@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 
 import { useAuthStore } from "@/stores/auth-store";
+import { grantScopedPermissions } from "@/test/permissions";
 import type { APIEndpoint } from "@/types/api";
 import { APIDocsPage } from "./APIDocsPage";
 
@@ -115,9 +116,9 @@ describe("APIDocsPage", () => {
   ])(
     "with manage:api_key %s (install-wide: %j) offers Create an API key: %s",
     (_held, globalPermissions, offered) => {
-      useAuthStore.setState({
-        permissions: ["manage:api_key"],
-        globalPermissions,
+      grantScopedPermissions({
+        installWide: globalPermissions,
+        onCluster: ["manage:api_key"],
       });
       renderPage();
       expect(

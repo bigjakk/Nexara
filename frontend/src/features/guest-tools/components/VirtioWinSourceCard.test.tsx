@@ -9,8 +9,7 @@ import {
   useUpdateVirtioWinMirror,
 } from "../api/virtio-win-queries";
 import { ApiClientError } from "@/lib/api-client";
-import { grantPermissions } from "@/test/permissions";
-import { useAuthStore } from "@/stores/auth-store";
+import { grantPermissions, grantScopedPermissions } from "@/test/permissions";
 import type {
   VirtioWinMirror,
   VirtioWinMirrorRequest,
@@ -80,9 +79,9 @@ describe("VirtioWinSourceCard", () => {
     "offers Save source only for manage:settings on $scope",
     ({ global, can }) => {
       mockHooks(vi.fn());
-      useAuthStore.setState({
-        permissions: ["manage:settings"],
-        globalPermissions: global,
+      grantScopedPermissions({
+        installWide: global,
+        onCluster: ["manage:settings"],
       });
       renderWithProviders(<VirtioWinSourceCard />);
 

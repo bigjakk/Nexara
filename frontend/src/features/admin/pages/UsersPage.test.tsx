@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/test-utils";
 import type { UserListItem } from "@/types/api";
 import { useAuthStore } from "@/stores/auth-store";
+import { grantScopedPermissions } from "@/test/permissions";
 import { UsersPage } from "./UsersPage";
 
 const account = (
@@ -70,9 +71,9 @@ describe("UsersPage", () => {
   ])(
     "with manage:role %s (install-wide: %j) offers Manage roles on %i rows",
     (_scope, globalPermissions, rows) => {
-      useAuthStore.setState({
-        permissions: ["manage:user", "manage:role"],
-        globalPermissions,
+      grantScopedPermissions({
+        installWide: globalPermissions,
+        onCluster: ["manage:user", "manage:role"],
       });
       renderWithProviders(<UsersPage />);
       expect(

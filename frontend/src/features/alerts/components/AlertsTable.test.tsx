@@ -3,6 +3,7 @@ import { screen, within } from "@testing-library/react";
 import { renderWithProviders } from "@/test/test-utils";
 import { apiClient } from "@/lib/api-client";
 import { useAuthStore } from "@/stores/auth-store";
+import { grantScopedPermissions } from "@/test/permissions";
 import type { AlertInstance } from "@/types/api";
 import { AlertsTable } from "./AlertsTable";
 
@@ -47,9 +48,9 @@ describe("AlertsTable — permission", () => {
   ])(
     "with %j install-wide offers the actions on an alert with no cluster: %s",
     async (globalPermissions, offered) => {
-      useAuthStore.setState({
-        permissions: ["acknowledge:alert"],
-        globalPermissions,
+      grantScopedPermissions({
+        installWide: globalPermissions,
+        onCluster: ["acknowledge:alert"],
       });
       vi.mocked(apiClient.list).mockResolvedValue([
         firing("a-c", "linux01", "c1"),
