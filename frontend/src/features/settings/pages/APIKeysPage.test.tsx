@@ -150,6 +150,21 @@ describe("APIKeysPage — revoked keys", () => {
     expect(screen.queryByText("deploy02")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Show revoked (1)" }));
     expect(screen.getByText("deploy02")).toBeInTheDocument();
+    expect(
+      screen.getByRole("columnheader", { name: "Actions" }),
+    ).toBeInTheDocument();
+  });
+
+  // A revoked key offers nothing, so revoked keys alone keep no empty column.
+  it("shows no Actions column when every key shown is revoked", async () => {
+    stubKeys([{ ...apiKey("key2", "deploy02"), is_revoked: true }]);
+    const user = userEvent.setup();
+    renderWithProviders(<APIKeysPage />);
+    await user.click(
+      await screen.findByRole("button", { name: "Show revoked (1)" }),
+    );
+    expect(screen.getByText("deploy02")).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "Actions" })).toBeNull();
   });
 });
 

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { beforeEach, describe, it, expect, vi } from "vitest";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/test-utils";
@@ -23,9 +23,10 @@ const role: RBACRole = {
   updated_at: "",
 };
 
+let roles: RBACRole[] = [role];
 const mutation = { mutate: vi.fn(), isPending: false };
 vi.mock("../api/rbac-queries", () => ({
-  useRoles: () => ({ data: [role], isLoading: false }),
+  useRoles: () => ({ data: roles, isLoading: false }),
   useRole: () => ({ data: undefined }),
   useCreateRole: () => mutation,
   useUpdateRole: () => mutation,
@@ -34,6 +35,25 @@ vi.mock("../api/rbac-queries", () => ({
 }));
 
 describe("RolesPage", () => {
+  beforeEach(() => {
+    roles = [role];
+  });
+
+  // A fresh install's roles are all built in, and offer no action.
+  it.each([
+    [false, true],
+    [true, false],
+  ])(
+    "with a role built in: %s, shows the Actions column: %s",
+    (isBuiltin, shown) => {
+      roles = [{ ...role, is_builtin: isBuiltin }];
+      renderWithProviders(<RolesPage />);
+      expect(
+        screen.queryByRole("columnheader", { name: "Actions" }) !== null,
+      ).toBe(shown);
+    },
+  );
+
   // The count under Permissions left out a stale id it could not show.
   it("counts only granted permissions that are still in the catalogue", async () => {
     const user = userEvent.setup();

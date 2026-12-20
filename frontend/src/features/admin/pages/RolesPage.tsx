@@ -117,6 +117,9 @@ export function RolesPage() {
   const dialogOpen = isCreateOpen || !!editRole;
   const total = roles?.length ?? 0;
   const builtin = roles?.filter((r) => r.is_builtin).length ?? 0;
+  // Only a custom role is edited or deleted: a fresh install's built-in roles
+  // alone have no action to show.
+  const anyRowAction = builtin < total;
 
   return (
     <div>
@@ -141,9 +144,11 @@ export function RolesPage() {
                 <TableHead>Name</TableHead>
                 <TableHead>Description</TableHead>
                 <TableHead>Type</TableHead>
-                <TableHead className="w-32">
-                  <span className="sr-only">Actions</span>
-                </TableHead>
+                {anyRowAction && (
+                  <TableHead className="w-32">
+                    <span className="sr-only">Actions</span>
+                  </TableHead>
+                )}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -164,33 +169,35 @@ export function RolesPage() {
                   >
                     {role.is_builtin ? "Built-in" : "Custom"}
                   </TableCell>
-                  <TableCell>
-                    {!role.is_builtin && (
-                      <div className="flex items-center justify-end gap-1">
-                        <Button
-                          aria-label={`Edit ${role.name}`}
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => {
-                            openEdit(role);
-                          }}
-                        >
-                          Edit
-                        </Button>
-                        <Button
-                          aria-label={`Delete ${role.name}`}
-                          variant="ghost"
-                          size="icon"
-                          className="h-8 w-8 text-muted-foreground hover:text-destructive"
-                          onClick={() => {
-                            setPendingDelete(role);
-                          }}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    )}
-                  </TableCell>
+                  {anyRowAction && (
+                    <TableCell>
+                      {!role.is_builtin && (
+                        <div className="flex items-center justify-end gap-1">
+                          <Button
+                            aria-label={`Edit ${role.name}`}
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => {
+                              openEdit(role);
+                            }}
+                          >
+                            Edit
+                          </Button>
+                          <Button
+                            aria-label={`Delete ${role.name}`}
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                            onClick={() => {
+                              setPendingDelete(role);
+                            }}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      )}
+                    </TableCell>
+                  )}
                 </TableRow>
               ))}
             </TableBody>

@@ -188,6 +188,8 @@ export function APIKeysPage() {
   // away until asked for, so the list does not fill with dead keys.
   const revokedCount = (keys ?? []).filter((k) => k.is_revoked).length;
   const shownKeys = (keys ?? []).filter((k) => showRevoked || !k.is_revoked);
+  // Revoke is the only action, so revoked keys alone show no actions column.
+  const anyRowAction = shownKeys.some((k) => !k.is_revoked);
 
   return (
     <div className="max-w-5xl space-y-5">
@@ -272,16 +274,18 @@ export function APIKeysPage() {
                 <TableHead className="whitespace-nowrap">Last used</TableHead>
                 <TableHead>Expires</TableHead>
                 <TableHead>Status</TableHead>
-                <TableHead className="w-24">
-                  <span className="sr-only">Actions</span>
-                </TableHead>
+                {anyRowAction && (
+                  <TableHead className="w-24">
+                    <span className="sr-only">Actions</span>
+                  </TableHead>
+                )}
               </TableRow>
             </TableHeader>
             <TableBody>
               {shownKeys.length === 0 && (
                 <TableRow>
                   <TableCell
-                    colSpan={7}
+                    colSpan={6}
                     className="py-6 text-center text-sm text-muted-foreground"
                   >
                     No active keys.
@@ -312,22 +316,24 @@ export function APIKeysPage() {
                     <TableCell>
                       <Badge variant={status.variant}>{status.label}</Badge>
                     </TableCell>
-                    <TableCell className="text-right">
-                      {!apiKey.is_revoked && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="text-destructive hover:text-destructive"
-                          onClick={() => {
-                            setRevokeTargetId(apiKey.id);
-                            setRevokeTargetName(apiKey.name);
-                            setRevokeDialogOpen(true);
-                          }}
-                        >
-                          Revoke
-                        </Button>
-                      )}
-                    </TableCell>
+                    {anyRowAction && (
+                      <TableCell className="text-right">
+                        {!apiKey.is_revoked && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="text-destructive hover:text-destructive"
+                            onClick={() => {
+                              setRevokeTargetId(apiKey.id);
+                              setRevokeTargetName(apiKey.name);
+                              setRevokeDialogOpen(true);
+                            }}
+                          >
+                            Revoke
+                          </Button>
+                        )}
+                      </TableCell>
+                    )}
                   </TableRow>
                 );
               })}
