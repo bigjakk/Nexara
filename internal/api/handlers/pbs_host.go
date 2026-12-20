@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"errors"
 
 	"github.com/gofiber/fiber/v3"
@@ -53,15 +54,18 @@ func (h *BackupHandler) GetPBSPermissions(c fiber.Ctx, p *apischema.Params) erro
 	if err != nil {
 		return err
 	}
-	ctx, cancel := h.readContext(c)
-	defer cancel()
-
 	if path := p.String("path"); p.Has("path") && path != "" {
+		ctx, cancel := h.readContext(c)
+		defer cancel()
 		perms, err := client.ListPermissions(ctx, "", path)
 		if err != nil {
 			return mapPBSHostError(err, "")
 		}
 		return c.JSON(perms)
 	}
+	// The probe is many reads (the version, then one per distinct path of pbsTokenNeeds): bounded
+	// as a whole, as the registration check is, not by one read's budget.
+	ctx, cancel := context.WithTimeout(c.Context(), pbsCheckTimeout)
+	defer cancel()
 	return c.JSON(probePBS(ctx, client))
 }

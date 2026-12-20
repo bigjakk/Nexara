@@ -15,8 +15,9 @@ import (
 	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
-// pbsCheckTimeout bounds the whole check: the version read and one permissions
-// read per distinct path of pbsTokenNeeds, against an address the caller named.
+// pbsCheckTimeout bounds a whole probe (probePBS): the version read and one
+// permissions read per distinct path of pbsTokenNeeds, the registration check's
+// against an address the caller named and a registered server's on its page.
 const pbsCheckTimeout = 20 * time.Second
 
 // secretMissingMessage is what the check answers for a new server with no secret.

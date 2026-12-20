@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 
@@ -41,6 +42,7 @@ func permissionsCalls(h *pbsUPIDHarness) []string {
 func TestGetPBSPermissionsProbe(t *testing.T) {
 	t.Parallel()
 	h := newPBSHarness(t)
+	h.handler.SetReadTimeout(time.Nanosecond) // one read's budget does not bound the probe's 21 reads
 	h.mount(http.MethodGet, "/permissions", pbsPermissionsMirror(t), h.handler.GetPBSPermissions)
 	// One answer per path, in the order pbsTokenNeeds asks: PBS leaves out a
 	// path on which the token holds nothing, and lists a privilege it holds
