@@ -60,7 +60,9 @@ func validateUserID(userid string) error {
 	if name == "" {
 		return fmt.Errorf("%w: user id %q has an empty name", ErrInvalidInput, userid)
 	}
-	if strings.ContainsAny(name, `/\%`) || name == "." || name == ".." {
+	// Proxmox's own rule for the name is [^\s:/]+ (PVE::Auth::Plugin); control
+	// characters are refused above.
+	if strings.ContainsAny(name, `/\% :`) || name == "." || name == ".." {
 		return fmt.Errorf("%w: user id %q has an invalid name", ErrInvalidInput, userid)
 	}
 	if !accessRealmPattern.MatchString(realm) {

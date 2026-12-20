@@ -30,6 +30,8 @@ func TestValidateUserID(t *testing.T) {
 		{"traversal in name", "..@pam", true},
 		{"dot name", ".@pam", true},
 		{"slash in name", "ro/ot@pam", true},
+		{"space in name", "ro ot@pam", true},
+		{"colon in name", "ro:ot@pam", true},
 		{"backslash in name", `ro\ot@pam`, true},
 		{"percent in name", "ro%2fot@pam", true},
 		{"slash in realm", "root@pa/m", true},
