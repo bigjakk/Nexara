@@ -14,11 +14,11 @@ import (
 
 	"github.com/bigjakk/nexara/internal/api"
 	"github.com/bigjakk/nexara/internal/api/handlers"
+	"github.com/bigjakk/nexara/internal/app"
 	"github.com/bigjakk/nexara/internal/auth"
 	"github.com/bigjakk/nexara/internal/config"
 	"github.com/bigjakk/nexara/internal/db"
 	gen "github.com/bigjakk/nexara/internal/db/generated"
-	"github.com/bigjakk/nexara/internal/events"
 	"github.com/bigjakk/nexara/internal/passwordreset"
 	proxsyslog "github.com/bigjakk/nexara/internal/syslog"
 	"github.com/bigjakk/nexara/pkg/redisutil"
@@ -111,8 +111,7 @@ func runResetPasswordCLI(args []string, stdout, stderr io.Writer) int {
 	if err := api.ConfigureSyslogForwarder(ctx, gen.New(pool), fwd); err != nil {
 		printf(stderr, "reset-password: warning: syslog forwarding is not working (%v); the audit log keeps the record\n", err)
 	}
-	pub := events.NewPublisher(nil, logger) // no Redis: the rows are forwarded, not announced
-	pub.SetSyslogForwarder(fwd)
+	pub := app.NewCLIPublisher(logger, fwd) // no Redis: the rows are forwarded, not announced
 
 	res, err := passwordreset.Reset(ctx, pool, pub, positional[0], opts, func(account string) (string, error) {
 		return readNewPassword(stderr, account)
