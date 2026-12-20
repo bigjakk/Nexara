@@ -335,7 +335,7 @@ export function MigrateWizard() {
           <div className="space-y-4">
             {/* Migration Type */}
             <div className="space-y-2">
-              <Label>Migration type</Label>
+              <Label htmlFor="migrate-wizard-type">Migration type</Label>
               <Select
                 value={migrationType}
                 onValueChange={(v) => {
@@ -344,7 +344,7 @@ export function MigrateWizard() {
                   setStorageMap({});
                 }}
               >
-                <SelectTrigger>
+                <SelectTrigger id="migrate-wizard-type">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -360,7 +360,9 @@ export function MigrateWizard() {
 
             {/* Source Cluster */}
             <div className="space-y-2">
-              <Label>Source cluster</Label>
+              <Label htmlFor="migrate-wizard-source-cluster">
+                Source cluster
+              </Label>
               <Select
                 value={sourceClusterId}
                 onValueChange={(v) => {
@@ -370,7 +372,7 @@ export function MigrateWizard() {
                   setStorageMap({});
                 }}
               >
-                <SelectTrigger>
+                <SelectTrigger id="migrate-wizard-source-cluster">
                   <SelectValue placeholder="Select source cluster" />
                 </SelectTrigger>
                 <SelectContent>
@@ -386,7 +388,9 @@ export function MigrateWizard() {
             {/* Target Cluster (cross-cluster only) */}
             {migrationType === "cross-cluster" && (
               <div className="space-y-2">
-                <Label>Target cluster</Label>
+                <Label htmlFor="migrate-wizard-target-cluster">
+                  Target cluster
+                </Label>
                 <Select
                   value={targetClusterId}
                   onValueChange={(v) => {
@@ -395,7 +399,7 @@ export function MigrateWizard() {
                     setStorageMap({});
                   }}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger id="migrate-wizard-target-cluster">
                     <SelectValue placeholder="Select target cluster" />
                   </SelectTrigger>
                   <SelectContent>
@@ -414,8 +418,9 @@ export function MigrateWizard() {
             {/* VM Info */}
             <div className="grid grid-cols-3 gap-3">
               <div className="space-y-2">
-                <Label>VMID</Label>
+                <Label htmlFor="migrate-wizard-vmid">VMID</Label>
                 <Input
+                  id="migrate-wizard-vmid"
                   type="number"
                   value={vmid}
                   onChange={(e) => {
@@ -425,7 +430,7 @@ export function MigrateWizard() {
                 />
               </div>
               <div className="space-y-2">
-                <Label>Type</Label>
+                <Label htmlFor="migrate-wizard-guest-type">Type</Label>
                 <Select
                   value={vmType}
                   onValueChange={(v) => {
@@ -434,7 +439,7 @@ export function MigrateWizard() {
                     setStorageMap({});
                   }}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger id="migrate-wizard-guest-type">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -445,8 +450,11 @@ export function MigrateWizard() {
               </div>
               {migrationType === "cross-cluster" && (
                 <div className="space-y-2">
-                  <Label>Target VMID</Label>
+                  <Label htmlFor="migrate-wizard-target-vmid">
+                    Target VMID
+                  </Label>
                   <Input
+                    id="migrate-wizard-target-vmid"
                     type="number"
                     value={targetVmid}
                     onChange={(e) => {
@@ -461,13 +469,13 @@ export function MigrateWizard() {
             {/* Source / Target Node */}
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2">
-                <Label>Source node</Label>
+                <Label htmlFor="migrate-wizard-source-node">Source node</Label>
                 <Select
                   value={sourceNode}
                   onValueChange={setSourceNode}
                   disabled={sourceClusterId.length === 0}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger id="migrate-wizard-source-node">
                     <SelectValue placeholder="Select source node" />
                   </SelectTrigger>
                   <SelectContent>
@@ -480,13 +488,13 @@ export function MigrateWizard() {
                 </Select>
               </div>
               <div className="space-y-2">
-                <Label>Target node</Label>
+                <Label htmlFor="migrate-wizard-target-node">Target node</Label>
                 <Select
                   value={targetNode}
                   onValueChange={setTargetNode}
                   disabled={targetNodeClusterId.length === 0}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger id="migrate-wizard-target-node">
                     <SelectValue placeholder="Select target node" />
                   </SelectTrigger>
                   <SelectContent>
@@ -546,7 +554,10 @@ export function MigrateWizard() {
                             updateStorageMapping(src.storage, v);
                           }}
                         >
-                          <SelectTrigger className="h-8 text-xs">
+                          <SelectTrigger
+                            className="h-8 text-xs"
+                            aria-label={`Target storage for ${src.storage}`}
+                          >
                             <SelectValue placeholder="Same name" />
                           </SelectTrigger>
                           <SelectContent>
@@ -585,7 +596,10 @@ export function MigrateWizard() {
                             updateNetworkMapping(src.iface, v);
                           }}
                         >
-                          <SelectTrigger className="h-8 text-xs">
+                          <SelectTrigger
+                            className="h-8 text-xs"
+                            aria-label={`Target bridge for ${src.iface}`}
+                          >
                             <SelectValue placeholder="Same name" />
                           </SelectTrigger>
                           <SelectContent>
@@ -628,8 +642,12 @@ export function MigrateWizard() {
                 </div>
               ) : (
                 <div className="flex items-center justify-between">
-                  <Label>Live migration</Label>
-                  <Switch checked={online} onCheckedChange={setOnline} />
+                  <Label htmlFor="migrate-wizard-online">Live migration</Label>
+                  <Switch
+                    id="migrate-wizard-online"
+                    checked={online}
+                    onCheckedChange={setOnline}
+                  />
                 </div>
               )}
               {offersNewUID && (

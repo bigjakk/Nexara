@@ -76,8 +76,8 @@ async function fillForm(guestType?: string, ready?: () => Promise<unknown>) {
     </QueryClientProvider>,
   );
   await user.click(screen.getByRole("button", { name: "New migration" }));
-  // The selects have no name of their own: in order, they are the migration
-  // type, the source cluster, the guest's type, the source node and the target.
+  // In order, the selects are the migration type, the source cluster, the
+  // guest's type, the source node and the target.
   const SOURCE_CLUSTER = 1;
   const GUEST_TYPE = 2;
   const SOURCE_NODE = 3;
@@ -378,4 +378,33 @@ describe("MigrateWizard, to another cluster", () => {
       expect(started).toEqual({ allow_new_uid: true });
     });
   });
+});
+
+// Each label names its field, for a screen reader and a click on the label.
+it("names each field by its label", async () => {
+  await signInAs(ADMIN);
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={queryClient}>
+      <MigrateWizard />
+    </QueryClientProvider>,
+  );
+  await user.click(screen.getByRole("button", { name: "New migration" }));
+  await user.click(screen.getByLabelText("Migration type"));
+  await user.click(
+    await screen.findByRole("option", { name: "To another cluster" }),
+  );
+
+  for (const label of [
+    "Source cluster",
+    "Target cluster",
+    "VMID",
+    "Type",
+    "Target VMID",
+    "Source node",
+    "Target node",
+    "Live migration",
+  ]) {
+    expect(screen.getByLabelText(label)).toBeInTheDocument();
+  }
 });
