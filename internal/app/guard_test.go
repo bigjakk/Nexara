@@ -22,6 +22,7 @@ var bannedConstructors = map[string]map[string]bool{
 	"github.com/bigjakk/nexara/internal/scanner":       {"NewEngine": true},
 	"github.com/bigjakk/nexara/internal/reports":       {"NewGenerator": true},
 	"github.com/bigjakk/nexara/internal/events":        {"NewPublisher": true},
+	"github.com/bigjakk/nexara/internal/app":           {"NewCLIPublisher": true}, // cmd's alone: onlyIn
 	"github.com/bigjakk/nexara/internal/proxmox":       {"NewClientCache": true},
 	// A second inventory would let two passes over a cluster overlap.
 	"github.com/bigjakk/nexara/internal/backuparchive": {"NewInventory": true},
@@ -33,6 +34,11 @@ var bannedConstructors = map[string]map[string]bool{
 // packages construct their own types in their own tests, which is fine; these
 // are the consumers.
 var guardedDirs = []string{"../api", "../scheduler", "../ws", "../collector", "../../cmd"}
+
+// onlyIn names the one guarded directory a banned constructor may be called from: the
+// publisher of a command run beside the server is for cmd, never a second one in api,
+// scheduler, ws or collector.
+var onlyIn = map[string]string{"github.com/bigjakk/nexara/internal/app.NewCLIPublisher": "../../cmd"}
 
 // importsByLocalName maps each import's local identifier to its path, so a
 // selector expression can be resolved to the package it actually refers to.
@@ -116,6 +122,9 @@ func TestGuard_NoDomainServiceConstructionOutsideApp(t *testing.T) {
 					return true
 				}
 				if !bannedConstructors[importPath][sel.Sel.Name] {
+					return true
+				}
+				if onlyIn[importPath+"."+sel.Sel.Name] == dir {
 					return true
 				}
 
