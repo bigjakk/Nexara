@@ -29,6 +29,7 @@ import {
 import { selectClass } from "@/components/realms/RealmShell";
 import { PinnedRealmRead, RealmDialog } from "./RealmEditShell";
 
+/** Offered, not enforced: PBS's Prompt takes any id as well. */
 const PROMPTS = ["none", "login", "consent", "select_account"];
 const CLAIMS = ["subject", "username", "email"];
 
@@ -119,7 +120,7 @@ function OpenIDForm({
     opened["client-key-set"] &&
     draft.issuerUrl.trim() !== opened["issuer-url"];
   const complete =
-    (!keyRequired || draft.clientKey !== "") &&
+    (!keyRequired || draft.clientKey !== "" || draft.clearKey) &&
     draft.issuerUrl.trim() !== "" &&
     draft.clientId.trim() !== "" &&
     (opened !== null || draft.realm.trim().length >= 2);
@@ -200,11 +201,13 @@ function OpenIDForm({
             label={t("realms.clientKey")}
             htmlFor="pbs-openid-client-key"
             hint={
-              keyRequired
-                ? t("realms.clientKeyRequired")
-                : opened?.["client-key-set"] === true
-                  ? t("realms.clientKeyKept")
-                  : t("realms.clientKeyHint")
+              draft.clearKey && draft.clientKey === ""
+                ? undefined
+                : keyRequired
+                  ? t("realms.clientKeyRequired")
+                  : opened?.["client-key-set"] === true
+                    ? t("realms.clientKeyKept")
+                    : t("realms.clientKeyHint")
             }
           >
             <Input
@@ -217,6 +220,17 @@ function OpenIDForm({
               }}
             />
           </Field>
+          {opened?.["client-key-set"] === true && (
+            <CheckField
+              id="pbs-openid-clear-key"
+              label={t("realms.clearClientKey")}
+              checked={draft.clearKey && draft.clientKey === ""}
+              disabled={draft.clientKey !== ""}
+              onCheckedChange={(v) => {
+                patch({ clearKey: v });
+              }}
+            />
+          )}
           <Field label={t("realms.usernameClaim")} htmlFor="pbs-openid-claim">
             {opened === null ? (
               <select
@@ -251,26 +265,21 @@ function OpenIDForm({
             />
           </Field>
           <Field label={t("realms.prompt")} htmlFor="pbs-openid-prompt">
-            <select
+            <Input
               id="pbs-openid-prompt"
-              className={selectClass}
+              list="pbs-openid-prompts"
+              placeholder={t("realms.promptDefault")}
+              autoComplete="off"
               value={draft.prompt}
               onChange={(e) => {
                 patch({ prompt: e.target.value });
               }}
-            >
-              <option value="">{t("realms.promptDefault")}</option>
-              {[
-                ...new Set([
-                  ...PROMPTS,
-                  ...(draft.prompt === "" ? [] : [draft.prompt]),
-                ]),
-              ].map((prompt) => (
-                <option key={prompt} value={prompt}>
-                  {prompt}
-                </option>
+            />
+            <datalist id="pbs-openid-prompts">
+              {PROMPTS.map((prompt) => (
+                <option key={prompt} value={prompt} />
               ))}
-            </select>
+            </datalist>
           </Field>
           <Field label={t("realms.acrValues")} htmlFor="pbs-openid-acr">
             <Input

@@ -172,6 +172,7 @@
     "clientKey": "Client key",
     "clientKeyHint": "Kept by PBS and never shown again.",
     "clientKeyKept": "A key is set. Leave this empty to keep it.",
+    "clearClientKey": "Remove the stored client key",
     "usernameClaim": "Username claim",
     "defaultOption": "Default",
     "scopes": "Scopes",

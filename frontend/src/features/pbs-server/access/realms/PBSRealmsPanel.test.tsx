@@ -63,4 +63,36 @@ describe("PBSRealmsPanel", () => {
       );
     });
   });
+
+  // As in Proxmox VE's editor: the Prompt is free text, and the stored key can be
+  // removed, which also answers a moved issuer.
+  it("sends a prompt of its own and removes the stored client key, even with a moved issuer", async () => {
+    const user = userEvent.setup();
+    mount();
+    await user.click(
+      await screen.findByRole("button", { name: "Edit realm01" }),
+    );
+    const issuer = await screen.findByLabelText("Issuer URL");
+    await waitFor(() => {
+      expect(issuer).toHaveValue("https://192.0.2.50");
+    });
+    await user.clear(issuer);
+    await user.type(issuer, "https://192.0.2.51");
+    await user.type(screen.getByLabelText("Prompt"), "login_hint01");
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    await user.click(screen.getByLabelText("Remove the stored client key"));
+    expect(screen.queryByText(/Enter the client key again/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(apiClient.put).toHaveBeenCalledWith(
+        "/api/v1/pbs-servers/p1/access/domains/openid/realm01",
+        {
+          "issuer-url": "https://192.0.2.51",
+          prompt: "login_hint01",
+          delete: ["client-key"],
+          save_token: "v1.token01",
+        },
+      );
+    });
+  });
 });

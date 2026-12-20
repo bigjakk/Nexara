@@ -59,6 +59,8 @@ export interface OpenIDRealmDraft {
   audiences: string;
   comment: string;
   default: boolean;
+  /** Remove the stored key on save (an edit's; PBS's emptied field). */
+  clearKey: boolean;
 }
 
 export function openIdRealmDraft(
@@ -69,6 +71,7 @@ export function openIdRealmDraft(
     issuerUrl: opened?.["issuer-url"] ?? "",
     clientId: opened?.["client-id"] ?? "",
     clientKey: "",
+    clearKey: false,
     autocreate: opened?.autocreate === true,
     usernameClaim: opened?.["username-claim"] ?? "",
     scopes: opened?.scopes ?? "",
@@ -106,7 +109,10 @@ export function openIdRealmCreateBody(
   return body;
 }
 
-/** An edit: the client key is written only when typed, and kept when empty. */
+/**
+ * An edit: the client key is written only when typed, and kept when empty
+ * unless the edit clears it.
+ */
 export function openIdRealmChange(
   opened: PBSOpenIDRealmRead,
   draft: OpenIDRealmDraft,
@@ -121,6 +127,8 @@ export function openIdRealmChange(
     change.set["client-id"] = clientId;
   }
   if (draft.clientKey !== "") change.set["client-key"] = draft.clientKey;
+  else if (draft.clearKey && opened["client-key-set"])
+    change.clear.push("client-key");
   flagChange(change, "autocreate", opened.autocreate, draft.autocreate);
   textChange(change, "scopes", opened.scopes, draft.scopes);
   textChange(change, "prompt", opened.prompt, draft.prompt);
