@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"testing"
 	"time"
 
 	"github.com/google/uuid"
@@ -95,6 +96,17 @@ type SessionManager struct {
 	// has created; sessionMirrorWait when zero. A field so that a test can watch the
 	// wait end in milliseconds.
 	mirrorWait time.Duration
+}
+
+// SetMirrorWaitForTesting sets how long CreateSession waits for the session's Redis
+// mirror (sessionMirrorWait when zero), so that a test of a stuck Redis outside this
+// package need not wait the production second. Tests only: it panics outside a test
+// binary.
+func (sm *SessionManager) SetMirrorWaitForTesting(d time.Duration) {
+	if !testing.Testing() {
+		panic("auth: SetMirrorWaitForTesting called outside a test binary")
+	}
+	sm.mirrorWait = d
 }
 
 // sessionMirrorWait is how long CreateSession waits for the Redis write of a session it

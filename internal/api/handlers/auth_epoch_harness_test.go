@@ -758,6 +758,7 @@ type epochOptions struct {
 	followUpTimeout time.Duration // and on each follow-up; 0 is the production bound
 	totp            bool          // wire the TOTP handler into the auth handler
 	noSessions      bool          // a UserHandler with no SessionManager
+	mirrorWait      time.Duration // how long a sign-in waits for its session's Redis row; 0 is the production second
 	// engine, when set, answers every caller's permissions in place of the stub's.
 	engine permissionEngine
 }
@@ -831,6 +832,9 @@ func newEpochApp(t *testing.T, store *epochStore, opts epochOptions) *epochApp {
 	pool := &authFakePool{store: &store.authFakeDB}
 	jwtSvc := auth.NewJWTService("test-secret", 15*time.Minute, 7*24*time.Hour)
 	sessions := auth.NewSessionManager(queries, rdb)
+	if opts.mirrorWait > 0 {
+		sessions.SetMirrorWaitForTesting(opts.mirrorWait)
+	}
 
 	ah := &AuthHandler{
 		pool:            pool,

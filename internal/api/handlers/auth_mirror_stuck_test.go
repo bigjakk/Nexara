@@ -53,15 +53,15 @@ func isSessionMirrorWrite(cmd redis.Cmder) bool {
 }
 
 // TestLogin_ARedisThatNeverAnswersDoesNotHoldTheSignIn: a Redis that accepts the write of
-// the session's row and never answers must delay the response by the mirror wait, a second,
-// and not by the client's read timeout, five seconds, tried again. The answer is the 200
+// the session's row and never answers must delay the response by the mirror wait (a second;
+// 50 ms here), and not by the client's read timeout, five seconds, tried again. The answer is the 200
 // with its token and cookie, the session is live, and the write that was given up on lands
 // when Redis answers after all. The hook holds the command rather than a deadline cutting it
 // short, because a context deadline does not reach the client's socket: only not waiting
 // bounds it. The sibling in internal/auth is TestCreateSession_ARedisThatNeverAnswers….
 func TestLogin_ARedisThatNeverAnswersDoesNotHoldTheSignIn(t *testing.T) {
 	user := epochUser(t, epochLoginEmail, 2)
-	a := newEpochApp(t, newEpochStore(user), epochOptions{})
+	a := newEpochApp(t, newEpochStore(user), epochOptions{mirrorWait: 50 * time.Millisecond})
 	a.auth.SetPasswordLockoutStore(a.rdb) // the sign-in's lockout counts in this Redis too
 
 	hook := &stuckRedis{stuck: isSessionMirrorWrite, release: make(chan struct{}), done: make(chan error, 8)}
@@ -80,7 +80,7 @@ func TestLogin_ARedisThatNeverAnswersDoesNotHoldTheSignIn(t *testing.T) {
 	}
 	authRequireCookie(t, resp, cookieNew)
 	if elapsed > 3*time.Second {
-		t.Errorf("the sign-in took %v: it waited for the stuck write, whose wait is one second", elapsed)
+		t.Errorf("the sign-in took %v: it waited for the stuck write, whose wait is 50 ms", elapsed)
 	}
 	live := a.store.liveSessionsOf(user.ID)
 	if len(live) != 1 {
