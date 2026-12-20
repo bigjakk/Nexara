@@ -2136,6 +2136,16 @@ func (h *VMHandler) ListBridges(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return mapProxmoxError(err)
 	}
+	isVNet := func(i proxmox.NetworkInterface) bool { return i.Type == "vnet" }
+	if slices.ContainsFunc(ifaces, isVNet) {
+		shown, err := mayListVNets(c, clusterID)
+		if err != nil {
+			return err
+		}
+		if !shown {
+			ifaces = slices.DeleteFunc(ifaces, isVNet)
+		}
+	}
 
 	var bridges []networkBridgeResponse
 	for _, iface := range ifaces {
@@ -2148,6 +2158,19 @@ func (h *VMHandler) ListBridges(c fiber.Ctx, p *apischema.Params) error {
 	}
 
 	return RespondItems(c, bridges)
+}
+
+// mayListVNets reports whether a NIC picker shows the caller the cluster's SDN VNets:
+// to one who may see them on the SDN pages (view:network) or attach a NIC to one
+// (manage:vm or manage:container), as Proxmox lists a VNet only to whoever may audit
+// or use it (pve-network get_local_vnets: SDN.Audit or SDN.Use).
+func mayListVNets(c fiber.Ctx, clusterID uuid.UUID) (bool, error) {
+	for _, need := range [...][2]string{{"view", "network"}, {"manage", "vm"}, {"manage", "container"}} {
+		if ok, err := hasClusterPerm(c, need[0], need[1], clusterID); err != nil || ok {
+			return ok, err
+		}
+	}
+	return false, nil
 }
 
 // --- Guest Agent ---

@@ -437,3 +437,29 @@ func TestCrossClusterMigrationHoldsTheTargetsBandwidthLimit(t *testing.T) {
 		t.Errorf("answered %d %s after asking %v; want 403 naming manage:cluster on the target, no job", status, resp, dbtx.asked)
 	}
 }
+
+// A NIC picker lists a node's SDN VNets only to a caller who may see them on the SDN pages or
+// attach a NIC to one, as Proxmox lists a VNet only to whoever may audit or use it.
+func TestNodeBridgesListVNetsToWhoMayUseThem(t *testing.T) {
+	t.Parallel()
+	route := clusterScope + "/nodes/:node_name/bridges"
+	bind := func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+		return handlers.NewVMHandler(q, backupRunEncKey, nil).ListBridges
+	}
+	for _, tc := range []struct {
+		grants []string
+		vnet   bool
+	}{
+		{[]string{"view:node"}, false},
+		{[]string{"view:node", "view:network"}, true},
+		{[]string{"view:node", "manage:container"}, true},
+	} {
+		stub := &pve93Stub{answers: map[string]string{"GET /nodes/pve-01/network": `{"data":[` +
+			`{"iface":"vmbr0","type":"bridge","active":1},{"iface":"vnet01","type":"vnet","active":"1"}]}`}}
+		app, _ := newPVEAppAs(t, stub.pve(), grantsOf(tc.grants...), fiber.MethodGet, route, bind)
+		status, body := sendAs(t, app, http.MethodGet, strings.Replace(backupRoute(route), ":node_name", "pve-01", 1), "")
+		if status != http.StatusOK || !strings.Contains(string(body), "vmbr0") || strings.Contains(string(body), "vnet01") != tc.vnet {
+			t.Errorf("%v: answered %d %s, want vnet01 listed %v", tc.grants, status, body, tc.vnet)
+		}
+	}
+}
