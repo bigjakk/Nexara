@@ -47,8 +47,8 @@ type Config struct {
 	// (e.g. "https://nexara.example.com"). The Vite dev server at
 	// http://localhost:3000 proxies /api and /ws to the backend, so dev
 	// frontends are same-origin and do NOT require CORS to be set. A
-	// literal "*" allows any origin; a startup warning fires for both
-	// empty and "*" so the operator can see what posture they're running.
+	// literal "*" (alone or among others) allows any origin, and a startup
+	// warning says so; empty sends no CORS headers at all.
 	CORSAllowOrigins       string        `envconfig:"CORS_ALLOW_ORIGINS"`
 	MetricsCollectInterval time.Duration `envconfig:"METRICS_COLLECT_INTERVAL" default:"30s"`
 	// ResourceSyncInterval drives the fast inventory loop: one cheap
@@ -220,11 +220,11 @@ func (c *Config) validate() error {
 	if len(c.JWTSecret) < 16 {
 		return fmt.Errorf("JWT_SECRET must be at least 16 characters")
 	}
-	switch c.CORSAllowOrigins {
-	case "":
-		slog.Warn("CORS_ALLOW_ORIGINS is empty — browser fetches from cross-origin SPAs will fail preflight. Set this to your SPA's public origin in production.")
-	case "*":
-		slog.Warn("CORS_ALLOW_ORIGINS is set to wildcard '*' — this is insecure for production deployments")
+	for _, origin := range strings.Split(c.CORSAllowOrigins, ",") {
+		if strings.TrimSpace(origin) == "*" {
+			slog.Warn("CORS_ALLOW_ORIGINS is set to wildcard '*' — this is insecure for production deployments")
+			break
+		}
 	}
 	if c.EncryptionKey == "" {
 		return fmt.Errorf("ENCRYPTION_KEY is empty (should have been resolved by ResolveSecrets)")

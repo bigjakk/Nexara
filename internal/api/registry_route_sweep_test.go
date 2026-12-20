@@ -153,6 +153,9 @@ func newSweepServerCounting(t *testing.T, connects *atomic.Int64) *Server {
 		RateLimitMax:        1_000_000,
 		RateLimitExpiration: time.Minute,
 		ProxyHeader:         "X-Forwarded-For",
+		// CORS on, as an install that names origins has it: the trailing-slash
+		// gate is pinned behind it (TestTrailingSlashRefusalReachesACrossOriginCaller).
+		CORSAllowOrigins: "*",
 	}
 
 	pool := newSweepPool(t, connects)

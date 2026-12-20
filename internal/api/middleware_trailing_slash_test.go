@@ -288,7 +288,7 @@ func TestTrailingSlashRefusalReachesACrossOriginCaller(t *testing.T) {
 		t.Error(w)
 	}
 	if acao := string(refused.Response.Header.Peek(fiber.HeaderAccessControlAllowOrigin)); acao != "*" {
-		t.Errorf("Access-Control-Allow-Origin = %q on the refusal, want \"*\" (CORS_ALLOW_ORIGINS is unset): "+
+		t.Errorf("Access-Control-Allow-Origin = %q on the refusal, want \"*\" (CORS_ALLOW_ORIGINS is *): "+
 			"the gate answered before CORS set its headers", acao)
 	}
 

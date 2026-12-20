@@ -59,22 +59,21 @@ const contentSecurityPolicy = "default-src 'self'; " +
 
 // corsAllowOrigins converts the comma-separated CORS_ALLOW_ORIGINS config value
 // into the []string that Fiber v3's cors middleware expects (v2 accepted a raw
-// comma-string). An empty or literal "*" value maps to ["*"], preserving the v2
-// behavior where an unset AllowOrigins defaulted to "*" (allow all). The cors
-// middleware sets no credentials here, so a wildcard origin is valid and does not
-// trip v3's AllowCredentials+"*" guard.
+// comma-string): the origins it names, "*" when it names "*", and none when it
+// names none, the default, under which no CORS headers are sent at all: the SPA is
+// served from the API's own origin and needs none. The cors middleware sets no
+// credentials here, so a wildcard origin is valid and does not trip v3's
+// AllowCredentials+"*" guard.
 func corsAllowOrigins(raw string) []string {
-	if raw == "" || raw == "*" {
-		return []string{"*"}
-	}
 	var out []string
 	for _, o := range strings.Split(raw, ",") {
-		if o = strings.TrimSpace(o); o != "" {
+		switch o = strings.TrimSpace(o); o {
+		case "":
+		case "*": // Fiber reads a "*" among others as any origin: say so
+			return []string{"*"}
+		default:
 			out = append(out, o)
 		}
-	}
-	if len(out) == 0 {
-		return []string{"*"}
 	}
 	return out
 }
@@ -199,12 +198,16 @@ func (s *Server) setupMiddleware() {
 	// both.
 	s.app.Use(refuseChunkedRequestBodies)
 
-	// CORS. Fiber v3 takes []string for the allow-lists (v2 took comma-strings).
-	s.app.Use(cors.New(cors.Config{
-		AllowOrigins: corsAllowOrigins(s.config.CORSAllowOrigins),
-		AllowHeaders: []string{"Origin", "Content-Type", "Accept", "Authorization"},
-		AllowMethods: []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
-	}))
+	// CORS, only for the origins CORS_ALLOW_ORIGINS names (corsAllowOrigins): with
+	// none it is not mounted, since Fiber's cors would read an empty list as "*".
+	// Fiber v3 takes []string for the allow-lists (v2 took comma-strings).
+	if origins := corsAllowOrigins(s.config.CORSAllowOrigins); len(origins) > 0 {
+		s.app.Use(cors.New(cors.Config{
+			AllowOrigins: origins,
+			AllowHeaders: []string{"Origin", "Content-Type", "Accept", "Authorization"},
+			AllowMethods: []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
+		}))
+	}
 
 	// Body-size guard: a declared Content-Length over 10 MiB is refused (413)
 	// before any of the body is read — anywhere but as a streamed multipart

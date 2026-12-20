@@ -21,8 +21,9 @@ func newTestServer(t *testing.T) *Server {
 	return newTestServerOn(t, nil)
 }
 
-// newTestServerOn is newTestServer with rdb as its Redis (nil for none).
-func newTestServerOn(t *testing.T, rdb *redis.Client) *Server {
+// newTestServerOn is newTestServer with rdb as its Redis (nil for none), and the
+// configuration changed by tweak.
+func newTestServerOn(t *testing.T, rdb *redis.Client, tweak ...func(*config.Config)) *Server {
 	t.Helper()
 	cfg := &config.Config{
 		APIPort:             8080,
@@ -37,6 +38,9 @@ func newTestServerOn(t *testing.T, rdb *redis.Client) *Server {
 		// restated or the stub server runs in a shape production never has —
 		// here, with the compress middleware absent from the chain.
 		CompressionEnabled: true,
+	}
+	for _, f := range tweak {
+		f(cfg)
 	}
 	// Nil pool and nil Redis: app.New leaves every DB- and Redis-backed
 	// singleton nil, which is the same degraded shape the server has always
@@ -151,5 +155,30 @@ func TestCORS_Preflight(t *testing.T) {
 	acao := resp.Header.Get("Access-Control-Allow-Origin")
 	if acao == "" {
 		t.Error("Access-Control-Allow-Origin header should be present")
+	}
+}
+
+// CORS headers go only to the origins CORS_ALLOW_ORIGINS names, any origin only for "*",
+// and none at all by default: the SPA is served from the API's own origin.
+func TestCORS_OnlyTheNamedOrigins(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ setting, origin, want string }{
+		{"", "https://app.example.com", ""},
+		{"*", "https://app.example.com", "*"},
+		{"https://app.example.com, https://ops.example.com", "https://ops.example.com", "https://ops.example.com"},
+		{"https://app.example.com", "https://elsewhere.example.com", ""},
+		{"https://app.example.com, *", "https://elsewhere.example.com", "*"}, // Fiber reads any "*" as any origin
+	} {
+		s := newTestServerOn(t, nil, func(c *config.Config) { c.CORSAllowOrigins = tc.setting })
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/version", nil)
+		req.Header.Set("Origin", tc.origin)
+		resp, err := s.App().Test(req)
+		if err != nil {
+			t.Fatalf("request failed: %v", err)
+		}
+		_ = resp.Body.Close()
+		if got := resp.Header.Get("Access-Control-Allow-Origin"); got != tc.want {
+			t.Errorf("CORS_ALLOW_ORIGINS %q, Origin %s: Access-Control-Allow-Origin %q, want %q", tc.setting, tc.origin, got, tc.want)
+		}
 	}
 }
