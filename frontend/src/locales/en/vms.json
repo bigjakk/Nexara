@@ -1050,6 +1050,7 @@
   "migrateConntrackTargetLacks": "Cannot migrate conntrack state, target node is lacking support. Active network connections might get dropped.",
   "migrateConntrackOff": "Conntrack state migration disabled. Active network connections might get dropped.",
   "migrateModeRestartHint": "The container is shut down, moved and started again on the target.",
+  "migrateStorageRunningCT": "not while the container runs",
   "bulkMigrateModeRestartHint": "A running container is shut down, moved and started again on the target.",
   "destroyTitle": "Destroy {{type}}",
   "destroyDesc": "This will permanently destroy <strong>{{name}}</strong> and all its data. This action cannot be undone.",

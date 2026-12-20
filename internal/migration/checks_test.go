@@ -162,7 +162,7 @@ func TestPreFlightChecksWithinAClusterCheckNoTargetVMID(t *testing.T) {
 	}
 
 	report, err := RunPreFlightChecks(context.Background(), client, client, "pve-01", "pve-02", 100,
-		VMTypeQEMU, TypeIntraCluster, nil, nil, 0)
+		VMTypeQEMU, TypeIntraCluster, ModeLive, nil, nil, 0, "")
 	if err != nil {
 		t.Fatalf("RunPreFlightChecks: %v", err)
 	}
@@ -194,7 +194,7 @@ func TestPreFlightChecksVerifyUnmappedStorages(t *testing.T) {
 	}
 
 	report, err := RunPreFlightChecks(context.Background(), client, client, "pve-01", "pve-02", 100,
-		VMTypeQEMU, TypeCrossCluster, StorageMapping{"store01": "store03"}, nil, 0)
+		VMTypeQEMU, TypeCrossCluster, ModeLive, StorageMapping{"store01": "store03"}, nil, 0, "")
 	if err != nil {
 		t.Fatalf("RunPreFlightChecks: %v", err)
 	}
@@ -207,4 +207,69 @@ func TestPreFlightChecksVerifyUnmappedStorages(t *testing.T) {
 		}
 	}
 	t.Fatal("no storage_mappings check in the report")
+}
+
+// Proxmox moves no volume of a running container on its node, and its restart
+// migration takes one only from local storage and outside HA: what it would
+// refuse after the container moved fails the check up front.
+func TestPreFlightChecksAContainersVolumes(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, status, ha, mode string
+		rootfsType             string // the type of store01, which holds rootfs
+		perDisk                StorageMapping
+		want                   CheckSeverity
+		names                  string // the volumes a failure names
+	}{
+		{"a stopped container", "stopped", "0", ModeStorage, "dir", nil, SeverityPass, ""},
+		{"a running container on its node", "running", "0", ModeStorage, "dir", nil, SeverityFail, ""},
+		{"a running container's local volume", "running", "0", ModeBoth, "dir", StorageMapping{"rootfs": "store02"}, SeverityPass, ""},
+		{"a running container's shared volume", "running", "0", ModeBoth, "dir", StorageMapping{"mp0": "store02"}, SeverityFail, "mp0"},
+		{"a running container's ZFS volume to other storage", "running", "0", ModeBoth, "zfspool",
+			StorageMapping{"rootfs": "store02"}, SeverityFail, "rootfs"},
+		{"a running container HA manages", "running", "1", ModeBoth, "dir", StorageMapping{"rootfs": "store02"}, SeverityFail, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			routes := map[string]string{
+				"/api2/json/nodes": `{"data":[{"node":"pve-01","status":"online"},{"node":"pve-02","status":"online"}]}`,
+				"/api2/json/nodes/pve-01/lxc/101/status/current": `{"data":{"status":"` + tt.status +
+					`","ha":{"managed":` + tt.ha + `}}}`,
+				"/api2/json/nodes/pve-01/lxc/101/config": `{"data":{"rootfs":"store01:subvol-101-disk-0,size=8G",` +
+					`"mp0":"store05:vm-101-disk-1,mp=/srv,size=8G"}}`,
+				"/api2/json/nodes/pve-01/storage": `{"data":[{"storage":"store01","type":"` + tt.rootfsType +
+					`","shared":0},{"storage":"store02","type":"lvmthin","shared":0},{"storage":"store05","shared":1}]}`,
+			}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body, ok := routes[r.URL.Path]
+				if !ok {
+					http.NotFound(w, r)
+					return
+				}
+				_, _ = w.Write([]byte(body))
+			}))
+			t.Cleanup(srv.Close)
+			client, err := proxmox.NewClient(proxmox.ClientConfig{BaseURL: srv.URL, TokenID: "user@pam!test", TokenSecret: "x"})
+			if err != nil {
+				t.Fatalf("NewClient: %v", err)
+			}
+
+			report, err := RunPreFlightChecks(context.Background(), client, client, "pve-01", "pve-02", 101,
+				VMTypeLXC, TypeIntraCluster, tt.mode, tt.perDisk, nil, 0, "store02")
+			if err != nil {
+				t.Fatalf("RunPreFlightChecks: %v", err)
+			}
+			for _, c := range report.Checks {
+				if c.Name == "container_volumes" {
+					other := map[string]string{"mp0": "rootfs", "rootfs": "mp0"}[tt.names]
+					if c.Severity != tt.want || !strings.Contains(c.Message, tt.names) ||
+						(other != "" && strings.Contains(c.Message, other)) {
+						t.Errorf("container_volumes = %v %q, want %v naming %q", c.Severity, c.Message, tt.want, tt.names)
+					}
+					return
+				}
+			}
+			t.Fatal("no container_volumes check in the report")
+		})
+	}
 }

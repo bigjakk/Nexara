@@ -294,7 +294,8 @@ func createMigrationParams() apischema.Properties {
 			Optional: true,
 			Typetext: "<object>",
 			Description: "Per-disk destination storage, as a flat object of string values. Either this or " +
-				"target_storage is required for the storage and both modes.",
+				"target_storage is required for the storage and both modes. A both job that sends its targets " +
+				"with the migration (see target_storage) maps each source storage all of whose disks go to one storage.",
 		},
 		"network_map": {
 			Type:        apischema.Object,
@@ -357,7 +358,10 @@ func createMigrationParams() apischema.Properties {
 			Description: "Single destination storage for every disk. Either this or storage_map is " +
 				"required for the storage and both modes. In live mode, within a cluster, it is where a running " +
 				"VM's local disks go (with-local-disks), and a container's volumes on local storage " +
-				"(target-storage); empty keeps each on a storage of the same name.",
+				"(target-storage); empty keeps each on a storage of the same name. A both job moves its disks " +
+				"after the migration, and sends their target with it only for a local storage the target node " +
+				"lacks (a VM's disk_format then the disks' own) or for a running container, whose volumes " +
+				"Proxmox moves no other way.",
 		},
 		"disk_format": imageFormatParam("Convert the disks on the way over. Empty lets the storage decide, " +
 			"which is the only valid choice for a container or for block storage."),

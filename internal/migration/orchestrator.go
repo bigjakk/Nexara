@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -367,8 +368,8 @@ func (o *Orchestrator) preFlightReport(ctx context.Context, job db.MigrationJob)
 	report, err := RunPreFlightChecks(
 		ctx, srcClient, tgtClient,
 		job.SourceNode, job.TargetNode,
-		int(job.Vmid), job.VmType, job.MigrationType,
-		storageMap, networkMap, int(job.TargetVmid),
+		int(job.Vmid), job.VmType, job.MigrationType, job.MigrationMode,
+		storageMap, networkMap, int(job.TargetVmid), job.TargetStorage,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("run pre-flight checks: %w", err)
@@ -531,14 +532,20 @@ func (o *Orchestrator) executeIntraCluster(ctx context.Context, client *proxmox.
 
 	switch job.VmType {
 	case VMTypeQEMU:
+		if job.MigrationMode == ModeBoth {
+			params.TargetStorage = o.bothModeStorage(ctx, client, job)
+		}
 		o.localDiskParams(ctx, client, job, &params)
 		o.skipConfigCheckParam(ctx, job, &params)
 		return client.MigrateVM(ctx, job.SourceNode, int(job.Vmid), params)
 	case VMTypeLXC:
-		// A live-mode job's volumes go to its target storage with the move, as
-		// a VM's local disks do; a both-mode job moves them afterwards.
-		if job.MigrationMode == ModeLive {
+		// A job's volumes on local storage go to its target storage with the
+		// move, as a VM's local disks do.
+		switch job.MigrationMode {
+		case ModeLive:
 			params.TargetStorage = job.TargetStorage
+		case ModeBoth:
+			params.TargetStorage = o.bothModeStorage(ctx, client, job)
 		}
 		if job.Online && job.RestartTimeout > 0 {
 			timeout := int(job.RestartTimeout)
@@ -551,10 +558,101 @@ func (o *Orchestrator) executeIntraCluster(ctx context.Context, client *proxmox.
 	}
 }
 
+// bothModeStorage is the storage map a both-mode job sends with its migration
+// (a VM's targetstorage, a container's target-storage), keyed by source storage
+// as Proxmox keys one (carriedStorages). Proxmox copies each volume on a mapped
+// local storage to its target there, but only between storage types that share
+// a transfer format (a ZFS volume only to ZFS, pve-storage storage_migrate),
+// while the moves afterwards take a disk to any storage. So a storage is mapped
+// only where those moves cannot run: for a running container, whose volumes
+// Proxmox moves on no node, and where the target node lacks the storage, which
+// Proxmox then refuses to migrate to. A VM job's disk format must already be the
+// disks' own there, as only a move converts one. Empty sends no map, as does a
+// read that fails.
+func (o *Orchestrator) bothModeStorage(ctx context.Context, client *proxmox.Client, job db.MigrationJob) string {
+	perDisk := map[string]string{}
+	_ = json.Unmarshal(job.StorageMap, &perDisk)
+	disks, err := discoverDisks(ctx, client, job.SourceNode, int(job.Vmid), job.VmType)
+	if err != nil {
+		o.logger.Warn("migration: could not read the guest's disks, so its migration sends no storage map", "job_id", job.ID, "error", err)
+		return ""
+	}
+	carried := carriedStorages(disks, diskTargets(disks, perDisk, job.TargetStorage))
+	if len(carried) == 0 {
+		return ""
+	}
+	if job.VmType == VMTypeLXC {
+		state, err := client.GetGuestState(ctx, job.SourceNode, true, int(job.Vmid))
+		if err != nil {
+			o.logger.Warn("migration: could not read the container's state, so its migration maps only the storages the target node lacks", "job_id", job.ID, "error", err)
+		} else if state.Status == "running" {
+			return formatMapping(carried)
+		}
+	}
+	pools, err := client.GetStoragePools(ctx, job.TargetNode)
+	if err != nil {
+		o.logger.Warn("migration: could not read the target node's storages, so its migration sends no storage map", "job_id", job.ID, "error", err)
+		return ""
+	}
+	// The node lists every storage of the cluster, active only where it can use
+	// it: neither one restricted to other nodes nor one it lacks (storage_info).
+	onTarget := map[string]bool{}
+	for _, p := range pools {
+		onTarget[p.Storage] = p.Active == 1
+	}
+	for from := range carried {
+		if onTarget[from] || (job.DiskFormat != "" && slices.ContainsFunc(disks, func(d movableDisk) bool {
+			return d.Storage == from && d.Format != job.DiskFormat
+		})) {
+			delete(carried, from)
+		}
+	}
+	return formatMapping(carried)
+}
+
+// diskTargets is where a job sends each disk: its per-disk map, or with none,
+// every disk to its one target storage.
+func diskTargets(disks []movableDisk, perDisk map[string]string, single string) map[string]string {
+	if len(perDisk) > 0 {
+		return perDisk
+	}
+	targets := make(map[string]string, len(disks))
+	for _, d := range disks {
+		targets[d.Key] = single
+	}
+	return targets
+}
+
+// carriedStorages is per-disk targets (disk key to storage; a disk the map
+// leaves out, or maps to "", stays) as Proxmox maps storages: each source
+// storage all of whose disks go to one other storage, mapped to it. A storage
+// whose disks part ways is left out, and keeps its name.
+func carriedStorages(disks []movableDisk, perDisk map[string]string) map[string]string {
+	to := map[string]string{}
+	split := map[string]bool{}
+	for _, d := range disks {
+		target := perDisk[d.Key]
+		if target == "" {
+			target = d.Storage
+		}
+		if was, seen := to[d.Storage]; seen && was != target {
+			split[d.Storage] = true
+		}
+		to[d.Storage] = target
+	}
+	carried := map[string]string{}
+	for from, target := range to {
+		if !split[from] && target != from {
+			carried[from] = target
+		}
+	}
+	return carried
+}
+
 // localDiskParams adds what Proxmox's Migrate window sends for a running VM with
 // local disks: with-local-disks, and for a live-mode job its target storage (a
-// both-mode job moves the disks afterwards). A preconditions read that fails
-// leaves the request as it was, for Proxmox to answer as before.
+// both-mode job's is bothModeStorage). A preconditions read that fails leaves
+// the request as it was, for Proxmox to answer as before.
 func (o *Orchestrator) localDiskParams(ctx context.Context, client *proxmox.Client, job db.MigrationJob, params *proxmox.MigrateParams) {
 	pre, err := client.GetVMMigratePreconditions(ctx, job.SourceNode, int(job.Vmid))
 	if err != nil {
@@ -919,6 +1017,9 @@ func (o *Orchestrator) waitForTask(ctx context.Context, client *proxmox.Client, 
 type movableDisk struct {
 	Key     string
 	Storage string
+	// Format is a VM disk's, as qemu-server reads it (driveFormat); "" for a
+	// container's volume.
+	Format string
 }
 
 // diskMove is a resolved per-disk storage-migration target.
@@ -1009,7 +1110,7 @@ func discoverDisks(ctx context.Context, client *proxmox.Client, node string, vmi
 			if !strings.Contains(s, ":") {
 				continue
 			}
-			disks = append(disks, movableDisk{Key: key, Storage: proxmox.VolumeStorage(s)})
+			disks = append(disks, movableDisk{Key: key, Storage: proxmox.VolumeStorage(s), Format: driveFormat(s)})
 		}
 	} else {
 		// LXC volumes: rootfs, mp0, mp1, etc.
@@ -1028,6 +1129,25 @@ func discoverDisks(ctx context.Context, client *proxmox.Client, node string, vmi
 	}
 
 	return disks, nil
+}
+
+// driveFormat is the format qemu-server takes a VM disk's volume to be in: the
+// drive's format= when it names one, else its file's extension, else raw, as
+// for a block volume (qemu_img_format).
+func driveFormat(drive string) string {
+	volume, options, _ := strings.Cut(drive, ",")
+	for _, o := range strings.Split(options, ",") {
+		if f, ok := strings.CutPrefix(o, "format="); ok {
+			return f
+		}
+	}
+	if i := strings.LastIndexByte(volume, '.'); i > strings.LastIndexByte(volume, '/') {
+		switch ext := volume[i+1:]; ext {
+		case "raw", "qcow2", "vmdk":
+			return ext
+		}
+	}
+	return "raw"
 }
 
 // isQEMUDiskKey checks if a config key is a QEMU disk key.
@@ -1759,12 +1879,14 @@ func lapsedMessage(job db.MigrationJob) string {
 	}
 }
 
-// formatMapping converts a map to Proxmox's "src:tgt,src2:tgt2" format.
+// formatMapping converts a map to Proxmox's "src:tgt,src2:tgt2" format, in
+// order, so one job always sends the same string.
 func formatMapping(m map[string]string) string {
 	pairs := make([]string, 0, len(m))
 	for src, tgt := range m {
 		pairs = append(pairs, src+":"+tgt)
 	}
+	slices.Sort(pairs)
 	return strings.Join(pairs, ",")
 }
 

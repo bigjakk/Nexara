@@ -241,8 +241,8 @@ export function MigrateJobDialog({
 
   // The guest's movable disks with their current storage + size. Mirrors the
   // backend's discoverDisks set: QEMU scsi/virtio/sata/ide (skipping cdrom and
-  // cloudinit drives); LXC rootfs/mp*. efidisk is intentionally excluded — the
-  // backend never moves it.
+  // cloudinit drives); LXC rootfs/mp*. efidisk is intentionally excluded — no
+  // disk move takes it (a migration that maps its storage carries it along).
   const guestDisks = useMemo(() => {
     const out: {
       key: string;
@@ -728,8 +728,20 @@ export function MigrateJobDialog({
                     <SelectItem value="live">
                       The guest, to another node
                     </SelectItem>
-                    <SelectItem value="storage">
-                      Its disks, to another storage
+                    {/* Proxmox moves no volume of a running container on its
+                        node: only its restart migration takes them along. */}
+                    <SelectItem
+                      value="storage"
+                      disabled={kind === "ct" && isRunning}
+                    >
+                      <span className="flex items-baseline gap-2">
+                        Its disks, to another storage
+                        {kind === "ct" && isRunning && (
+                          <span className="text-xs text-muted-foreground">
+                            {t("migrateStorageRunningCT")}
+                          </span>
+                        )}
+                      </span>
                     </SelectItem>
                     <SelectItem value="both">
                       The guest and its disks

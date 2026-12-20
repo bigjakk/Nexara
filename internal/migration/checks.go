@@ -3,6 +3,7 @@ package migration
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/bigjakk/nexara/internal/proxmox"
@@ -18,9 +19,11 @@ func RunPreFlightChecks(
 	vmid int,
 	vmType string,
 	migrationType string,
+	migrationMode string,
 	storageMap StorageMapping,
 	networkMap NetworkMapping,
 	targetVMID int,
+	targetStorage string,
 ) (*PreFlightReport, error) {
 	report := &PreFlightReport{
 		Checks: make([]CheckResult, 0),
@@ -33,6 +36,9 @@ func RunPreFlightChecks(
 	// which cannot happen, or with a VMID given flagged the guest's own.
 	if migrationType == TypeIntraCluster {
 		report.addCheck(checkTargetNodeOnline(ctx, sourceClient, targetNode))
+		if vmType == VMTypeLXC && (migrationMode == ModeStorage || migrationMode == ModeBoth) {
+			report.addCheck(checkContainerVolumes(ctx, sourceClient, sourceNode, vmid, migrationMode, storageMap, targetStorage))
+		}
 		return report, nil
 	}
 
@@ -188,6 +194,65 @@ func checkTargetNodeOnline(ctx context.Context, client *proxmox.Client, node str
 		Severity: SeverityFail,
 		Message:  fmt.Sprintf("Target node %s not found in cluster", node),
 	}
+}
+
+// checkContainerVolumes finds what Proxmox refuses in a job that moves a
+// container's volumes within its cluster. It moves no volume of a running
+// container on its node, so a storage-mode job cannot run; a both-mode job's
+// restart migration carries a volume only from local storage, to where its
+// storage map sends that storage (bothModeStorage), between types that share a
+// transfer format (ZFS only with ZFS), and only outside HA, whose migration
+// takes no target storage. A volume left over would fail the job after the
+// container has moved, and a copy Proxmox cannot make after it was shut down.
+func checkContainerVolumes(ctx context.Context, client *proxmox.Client, node string, vmid int, mode string, perDisk StorageMapping, targetStorage string) CheckResult {
+	result := func(severity CheckSeverity, msg string) CheckResult {
+		return CheckResult{Name: "container_volumes", Severity: severity, Message: msg}
+	}
+	state, err := client.GetGuestState(ctx, node, true, vmid)
+	if err != nil {
+		return result(SeverityWarn, fmt.Sprintf("Could not read the container's state: %v", err))
+	}
+	if state.Status != "running" {
+		return result(SeverityPass, "The container is stopped, so its volumes can move.")
+	}
+	if mode == ModeStorage {
+		return result(SeverityFail, "Proxmox moves no volume of a running container. Stop it first, or move it to another node with its disks.")
+	}
+	disks, err := discoverDisks(ctx, client, node, vmid, VMTypeLXC)
+	if err != nil {
+		return result(SeverityWarn, fmt.Sprintf("Could not read the container's volumes: %v", err))
+	}
+	moves := resolveDiskTargets(disks, perDisk, targetStorage)
+	if len(moves) == 0 {
+		return result(SeverityPass, "No volume changes storage.")
+	}
+	if state.HAManaged {
+		return result(SeverityFail, "HA manages the container, and its migration then takes no target storage. Stop it first.")
+	}
+	// The node lists every storage of the cluster, with its type and whether
+	// it is shared.
+	pools, err := client.GetStoragePools(ctx, node)
+	if err != nil {
+		return result(SeverityWarn, fmt.Sprintf("Could not read the cluster's storages: %v", err))
+	}
+	shared, zfs := map[string]bool{}, map[string]bool{}
+	for _, p := range pools {
+		shared[p.Storage], zfs[p.Storage] = p.Shared == 1, p.Type == "zfspool"
+	}
+	carried := carriedStorages(disks, diskTargets(disks, perDisk, targetStorage))
+	var left []string
+	for _, m := range moves {
+		if shared[m.Source] || carried[m.Source] != m.Target || zfs[m.Source] != zfs[m.Target] {
+			left = append(left, m.Disk)
+		}
+	}
+	if len(left) > 0 {
+		slices.Sort(left)
+		return result(SeverityFail, fmt.Sprintf("The restart migration cannot take %s: it moves a running "+
+			"container's volume only from local storage, each storage to one target, and a ZFS volume only "+
+			"to ZFS. Stop it first.", strings.Join(left, ", ")))
+	}
+	return result(SeverityPass, "Its volumes move with its restart migration.")
 }
 
 func checkTargetVMIDAvailable(ctx context.Context, client *proxmox.Client, _ string, vmid int, _ string) CheckResult {

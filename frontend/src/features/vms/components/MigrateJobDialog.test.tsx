@@ -527,6 +527,22 @@ describe("MigrateJobDialog, a container", () => {
       });
     },
   );
+
+  // Proxmox moves no volume of a running container on its node.
+  it("offers a running container no move of its disks on its node", async () => {
+    await signInAs(ADMIN);
+    const user = userEvent.setup();
+    render(dialog("running", true, "ct"));
+
+    await user.click(
+      await screen.findByRole("combobox", { name: "What to move" }),
+    );
+    const storage = await screen.findByRole("option", {
+      name: /Its disks, to another storage/,
+    });
+    expect(storage).toHaveAttribute("aria-disabled", "true");
+    expect(storage).toHaveTextContent("not while the container runs");
+  });
 });
 
 describe("MigrateJobDialog, the job's options", () => {

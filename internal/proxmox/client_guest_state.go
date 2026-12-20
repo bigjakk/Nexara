@@ -11,6 +11,10 @@ import (
 type GuestState struct {
 	Status string // "running", "stopped", or "suspended" for a paused VM (EffectiveStatus)
 	Lock   string
+	// HAManaged is ha.managed: whether HA acts for the guest, the test Proxmox's
+	// migrate makes before handing it to the HA manager (an ignored resource, or
+	// one under a disarm in ignore mode, is not).
+	HAManaged bool
 }
 
 // GetGuestState reads one guest's state from its node (status/current). The inventory's row
@@ -30,6 +34,9 @@ func (c *Client) GetGuestState(ctx context.Context, node string, container bool,
 		Status    string `json:"status"`
 		QMPStatus string `json:"qmpstatus"`
 		Lock      string `json:"lock"`
+		HA        struct {
+			Managed FlexBool `json:"managed"`
+		} `json:"ha"`
 	}
 	path := "/nodes/" + url.PathEscape(node) + "/" + kind + "/" + strconv.Itoa(vmid) + "/status/current"
 	if err := c.do(ctx, path, &raw); err != nil {
@@ -39,5 +46,5 @@ func (c *Client) GetGuestState(ctx context.Context, node string, container bool,
 	if !container {
 		status = VirtualMachine{Status: raw.Status, QMPStatus: raw.QMPStatus}.EffectiveStatus()
 	}
-	return GuestState{Status: status, Lock: raw.Lock}, nil
+	return GuestState{Status: status, Lock: raw.Lock, HAManaged: bool(raw.HA.Managed)}, nil
 }
