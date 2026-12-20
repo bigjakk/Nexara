@@ -1166,7 +1166,7 @@ A customer can also make backups of their VM from the portal: **Back up now**, a
 The console opens through a single-use token that expires after 60 seconds and names the machine and the console type, never a cluster, node or VMID: the server finds the guest when the socket opens, through the same identity check as every other portal request.
 
 - Access is re-checked every 5 seconds. Removing a person, suspending the machine, switching the portal off, detaching the machine, or ending the person's sign-in closes the console within about 5 seconds.
-- A person may have 2 consoles open on a machine and 4 in all. A machine may have 4 open at once, for all its people, and takes 30 opens a minute. Past a cap the page says *too many consoles are open*.
+- A person may have 2 consoles open on a machine and 4 in all. A machine may have 4 open at once, for all its people, and takes 120 opens a minute, no more than 30 of them by one person, so no member can spend the owner's. Past a cap the page says *too many consoles are open*.
 - Each connection counts as one console open, the automatic ones included: in Activity, in the guest's History and against these caps. A console that moves to a tab of its own closes on the machine's page first, so it holds one place, not two.
 - Each open is audited.
 

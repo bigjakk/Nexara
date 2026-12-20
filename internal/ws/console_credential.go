@@ -559,7 +559,10 @@ const (
 	portalConsolesPerMachine = 2 // one person, one machine
 	portalConsolesPerUser    = 4
 	portalConsolesPerNode    = 4  // one machine, all its people
-	portalOpensPerMinute     = 30 // one machine
+	portalOpensPerMinute     = 30 // one person, one machine: a member cannot spend the owner's
+	// portalMachineOpensPerMinute still bounds a machine's opens, whoever its people are:
+	// a few people's share, so no one person reaches it alone.
+	portalMachineOpensPerMinute = 4 * portalOpensPerMinute
 	// portalSlotLife is how long an open socket's entry counts without being refreshed:
 	// the 5 s watcher tick refreshes it, so an entry whose process died ends by itself.
 	portalSlotLife = 30 * time.Second
@@ -582,8 +585,9 @@ type portalSlots struct {
 }
 
 // acquirePortalSlots adds an entry for a console of userID on machineID and refuses it
-// past the caps (and past portalOpensPerMinute opens of the machine). It fails closed
-// when Redis is missing or does not answer.
+// past the caps (and past portalOpensPerMinute opens of the machine by the person, or
+// portalMachineOpensPerMinute by all its people). It fails closed when Redis is missing
+// or does not answer.
 func acquirePortalSlots(ctx context.Context, rdb *redis.Client, userID, machineID uuid.UUID) (*portalSlots, error) {
 	if rdb == nil {
 		return nil, errors.New("no Redis to count portal consoles")
@@ -592,14 +596,23 @@ func acquirePortalSlots(ctx context.Context, rdb *redis.Client, userID, machineI
 	defer cancel()
 	now := time.Now()
 
-	opens := "portal-console:opens:machine:" + machineID.String() + ":" + strconv.FormatInt(now.Unix()/60, 10)
-	n, err := rdb.Incr(ctx, opens).Result()
-	if err != nil {
-		return nil, fmt.Errorf("count the machine's opens: %w", err)
-	}
-	rdb.Expire(ctx, opens, 2*time.Minute)
-	if n > portalOpensPerMinute {
-		return nil, errPortalTooMany
+	// The person's first: an open past their own cap spends nothing of the machine's.
+	minute := strconv.FormatInt(now.Unix()/60, 10)
+	for _, c := range []struct {
+		key   string
+		limit int64
+	}{
+		{"portal-console:opens:um:" + userID.String() + ":" + machineID.String() + ":" + minute, portalOpensPerMinute},
+		{"portal-console:opens:machine:" + machineID.String() + ":" + minute, portalMachineOpensPerMinute},
+	} {
+		n, err := rdb.Incr(ctx, c.key).Result()
+		if err != nil {
+			return nil, fmt.Errorf("count the opens: %w", err)
+		}
+		rdb.Expire(ctx, c.key, 2*time.Minute)
+		if n > c.limit {
+			return nil, errPortalTooMany
+		}
 	}
 
 	s := &portalSlots{rdb: rdb, member: uuid.NewString(), keys: []string{

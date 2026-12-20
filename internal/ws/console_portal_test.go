@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -411,7 +412,8 @@ func hasRefusalRow(rows []string, machine uuid.UUID) bool {
 
 // TestPortalSlots: entries count until released or until their score passes (a console
 // whose process died frees itself), over the person's machine, the person and the
-// machine; a machine's opens are capped a minute; and Redis missing refuses.
+// machine; a person's opens of a machine are capped a minute, never another's, under a
+// cap of the machine's; and Redis missing refuses.
 func TestPortalSlots(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -503,18 +505,28 @@ func TestPortalSlots(t *testing.T) {
 			t.Errorf("a fifth person's console = %v, want errPortalTooMany", err)
 		}
 	})
-	t.Run("a machine is opened thirty times a minute", func(t *testing.T) {
+	t.Run("a person's opens of a machine are capped a minute, under the machine's cap", func(t *testing.T) {
 		t.Parallel()
-		rdb := newRDB(t)
-		for i := range 30 {
-			s, err := acquirePortalSlots(ctx, rdb, user, machine)
-			if err != nil {
-				t.Fatalf("open %d: %v", i+1, err)
+		// The minute's counters seeded: A at their cap, the machine one short of its own. A
+		// minute that turns mid-test reads other counters, so that run is tried again.
+		for attempt := 0; ; attempt++ {
+			rdb := newRDB(t)
+			minute := strconv.FormatInt(time.Now().Unix()/60, 10)
+			a := uuid.New()
+			rdb.Set(ctx, "portal-console:opens:um:"+a.String()+":"+machine.String()+":"+minute, portalOpensPerMinute, 0)
+			rdb.Set(ctx, "portal-console:opens:machine:"+machine.String()+":"+minute, portalMachineOpensPerMinute-1, 0)
+			var errs []error
+			for _, person := range []uuid.UUID{a, uuid.New(), uuid.New()} {
+				_, err := acquirePortalSlots(ctx, rdb, person, machine)
+				errs = append(errs, err)
 			}
-			s.release()
-		}
-		if _, err := acquirePortalSlots(ctx, rdb, user, machine); !errors.Is(err, errPortalTooMany) {
-			t.Errorf("the 31st open = %v, want errPortalTooMany", err)
+			if attempt == 0 && strconv.FormatInt(time.Now().Unix()/60, 10) != minute {
+				continue
+			}
+			if !errors.Is(errs[0], errPortalTooMany) || errs[1] != nil || !errors.Is(errs[2], errPortalTooMany) {
+				t.Errorf("A past their cap, B, then C past the machine's = %v; want refused, admitted, refused", errs)
+			}
+			return
 		}
 	})
 	t.Run("no Redis refuses, as a failure", func(t *testing.T) {
