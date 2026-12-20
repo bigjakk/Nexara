@@ -257,8 +257,12 @@ func TestRegister_TheFirstUserStillGetsItsSession(t *testing.T) {
 	store := newEpochStore()
 	a := newEpochApp(t, store, epochOptions{})
 
-	resp := a.post(t, "/auth/register", `{"email":"`+epochAdminEmail+`","password":"`+racePassword+`","display_name":"First User"}`)
+	// rbac_role none does not apply to the first account, which is the administrator.
+	resp := a.post(t, "/auth/register", `{"email":"`+epochAdminEmail+`","password":"`+racePassword+`","display_name":"First User","rbac_role":"none"}`)
 	body := authRequireStatus(t, resp, http.StatusCreated)
+	if assigns := store.named("AssignUserRole"); len(assigns) != 1 || assigns[0].args[1] != uuid.MustParse("a0000000-0000-0000-0000-000000000001") {
+		t.Errorf("role assignments = %v, want the Admin role once", assigns)
+	}
 	if tok, _ := body["access_token"].(string); tok == "" {
 		t.Errorf("no access token: %v", body)
 	}

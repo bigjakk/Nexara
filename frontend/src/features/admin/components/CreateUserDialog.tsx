@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Dialog,
   DialogContent,
@@ -9,6 +10,13 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { useCreateUser } from "../api/rbac-queries";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 
@@ -24,7 +32,10 @@ export function CreateUserDialog({
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
+  // The global role the account gets: none for a portal customer.
+  const [rbacRole, setRbacRole] = useState<"viewer" | "none">("viewer");
   const [error, setError] = useState("");
+  const { t } = useTranslation("admin");
   const createUser = useCreateUser();
   // The dialog shows a failure itself (the hook opts out of the app's toast),
   // and one that lands after it was closed is toasted instead.
@@ -39,11 +50,16 @@ export function CreateUserDialog({
       return;
     }
 
-    const payload: { email: string; password: string; display_name?: string } =
-      {
-        email,
-        password,
-      };
+    const payload: {
+      email: string;
+      password: string;
+      display_name?: string;
+      rbac_role: "viewer" | "none";
+    } = {
+      email,
+      password,
+      rbac_role: rbacRole,
+    };
     if (displayName) {
       payload.display_name = displayName;
     }
@@ -55,6 +71,7 @@ export function CreateUserDialog({
       setEmail("");
       setPassword("");
       setDisplayName("");
+      setRbacRole("viewer");
     };
     settle(createUser.mutateAsync(payload), {
       action: `Creating user ${email}`,
@@ -116,6 +133,32 @@ export function CreateUserDialog({
               placeholder="Minimum 8 characters"
               required
             />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="create-user-role">
+              {t("createUserDialog.role")}
+            </Label>
+            <Select
+              value={rbacRole}
+              onValueChange={(value) => {
+                setRbacRole(value === "none" ? "none" : "viewer");
+              }}
+            >
+              <SelectTrigger id="create-user-role">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="viewer">
+                  {t("createUserDialog.roleViewer")}
+                </SelectItem>
+                <SelectItem value="none">
+                  {t("createUserDialog.roleNone")}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">
+              {t("createUserDialog.roleHint")}
+            </p>
           </div>
           {error && <p className="text-sm text-destructive">{error}</p>}
           <DialogFooter>

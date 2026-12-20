@@ -121,7 +121,7 @@ func TestRegister_AnAdminCreatingAnAccountSignsNobodyIn(t *testing.T) {
 	if !reflect.DeepEqual(rows, []authFakeAuditRow{wantRow}) {
 		t.Errorf("audit rows = %+v, want exactly %+v", rows, wantRow)
 	}
-	if got := store.auditDetailsWritten(); !reflect.DeepEqual(got, []string{`{"email":"carol@example.com","role":"user"}`}) {
+	if got := store.auditDetailsWritten(); !reflect.DeepEqual(got, []string{`{"email":"carol@example.com","rbac_role":"viewer","role":"user"}`}) {
 		t.Errorf("audit details = %v", got)
 	}
 	if got := store.poolStatementsWhileTx(); len(got) != 0 {
@@ -341,6 +341,35 @@ func TestRegister_TheGateIsManageUserNotTheLegacyRole(t *testing.T) {
 		_ = resp.Body.Close()
 		if resp.StatusCode != tc.want {
 			t.Errorf("a caller holding %s: status %d, want %d", tc.grant, resp.StatusCode, tc.want)
+		}
+	}
+}
+
+// TestRegister_AnAdminMayGiveNoRole: rbac_role none creates the account with no global role
+// (a portal customer's: Viewer reads every cluster and user), and its audit row says so; any
+// value but viewer or none creates nothing.
+func TestRegister_AnAdminMayGiveNoRole(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		role     string
+		want     int
+		accounts int
+		details  []string
+	}{
+		{"none", http.StatusCreated, 2, []string{`{"email":"carol@example.com","rbac_role":"none","role":"user"}`}},
+		{"operator", http.StatusBadRequest, 1, nil},
+	} {
+		admin := epochUser(t, epochAdminEmail, 0)
+		admin.Role = "admin"
+		store := newEpochStore(admin)
+		a := newEpochApp(t, store, epochOptions{})
+		body := `{"email":"carol@example.com","password":"` + racePassword + `","rbac_role":"` + tc.role + `"}`
+		authRequireStatus(t, registerAs(t, a, admin.ID, body), tc.want)
+		if n, assigned := len(store.users), len(store.named("AssignUserRole")); n != tc.accounts || assigned != 0 {
+			t.Errorf("rbac_role %s: %d accounts and %d role assignments, want %d and none", tc.role, n, assigned, tc.accounts)
+		}
+		if got := store.auditDetailsWritten(); !reflect.DeepEqual(got, tc.details) {
+			t.Errorf("rbac_role %s: audit details = %v, want %v", tc.role, got, tc.details)
 		}
 	}
 }

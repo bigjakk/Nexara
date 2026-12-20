@@ -26,6 +26,12 @@
   "deleteUserMachinesChanged": "The list changed since you opened it. Check it again.",
   "deleteUserKeepMachine": "To keep a machine in the portal, give it a new owner on its Portal tab first.",
   "detachAndDelete": "Detach and delete",
+  "createUserDialog": {
+    "role": "Role",
+    "roleViewer": "Viewer",
+    "roleNone": "No role (portal only)",
+    "roleHint": "Viewer can read every cluster, guest and user. For a customer, invite them from the guest's Portal tab."
+  },
   "usersPage": {
     "title": "Users",
     "summary_one": "{{count}} account, {{active}} active, {{withTotp}} with two-factor authentication.",

@@ -517,7 +517,7 @@ Navigate to **Admin > Users** to manage user accounts.
 
 The **first** user self-registers via the registration page and is automatically promoted to Admin — that is the install bootstrap. After that, self-registration is closed: only an administrator can create accounts.
 
-To add a user, go to **Admin > Users** and click **Create user**, then supply an email, a password, and an optional display name. New accounts receive the **Viewer** role globally; assign anything more from the user's role dialog.
+To add a user, go to **Admin > Users** and click **Create user**, then supply an email, a password, an optional display name and a **Role**: **Viewer**, given globally, which reads every cluster, guest and user, or **No role (portal only)**, for a customer, who needs none. Invite a customer from the guest's **Portal** tab instead where you can. Assign anything more from the user's role dialog.
 
 Creating a user takes the `manage:user` permission, which the Admin role carries. Until this release it took the legacy `role` field being `admin`, which only the first user had, so someone granted the Admin role got 403 *Only admins can register new users*.
 

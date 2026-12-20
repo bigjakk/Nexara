@@ -330,6 +330,10 @@ type registerRequest struct {
 	Email       string `json:"email"`
 	Password    string `json:"password"`
 	DisplayName string `json:"display_name"`
+	// RBACRole is the global role an account an administrator creates gets:
+	// "viewer" (also when omitted) or "none", for a portal customer, who needs
+	// none. The first account is always the administrator.
+	RBACRole string `json:"rbac_role"`
 }
 
 // logoutRequest is the optional POST /auth/logout body, for clients that send
@@ -548,6 +552,9 @@ func (h *AuthHandler) Register(c fiber.Ctx) error {
 	if _, err := mail.ParseAddress(req.Email); err != nil {
 		return fiber.NewError(fiber.StatusBadRequest, "Invalid email address")
 	}
+	if req.RBACRole != "" && req.RBACRole != "viewer" && req.RBACRole != "none" {
+		return fiber.NewError(fiber.StatusBadRequest, "rbac_role must be viewer or none")
+	}
 
 	// Validate password complexity before any DB or bcrypt work — this is a
 	// pure-string check that costs microseconds, while bcrypt costs ~80–100ms.
@@ -674,20 +681,24 @@ func (h *AuthHandler) Register(c fiber.Ctx) error {
 		return fiber.NewError(fiber.StatusInternalServerError, "Failed to create user")
 	}
 
-	// The RBAC role (admin -> Admin, user -> Viewer) is part of the registration's
-	// transaction: an account whose role could not be assigned is not created, so the
-	// caller never hears 201 for an account that has no role.
+	// The RBAC role (admin -> Admin, user -> Viewer unless the request asked for none)
+	// is part of the registration's transaction: an account whose role could not be
+	// assigned is not created, so the caller never hears 201 for an account that lacks
+	// the role it was given.
+	noRole := !firstUser && req.RBACRole == "none"
 	rbacRoleID := uuid.MustParse("a0000000-0000-0000-0000-000000000003") // Viewer
 	if role == "admin" {
 		rbacRoleID = uuid.MustParse("a0000000-0000-0000-0000-000000000001") // Admin
 	}
-	if _, err := q.AssignUserRole(c.Context(), db.AssignUserRoleParams{
-		UserID:    user.ID,
-		RoleID:    rbacRoleID,
-		ScopeType: "global",
-	}); err != nil {
-		slog.Error("register: could not assign the account's role; the account was not created", "error", err)
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to assign the account's role; no account was created")
+	if !noRole {
+		if _, err := q.AssignUserRole(c.Context(), db.AssignUserRoleParams{
+			UserID:    user.ID,
+			RoleID:    rbacRoleID,
+			ScopeType: "global",
+		}); err != nil {
+			slog.Error("register: could not assign the account's role; the account was not created", "error", err)
+			return fiber.NewError(fiber.StatusInternalServerError, "Failed to assign the account's role; no account was created")
+		}
 	}
 
 	if err := tx.Commit(c.Context()); err != nil {
@@ -712,7 +723,11 @@ func (h *AuthHandler) Register(c fiber.Ctx) error {
 		// which is also where an API key's id is picked up — and the resource is the
 		// account they created. The account exists by now, so the row is written on a
 		// follow-up deadline: a slow audit insert must not hold the answer.
-		details, _ := json.Marshal(map[string]string{"email": user.Email, "role": user.Role})
+		rbacRole := "viewer"
+		if noRole {
+			rbacRole = "none"
+		}
+		details, _ := json.Marshal(map[string]string{"email": user.Email, "role": user.Role, "rbac_role": rbacRole})
 		h.withFollowUp(c, func() {
 			AuditLog(c, h.queries, h.eventPub, pgtype.UUID{}, "auth", user.ID.String(), "register", details)
 		})

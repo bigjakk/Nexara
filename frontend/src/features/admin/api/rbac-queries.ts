@@ -164,6 +164,7 @@ export function useCreateUser() {
       email: string;
       password: string;
       display_name?: string;
+      rbac_role?: "viewer" | "none";
     }) => apiClient.post(apiPath`/api/v1/auth/register`, data),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["admin", "users"] });
