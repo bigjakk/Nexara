@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { Input } from "@/components/ui/input";
 
 /**
@@ -18,6 +19,7 @@ export function NetworkField({
   suggestions: readonly string[];
   disabled: boolean;
 }) {
+  const { t } = useTranslation("clusters");
   const listId = `${id}-networks`;
   return (
     <>
@@ -38,7 +40,9 @@ export function NetworkField({
       </datalist>
       {suggestions.length > 0 && (
         <div className="flex w-full flex-wrap items-center gap-1.5 text-xs">
-          <span className="text-muted-foreground">From cluster:</span>
+          <span className="text-muted-foreground">
+            {t("networkField.fromCluster")}
+          </span>
           {suggestions.map((cidr) => (
             <button
               key={cidr}

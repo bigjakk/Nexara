@@ -101,7 +101,7 @@ import { TagStyleSettings } from "./options/TagStyleSettings";
 import { TokenPolicySettings } from "./options/TokenPolicySettings";
 import { useNetworkInterfaces } from "@/features/networks/api/network-queries";
 import { isPVEAtLeast, PVE_FEATURES } from "@/lib/pve-version";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 
 interface OptionsFormData {
   console: string;
@@ -234,10 +234,10 @@ function optsToForm(d: ClusterOptions): OptionsFormData {
   };
 }
 
-/** The migration and replication types. */
+/** The migration and replication types, as optionsTab keys. */
 const MIGRATION_TYPE_LABELS: Record<string, string> = {
-  secure: "Secure (encrypted)",
-  insecure: "Insecure (fast)",
+  secure: "optionsTab.secureEncrypted",
+  insecure: "optionsTab.insecureFast",
 };
 
 /** Proxmox allows the auto-rebalance keys with the static and dynamic
@@ -324,7 +324,8 @@ interface ClusterOptionsTabProps {
 
 /** A read that failed, said in the section it belongs to. */
 function ErrorBanner({ error }: { error: Error }) {
-  const message = error.message || "Failed to load data";
+  const { t } = useTranslation("clusters");
+  const message = error.message || t("optionsTab.failedToLoadData");
   const isForbidden =
     message.includes("403") ||
     (message.toLowerCase().includes("permission") &&
@@ -334,9 +335,7 @@ function ErrorBanner({ error }: { error: Error }) {
     <p className="flex items-start gap-2 text-sm text-amber-700 dark:text-amber-400">
       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
       <span>
-        {isForbidden
-          ? "The Proxmox API token does not have permission to access this data. Ensure the token has Sys.Audit privilege on /."
-          : message}
+        {isForbidden ? t("optionsTab.theProxmoxAPITokenDoesNot") : message}
       </span>
     </p>
   );
@@ -344,16 +343,17 @@ function ErrorBanner({ error }: { error: Error }) {
 
 /** The views of the tab, in the order the switch shows them. */
 const OPTIONS_VIEWS = [
-  { value: "notes", label: "Notes" },
-  { value: "general", label: "General" },
-  { value: "tags", label: "Tags" },
-  { value: "info", label: "Cluster info" },
+  { value: "notes", labelKey: "optionsTab.notes" },
+  { value: "general", labelKey: "optionsTab.general" },
+  { value: "tags", labelKey: "optionsTab.tags" },
+  { value: "info", labelKey: "optionsTab.clusterInfo" },
 ] as const;
 
 export function ClusterOptionsTab({
   clusterId,
   pveVersion,
 }: ClusterOptionsTabProps) {
+  const { t } = useTranslation("clusters");
   const { canManage } = useAuth();
   const optionsQuery = useClusterOptions(clusterId);
   const descQuery = useClusterDescription(clusterId, canManage("cluster"));
@@ -377,13 +377,18 @@ export function ClusterOptionsTab({
   return (
     <Tabs value={shown} onValueChange={setView}>
       <Segmented
-        aria-label="Options view"
+        aria-label={t("optionsTab.optionsView")}
         size="md"
         value={shown}
         onValueChange={setView}
         options={[
-          ...OPTIONS_VIEWS,
-          ...(canHistory ? [{ value: "history", label: "History" }] : []),
+          ...OPTIONS_VIEWS.map((v) => ({
+            value: v.value,
+            label: t(v.labelKey),
+          })),
+          ...(canHistory
+            ? [{ value: "history", label: t("optionsTab.history") }]
+            : []),
         ]}
       />
 
@@ -392,7 +397,7 @@ export function ClusterOptionsTab({
           it closes sends focus to the panel. */}
       <TabsContent
         value="notes"
-        aria-label="Notes"
+        aria-label={t("optionsTab.notes")}
         aria-labelledby={undefined}
         className="mt-4 max-w-4xl"
       >
@@ -405,7 +410,7 @@ export function ClusterOptionsTab({
 
       <TabsContent
         value="general"
-        aria-label="General"
+        aria-label={t("optionsTab.general")}
         aria-labelledby={undefined}
         className="mt-4 max-w-4xl"
       >
@@ -420,7 +425,7 @@ export function ClusterOptionsTab({
 
       <TabsContent
         value="tags"
-        aria-label="Tags"
+        aria-label={t("optionsTab.tags")}
         aria-labelledby={undefined}
         className="mt-4 max-w-4xl"
       >
@@ -433,7 +438,7 @@ export function ClusterOptionsTab({
 
       <TabsContent
         value="info"
-        aria-label="Cluster info"
+        aria-label={t("optionsTab.clusterInfo")}
         aria-labelledby={undefined}
         className="mt-4 space-y-4"
       >
@@ -445,7 +450,7 @@ export function ClusterOptionsTab({
         <CorosyncNodesSection nodesQuery={nodesQuery} />
       </TabsContent>
 
-      <HistoryTabContent history={history} label="History" />
+      <HistoryTabContent history={history} label={t("optionsTab.history")} />
     </Tabs>
   );
 }
@@ -487,9 +492,9 @@ function NotesSection({
   // (canManage is flat, so it can name another cluster) is this same state.
   if (!canEdit || notesReadRefusal(descQuery.error) === "nexara") {
     return (
-      <Panel title="Notes" aside={t("datacenterNotes.aside")}>
+      <Panel title={t("optionsTab.notes")} aside={t("datacenterNotes.aside")}>
         <p className="text-sm text-muted-foreground">
-          Notes are visible to users who can manage this cluster.
+          {t("optionsTab.notesAreVisibleToUsers")}
         </p>
       </Panel>
     );
@@ -497,7 +502,7 @@ function NotesSection({
 
   return (
     <Panel
-      title="Notes"
+      title={t("optionsTab.notes")}
       aside={t("datacenterNotes.aside")}
       actions={
         descQuery.data !== undefined && (
@@ -549,7 +554,11 @@ function GeneralSection({
   clusterId: string;
   pveVersion: string;
 }) {
-  const { t } = useTranslation("clusters");
+  const { t, i18n } = useTranslation("clusters");
+  const migrationTypeLabel = (v: string) => {
+    const key = MIGRATION_TYPE_LABELS[v];
+    return key === undefined ? v : t(key);
+  };
   const clusterNodesQuery = useClusterNodes(clusterId);
   const crsDynamicSupported = isPVEAtLeast(
     pveVersion,
@@ -620,7 +629,10 @@ function GeneralSection({
       action: t("clusterOptionsTabActions.savingTheDatacenterOptions"),
       onSuccess: () => {
         setDirty(false);
-        setFeedback({ kind: "success", message: "Datacenter options saved." });
+        setFeedback({
+          kind: "success",
+          message: t("optionsTab.datacenterOptionsSaved"),
+        });
       },
       onError: (err) => {
         const msg =
@@ -628,7 +640,7 @@ function GeneralSection({
             ? err.body.message
             : err instanceof Error
               ? err.message
-              : "Save failed";
+              : t("optionsTab.saveFailed");
         setFeedback({ kind: "error", message: msg });
       },
     });
@@ -669,7 +681,7 @@ function GeneralSection({
         if (!Number.isInteger(n) || n < 1 || n > 64) {
           setFeedback({
             kind: "error",
-            message: "Max workers must be a whole number from 1 to 64.",
+            message: t("optionsTab.maxWorkersMustBeAWhole"),
           });
           return;
         }
@@ -727,7 +739,7 @@ function GeneralSection({
       if (webAuthnIncomplete(form.webauthn)) {
         setFeedback({
           kind: "error",
-          message: "WebAuthn needs a name and an ID.",
+          message: t("optionsTab.webauthnNeedsANameAndAn"),
         });
         return;
       }
@@ -764,7 +776,10 @@ function GeneralSection({
 
     if (Object.keys(params).length === 0) {
       setDirty(false);
-      setFeedback({ kind: "success", message: "No changes to save." });
+      setFeedback({
+        kind: "success",
+        message: t("optionsTab.noChangesToSave"),
+      });
       return;
     }
 
@@ -779,7 +794,7 @@ function GeneralSection({
 
   if (optionsQuery.isLoading) {
     return (
-      <Panel title="Datacenter options">
+      <Panel title={t("optionsTab.datacenterOptions")}>
         <div className="space-y-2">
           <Skeleton className="h-8 w-full" />
           <Skeleton className="h-8 w-full" />
@@ -791,7 +806,7 @@ function GeneralSection({
 
   if (optionsQuery.isError) {
     return (
-      <Panel title="Datacenter options">
+      <Panel title={t("optionsTab.datacenterOptions")}>
         <ErrorBanner error={optionsQuery.error} />
       </Panel>
     );
@@ -833,8 +848,9 @@ function GeneralSection({
       <div className="min-w-0 flex-1 text-sm">
         {feedback === null ? (
           <p className="text-muted-foreground">
-            Datacenter options apply to every node of this cluster.
-            {dirty && " You have unsaved changes."}
+            {dirty
+              ? t("optionsTab.applyToEveryNodeUnsaved")
+              : t("optionsTab.applyToEveryNode")}
           </p>
         ) : feedback.kind === "success" ? (
           <p className="flex items-start gap-2">
@@ -855,7 +871,9 @@ function GeneralSection({
           size="sm"
         >
           <Save className="mr-2 h-4 w-4" />
-          {updateOpts.isPending ? "Saving..." : "Save changes"}
+          {updateOpts.isPending
+            ? t("optionsTab.saving")
+            : t("optionsTab.saveChanges")}
         </Button>
       )}
     </div>
@@ -872,18 +890,25 @@ function GeneralSection({
         onConfirm={(pending) => {
           send(pending.params);
         }}
-        title={() => "Break existing second factors?"}
+        title={() => t("optionsTab.breakExistingSecondFactors")}
         description={(pending) =>
-          `The ${pending.kinds.join(" and ")} second factors already registered stop working on this cluster's Proxmox sign-in. Proxmox accepts the change and fails only when someone signs in.`
+          t("optionsTab.secondFactorsStopWorking", {
+            kinds: new Intl.ListFormat(i18n.language, {
+              type: "conjunction",
+            }).format(pending.kinds),
+          })
         }
-        confirmLabel="Save anyway"
+        confirmLabel={t("optionsTab.saveAnyway")}
       />
 
       <SettingsSection
-        title="Web console"
-        description="Defaults for the Proxmox web interface and its consoles."
+        title={t("optionsTab.webConsole")}
+        description={t("optionsTab.defaultsForTheProxmoxWebInterface")}
       >
-        <SettingRow label="Console viewer" htmlFor={id("console")}>
+        <SettingRow
+          label={t("optionsTab.consoleViewer")}
+          htmlFor={id("console")}
+        >
           {select(
             "console",
             form.console,
@@ -894,18 +919,21 @@ function GeneralSection({
             CONSOLE_VIEWERS,
           )}
         </SettingRow>
-        <SettingRow label="Keyboard layout" htmlFor={id("keyboard")}>
+        <SettingRow
+          label={t("optionsTab.keyboardLayout")}
+          htmlFor={id("keyboard")}
+        >
           {select(
             "keyboard",
             form.keyboard,
             (v) => {
               updateField("keyboard", v);
             },
-            "Default",
+            t("optionsTab.default"),
             KEYBOARD_LAYOUTS,
           )}
         </SettingRow>
-        <SettingRow label="Language" htmlFor={id("language")}>
+        <SettingRow label={t("optionsTab.language")} htmlFor={id("language")}>
           {select(
             "language",
             form.language,
@@ -918,10 +946,10 @@ function GeneralSection({
         </SettingRow>
       </SettingsSection>
 
-      <SettingsSection title="Mail and proxy">
+      <SettingsSection title={t("optionsTab.mailAndProxy")}>
         <SettingRow
-          label="Email from"
-          description="The sender address of the mail Proxmox sends."
+          label={t("optionsTab.emailFrom")}
+          description={t("optionsTab.theSenderAddressOfTheMail")}
           htmlFor={id("email_from")}
         >
           <Input
@@ -935,8 +963,8 @@ function GeneralSection({
           />
         </SettingRow>
         <SettingRow
-          label="HTTP proxy"
-          description="Used for downloads such as templates and updates."
+          label={t("optionsTab.httpProxy")}
+          description={t("optionsTab.usedForDownloadsSuchAsTemplates")}
           htmlFor={id("http_proxy")}
         >
           <Input
@@ -951,10 +979,10 @@ function GeneralSection({
         </SettingRow>
       </SettingsSection>
 
-      <SettingsSection title="New guests">
+      <SettingsSection title={t("optionsTab.newGuests")}>
         <SettingRow
-          label="MAC prefix"
-          description="The start of the MAC addresses Proxmox generates for guests."
+          label={t("optionsTab.macPrefix")}
+          description={t("optionsTab.theStartOfTheMACAddresses")}
           htmlFor={id("mac_prefix")}
         >
           <Input
@@ -968,13 +996,13 @@ function GeneralSection({
           />
         </SettingRow>
         <SettingRow
-          label="Next VMID range"
-          description="Inclusive lower and upper bounds used by Proxmox when assigning a new VMID automatically."
+          label={t("optionsTab.nextVMIDRange")}
+          description={t("optionsTab.inclusiveLowerAndUpperBoundsUsed")}
           htmlFor={id("next_id_lower")}
         >
           <NumField
             id={id("next_id_lower")}
-            ariaLabel="Next VMID lower bound"
+            ariaLabel={t("optionsTab.nextVMIDLowerBound")}
             value={form.next_id_lower}
             onChange={(v) => {
               updateField("next_id_lower", v);
@@ -982,9 +1010,11 @@ function GeneralSection({
             disabled={!canEdit}
             placeholder="100"
           />
-          <span className="text-sm text-muted-foreground">to</span>
+          <span className="text-sm text-muted-foreground">
+            {t("optionsTab.rangeTo")}
+          </span>
           <NumField
-            ariaLabel="Next VMID upper bound"
+            ariaLabel={t("optionsTab.nextVMIDUpperBound")}
             value={form.next_id_upper}
             onChange={(v) => {
               updateField("next_id_upper", v);
@@ -995,21 +1025,26 @@ function GeneralSection({
         </SettingRow>
       </SettingsSection>
 
-      <SettingsSection title="Migration">
-        <SettingRow label="Migration type" htmlFor={id("migration_type")}>
+      <SettingsSection title={t("optionsTab.migration")}>
+        <SettingRow
+          label={t("optionsTab.migrationType")}
+          htmlFor={id("migration_type")}
+        >
           {select(
             "migration_type",
             form.migration_type,
             (v) => {
               updateField("migration_type", v);
             },
-            "Default (secure)",
-            Object.entries(MIGRATION_TYPE_LABELS),
+            t("optionsTab.defaultSecure"),
+            Object.keys(MIGRATION_TYPE_LABELS).map(
+              (v) => [v, migrationTypeLabel(v)] as const,
+            ),
           )}
         </SettingRow>
         <SettingRow
-          label="Migration network"
-          description="The network migration traffic uses, as a CIDR."
+          label={t("optionsTab.migrationNetwork")}
+          description={t("optionsTab.theNetworkMigrationTrafficUsesAs")}
           htmlFor={id("migration_network")}
         >
           <NetworkField
@@ -1023,8 +1058,8 @@ function GeneralSection({
           />
         </SettingRow>
         <SettingRow
-          label="Max workers"
-          description="Max parallel worker processes, 1 to 64. Empty uses Proxmox's default (4)."
+          label={t("optionsTab.maxWorkers")}
+          description={t("optionsTab.maxParallelWorkerProcesses1To")}
           htmlFor={id("max_workers")}
         >
           <Input
@@ -1045,19 +1080,19 @@ function GeneralSection({
 
       {replicationOffered && (
         <SettingsSection
-          title="Replication"
-          description="Unset, replication jobs use the migration settings."
+          title={t("optionsTab.replication")}
+          description={t("optionsTab.unsetReplicationJobsUseTheMigration")}
         >
           {optionsQuery.data?.replication !== undefined && (
-            <SettingRow label="Replication type">
+            <SettingRow label={t("optionsTab.replicationType")}>
               <span className="text-sm">
-                {MIGRATION_TYPE_LABELS[replicationType] ?? replicationType}
+                {migrationTypeLabel(replicationType)}
               </span>
             </SettingRow>
           )}
           <SettingRow
-            label="Replication network"
-            description="The network replication traffic uses, as a CIDR."
+            label={t("optionsTab.replicationNetwork")}
+            description={t("optionsTab.theNetworkReplicationTrafficUsesAs")}
             htmlFor={id("replication_network")}
           >
             <NetworkField
@@ -1073,15 +1108,15 @@ function GeneralSection({
         </SettingsSection>
       )}
 
-      <SettingsSection title="High availability">
+      <SettingsSection title={t("optionsTab.highAvailability")}>
         <SettingRow
-          label="Shutdown policy"
+          label={t("optionsTab.shutdownPolicy")}
           description={
-            <>
-              What HA does when a node shuts down or reboots. Set to{" "}
-              <code>migrate</code> if you want HA-managed VMs evacuated
-              automatically.
-            </>
+            <Trans
+              t={t}
+              i18nKey="optionsTab.whatHADoesWhenA"
+              components={{ code: <code /> }}
+            />
           }
           htmlFor={id("ha_shutdown_policy")}
         >
@@ -1091,39 +1126,39 @@ function GeneralSection({
             (v) => {
               updateField("ha_shutdown_policy", v);
             },
-            "Default (conditional)",
+            t("optionsTab.defaultConditional"),
             [
-              ["freeze", "Freeze: pause services on shutdown"],
-              ["failover", "Failover: stop and let HA recover"],
-              ["migrate", "Migrate: evacuate HA services first"],
-              ["conditional", "Conditional: depends on action"],
+              ["freeze", t("optionsTab.freezePauseServicesOnShutdown")],
+              ["failover", t("optionsTab.failoverStopAndLetHARecover")],
+              ["migrate", t("optionsTab.migrateEvacuateHAServicesFirst")],
+              ["conditional", t("optionsTab.conditionalDependsOnAction")],
             ],
           )}
         </SettingRow>
-        <SettingRow label="Fencing" htmlFor={id("fencing")}>
+        <SettingRow label={t("optionsTab.fencing")} htmlFor={id("fencing")}>
           {select(
             "fencing",
             form.fencing,
             (v) => {
               updateField("fencing", v);
             },
-            "Default (watchdog)",
+            t("optionsTab.defaultWatchdog"),
             [
-              ["watchdog", "Watchdog"],
-              ["hardware", "Hardware"],
-              ["both", "Both"],
+              ["watchdog", t("optionsTab.watchdog")],
+              ["hardware", t("optionsTab.hardware")],
+              ["both", t("optionsTab.both")],
             ],
           )}
         </SettingRow>
       </SettingsSection>
 
-      <SettingsSection title="Resource scheduling (CRS)">
+      <SettingsSection title={t("optionsTab.resourceSchedulingCRS")}>
         <SettingRow
-          label="Scheduler"
+          label={t("optionsTab.scheduler")}
           description={
             crsDynamicSupported
               ? undefined
-              : "Dynamic load balancing requires Proxmox VE 9.2 or newer."
+              : t("optionsTab.dynamicLoadBalancingRequiresProxmoxVE")
           }
           htmlFor={id("crs_ha")}
         >
@@ -1133,19 +1168,21 @@ function GeneralSection({
             (v) => {
               updateField("crs_ha", v);
             },
-            "Default (basic)",
+            t("optionsTab.defaultBasic"),
             [
-              ["basic", "Basic: round-robin failover"],
-              ["static", "Static: assignment-based"],
+              ["basic", t("optionsTab.basicRoundRobinFailover")],
+              ["static", t("optionsTab.staticAssignmentBased")],
               ...(crsDynamicSupported || form.crs_ha === "dynamic"
-                ? ([["dynamic", "Dynamic: live load balancing"]] as const)
+                ? ([
+                    ["dynamic", t("optionsTab.dynamicLiveLoadBalancing")],
+                  ] as const)
                 : []),
             ],
           )}
         </SettingRow>
         <SettingRow
-          label="Rebalance on start"
-          description="Re-evaluate placement when the cluster comes online."
+          label={t("optionsTab.rebalanceOnStart")}
+          description={t("optionsTab.reEvaluatePlacementWhenTheCluster")}
           htmlFor={id("crs_rebalance_on_start")}
         >
           <Switch
@@ -1160,8 +1197,8 @@ function GeneralSection({
         {crsAutoRebalanceAllowed(form.crs_ha) &&
           (crsDynamicSupported || form.crs_auto_rebalance) && (
             <SettingRow
-              label="Automatic rebalancing"
-              description="Let Proxmox live-migrate HA-managed guests to even out node load. While this is on, Nexara DRS automatic mode is disabled to avoid conflicting migrations."
+              label={t("optionsTab.automaticRebalancing")}
+              description={t("optionsTab.letProxmoxLiveMigrateHAManaged")}
               htmlFor={id("crs_auto_rebalance")}
             >
               <Switch
@@ -1176,7 +1213,10 @@ function GeneralSection({
           )}
         {crsAutoRebalanceAllowed(form.crs_ha) && form.crs_auto_rebalance && (
           <>
-            <SettingRow label="Threshold" htmlFor={id("crs_threshold")}>
+            <SettingRow
+              label={t("optionsTab.threshold")}
+              htmlFor={id("crs_threshold")}
+            >
               <NumField
                 id={id("crs_threshold")}
                 value={form.crs_threshold}
@@ -1188,7 +1228,10 @@ function GeneralSection({
                 unit="%"
               />
             </SettingRow>
-            <SettingRow label="Hold" htmlFor={id("crs_hold_duration")}>
+            <SettingRow
+              label={t("optionsTab.hold")}
+              htmlFor={id("crs_hold_duration")}
+            >
               <NumField
                 id={id("crs_hold_duration")}
                 value={form.crs_hold_duration}
@@ -1197,10 +1240,13 @@ function GeneralSection({
                 }}
                 disabled={!canEdit}
                 placeholder="3"
-                unit="rounds"
+                unit={t("optionsTab.rounds")}
               />
             </SettingRow>
-            <SettingRow label="Margin" htmlFor={id("crs_margin")}>
+            <SettingRow
+              label={t("optionsTab.margin")}
+              htmlFor={id("crs_margin")}
+            >
               <NumField
                 id={id("crs_margin")}
                 value={form.crs_margin}
@@ -1212,16 +1258,19 @@ function GeneralSection({
                 unit="%"
               />
             </SettingRow>
-            <SettingRow label="Method" htmlFor={id("crs_method")}>
+            <SettingRow
+              label={t("optionsTab.method")}
+              htmlFor={id("crs_method")}
+            >
               {select(
                 "crs_method",
                 form.crs_method,
                 (v) => {
                   updateField("crs_method", v);
                 },
-                "Default (bruteforce)",
+                t("optionsTab.defaultBruteforce"),
                 [
-                  ["bruteforce", "Bruteforce"],
+                  ["bruteforce", t("optionsTab.bruteforce")],
                   ["topsis", "TOPSIS"],
                 ],
               )}
@@ -1231,21 +1280,22 @@ function GeneralSection({
       </SettingsSection>
 
       <SettingsSection
-        title="Bandwidth limits"
+        title={t("optionsTab.bandwidthLimits")}
         description={
-          <>
-            Per-operation rate limits. Leave blank to use Proxmox defaults;{" "}
-            <code>0</code> means unlimited.
-          </>
+          <Trans
+            t={t}
+            i18nKey="optionsTab.perOperationRateLimits"
+            components={{ code: <code /> }}
+          />
         }
       >
         {(
           [
-            ["bwlimit_default", "Default"],
-            ["bwlimit_clone", "Clone"],
-            ["bwlimit_migration", "Migration"],
-            ["bwlimit_move", "Move"],
-            ["bwlimit_restore", "Restore"],
+            ["bwlimit_default", t("optionsTab.default")],
+            ["bwlimit_clone", t("optionsTab.clone")],
+            ["bwlimit_migration", t("optionsTab.migration")],
+            ["bwlimit_move", t("optionsTab.move")],
+            ["bwlimit_restore", t("optionsTab.restore")],
           ] as const
         ).map(([key, label]) => (
           <SettingRow key={key} label={label} htmlFor={id(key)}>
@@ -1384,6 +1434,7 @@ function TagsSection({
   updateTags: ReturnType<typeof useUpdateClusterTags>;
   canEdit: boolean;
 }) {
+  const { t } = useTranslation("clusters");
   const [tagInput, setTagInput] = useState("");
   const [tagMode, setTagMode] = useState("");
   const [tagList, setTagList] = useState("");
@@ -1423,7 +1474,7 @@ function TagsSection({
 
   if (tagsQuery.isError) {
     return (
-      <Panel title="Tags">
+      <Panel title={t("optionsTab.tags")}>
         <ErrorBanner error={tagsQuery.error} />
       </Panel>
     );
@@ -1431,12 +1482,12 @@ function TagsSection({
 
   return (
     <SettingsSection
-      title="Tags"
-      description="The tags guests may carry, and who may set them."
+      title={t("optionsTab.tags")}
+      description={t("optionsTab.theTagsGuestsMayCarryAnd")}
     >
       <SettingRow
-        label="Registered tags"
-        description="Separated by semicolons."
+        label={t("optionsTab.registeredTags")}
+        description={t("optionsTab.separatedBySemicolons")}
         htmlFor={`${uid}-tags`}
       >
         <Input
@@ -1461,7 +1512,10 @@ function TagsSection({
           </div>
         )}
       </SettingRow>
-      <SettingRow label="User tag access" htmlFor={`${uid}-access`}>
+      <SettingRow
+        label={t("optionsTab.userTagAccess")}
+        htmlFor={`${uid}-access`}
+      >
         <Select
           value={tagMode || "__default__"}
           onValueChange={(v) => {
@@ -1473,18 +1527,24 @@ function TagsSection({
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="__default__">Default (free)</SelectItem>
-            <SelectItem value="free">Free</SelectItem>
-            <SelectItem value="list">List (from registered)</SelectItem>
-            <SelectItem value="existing">Existing (already used)</SelectItem>
-            <SelectItem value="none">None (disabled)</SelectItem>
+            <SelectItem value="__default__">
+              {t("optionsTab.defaultFree")}
+            </SelectItem>
+            <SelectItem value="free">{t("optionsTab.free")}</SelectItem>
+            <SelectItem value="list">
+              {t("optionsTab.listFromRegistered")}
+            </SelectItem>
+            <SelectItem value="existing">
+              {t("optionsTab.existingAlreadyUsed")}
+            </SelectItem>
+            <SelectItem value="none">{t("optionsTab.noneDisabled")}</SelectItem>
           </SelectContent>
         </Select>
       </SettingRow>
       {(tagMode === "list" || tagMode === "existing") && (
         <SettingRow
-          label="Allowed tags"
-          description="Tags users may set, separated by semicolons."
+          label={t("optionsTab.allowedTags")}
+          description={t("optionsTab.tagsUsersMaySetSeparatedBy")}
           htmlFor={`${uid}-allow`}
         >
           <Input
@@ -1520,7 +1580,9 @@ function TagsSection({
             size="sm"
           >
             <Save className="mr-2 h-4 w-4" />
-            {updateTags.isPending ? "Saving..." : "Save tags"}
+            {updateTags.isPending
+              ? t("optionsTab.saving")
+              : t("optionsTab.saveTags")}
           </Button>
         </SettingsFooter>
       )}
@@ -1535,6 +1597,7 @@ function JoinInfoSection({
 }: {
   joinQuery: ReturnType<typeof useClusterJoinInfo>;
 }) {
+  const { t } = useTranslation("clusters");
   const data = joinQuery.data;
   // What a new node joins through: the node that answered (preferred_node).
   const info = data ? joinInformation(data) : null;
@@ -1543,8 +1606,8 @@ function JoinInfoSection({
 
   return (
     <Panel
-      title="Join info"
-      aside="What another node needs to join this cluster"
+      title={t("optionsTab.joinInfo")}
+      aside={t("optionsTab.whatAnotherNodeNeedsToJoin")}
       actions={info ? <JoinInformationDialog info={info} /> : undefined}
     >
       {joinQuery.isLoading && <Skeleton className="h-16 w-full" />}
@@ -1552,14 +1615,18 @@ function JoinInfoSection({
       {listed && info !== null && data !== undefined && (
         <dl className="space-y-3.5 text-sm">
           <div>
-            <dt className="text-xs text-muted-foreground">Preferred node</dt>
+            <dt className="text-xs text-muted-foreground">
+              {t("optionsTab.preferredNode")}
+            </dt>
             <dd className="mt-0.5">
               {data.preferred_node}
               {info.ipAddress !== "" && ` (${info.ipAddress})`}
             </dd>
           </div>
           <div>
-            <dt className="text-xs text-muted-foreground">Fingerprint</dt>
+            <dt className="text-xs text-muted-foreground">
+              {t("optionsTab.fingerprint")}
+            </dt>
             <dd className="mt-0.5 font-mono text-xs break-all select-all">
               {info.fingerprint}
             </dd>
@@ -1567,7 +1634,7 @@ function JoinInfoSection({
           {peers.length > 0 && (
             <div>
               <dt className="text-xs text-muted-foreground">
-                Peer nodes ({peers.length})
+                {t("optionsTab.peerNodes", { count: peers.length })}
               </dt>
               <dd className="mt-1 flex flex-wrap gap-1.5">
                 {peers.map((n) => (
@@ -1586,7 +1653,7 @@ function JoinInfoSection({
       )}
       {listed && info === null && (
         <p className="text-sm text-muted-foreground">
-          No join info available. This may be a standalone node.
+          {t("optionsTab.noJoinInfo")}
         </p>
       )}
     </Panel>
@@ -1600,6 +1667,7 @@ function CorosyncNodesSection({
 }: {
   nodesQuery: ReturnType<typeof useCorosyncNodes>;
 }) {
+  const { t } = useTranslation("clusters");
   const nodes = nodesQuery.data ?? [];
   const listed = !nodesQuery.isLoading && !nodesQuery.isError;
   // A Link column for each link any node has, as Proxmox's Cluster Nodes grid.
@@ -1607,7 +1675,7 @@ function CorosyncNodesSection({
   return (
     <Panel
       flush
-      title="Corosync nodes"
+      title={t("optionsTab.corosyncNodes")}
       aside={listed && nodes.length > 0 ? String(nodes.length) : undefined}
     >
       {nodesQuery.isLoading && (
@@ -1624,12 +1692,12 @@ function CorosyncNodesSection({
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Name</TableHead>
-              <TableHead>Node ID</TableHead>
-              <TableHead>Votes</TableHead>
-              <TableHead>PVE address</TableHead>
+              <TableHead>{t("optionsTab.name")}</TableHead>
+              <TableHead>{t("optionsTab.nodeID")}</TableHead>
+              <TableHead>{t("optionsTab.votes")}</TableHead>
+              <TableHead>{t("optionsTab.pveAddress")}</TableHead>
               {links.map((n) => (
-                <TableHead key={n}>Link {n}</TableHead>
+                <TableHead key={n}>{t("optionsTab.link", { n })}</TableHead>
               ))}
             </TableRow>
           </TableHeader>
@@ -1650,7 +1718,7 @@ function CorosyncNodesSection({
       )}
       {listed && nodes.length === 0 && (
         <p className="px-[18px] text-sm text-muted-foreground">
-          No corosync nodes found. This may be a standalone node.
+          {t("optionsTab.noCorosyncNodes")}
         </p>
       )}
     </Panel>

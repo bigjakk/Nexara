@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { SettingRow, SettingsSection } from "@/components/page/Settings";
@@ -27,6 +28,7 @@ export function TokenPolicySettings({
   fieldId: (name: string) => string;
   disabled: boolean;
 }) {
+  const { t } = useTranslation("clusters");
   const hasMaximum = fields["max-lifetime"].trim() !== "";
   const flag = (
     key: Flag,
@@ -50,17 +52,20 @@ export function TokenPolicySettings({
   );
   return (
     <SettingsSection
-      title="API token policy"
-      description="Existing tokens stay valid; Proxmox checks the policy when a token is created or changed."
+      title={t("tokenPolicySettings.apiTokenPolicy")}
+      description={t("tokenPolicySettings.existingTokensStayValidProxmox")}
     >
-      {flag("require-expiry", "Require expiration date", {
+      {flag("require-expiry", t("tokenPolicySettings.requireExpirationDate"), {
         checked: tokenPolicyRequiresExpiry(fields),
         locked: hasMaximum,
         ...(hasMaximum
-          ? { description: "A maximum lifetime implies it." }
+          ? { description: t("tokenPolicySettings.aMaximumLifetimeImpliesIt") }
           : {}),
       })}
-      <SettingRow label="Maximum lifetime" htmlFor={fieldId("max-lifetime")}>
+      <SettingRow
+        label={t("tokenPolicySettings.maximumLifetime")}
+        htmlFor={fieldId("max-lifetime")}
+      >
         <Input
           id={fieldId("max-lifetime")}
           type="number"
@@ -72,26 +77,36 @@ export function TokenPolicySettings({
             onChange("max-lifetime", e.target.value);
           }}
           disabled={disabled}
-          placeholder="No limit"
+          placeholder={t("tokenPolicySettings.noLimit")}
         />
-        <span className="w-12 text-sm text-muted-foreground">days</span>
+        <span className="w-12 text-sm text-muted-foreground">
+          {t("tokenPolicySettings.days")}
+        </span>
       </SettingRow>
-      {flag("default-to-max-lifetime", "Default to max. lifetime", {
-        locked: !hasMaximum,
-        description:
-          "Give tokens created without an expiration date the maximum lifetime instead of rejecting them.",
-      })}
-      {flag("disallow-expiry-extension", "Disallow extending expiration")}
       {flag(
-        "allow-extension-on-regenerate",
-        "Allow extension on regeneration",
+        "default-to-max-lifetime",
+        t("tokenPolicySettings.defaultToMaxLifetime"),
         {
-          locked: !fields["disallow-expiry-extension"],
-          description:
-            "Allow extending the expiration date of a token when its secret is regenerated at the same time.",
+          locked: !hasMaximum,
+          description: t("tokenPolicySettings.giveTokensCreatedWithoutAn"),
         },
       )}
-      {flag("require-privilege-separation", "Require privilege separation")}
+      {flag(
+        "disallow-expiry-extension",
+        t("tokenPolicySettings.disallowExtendingExpiration"),
+      )}
+      {flag(
+        "allow-extension-on-regenerate",
+        t("tokenPolicySettings.allowExtensionOnRegeneration"),
+        {
+          locked: !fields["disallow-expiry-extension"],
+          description: t("tokenPolicySettings.allowExtendingTheExpirationDate"),
+        },
+      )}
+      {flag(
+        "require-privilege-separation",
+        t("tokenPolicySettings.requirePrivilegeSeparation"),
+      )}
     </SettingsSection>
   );
 }

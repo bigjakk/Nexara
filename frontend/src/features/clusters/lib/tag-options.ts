@@ -112,19 +112,13 @@ export interface TagColorOverride {
   text: string;
 }
 
-/** The shapes and orderings with Proxmox's labels (UIOptions.js tagTreeStyles, tagOrderOptions). */
-export const TAG_SHAPE_DEFAULT_LABEL = "Default (Circle)";
-export const TAG_SHAPES = [
-  ["full", "Full"],
-  ["circle", "Circle"],
-  ["dense", "Dense"],
-  ["none", "None"],
-] as const;
-export const TAG_ORDERING_DEFAULT_LABEL = "Default (Alphabetical)";
-export const TAG_ORDERINGS = [
-  ["config", "Configuration"],
-  ["alphabetical", "Alphabetical"],
-] as const;
+/**
+ * The shapes and orderings Proxmox offers (UIOptions.js tagTreeStyles,
+ * tagOrderOptions). Their labels, Proxmox's, are clusters.json's
+ * tagStyleSettings.shape and .ordering.
+ */
+export const TAG_SHAPES = ["full", "circle", "dense", "none"] as const;
+export const TAG_ORDERINGS = ["config", "alphabetical"] as const;
 
 const TAG_STYLE_KEYS = ["shape", "color-map", "ordering", "case-sensitive"];
 

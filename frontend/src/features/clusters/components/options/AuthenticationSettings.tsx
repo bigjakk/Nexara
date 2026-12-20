@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { AlertTriangle } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { SettingRow, SettingsSection } from "@/components/page/Settings";
@@ -30,16 +31,17 @@ export function AuthenticationSettings({
   fieldId: (name: string) => string;
   disabled: boolean;
 }) {
+  const { t } = useTranslation("clusters");
   const idChanged =
     storedWebAuthnId !== "" && webauthn.id.trim() !== storedWebAuthnId;
   return (
     <SettingsSection
-      title="Authentication"
-      description="The second factors of Proxmox's own sign-in. U2F is deprecated, use WebAuthn; WebAuthn requires using a trusted certificate."
+      title={t("authenticationSettings.authentication")}
+      description={t("authenticationSettings.theSecondFactorsOfProxmox")}
     >
       <SettingRow
-        label="U2F AppID"
-        description="Changing an AppID breaks existing U2F registrations."
+        label={t("authenticationSettings.u2fAppid")}
+        description={t("authenticationSettings.changingAnAppidBreaksExisting")}
         htmlFor={fieldId("u2f-appid")}
       >
         <Input
@@ -49,10 +51,13 @@ export function AuthenticationSettings({
             onU2FChange("appid", e.target.value);
           }}
           disabled={disabled}
-          placeholder="Defaults to origin"
+          placeholder={t("authenticationSettings.defaultsToOrigin")}
         />
       </SettingRow>
-      <SettingRow label="U2F origin" htmlFor={fieldId("u2f-origin")}>
+      <SettingRow
+        label={t("authenticationSettings.u2fOrigin")}
+        htmlFor={fieldId("u2f-origin")}
+      >
         <Input
           id={fieldId("u2f-origin")}
           value={u2f.origin}
@@ -60,12 +65,12 @@ export function AuthenticationSettings({
             onU2FChange("origin", e.target.value);
           }}
           disabled={disabled}
-          placeholder="Defaults to requesting host URI"
+          placeholder={t("authenticationSettings.defaultsToRequestingHostUri")}
         />
       </SettingRow>
       <SettingRow
-        label="WebAuthn name"
-        description="Required with any WebAuthn setting."
+        label={t("authenticationSettings.webauthnName")}
+        description={t("authenticationSettings.requiredWithAnyWebauthnSetting")}
         htmlFor={fieldId("webauthn-rp")}
       >
         <Input
@@ -77,7 +82,10 @@ export function AuthenticationSettings({
           disabled={disabled}
         />
       </SettingRow>
-      <SettingRow label="WebAuthn origin" htmlFor={fieldId("webauthn-origin")}>
+      <SettingRow
+        label={t("authenticationSettings.webauthnOrigin")}
+        htmlFor={fieldId("webauthn-origin")}
+      >
         <Input
           id={fieldId("webauthn-origin")}
           value={webauthn.origin}
@@ -89,8 +97,8 @@ export function AuthenticationSettings({
         />
       </SettingRow>
       <SettingRow
-        label="WebAuthn ID"
-        description="The domain name, without protocol, port or path. Required with any WebAuthn setting."
+        label={t("authenticationSettings.webauthnId")}
+        description={t("authenticationSettings.theDomainNameWithoutProtocol")}
         htmlFor={fieldId("webauthn-id")}
       >
         <Input
@@ -104,13 +112,13 @@ export function AuthenticationSettings({
         {idChanged && (
           <p className="flex w-full items-start gap-1.5 text-xs text-amber-700 dark:text-amber-400">
             <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" />
-            Changing the ID breaks existing WebAuthn TFA entries.
+            {t("authenticationSettings.changingTheIdBreaksExisting")}
           </p>
         )}
         {!webAuthnIdFitsOrigin(webauthn) && (
           <p className="flex w-full items-start gap-1.5 text-xs text-amber-700 dark:text-amber-400">
             <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" />
-            The ID should be the origin's host name or a domain it is under.
+            {t("authenticationSettings.theIdShouldBeTheOrigin")}
           </p>
         )}
       </SettingRow>

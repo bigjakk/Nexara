@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { SettingRow, SettingsSection } from "@/components/page/Settings";
@@ -26,6 +27,7 @@ export function LoginLocationSettings({
   fieldId: (name: string) => string;
   disabled: boolean;
 }) {
+  const { t } = useTranslation("clusters");
   if (!showConsentText && !showLocation) return null;
   const locationField = (
     key: keyof LocationFields,
@@ -50,11 +52,11 @@ export function LoginLocationSettings({
     </SettingRow>
   );
   return (
-    <SettingsSection title="Login and location">
+    <SettingsSection title={t("loginLocationSettings.loginAndLocation")}>
       {showConsentText && (
         <SettingRow
-          label="Consent text"
-          description="Shown on Proxmox's login page."
+          label={t("loginLocationSettings.consentText")}
+          description={t("loginLocationSettings.shownOnProxmoxsLoginPage")}
           htmlFor={fieldId("consent-text")}
         >
           <Textarea
@@ -72,12 +74,20 @@ export function LoginLocationSettings({
         <>
           {locationField(
             "name",
-            "Location name",
-            "Optional",
-            "Nodes without a location of their own use this one.",
+            t("loginLocationSettings.locationName"),
+            t("loginLocationSettings.optional"),
+            t("loginLocationSettings.nodesWithoutALocationOf"),
           )}
-          {locationField("latitude", "Latitude", "12.5")}
-          {locationField("longitude", "Longitude", "-45.25")}
+          {locationField(
+            "latitude",
+            t("loginLocationSettings.latitude"),
+            "12.5",
+          )}
+          {locationField(
+            "longitude",
+            t("loginLocationSettings.longitude"),
+            "-45.25",
+          )}
         </>
       )}
     </SettingsSection>

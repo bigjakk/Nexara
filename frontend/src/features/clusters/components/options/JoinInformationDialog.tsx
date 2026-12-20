@@ -34,24 +34,29 @@ export function JoinInformationDialog({ info }: { info: JoinInformation }) {
       <DialogTrigger asChild>
         <Button variant="outline" size="sm">
           <Info className="mr-2 h-4 w-4" />
-          Join information
+          {t("joinInformationDialog.joinInformation")}
         </Button>
       </DialogTrigger>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Cluster join information</DialogTitle>
+          <DialogTitle>
+            {t("joinInformationDialog.clusterJoinInformation")}
+          </DialogTitle>
           <DialogDescription>
-            Copy the Join Information here and use it on the node you want to
-            add.
+            {t("joinInformationDialog.copyTheJoinInformationHere")}
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
           <div className="space-y-1.5">
-            <Label htmlFor={`${uid}-ip`}>IP address</Label>
+            <Label htmlFor={`${uid}-ip`}>
+              {t("joinInformationDialog.ipAddress")}
+            </Label>
             <Input id={`${uid}-ip`} value={info.ipAddress} readOnly />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor={`${uid}-fp`}>Fingerprint</Label>
+            <Label htmlFor={`${uid}-fp`}>
+              {t("joinInformationDialog.fingerprint")}
+            </Label>
             <Input
               id={`${uid}-fp`}
               value={info.fingerprint}
@@ -60,7 +65,9 @@ export function JoinInformationDialog({ info }: { info: JoinInformation }) {
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor={`${uid}-join`}>Join information</Label>
+            <Label htmlFor={`${uid}-join`}>
+              {t("joinInformationDialog.joinInformation")}
+            </Label>
             <Textarea
               id={`${uid}-join`}
               ref={joinField}
@@ -94,7 +101,7 @@ export function JoinInformationDialog({ info }: { info: JoinInformation }) {
             ) : (
               <Copy className="mr-2 h-4 w-4" />
             )}
-            Copy information
+            {t("joinInformationDialog.copyInformation")}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,9 +12,7 @@ import {
 } from "@/components/ui/select";
 import { SettingRow } from "@/components/page/Settings";
 import {
-  TAG_ORDERING_DEFAULT_LABEL,
   TAG_ORDERINGS,
-  TAG_SHAPE_DEFAULT_LABEL,
   TAG_SHAPES,
   type TagStyleForm,
 } from "../../lib/tag-options";
@@ -34,10 +33,12 @@ export function TagStyleSettings({
   fieldId: (name: string) => string;
   disabled: boolean;
 }) {
+  const { t } = useTranslation("clusters");
   const select = (
     name: "shape" | "ordering",
     defaultLabel: string,
-    options: readonly (readonly [string, string])[],
+    options: readonly string[],
+    labelOf: (value: string) => string,
   ) => (
     <Select
       value={style[name] || "__default__"}
@@ -51,9 +52,9 @@ export function TagStyleSettings({
       </SelectTrigger>
       <SelectContent>
         <SelectItem value="__default__">{defaultLabel}</SelectItem>
-        {options.map(([v, label]) => (
+        {options.map((v) => (
           <SelectItem key={v} value={v}>
-            {label}
+            {labelOf(v)}
           </SelectItem>
         ))}
       </SelectContent>
@@ -74,18 +75,28 @@ export function TagStyleSettings({
   return (
     <>
       <SettingRow
-        label="Tag shape"
-        description="How Proxmox's own interface shows tags."
+        label={t("tagStyleSettings.tagShape")}
+        description={t("tagStyleSettings.howProxmoxsOwnInterfaceShows")}
         htmlFor={fieldId("tag-shape")}
       >
-        {select("shape", TAG_SHAPE_DEFAULT_LABEL, TAG_SHAPES)}
-      </SettingRow>
-      <SettingRow label="Tag ordering" htmlFor={fieldId("tag-ordering")}>
-        {select("ordering", TAG_ORDERING_DEFAULT_LABEL, TAG_ORDERINGS)}
+        {select("shape", t("tagStyleSettings.defaultCircle"), TAG_SHAPES, (v) =>
+          t(`tagStyleSettings.shape.${v}`),
+        )}
       </SettingRow>
       <SettingRow
-        label="Case-sensitive"
-        description="Applies to new edits."
+        label={t("tagStyleSettings.tagOrdering")}
+        htmlFor={fieldId("tag-ordering")}
+      >
+        {select(
+          "ordering",
+          t("tagStyleSettings.defaultAlphabetical"),
+          TAG_ORDERINGS,
+          (v) => t(`tagStyleSettings.ordering.${v}`),
+        )}
+      </SettingRow>
+      <SettingRow
+        label={t("tagStyleSettings.caseSensitive")}
+        description={t("tagStyleSettings.appliesToNewEdits")}
         htmlFor={fieldId("tag-case-sensitive")}
       >
         <Switch
@@ -98,13 +109,13 @@ export function TagStyleSettings({
         />
       </SettingRow>
       <SettingRow
-        label="Color overrides"
-        description="A tag, its background and, optionally, its text color, as RRGGBB."
+        label={t("tagStyleSettings.colorOverrides")}
+        description={t("tagStyleSettings.aTagItsBackgroundAnd")}
       >
         {style.colors.map((c, i) => (
           <div key={i} className="flex w-full items-center gap-1.5">
             <Input
-              aria-label={`Tag of override ${String(i + 1)}`}
+              aria-label={t("tagStyleSettings.tagOfOverride", { n: i + 1 })}
               value={c.tag}
               onChange={(e) => {
                 setColor(i, "tag", e.target.value);
@@ -113,7 +124,9 @@ export function TagStyleSettings({
               placeholder="tag01"
             />
             <Input
-              aria-label={`Background of override ${String(i + 1)}`}
+              aria-label={t("tagStyleSettings.backgroundOfOverride", {
+                n: i + 1,
+              })}
               value={c.background}
               onChange={(e) => {
                 setColor(i, "background", e.target.value);
@@ -123,20 +136,22 @@ export function TagStyleSettings({
               className="w-24 font-mono"
             />
             <Input
-              aria-label={`Text color of override ${String(i + 1)}`}
+              aria-label={t("tagStyleSettings.textColorOfOverride", {
+                n: i + 1,
+              })}
               value={c.text}
               onChange={(e) => {
                 setColor(i, "text", e.target.value);
               }}
               disabled={disabled}
-              placeholder="Automatic"
+              placeholder={t("tagStyleSettings.automatic")}
               className="w-24 font-mono"
             />
             <Button
               type="button"
               variant="ghost"
               size="sm"
-              aria-label={`Remove override ${String(i + 1)}`}
+              aria-label={t("tagStyleSettings.removeOverride", { n: i + 1 })}
               disabled={disabled}
               onClick={() => {
                 onChange({
@@ -162,7 +177,7 @@ export function TagStyleSettings({
           }}
         >
           <Plus className="mr-1.5 h-4 w-4" />
-          Add override
+          {t("tagStyleSettings.addOverride")}
         </Button>
       </SettingRow>
     </>
