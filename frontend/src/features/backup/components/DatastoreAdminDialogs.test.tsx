@@ -3,7 +3,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { apiClient } from "@/lib/api-client";
 import { renderWithProviders } from "@/test/test-utils";
 import { grantPermissions } from "@/test/permissions";
-import { setupUser } from "@/test/user";
+import { fill, setupUser } from "@/test/user";
 import { AddDatastoreDialog } from "./AddDatastoreDialog";
 import { RemoveDatastoreDialog } from "./RemoveDatastoreDialog";
 
@@ -34,7 +34,8 @@ beforeEach(() => {
 
 describe("AddDatastoreDialog", () => {
   // An S3 datastore names its endpoint and bucket as PBS's backend string, and
-  // the task the create started is handed on.
+  // the task the create started is handed on. The fields are filled, not typed:
+  // the dialog redraws whole on each keystroke, which took a loaded run past 15 s.
   it("adds an S3 datastore with its backend and follows the task", async () => {
     const user = setupUser();
     const onStarted = vi.fn();
@@ -42,13 +43,13 @@ describe("AddDatastoreDialog", () => {
       <AddDatastoreDialog pbsId="p1" onClose={vi.fn()} onStarted={onStarted} />,
     );
 
-    await user.type(await screen.findByLabelText("Name"), "datastore01");
+    fill(await screen.findByLabelText("Name"), "datastore01");
     await user.click(screen.getByRole("combobox", { name: "Datastore Type" }));
     await user.click(await screen.findByRole("option", { name: "S3" }));
-    await user.type(screen.getByLabelText("Local Cache"), "/mnt/cache01");
+    fill(screen.getByLabelText("Local Cache"), "/mnt/cache01");
     await user.click(screen.getByRole("combobox", { name: "S3 Endpoint ID" }));
     await user.click(await screen.findByRole("option", { name: "endpoint01" }));
-    await user.type(screen.getByLabelText("Bucket"), "bucket01");
+    fill(screen.getByLabelText("Bucket"), "bucket01");
     await user.click(screen.getByRole("button", { name: "Add" }));
 
     await waitFor(() => {
