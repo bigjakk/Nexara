@@ -152,7 +152,9 @@ export function AppShell() {
     }
   }, [versionInfo, brandingQuery.data]);
 
-  // Changelog popup: show on first launch and after version bumps.
+  // Changelog popup: show on a browser's first launch and after version bumps.
+  // Not to the first admin: their sign-up marks the running version seen
+  // (RegisterPage).
   const lastSeenVersion = useChangelogStore((s) => s.lastSeenVersion);
   const setLastSeenVersion = useChangelogStore((s) => s.setLastSeenVersion);
   const [changelogOpen, setChangelogOpen] = useState(false);

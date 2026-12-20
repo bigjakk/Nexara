@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -13,6 +14,8 @@ import { AuthShell } from "../components/AuthShell";
 import { useAuth } from "@/hooks/useAuth";
 import { apiClient, ApiClientError } from "@/lib/api-client";
 import { apiPath } from "@/lib/api-path";
+import { extractBaseVersion } from "@/lib/changelog";
+import { useChangelogStore } from "@/stores/changelog-store";
 import type { SetupStatus } from "@/types/api";
 
 function useRegisterSchema() {
@@ -48,6 +51,17 @@ export function RegisterPage() {
   const [isFirstRun, setIsFirstRun] = useState<boolean | null>(null);
 
   const registerSchema = useRegisterSchema();
+
+  // The release this install runs. The first admin has just installed it, so
+  // it is marked seen once their account exists: What's new (AppShell) opens
+  // on a version this browser has not marked, and has nothing to tell them.
+  const { data: running } = useQuery({
+    queryKey: ["version"],
+    queryFn: () =>
+      apiClient.getPublic<{ version: string }>(apiPath`/api/v1/version`),
+    staleTime: Infinity,
+  });
+  const setLastSeenVersion = useChangelogStore((s) => s.setLastSeenVersion);
 
   const {
     register,
@@ -93,6 +107,8 @@ export function RegisterPage() {
         password: data.password,
         display_name: data.display_name,
       });
+      const base = extractBaseVersion(running?.version);
+      if (base) setLastSeenVersion(base);
     } catch (err) {
       if (err instanceof ApiClientError) {
         setError(err.body.message);
