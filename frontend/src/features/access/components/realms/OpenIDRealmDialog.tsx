@@ -2,11 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Input } from "@/components/ui/input";
 import { CheckField, Field, FieldGrid } from "@/components/page/Field";
-import {
-  PinnedRealmRead,
-  RealmDialog,
-  selectClass,
-} from "@/components/realms/RealmShell";
+import { PinnedRealmRead, RealmDialog } from "@/components/realms/RealmShell";
 import { realmChangeBody } from "@/components/realms/realm-forms";
 import { useCluster } from "@/features/clusters/api/cluster-queries";
 import {
@@ -28,6 +24,7 @@ import { RealmBaseFields } from "./RealmFields";
 import { RealmSaveBar } from "./RealmSave";
 import { useRealmSave } from "./useRealmSave";
 
+/** Offered, not enforced: Proxmox's Prompt takes any value as well. */
 const PROMPTS = ["none", "login", "consent", "select_account"] as const;
 
 /** Proxmox's Add and Edit OpenID Connect Server (dc/AuthEditOpenId.js). */
@@ -130,7 +127,7 @@ function OpenIdForm({
     draft.issuerUrl.trim() !== "" &&
     draft.clientId.trim() !== "" &&
     (opened !== null || draft.realm.trim().length >= 2) &&
-    (!moved || draft.clientKey !== "");
+    (!moved || draft.clientKey !== "" || draft.clearKey);
 
   const onSave = () => {
     if (opened === null) {
@@ -215,8 +212,23 @@ function OpenIdForm({
             type: "password",
             placeholder:
               opened?.client_key_set === true ? t("realms.form.unchanged") : "",
-            hint: moved ? t("realms.form.clientKeyMoved") : undefined,
+            hint:
+              moved && !draft.clearKey
+                ? t("realms.form.clientKeyMoved")
+                : undefined,
           },
+        )}
+        {opened?.client_key_set === true && (
+          <CheckField
+            id="realm-oidc-clear-key"
+            label={t("realms.form.clearClientKey")}
+            checked={draft.clearKey && draft.clientKey === ""}
+            disabled={draft.clientKey !== ""}
+            onCheckedChange={(v) => {
+              patch({ clearKey: v });
+            }}
+            className="sm:col-span-2"
+          />
         )}
         {text(
           "realm-oidc-scopes",
@@ -286,25 +298,21 @@ function OpenIdForm({
           </>
         )}
         <Field label={t("realms.details.prompt")} htmlFor="realm-oidc-prompt">
-          <select
+          <Input
             id="realm-oidc-prompt"
-            className={selectClass}
+            list="realm-oidc-prompts"
             value={draft.prompt}
+            placeholder={t("realms.details.promptDefault")}
+            autoComplete="off"
             onChange={(e) => {
               patch({ prompt: e.target.value });
             }}
-          >
-            <option value="">{t("realms.details.promptDefault")}</option>
-            {draft.prompt !== "" &&
-              !PROMPTS.some((p) => p === draft.prompt) && (
-                <option value={draft.prompt}>{draft.prompt}</option>
-              )}
+          />
+          <datalist id="realm-oidc-prompts">
             {PROMPTS.map((p) => (
-              <option key={p} value={p}>
-                {p}
-              </option>
+              <option key={p} value={p} />
             ))}
-          </select>
+          </datalist>
         </Field>
         {text(
           "realm-oidc-acr",

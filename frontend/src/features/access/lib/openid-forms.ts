@@ -12,6 +12,8 @@ export interface OpenIdDraft {
   issuerUrl: string;
   clientId: string;
   clientKey: string;
+  /** Remove the stored key on save (an edit's; Proxmox's emptied field). */
+  clearKey: boolean;
   scopes: string;
   autocreate: boolean;
   usernameClaim: string;
@@ -32,6 +34,7 @@ export function openIdDraft(opened: AccessDomainDetail | null): OpenIdDraft {
     issuerUrl: opened?.["issuer-url"] ?? "",
     clientId: opened?.["client-id"] ?? "",
     clientKey: "",
+    clearKey: false,
     scopes: opened?.scopes ?? "",
     autocreate: opened?.autocreate === true,
     usernameClaim: opened?.["username-claim"] ?? "",
@@ -88,7 +91,10 @@ export function openIdCreateBody(
   return body;
 }
 
-/** An edit: the client key is written only when typed, and kept when empty. */
+/**
+ * An edit: the client key is written only when typed, and kept when empty
+ * unless the edit clears it.
+ */
 export function openIdChange(
   opened: AccessDomainDetail,
   draft: OpenIdDraft,
@@ -102,12 +108,12 @@ export function openIdChange(
   if (clientId !== (opened["client-id"] ?? "") && clientId !== "")
     change.set["client-id"] = clientId;
   if (draft.clientKey !== "") change.set["client-key"] = draft.clientKey;
-  // No key stored to enter again: the server still assumes one, so it is cleared.
-  if (
-    issuer !== (opened["issuer-url"] ?? "") &&
-    issuer !== "" &&
-    draft.clientKey === "" &&
-    opened.client_key_set === false
+  else if (
+    draft.clearKey ||
+    // No key stored to enter again: the server still assumes one, so it is cleared.
+    (issuer !== (opened["issuer-url"] ?? "") &&
+      issuer !== "" &&
+      opened.client_key_set === false)
   ) {
     change.clear.push("client-key");
   }

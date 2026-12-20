@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { mockRealms, realmPath, renderRealms } from "@/test/access-realms";
 
@@ -113,5 +113,41 @@ describe("an LDAP realm's Edit", () => {
         save_token: "token01",
       });
     });
+  });
+});
+
+describe("an LDAP realm's Add", () => {
+  // Proxmox's Add saves a bind user without a password, to be entered later.
+  it("saves a bind user without a bind password", async () => {
+    const user = await renderRealms();
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    await user.click(
+      await screen.findByRole("menuitem", { name: "LDAP Server" }),
+    );
+    const dialog = within(await screen.findByRole("dialog"));
+    await user.type(dialog.getByLabelText("Realm"), "realm03");
+    await user.type(
+      dialog.getByLabelText("Base Domain Name"),
+      "dc=example,dc=com",
+    );
+    await user.type(dialog.getByLabelText("User Attribute Name"), "uid");
+    await user.type(dialog.getByLabelText("Server"), "192.0.2.10");
+    await user.type(
+      dialog.getByLabelText("Bind User"),
+      "cn=bind01,dc=example,dc=com",
+    );
+    await user.click(dialog.getByRole("button", { name: "Add" }));
+    await waitFor(() => {
+      expect(apiClient.post).toHaveBeenCalledWith(
+        realmPath(),
+        expect.objectContaining({
+          realm: "realm03",
+          bind_dn: "cn=bind01,dc=example,dc=com",
+        }),
+      );
+    });
+    expect(vi.mocked(apiClient.post).mock.calls[0]?.[1]).not.toHaveProperty(
+      "password",
+    );
   });
 });

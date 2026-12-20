@@ -147,6 +147,7 @@
       "checkConnectionHint": "Bind to the directory when saving.",
       "passwordRequired": "The server moved: enter the bind password again.",
       "clientKeyMoved": "The issuer moved: enter the client key again.",
+      "clearClientKey": "Remove the stored client key",
       "yubicoId": "Yubico API Id",
       "yubicoKey": "Yubico API Key",
       "yubicoUrl": "Yubico URL",

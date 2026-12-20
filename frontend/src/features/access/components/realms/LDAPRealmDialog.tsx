@@ -172,6 +172,7 @@ function DirectoryForm({
   const moves = opened !== null && directoryNeedsPassword(opened, draft);
   const anonymous = draft.bindDn.trim() === "";
   const passwordRequired = moves && !anonymous;
+  // A new realm may leave the bind password out, as Proxmox's Add does.
   const complete =
     (!passwordRequired || draft.password !== "") &&
     draft.server1.trim() !== "" &&
@@ -180,7 +181,6 @@ function DirectoryForm({
     (isLdap
       ? draft.baseDn.trim() !== "" && draft.userAttr.trim() !== ""
       : draft.domain.trim() !== "") &&
-    (anonymous || opened !== null || draft.password !== "") &&
     tfaIsValid(draft.tfa, opened);
 
   const onSave = (acknowledged: boolean) => {

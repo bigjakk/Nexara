@@ -56,4 +56,53 @@ describe("an OpenID Connect realm's Edit", () => {
       });
     });
   });
+
+  // Proxmox's Prompt is an editable list: it takes a value it does not offer.
+  it("takes a Prompt of its own", async () => {
+    const user = await renderRealms();
+    await user.click(
+      await screen.findByRole("button", { name: "Edit realm02" }),
+    );
+    await user.type(await screen.findByLabelText("Prompt"), "create");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(apiClient.put).toHaveBeenCalledWith(realmPath("realm02"), {
+        prompt: "create",
+        save_token: "token01",
+      });
+    });
+  });
+
+  // Proxmox's Edit removes the key when its field is emptied; this field never
+  // shows the key, so a box removes it, which also answers a moved issuer.
+  it("removes the stored Client Key when asked, even with a moved issuer", async () => {
+    const user = await renderRealms();
+    await user.click(
+      await screen.findByRole("button", { name: "Edit realm02" }),
+    );
+    const issuer = await screen.findByLabelText("Issuer URL");
+    await user.clear(issuer);
+    await user.type(issuer, "https://192.0.2.51");
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    await user.click(screen.getByLabelText("Remove the stored client key"));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(apiClient.put).toHaveBeenCalledWith(realmPath("realm02"), {
+        "issuer-url": "https://192.0.2.51",
+        delete: ["client-key"],
+        save_token: "token01",
+      });
+    });
+  });
+
+  it("unticks the removal once a new Client Key is typed, as the key is what saves", async () => {
+    const user = await renderRealms();
+    await user.click(
+      await screen.findByRole("button", { name: "Edit realm02" }),
+    );
+    const remove = await screen.findByLabelText("Remove the stored client key");
+    await user.click(remove);
+    await user.type(screen.getByLabelText("Client Key"), "key01");
+    expect(remove).not.toBeChecked();
+  });
 });
