@@ -66,6 +66,25 @@ func TestFirstDirectoryOrSSOSignInAdoptsAPendingInvitedAccount(t *testing.T) {
 	}
 }
 
+// An SSO adoption binds the identity with the account: a link that fails after it, as
+// one an unverified sign-in of the address could race, leaves no unbound SSO account.
+func TestSSOAdoptionBindsTheIdentityWithTheAccount(t *testing.T) {
+	t.Parallel()
+	invited := db.User{ID: uuid.New(), Email: "carol@example.com", DisplayName: "carol@example.com",
+		IsActive: true, Role: "user", AuthSource: "local"}
+	store := newEpochStore(invited)
+	store.failOn["LinkOIDCIdentity"] = errRaceBug
+	a := newEpochApp(t, store, epochOptions{})
+	callProvision(t, a, func(c fiber.Ctx) error {
+		_, _, _ = a.oidc.provisionAndStoreExchange(c, db.OidcConfig{AutoProvision: true},
+			&auth.OIDCUserInfo{Issuer: epochIssuer, Subject: epochSubject, Email: invited.Email, EmailVerified: true})
+		return c.SendStatus(http.StatusNoContent)
+	})
+	if after := store.user(invited.ID); after.AuthSource != "oidc" || after.OidcSubject != epochSubject {
+		t.Errorf("the adopted account is %s, bound to %q; want an SSO account bound to the identity", after.AuthSource, after.OidcSubject)
+	}
+}
+
 // A directory user who signs in with their address, as the sign-in page asks, reaches
 // the directory past an invite's pending account of that address, and takes it over.
 func TestLogin_ADirectoryAddressReachesThePendingAccountsDirectory(t *testing.T) {

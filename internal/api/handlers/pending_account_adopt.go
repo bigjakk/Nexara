@@ -18,14 +18,17 @@ import (
 // the account its address names when that is an invite's local account nobody has taken
 // up yet (no password set, so never signed in): otherwise anyone who may invite could
 // keep a staff member out of their first sign-in by inviting the address first. The
-// account becomes one of source, unbound, and the sign-in links it as it would any; its
+// account becomes one of source: an SSO one bound to the sign-in's identity in the same
+// statement, a directory one unbound, which the sign-in links as it would any; its
 // portal places stay; its set-password links end, since they set passwords on local
 // accounts only, and are spent besides. It is audited under the account. ok is false
 // when the address names no such account, or one an administrator gave a role: every
 // other account keeps the refusal. The caller vouches for the address: the directory's
-// entry, or an SSO address the provider says it verified.
-func adoptPendingAccount(c fiber.Ctx, q *db.Queries, pub *events.Publisher, email, source string) (db.User, bool, error) {
-	user, err := q.AdoptPendingLocalAccount(c.Context(), db.AdoptPendingLocalAccountParams{AuthSource: source, Email: email})
+// entry, or an SSO address the provider says it verified. An SSO sign-in passes its
+// identity (issuer, subject), bound in the same statement; a directory one passes none.
+func adoptPendingAccount(c fiber.Ctx, q *db.Queries, pub *events.Publisher, email, source, issuer, subject string) (db.User, bool, error) {
+	user, err := q.AdoptPendingLocalAccount(c.Context(), db.AdoptPendingLocalAccountParams{
+		AuthSource: source, OidcIssuer: issuer, OidcSubject: subject, Email: email})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return db.User{}, false, nil
 	}

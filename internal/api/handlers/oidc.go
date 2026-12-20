@@ -1285,6 +1285,9 @@ func (h *OIDCHandler) accountForIdentity(ctx context.Context, info *auth.OIDCUse
 	if err != nil {
 		return oidcAccount{}, fmt.Errorf("lookup user: %w", err)
 	}
+	if user.OidcIssuer == info.Issuer && user.OidcSubject == info.Subject {
+		return oidcAccount{User: user, Found: true, Bound: true}, nil // bound since the lookup above
+	}
 	if user.OidcSubject != "" || user.OidcIssuer != "" {
 		return oidcAccount{User: user}, errOIDCIdentityMismatch
 	}
@@ -1331,13 +1334,16 @@ func (h *OIDCHandler) provisionUser(c fiber.Ctx, cfg db.OidcConfig, userInfo *au
 		return db.User{}, false, fmt.Errorf("check the address: %w", err)
 	}
 	if taken && userInfo.EmailVerified {
-		// An invite's account nobody has taken up yet becomes this sign-in's, when the
-		// provider vouches for the address: taking over an account needs that.
-		adopted, ok, adoptErr := adoptPendingAccount(c, h.queries, h.eventPub, userInfo.Email, "oidc")
+		// An invite's account nobody has taken up yet becomes this sign-in's, bound to its
+		// identity, when the provider vouches for the address: taking over an account
+		// needs that.
+		adopted, ok, adoptErr := adoptPendingAccount(c, h.queries, h.eventPub, userInfo.Email, "oidc",
+			userInfo.Issuer, userInfo.Subject)
 		if adoptErr != nil {
 			return db.User{}, false, adoptErr
 		}
 		if ok {
+			h.auditOIDCIdentityLinked(c, adopted.ID)
 			return adopted, adopted.IsActive && !adopted.TotpSecret.Valid, nil
 		}
 	}
@@ -1477,14 +1483,21 @@ func (h *OIDCHandler) linkOIDCAccount(c fiber.Ctx, user db.User, info *auth.OIDC
 	linked, err := h.queries.LinkOIDCIdentity(c.Context(), db.LinkOIDCIdentityParams{
 		ID: user.ID, OidcIssuer: info.Issuer, OidcSubject: info.Subject})
 	if err == nil {
-		details, _ := json.Marshal(map[string]string{"ip": c.IP(), "method": "oidc"})
-		AuditLogAs(c, h.queries, h.eventPub, linked.ID, pgtype.UUID{}, "auth", linked.ID.String(), "oidc_identity_linked", details)
+		h.auditOIDCIdentityLinked(c, linked.ID)
 		return linked, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) && !isDuplicateKeyError(err, usersOIDCIdentityKey) {
 		return db.User{}, fmt.Errorf("link the account: %w", err)
 	}
 	return h.boundAccountAfterRace(c, info)
+}
+
+// auditOIDCIdentityLinked records an SSO account's binding to its provider identity,
+// by linkOIDCAccount or by the adoption of an invite's account (provisionUser), the
+// one other writer of a link.
+func (h *OIDCHandler) auditOIDCIdentityLinked(c fiber.Ctx, userID uuid.UUID) {
+	details, _ := json.Marshal(map[string]string{"ip": c.IP(), "method": "oidc"})
+	AuditLogAs(c, h.queries, h.eventPub, userID, pgtype.UUID{}, "auth", userID.String(), "oidc_identity_linked", details)
 }
 
 // usersOIDCIdentityKey is the unique index on users (oidc_issuer, oidc_subject)

@@ -176,6 +176,7 @@ func TestAdoptPendingLocalAccount(t *testing.T) {
 		"Twin":     {"ADOPT-TWIN@example.com", "", "user", "local", true},
 		"role":     {"adopt-role@example.com", "", "user", "local", true},
 		"kelvin":   {"adopt-kelvin@example.com", "", "user", "local", true},
+		"noid":     {"adopt-noid@example.com", "", "user", "local", true},
 	}
 	ids := map[string]uuid.UUID{}
 	for n := range seeds {
@@ -209,9 +210,16 @@ func TestAdoptPendingLocalAccount(t *testing.T) {
 		{"adopt-role@example.com", ""},
 		{"adopt-\u212Aelvin@example.com", ""}, // the Kelvin sign: case is ignored between ASCII addresses only
 	} {
-		u, err := q.AdoptPendingLocalAccount(ctx, gen.AdoptPendingLocalAccountParams{AuthSource: "oidc", Email: tc.email})
-		if tc.adopted == "" && !errors.Is(err, pgx.ErrNoRows) || tc.adopted != "" && (err != nil || u.ID != ids[tc.adopted] || u.AuthSource != "oidc") {
+		u, err := q.AdoptPendingLocalAccount(ctx, gen.AdoptPendingLocalAccountParams{AuthSource: "oidc",
+			OidcIssuer: "https://idp.example.com", OidcSubject: "subject01", Email: tc.email})
+		if tc.adopted == "" && !errors.Is(err, pgx.ErrNoRows) || tc.adopted != "" && (err != nil || u.ID != ids[tc.adopted] ||
+			u.AuthSource != "oidc" || u.OidcIssuer != "https://idp.example.com" || u.OidcSubject != "subject01") {
 			t.Errorf("adopting %s: %v (%v %s), want %q adopted", tc.email, err, u.ID, u.AuthSource, tc.adopted)
 		}
+	}
+	// An SSO adoption without an identity would leave an unbound SSO account: refused.
+	if _, err := q.AdoptPendingLocalAccount(ctx, gen.AdoptPendingLocalAccountParams{AuthSource: "oidc",
+		Email: "adopt-noid@example.com"}); !errors.Is(err, pgx.ErrNoRows) {
+		t.Errorf("an SSO adoption with no identity: %v, want no row", err)
 	}
 }

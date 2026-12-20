@@ -160,16 +160,21 @@ SELECT count(*) FROM user_roles WHERE user_id = $1;
 -- SSO account (auth_source) of the first sign-in with that address. Every condition
 -- is checked on the row it changes: a password set meanwhile, a deactivation, the
 -- legacy admin role, a role an administrator gave it, the system account or a second
--- account with the address leave everything as it is (no row). The link of its
--- identity is written afterwards by the sign-in, as for any unbound account of that
--- source.
-UPDATE users SET auth_source = sqlc.arg(auth_source)::text
+-- account with the address leave everything as it is (no row). An SSO sign-in binds
+-- its identity (oidc_issuer, oidc_subject) in this same statement, so the account is
+-- never an unbound SSO account that a sign-in of the address could link
+-- (users_oidc_identity_key refuses an identity another account holds); a directory
+-- sign-in passes none and links its entry afterwards.
+UPDATE users SET auth_source = sqlc.arg(auth_source)::text,
+  oidc_issuer = CASE WHEN sqlc.arg(oidc_issuer)::text <> '' THEN sqlc.arg(oidc_issuer)::text ELSE oidc_issuer END,
+  oidc_subject = CASE WHEN sqlc.arg(oidc_subject)::text <> '' THEN sqlc.arg(oidc_subject)::text ELSE oidc_subject END
 WHERE (email = sqlc.arg(email)::text
        OR (octet_length(sqlc.arg(email)::text) = char_length(sqlc.arg(email)::text)
            AND octet_length(email) = char_length(email)
            AND lower(email) = lower(sqlc.arg(email)::text)))
   AND auth_source = 'local' AND password_hash = '' AND is_active AND role <> 'admin'
   AND id <> '00000000-0000-0000-0000-000000000001'
+  AND (sqlc.arg(auth_source)::text <> 'oidc' OR (sqlc.arg(oidc_issuer)::text <> '' AND sqlc.arg(oidc_subject)::text <> ''))
   AND NOT EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = users.id)
   AND (SELECT count(*) FROM users y
        WHERE y.email = sqlc.arg(email)::text

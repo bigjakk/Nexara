@@ -31,9 +31,11 @@ type Querier interface {
 	// SSO account (auth_source) of the first sign-in with that address. Every condition
 	// is checked on the row it changes: a password set meanwhile, a deactivation, the
 	// legacy admin role, a role an administrator gave it, the system account or a second
-	// account with the address leave everything as it is (no row). The link of its
-	// identity is written afterwards by the sign-in, as for any unbound account of that
-	// source.
+	// account with the address leave everything as it is (no row). An SSO sign-in binds
+	// its identity (oidc_issuer, oidc_subject) in this same statement, so the account is
+	// never an unbound SSO account that a sign-in of the address could link
+	// (users_oidc_identity_key refuses an identity another account holds); a directory
+	// sign-in passes none and links its entry afterwards.
 	AdoptPendingLocalAccount(ctx context.Context, arg AdoptPendingLocalAccountParams) (User, error)
 	// Once: only a record that has no uid yet takes one, and only if it still
 	// holds the guest_first_seen that Decide compared.

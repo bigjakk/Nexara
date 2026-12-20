@@ -1404,7 +1404,7 @@ func (h *AuthHandler) createLDAPUser(c fiber.Ctx, cfgID uuid.UUID, ldapUser *aut
 	}
 	if taken {
 		// An invite's account nobody has taken up yet becomes this entry's.
-		adopted, ok, adoptErr := adoptPendingAccount(c, h.queries, h.eventPub, userEmail, "ldap")
+		adopted, ok, adoptErr := adoptPendingAccount(c, h.queries, h.eventPub, userEmail, "ldap", "", "")
 		if adoptErr != nil {
 			slog.Warn("ldap login: failed to adopt the pending account", "error", adoptErr)
 			return db.User{}, ldapAccount{}, adoptErr

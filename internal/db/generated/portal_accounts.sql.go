@@ -41,25 +41,30 @@ func (q *Queries) AddPortalMachineMember(ctx context.Context, arg AddPortalMachi
 }
 
 const adoptPendingLocalAccount = `-- name: AdoptPendingLocalAccount :one
-UPDATE users SET auth_source = $1::text
-WHERE (email = $2::text
-       OR (octet_length($2::text) = char_length($2::text)
+UPDATE users SET auth_source = $1::text,
+  oidc_issuer = CASE WHEN $2::text <> '' THEN $2::text ELSE oidc_issuer END,
+  oidc_subject = CASE WHEN $3::text <> '' THEN $3::text ELSE oidc_subject END
+WHERE (email = $4::text
+       OR (octet_length($4::text) = char_length($4::text)
            AND octet_length(email) = char_length(email)
-           AND lower(email) = lower($2::text)))
+           AND lower(email) = lower($4::text)))
   AND auth_source = 'local' AND password_hash = '' AND is_active AND role <> 'admin'
   AND id <> '00000000-0000-0000-0000-000000000001'
+  AND ($1::text <> 'oidc' OR ($2::text <> '' AND $3::text <> ''))
   AND NOT EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = users.id)
   AND (SELECT count(*) FROM users y
-       WHERE y.email = $2::text
-          OR (octet_length($2::text) = char_length($2::text)
+       WHERE y.email = $4::text
+          OR (octet_length($4::text) = char_length($4::text)
               AND octet_length(y.email) = char_length(y.email)
-              AND lower(y.email) = lower($2::text))) = 1
+              AND lower(y.email) = lower($4::text))) = 1
 RETURNING id, email, password_hash, display_name, is_active, totp_secret, created_at, updated_at, role, auth_source, auth_epoch, deactivated_by_directory, ldap_login_name, oidc_issuer, oidc_subject, ldap_config_id, ldap_entry_id
 `
 
 type AdoptPendingLocalAccountParams struct {
-	AuthSource string `json:"auth_source"`
-	Email      string `json:"email"`
+	AuthSource  string `json:"auth_source"`
+	OidcIssuer  string `json:"oidc_issuer"`
+	OidcSubject string `json:"oidc_subject"`
+	Email       string `json:"email"`
 }
 
 // The one account an address names (the rule of EmailTakenIgnoringCase), when it is
@@ -67,11 +72,18 @@ type AdoptPendingLocalAccountParams struct {
 // SSO account (auth_source) of the first sign-in with that address. Every condition
 // is checked on the row it changes: a password set meanwhile, a deactivation, the
 // legacy admin role, a role an administrator gave it, the system account or a second
-// account with the address leave everything as it is (no row). The link of its
-// identity is written afterwards by the sign-in, as for any unbound account of that
-// source.
+// account with the address leave everything as it is (no row). An SSO sign-in binds
+// its identity (oidc_issuer, oidc_subject) in this same statement, so the account is
+// never an unbound SSO account that a sign-in of the address could link
+// (users_oidc_identity_key refuses an identity another account holds); a directory
+// sign-in passes none and links its entry afterwards.
 func (q *Queries) AdoptPendingLocalAccount(ctx context.Context, arg AdoptPendingLocalAccountParams) (User, error) {
-	row := q.db.QueryRow(ctx, adoptPendingLocalAccount, arg.AuthSource, arg.Email)
+	row := q.db.QueryRow(ctx, adoptPendingLocalAccount,
+		arg.AuthSource,
+		arg.OidcIssuer,
+		arg.OidcSubject,
+		arg.Email,
+	)
 	var i User
 	err := row.Scan(
 		&i.ID,

@@ -233,20 +233,25 @@ func (s *epochStore) portalQuery(name string, args []any, remember func(func()))
 
 func (s *epochStore) portalQueryRow(name string, args []any, remember func(func())) (pgx.Row, bool) {
 	switch name {
-	case "AdoptPendingLocalAccount": // auth_source, email: the address's only account, if pending
+	case "AdoptPendingLocalAccount": // auth_source, oidc_issuer, oidc_subject, email: the address's only account, if pending
 		var named []*db.User
-		email := args[1].(string)
+		email := args[3].(string)
 		for _, u := range s.users { // case ignored between ASCII addresses only, as the SQL does
 			if u.Email == email || isASCII(u.Email) && isASCII(email) && strings.EqualFold(u.Email, email) {
 				named = append(named, u)
 			}
 		}
-		if len(named) != 1 || !pending(named[0]) || !named[0].IsActive || named[0].Role == "admin" {
+		iss, sub := args[1].(string), args[2].(string)
+		if len(named) != 1 || !pending(named[0]) || !named[0].IsActive || named[0].Role == "admin" ||
+			args[0].(string) == "oidc" && (iss == "" || sub == "") {
 			return authFakeRow{err: pgx.ErrNoRows}, true
 		}
 		u, before := named[0], *named[0]
 		remember(func() { *u = before })
 		u.AuthSource = args[0].(string)
+		if iss != "" && sub != "" {
+			u.OidcIssuer, u.OidcSubject = iss, sub
+		}
 		return authFakeRow{value: *u}, true
 	case "GetSetting": // key, scope, scope_id
 		if v, ok := s.portal.settings[args[0].(string)]; ok {
