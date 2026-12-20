@@ -171,25 +171,34 @@ it("keeps a Guest filter beside the orphans box", async () => {
 });
 
 // An archive's actions take manage:backup, delete:backup, or view on its
-// guest's kind (its configuration): with none of them, no Actions column.
-it.each<[string[], boolean]>([
-  [["view:backup"], false],
-  [["view:backup", "view:vm"], true],
-])("with %j keeps an Actions column: %s", async (permissions, shown) => {
-  grantPermissions(...permissions);
-  vi.mocked(apiClient.list).mockImplementation((path: string) =>
-    Promise.resolve(
-      path === "/api/v1/backup-archives"
-        ? [archive("c1", "linux01")]
-        : path === "/api/v1/backup-storages"
-          ? [listing("c1", "listed")]
-          : [],
-    ),
-  );
-  renderWithProviders(<PVEArchiveTable />);
+// guest's kind (its configuration): the Actions column stays while any row
+// offers one, and goes where none does, as a container's archive on view:vm.
+it.each<[string[], PVEBackupArchiveListed["guest_type"][], boolean]>([
+  [["view:backup"], ["qemu"], false],
+  [["view:backup", "view:vm"], ["lxc", "qemu"], true],
+  [["view:backup", "view:vm"], ["lxc"], false],
+])(
+  "with %j, archives of %j keep an Actions column: %s",
+  async (permissions, kinds, shown) => {
+    grantPermissions(...permissions);
+    vi.mocked(apiClient.list).mockImplementation((path: string) =>
+      Promise.resolve(
+        path === "/api/v1/backup-archives"
+          ? kinds.map((kind, i) => ({
+              ...archive("c1", `linux0${String(i + 1)}`),
+              guest_type: kind,
+              volid: `store01:backup/${String(i)}`,
+            }))
+          : path === "/api/v1/backup-storages"
+            ? [listing("c1", "listed")]
+            : [],
+      ),
+    );
+    renderWithProviders(<PVEArchiveTable />);
 
-  await screen.findByText("linux01");
-  expect(screen.queryByRole("columnheader", { name: "Actions" }) !== null).toBe(
-    shown,
-  );
-});
+    await screen.findByText("linux01");
+    expect(
+      screen.queryByRole("columnheader", { name: "Actions" }) !== null,
+    ).toBe(shown);
+  },
+);

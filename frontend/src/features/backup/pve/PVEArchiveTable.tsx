@@ -44,6 +44,7 @@ import {
   usePVEBackupStorages,
 } from "../api/backup-queries";
 import type { PVEBackupArchiveListed } from "../types/backup";
+import { archiveHasActions } from "../lib/archive-actions";
 import { archiveSearch, NO_GUEST } from "../lib/archive-search";
 
 /** The "Only archives no guest holds" box, as the search's Guest chip. */
@@ -190,7 +191,7 @@ const COLUMNS: ColumnDef<PVEBackupArchiveListed, Key, ArchiveCtx>[] = [
   },
 ];
 
-/** For a caller who may take none of an archive's actions. */
+/** For a caller offered no action on any listed archive. */
 const COLUMNS_NO_ACTIONS = COLUMNS.filter((c) => c.key !== "actions");
 
 const rowKey = (a: PVEBackupArchiveListed) =>
@@ -215,6 +216,29 @@ export function PVEArchiveTable() {
     }),
     [storages.data],
   );
+  // The archives choose the column set, so the list mounts with them (again
+  // when they follow a failed first read): its column layout then starts from
+  // that set, not from an empty list's.
+  if (isLoading) return <Skeleton className="h-64 w-full rounded-[10px]" />;
+  return (
+    <ArchiveList
+      key={data === undefined ? "none" : "listed"}
+      data={data}
+      error={error}
+      ctx={ctx}
+    />
+  );
+}
+
+function ArchiveList({
+  data,
+  error,
+  ctx,
+}: {
+  data: PVEBackupArchiveListed[] | undefined;
+  error: Error | null;
+  ctx: ArchiveCtx;
+}) {
   const [query, setQuery] = useState<ListQuery>(EMPTY_QUERY);
   const searchHandle = useRef<ListSearchHandle>(null);
   const filtersPanel = useFiltersPanel();
@@ -234,14 +258,13 @@ export function PVEArchiveTable() {
     () => liveWords(archiveSearch, query.text),
     [query.text],
   );
-  // ArchiveRowActions' grants: restore, delete, and an archive's configuration
-  // (view on its guest's kind).
+  // No Actions column where no archive offers one, by ArchiveRowActions' own
+  // rule: a container's archive offers nothing on view:vm alone.
   const { hasPermission } = usePermissions();
-  const anyRowAction =
-    hasPermission("manage", "backup") ||
-    hasPermission("delete", "backup") ||
-    hasPermission("view", "vm") ||
-    hasPermission("view", "container");
+  const anyRowAction = useMemo(
+    () => archives.some((a) => archiveHasActions(a, hasPermission)),
+    [archives, hasPermission],
+  );
   const { layout, rows, toggle, directionFor } = useDataTable(
     "pve-backup-archives",
     anyRowAction ? COLUMNS : COLUMNS_NO_ACTIONS,
@@ -249,7 +272,6 @@ export function PVEArchiveTable() {
     rowKey,
   );
 
-  if (isLoading) return <Skeleton className="h-64 w-full rounded-[10px]" />;
   if (error) {
     return (
       <Panel>
