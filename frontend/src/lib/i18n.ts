@@ -126,9 +126,22 @@ export const supportedLanguages = [
   { code: "en", name: "English", nativeName: "English" },
 ] as const;
 
+/**
+ * The language this browser chose, if any. Outside a browser (the node test
+ * project imports this too) there may be no localStorage, or, from Node 25, one
+ * that throws until it is given a file.
+ */
+function savedLanguage(): string | null {
+  try {
+    return localStorage.getItem("nexara-language");
+  } catch {
+    return null;
+  }
+}
+
 void i18n.use(initReactI18next).init({
   resources,
-  lng: localStorage.getItem("nexara-language") ?? "en",
+  lng: savedLanguage() ?? "en",
   fallbackLng: "en",
   defaultNS,
   ns: Object.keys(resources.en),

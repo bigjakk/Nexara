@@ -375,7 +375,7 @@ func TestCalculate(t *testing.T) {
 
 ### Frontend Tests
 
-Tests run on **Vitest** in a jsdom environment with Testing Library — config in `frontend/vitest.config.ts` (note: separate from `vite.config.ts`), global setup in `src/test/setup.ts`. Test files live next to the code they cover.
+Tests run on **Vitest** with Testing Library — config in `frontend/vitest.config.ts` (note: separate from `vite.config.ts`), global setup in `src/test/setup.ts`. Test files live next to the code they cover. A `*.test.ts` under a `lib/` folder runs in node, which spares it building jsdom; one that needs a DOM (`window`, `localStorage`, a hook's render) goes in the config's `DOM_LIB_TESTS`. Everything else runs in jsdom.
 
 ```bash
 cd frontend
