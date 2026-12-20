@@ -49,6 +49,10 @@ type Server struct {
 	// lookup (defaultAPIKeyLookupTimeout); only tests set it.
 	apiKeyLookupTimeout time.Duration
 
+	// sharedLimits is what the Redis-backed limiters remember of Redis failing
+	// them (sharedLimiter, ratelimit.go).
+	sharedLimits sharedLimitState
+
 	config                 *config.Config
 	db                     *pgxpool.Pool
 	queries                *db.Queries

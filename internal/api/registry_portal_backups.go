@@ -92,7 +92,7 @@ func registerPortalBackupListEndpoint(reg *Registry, h *handlers.PortalBackupHan
 // reads the guest several times, and a restore sends a task to a node. One instance serves both
 // routes, so they spend the same budget.
 func (s *Server) portalRestoreLimiter() fiber.Handler {
-	return limiter.New(limiter.Config{
+	return s.sharedLimiter(limiter.Config{
 		Max:        10,
 		Expiration: 1 * time.Minute,
 		KeyGenerator: func(c fiber.Ctx) string {

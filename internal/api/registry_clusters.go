@@ -108,10 +108,10 @@ var clusterBootstrapParam = apischema.Property{
 // THREE rate limiters are passed IN rather than built here, and the fact that
 // there are three rather than two is a transcription rather than a choice.
 //
-// fingerprintFetchLimiter() returns a NEW limiter on every call (middleware.go),
+// fingerprintFetchLimiter returns a NEW limiter on every call (middleware.go),
 // and the legacy block called it TWICE — once for fetch-fingerprint, once for
-// verify-certificate — so despite sharing a key string those two routes each had
-// their own 30/min store. Passing one instance to both would halve the budget
+// verify-certificate — so those two routes each had their own 30/min store; each
+// now names its own bucket, which keeps them apart in Redis too. Passing one instance to both would halve the budget
 // for a caller who uses both, which is a live rate-limit change and not this
 // migration's to make; if the two should share a bucket, that is a separate
 // decision. registerVeeamEndpoints shares ONE instance across its group for the

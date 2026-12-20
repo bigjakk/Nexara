@@ -25,7 +25,8 @@ import (
 //
 // If a new handler field is added to Server, add it here too; the stub
 // check fails with an explicit message when a handler field is left nil.
-func newRouteStubServer(t *testing.T) *Server {
+// configure, when given, changes the stub before its routes are built.
+func newRouteStubServer(t *testing.T, configure ...func(*Server)) *Server {
 	t.Helper()
 	s := &Server{
 		app:                    fiber.New(),
@@ -105,6 +106,9 @@ func newRouteStubServer(t *testing.T) *Server {
 		credentialLiveness: everySessionIsLive(),
 	}
 	requireAllHandlersStubbed(t, s)
+	for _, f := range configure {
+		f(s)
+	}
 	s.setupRoutes()
 	return s
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -14,10 +13,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/redis/go-redis/v9"
 
 	"github.com/bigjakk/nexara/internal/auth"
-	"github.com/bigjakk/nexara/pkg/redisutil"
+	"github.com/bigjakk/nexara/pkg/redisutil/redistest"
 )
 
 // The bounds of the change-password lockout, held against a REAL socket. A hook that waits for
@@ -28,63 +26,13 @@ import (
 // handler bounded the wait or not, so these tests use the production client against a listener
 // that accepts the connection and never says a word.
 
-// blackHole listens on a loopback port, accepts every connection and never
-// answers, and returns its address. It is a Redis that has stopped replying, or a
-// network that has stopped delivering, which is the failure a refused connection
-// and an error reply are not: nothing ever comes back.
-func blackHole(t *testing.T) string {
-	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
-	var (
-		mu    sync.Mutex
-		conns []net.Conn
-	)
-	go func() {
-		for {
-			conn, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			mu.Lock()
-			conns = append(conns, conn)
-			mu.Unlock()
-		}
-	}()
-	t.Cleanup(func() {
-		_ = ln.Close()
-		mu.Lock()
-		defer mu.Unlock()
-		for _, conn := range conns {
-			_ = conn.Close()
-		}
-	})
-	return ln.Addr().String()
-}
-
-// productionClientTo builds a Redis client the way cmd/nexara builds its own —
-// redisutil.NewClientLazy, which is redis.ParseURL and the defaults it leaves — and
-// points it at addr. It is closed with the test, which also ends the calls a stalled
-// socket left waiting.
-func productionClientTo(t *testing.T, addr string) *redis.Client {
-	t.Helper()
-	rdb, err := redisutil.NewClientLazy("redis://" + addr + "/0")
-	if err != nil {
-		t.Fatalf("NewClientLazy: %v", err)
-	}
-	t.Cleanup(func() { _ = rdb.Close() })
-	return rdb
-}
-
 // TestPasswordLockoutIsBoundedByItsContextAndNotByTheRedisClient: every call the
 // store makes to Redis stops waiting when its context ends — the count, the release
 // of an attempt (an ordinary one, and the one that armed a lock) and the clear — and
 // says so with the context's own error, whatever the client would have waited.
 func TestPasswordLockoutIsBoundedByItsContextAndNotByTheRedisClient(t *testing.T) {
 	const bound = 100 * time.Millisecond
-	addr := blackHole(t)
+	addr := redistest.BlackHole(t)
 
 	// The control is what makes the rows below mean something: the same client,
 	// given the same short context, is STILL waiting long after it ended. If it
@@ -92,7 +40,7 @@ func TestPasswordLockoutIsBoundedByItsContextAndNotByTheRedisClient(t *testing.T
 	// store bounding anything.
 	t.Run("control: the client keeps waiting past its context", func(t *testing.T) {
 		t.Parallel()
-		rdb := productionClientTo(t, addr)
+		rdb := redistest.ProductionClientTo(t, addr)
 		ctx, cancel := context.WithTimeout(context.Background(), bound)
 		defer cancel()
 		returned := make(chan error, 1)
@@ -127,7 +75,7 @@ func TestPasswordLockoutIsBoundedByItsContextAndNotByTheRedisClient(t *testing.T
 	} {
 		t.Run(op.name, func(t *testing.T) {
 			t.Parallel()
-			store := redisPasswordLockout{rdb: productionClientTo(t, addr), policy: passwordLockoutPolicy}
+			store := redisPasswordLockout{rdb: redistest.ProductionClientTo(t, addr), policy: passwordLockoutPolicy}
 			// The clock starts before the context does, or a call that waits out its whole
 			// context could be measured a moment short of the bound.
 			began := time.Now()
@@ -288,7 +236,7 @@ func TestChangePassword_ACountThatNeverAnswersIsA503AtTheBound(t *testing.T) {
 		t.Run(body.name, func(t *testing.T) {
 			logs := captureProductionLog(t)
 			a, _ := lockoutApp(t, "redis", raceOptions{dbTimeout: bound})
-			a.handler.SetPasswordLockoutStore(productionClientTo(t, blackHole(t)))
+			a.handler.SetPasswordLockoutStore(redistest.ProductionClientTo(t, redistest.BlackHole(t)))
 			a.redis.Set(a.sessionKey(), "{}")
 			var checked atomic.Int32
 			a.handler.passwordChecker = func(hash, password string) error {
@@ -408,7 +356,7 @@ func TestChangePassword_AReleaseThatNeverAnswersIsHeldToTheFollowUpBound(t *test
 	logs := captureProductionLog(t)
 	a, _ := lockoutApp(t, "redis", raceOptions{followUpTimeout: followUp})
 	counting := redisPasswordLockout{rdb: a.rdb, policy: passwordLockoutPolicy}
-	timed := &timedLockout{passwordLockoutStore: splitLockout{count: counting, after: redisPasswordLockout{rdb: productionClientTo(t, blackHole(t)), policy: passwordLockoutPolicy}}}
+	timed := &timedLockout{passwordLockoutStore: splitLockout{count: counting, after: redisPasswordLockout{rdb: redistest.ProductionClientTo(t, redistest.BlackHole(t)), policy: passwordLockoutPolicy}}}
 	a.handler.passwordLockout = timed
 
 	resp, elapsed := a.postAs(t, "/auth/change-password", weakChangeBody, 3*time.Second)
@@ -448,7 +396,7 @@ func TestChangePassword_AClearThatNeverAnswersIsHeldToTheFollowUpBound(t *testin
 	a, _ := lockoutApp(t, "redis", raceOptions{followUpTimeout: followUp})
 	timed := &timedLockout{passwordLockoutStore: splitLockout{
 		count: redisPasswordLockout{rdb: a.rdb, policy: passwordLockoutPolicy},
-		after: redisPasswordLockout{rdb: productionClientTo(t, blackHole(t)), policy: passwordLockoutPolicy},
+		after: redisPasswordLockout{rdb: redistest.ProductionClientTo(t, redistest.BlackHole(t)), policy: passwordLockoutPolicy},
 	}}
 	a.handler.passwordLockout = timed
 

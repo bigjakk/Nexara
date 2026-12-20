@@ -74,7 +74,7 @@ func (s *Server) buildRegistry() *Registry {
 	}
 	if s.pbsHandler != nil {
 		// Its own limiter instance: the check dials an address the caller names.
-		registerPBSEndpoints(reg, s.pbsHandler, s.fingerprintFetchLimiter())
+		registerPBSEndpoints(reg, s.pbsHandler, s.fingerprintFetchLimiter("pbs-check"))
 	}
 	// AFTER registerPBSEndpoints, so /pbs-servers and /pbs-servers/:id keep
 	// the positions they had in router.go — Fiber matches in registration
@@ -153,7 +153,7 @@ func (s *Server) buildRegistry() *Registry {
 		registerPortalPowerEndpoints(reg, s.portalPowerHandler, s.portalPowerLimiter(), s.portalAddressLimiter())
 	}
 	if s.portalActivityHandler != nil || s.portalPasswordHandler != nil {
-		registerPortalActivityEndpoints(reg, s.portalActivityHandler, s.portalPasswordHandler, portalUserLimiter("portal-password"))
+		registerPortalActivityEndpoints(reg, s.portalActivityHandler, s.portalPasswordHandler, s.portalUserLimiter("portal-password"))
 	}
 	if s.portalSnapshotHandler != nil {
 		registerPortalSnapshotEndpoints(reg, s.portalSnapshotHandler, s.portalSnapshotLimiter(), s.portalSnapshotActionLimiter())
@@ -173,7 +173,7 @@ func (s *Server) buildRegistry() *Registry {
 	if s.portalBackupHandler != nil {
 		registerPortalBackupEndpoints(reg, s.portalBackupHandler)
 	}
-	listLimiter := portalUserLimiter("portal-backups") // the listing and the schedule's read share one bucket
+	listLimiter := s.portalUserLimiter("portal-backups") // the listing and the schedule's read share one bucket
 	if s.portalBackupList != nil {
 		registerPortalBackupListEndpoint(reg, s.portalBackupList, listLimiter)
 	}
@@ -264,15 +264,15 @@ func (s *Server) buildRegistry() *Registry {
 	}
 	if s.clusterHandler != nil {
 		// THREE limiter instances, exactly as the legacy block built them.
-		// fingerprintFetchLimiter() returns a NEW limiter on every call and the
-		// legacy block called it twice, so fetch-fingerprint and
-		// verify-certificate each had their own 30/min store despite sharing a
-		// key string. Passing one instance to both would halve the budget for a
+		// fingerprintFetchLimiter returns a NEW limiter, with a bucket of its own,
+		// on every call, and the legacy block called it twice, so fetch-fingerprint
+		// and verify-certificate each have their own 30/min budget (the bucket name
+		// keeps them apart in Redis too). Passing one instance to both would halve the budget for a
 		// caller who uses both — a live rate-limit change, not a migration. See
 		// registerClusterEndpoints, and contrast registerVeeamEndpoints, whose
 		// legacy block built ONE instance and therefore shares one.
 		registerClusterEndpoints(reg, s.clusterHandler,
-			s.clusterCreateLimiter(), s.fingerprintFetchLimiter(), s.fingerprintFetchLimiter())
+			s.clusterCreateLimiter(), s.fingerprintFetchLimiter("fetch-fingerprint"), s.fingerprintFetchLimiter("verify-certificate"))
 	}
 	if s.changelogHandler != nil {
 		registerChangelogEndpoints(reg, s.changelogHandler)

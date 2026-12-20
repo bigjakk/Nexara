@@ -119,7 +119,7 @@ All configuration is via environment variables.
 | `LOG_LEVEL` | No | `info` | Log verbosity: `debug`, `info`, `warn`, `error`; any other value means `info`. Nexara logs JSON lines (Go `slog`) to stdout and writes no log file, so read them with `docker compose logs nexara`. Each HTTP request also leaves one plain-text access line on stdout, at every level: `time \| status \| latency \| client IP \| request ID \| METHOD path`. The response carries that ID in `X-Request-ID`, and a request that arrives with a valid `X-Request-ID` keeps it, so a proxy can set one to follow a request through both logs |
 | `ACCESS_TOKEN_TTL` | No | `15m` | Lifetime of the JWT access token. The SPA refreshes proactively well inside this window |
 | `REFRESH_TOKEN_TTL` | No | `168h` | Lifetime of the refresh-token cookie — how long a session survives without re-login (`168h` = 7 days) |
-| `RATE_LIMIT_MAX` | No | `600` | Requests per window per client IP for the general limiter, which covers `/api/v1/*` except `/api/v1/auth/*` and `/ws*`. The auth, refresh, ws-token, snapshot-resync, cluster-create and Veeam limiters have their own fixed budgets and are not affected by this |
+| `RATE_LIMIT_MAX` | No | `600` | Requests per window per client IP for the general limiter, which covers `/api/v1/*` except `/api/v1/auth/*` and `/ws*`. Each replica counts it on its own; the other limiters (auth, refresh, ws-token, snapshot-resync, cluster-create, Veeam and the rest) have their own fixed budgets, shared by every replica through Redis, and are not affected by this |
 | `RATE_LIMIT_EXPIRATION` | No | `1m` | Window length for the general limiter |
 | `WS_PING_INTERVAL` | No | `25s` | How often the WebSocket server pings a connected client |
 | `WS_PONG_TIMEOUT` | No | `30s` | Silence after which a WebSocket connection is dropped. Keep above `WS_PING_INTERVAL` |
@@ -634,7 +634,7 @@ Nexara keeps running without Redis: sessions and all stored data are in PostgreS
 - **Single sign-on fails.** Its state is kept in Redis, so starting a sign-in or finishing one answers an error.
 - **A sign-in to an account with two-factor authentication fails** at the password step and at the code step, and the code is not checked. Accounts without two-factor authentication still sign in with a password. The failed sign-in lockout is not enforced meanwhile.
 - **Account actions that count attempts refuse** with `503` or `500` and change nothing: changing a password, setting up two-factor authentication, and disabling it or regenerating its recovery codes.
-- Permission checks read PostgreSQL on every request instead of the cache, which is slower and otherwise unchanged. The rate limiters are in memory and are not affected.
+- Permission checks read PostgreSQL on every request instead of the cache, which is slower and otherwise unchanged. The rate limiters count in each replica's own memory, so with several replicas each allows its full budget until Redis answers again.
 
 Nothing needs a restart afterwards. The connection is re-made on the next request, and the live-update subscription retries at up to 30-second intervals. A Nexara container that starts while Redis is down logs `Redis not ready, retrying...` for up to 30 attempts and then says events resume when it returns. Under the bundled compose file Nexara does not start until Redis is healthy.
 

@@ -11,9 +11,11 @@ import (
 
 // portalSnapshotLimiter and portalSnapshotActionLimiter are per-user buckets: the polling of the
 // list never spends the budget of a snapshot request.
-func (s *Server) portalSnapshotLimiter() fiber.Handler { return portalUserLimiter("portal-snapshots") }
+func (s *Server) portalSnapshotLimiter() fiber.Handler {
+	return s.portalUserLimiter("portal-snapshots")
+}
 func (s *Server) portalSnapshotActionLimiter() fiber.Handler {
-	return portalUserLimiter("portal-snapshot-actions")
+	return s.portalUserLimiter("portal-snapshot-actions")
 }
 
 // registerPortalSnapshotEndpoints declares a portal machine's snapshot routes. They answer fixed

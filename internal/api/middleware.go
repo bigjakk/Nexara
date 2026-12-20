@@ -291,7 +291,7 @@ func (s *Server) setupMiddleware() {
 	// /auth/totp or /auth/totp/recovery-codes/regenerate has already spent a request
 	// of its address's bucket here (TestDocs_TheRoutesThatSpendTheAuthBudgetAreTheOnesThatDo
 	// holds the reference to that list).
-	s.app.Use(limiter.New(limiter.Config{
+	s.app.Use(s.sharedLimiter(limiter.Config{
 		Max:        15,
 		Expiration: 1 * time.Minute,
 		KeyGenerator: func(c fiber.Ctx) string {
@@ -307,7 +307,7 @@ func (s *Server) setupMiddleware() {
 	// above any legitimate pattern (proactive refresh fires once every ~14
 	// minutes per session). Caps cookie-replay grinding without breaking
 	// normal browser sessions.
-	s.app.Use(limiter.New(limiter.Config{
+	s.app.Use(s.sharedLimiter(limiter.Config{
 		Max:        30,
 		Expiration: 1 * time.Minute,
 		KeyGenerator: func(c fiber.Ctx) string {
@@ -323,7 +323,7 @@ func (s *Server) setupMiddleware() {
 	// limiter sits inside the auth-bypassed group, so without this an
 	// authenticated user could fire mints in a tight loop. Per-IP
 	// (vs per-user) because limiter middleware runs before authRequired.
-	s.app.Use(limiter.New(limiter.Config{
+	s.app.Use(s.sharedLimiter(limiter.Config{
 		Max:        60,
 		Expiration: 1 * time.Minute,
 		KeyGenerator: func(c fiber.Ctx) string {
@@ -338,7 +338,7 @@ func (s *Server) setupMiddleware() {
 	// one per console it opens; everything under /api/v1/auth/ is exempt from
 	// the general limiter, so without this a loop of mints (and of the refusals
 	// each audits) was capped by nothing.
-	s.app.Use(limiter.New(limiter.Config{
+	s.app.Use(s.sharedLimiter(limiter.Config{
 		Max:        60,
 		Expiration: 1 * time.Minute,
 		KeyGenerator: func(c fiber.Ctx) string {
@@ -358,7 +358,7 @@ func (s *Server) setupMiddleware() {
 	// /api/v1/auth/ that no limiter above covers (authProbePaths). The general
 	// limiter skips the auth subtree, so without it a loop of them was capped by
 	// nothing; the login page asks two of them once per load.
-	s.app.Use(limiter.New(limiter.Config{
+	s.app.Use(s.sharedLimiter(limiter.Config{
 		Max:        60,
 		Expiration: 1 * time.Minute,
 		KeyGenerator: func(c fiber.Ctx) string {
@@ -373,7 +373,7 @@ func (s *Server) setupMiddleware() {
 	// DB write per snapshot, and the endpoint is view-gated, so without a
 	// dedicated cap a read-only account could pin both the DB and PVE well
 	// within the general limiter's budget.
-	s.app.Use(limiter.New(limiter.Config{
+	s.app.Use(s.sharedLimiter(limiter.Config{
 		Max:        30,
 		Expiration: 1 * time.Minute,
 		KeyGenerator: func(c fiber.Ctx) string {
@@ -384,7 +384,10 @@ func (s *Server) setupMiddleware() {
 		},
 	}))
 
-	// General rate limiting (in-memory storage).
+	// General rate limiting, counted in each instance's own memory: unlike the
+	// limiters above (sharedLimiter, ratelimit.go) it is a coarse flood guard on
+	// every API request, not worth a Redis round trip on each, so with N replicas a
+	// client gets N times its budget.
 	// Skip everything under /api/v1/auth/ (and /ws). What needs a cap in the
 	// auth subtree has a limiter of its own above, sized for it — login and the
 	// TOTP codes, refresh, ws-token — and counting those requests against this
@@ -894,7 +897,7 @@ var authCookieScope = strings.TrimSuffix(authCookieScopePrefix, "/")
 // Per-IP rather than per-user because the limiter still runs before the handler
 // resolves the actor; manage:cluster is enforced inside Create.
 func (s *Server) clusterCreateLimiter() fiber.Handler {
-	return limiter.New(limiter.Config{
+	return s.sharedLimiter(limiter.Config{
 		Max:        10,
 		Expiration: 1 * time.Minute,
 		KeyGenerator: func(c fiber.Ctx) string {
@@ -907,7 +910,7 @@ func (s *Server) clusterCreateLimiter() fiber.Handler {
 // user, in one bucket: each call types into a running guest or runs a command in
 // its monitor, so a script holding a session cannot flood either.
 func (s *Server) guestMonitorLimiter() fiber.Handler {
-	return limiter.New(limiter.Config{
+	return s.sharedLimiter(limiter.Config{
 		Max:        60,
 		Expiration: 1 * time.Minute,
 		KeyGenerator: func(c fiber.Ctx) string {
@@ -943,7 +946,7 @@ func (s *Server) guestMonitorLimiter() fiber.Handler {
 // clusterCreateLimiter: a path-matching Next() cannot be written safely, and
 // app-level middleware runs before authRequired.
 func (s *Server) mappingUsageLimiter() fiber.Handler {
-	return limiter.New(limiter.Config{
+	return s.sharedLimiter(limiter.Config{
 		Max:          10,
 		Expiration:   1 * time.Minute,
 		KeyGenerator: mappingUsageLimiterKey,
@@ -997,7 +1000,7 @@ const (
 // budget for a person (one press of the button, a retry or two) and far from a
 // loop.
 func (s *Server) logoutAllLimiter() fiber.Handler {
-	return limiter.New(limiter.Config{
+	return s.sharedLimiter(limiter.Config{
 		Max:          logoutAllRateLimit,
 		Expiration:   1 * time.Minute,
 		KeyGenerator: logoutAllLimiterKey,
@@ -1043,7 +1046,7 @@ func sessionLimiterSubject(c fiber.Ctx) string {
 // route can be spent and not what a stolen token can do overall: the token can still
 // end every session through logout-all, at its own cap.
 func (s *Server) sessionRevokeLimiter() fiber.Handler {
-	return limiter.New(limiter.Config{
+	return s.sharedLimiter(limiter.Config{
 		Max:          sessionRevokeRateLimit,
 		Expiration:   1 * time.Minute,
 		KeyGenerator: sessionRevokeLimiterKey,
@@ -1069,7 +1072,7 @@ func sessionRevokeLimiterKey(c fiber.Ctx) string {
 // clusterCreateLimiter: a path-matching Next() cannot be written safely, and
 // app-level middleware runs before authRequired.
 func (s *Server) veeamConnectLimiter() fiber.Handler {
-	return limiter.New(limiter.Config{
+	return s.sharedLimiter(limiter.Config{
 		Max:        10,
 		Expiration: 1 * time.Minute,
 		KeyGenerator: func(c fiber.Ctx) string {
@@ -1083,7 +1086,7 @@ func (s *Server) veeamConnectLimiter() fiber.Handler {
 // send a stored or supplied upsd credential to an address of the caller's
 // choosing.
 func (s *Server) nutConnectLimiter() fiber.Handler {
-	return limiter.New(limiter.Config{
+	return s.sharedLimiter(limiter.Config{
 		Max:        10,
 		Expiration: 1 * time.Minute,
 		KeyGenerator: func(c fiber.Ctx) string {
@@ -1098,7 +1101,7 @@ func (s *Server) nutConnectLimiter() fiber.Handler {
 // while TRUSTED_PROXIES is unset, could drain it and refuse an operator the
 // command that cancels a shutdown. Each run dials upsd once.
 func (s *Server) upsCommandLimiter() fiber.Handler {
-	return limiter.New(limiter.Config{
+	return s.sharedLimiter(limiter.Config{
 		Max:        30,
 		Expiration: 1 * time.Minute,
 		KeyGenerator: func(c fiber.Ctx) string {
@@ -1112,14 +1115,14 @@ func (s *Server) upsCommandLimiter() fiber.Handler {
 
 // portalPowerLimiter caps a portal user's power requests at 30 a minute: each starts a
 // Proxmox task. Per user, as upsCommandLimiter is, so one customer cannot spend another's.
-func (s *Server) portalPowerLimiter() fiber.Handler { return portalUserLimiter("portal-power") }
+func (s *Server) portalPowerLimiter() fiber.Handler { return s.portalUserLimiter("portal-power") }
 
 // portalAddressLimiter caps a portal user's address reads at 30 a minute, in a bucket of
 // their own: each can dial a guest agent, and polling them must never refuse a power request.
-func (s *Server) portalAddressLimiter() fiber.Handler { return portalUserLimiter("portal-addresses") }
+func (s *Server) portalAddressLimiter() fiber.Handler { return s.portalUserLimiter("portal-addresses") }
 
-func portalUserLimiter(name string) fiber.Handler {
-	return limiter.New(limiter.Config{
+func (s *Server) portalUserLimiter(name string) fiber.Handler {
+	return s.sharedLimiter(limiter.Config{
 		Max:        30,
 		Expiration: 1 * time.Minute,
 		KeyGenerator: func(c fiber.Ctx) string {
@@ -1135,7 +1138,7 @@ func portalUserLimiter(name string) fiber.Handler {
 // user, after authentication: the per-address bucket alone is shared by everyone
 // behind one proxy, and each console costs a vncproxy process on a node.
 func (s *Server) portalConsoleLimiter() fiber.Handler {
-	return limiter.New(limiter.Config{
+	return s.sharedLimiter(limiter.Config{
 		Max:        20,
 		Expiration: 1 * time.Minute,
 		KeyGenerator: func(c fiber.Ctx) string {
@@ -1152,7 +1155,7 @@ func (s *Server) portalConsoleLimiter() fiber.Handler {
 // stops answering costing its 30 s bound. Per user, as upsCommandLimiter is, so
 // one caller cannot spend an operator's bucket.
 func (s *Server) backupArchiveRefreshLimiter() fiber.Handler {
-	return limiter.New(limiter.Config{
+	return s.sharedLimiter(limiter.Config{
 		Max:        10,
 		Expiration: 1 * time.Minute,
 		KeyGenerator: func(c fiber.Ctx) string {
@@ -1170,7 +1173,7 @@ func (s *Server) backupArchiveRefreshLimiter() fiber.Handler {
 // workers and takes over a second a read, so a loop of either at view:backup
 // could keep every worker busy.
 func (s *Server) backupConfigReadLimiter() fiber.Handler {
-	return limiter.New(limiter.Config{
+	return s.sharedLimiter(limiter.Config{
 		Max:        20,
 		Expiration: 1 * time.Minute,
 		KeyGenerator: func(c fiber.Ctx) string {
@@ -1196,7 +1199,7 @@ func (s *Server) backupConfigReadLimiter() fiber.Handler {
 // server, so an unbounded route here is the same domain-logon spraying
 // primitive veeamConnectLimiter exists to cap.
 func (s *Server) veeamControlLimiter() fiber.Handler {
-	return limiter.New(limiter.Config{
+	return s.sharedLimiter(limiter.Config{
 		Max:        30,
 		Expiration: 1 * time.Minute,
 		KeyGenerator: func(c fiber.Ctx) string {
@@ -1216,12 +1219,15 @@ func (s *Server) veeamControlLimiter() fiber.Handler {
 // Veeam add-flows, so the cap is looser than the 10/min on the creates it
 // precedes: a human fumbling the certificate step must not lock themselves
 // out of the create that follows it.
-func (s *Server) fingerprintFetchLimiter() fiber.Handler {
-	return limiter.New(limiter.Config{
+//
+// Each route that takes one gets an instance and a bucket of its own, named by
+// bucket: in Redis two instances with one key would be one budget.
+func (s *Server) fingerprintFetchLimiter(bucket string) fiber.Handler {
+	return s.sharedLimiter(limiter.Config{
 		Max:        30,
 		Expiration: 1 * time.Minute,
 		KeyGenerator: func(c fiber.Ctx) string {
-			return c.IP() + ":fetch-fingerprint"
+			return c.IP() + ":" + bucket
 		},
 	})
 }

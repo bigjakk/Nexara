@@ -14,7 +14,7 @@ import (
 // portalBackupLimiter is one per-user bucket of 10 a minute, shared by Back up now, delete and the
 // schedule's change: each reads the machine and may send a task to a node.
 func (s *Server) portalBackupLimiter() fiber.Handler {
-	return limiter.New(limiter.Config{
+	return s.sharedLimiter(limiter.Config{
 		Max:        10,
 		Expiration: 1 * time.Minute,
 		KeyGenerator: func(c fiber.Ctx) string {

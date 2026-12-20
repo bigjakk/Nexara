@@ -10,11 +10,19 @@ import (
 	"testing"
 	"time"
 
+	"github.com/redis/go-redis/v9"
+
 	nexapp "github.com/bigjakk/nexara/internal/app"
 	"github.com/bigjakk/nexara/internal/config"
 )
 
 func newTestServer(t *testing.T) *Server {
+	t.Helper()
+	return newTestServerOn(t, nil)
+}
+
+// newTestServerOn is newTestServer with rdb as its Redis (nil for none).
+func newTestServerOn(t *testing.T, rdb *redis.Client) *Server {
 	t.Helper()
 	cfg := &config.Config{
 		APIPort:             8080,
@@ -33,7 +41,7 @@ func newTestServer(t *testing.T) *Server {
 	// Nil pool and nil Redis: app.New leaves every DB- and Redis-backed
 	// singleton nil, which is the same degraded shape the server has always
 	// been constructed with in tests.
-	return New(nexapp.New(context.Background(), cfg, nil, nil, slog.Default()))
+	return New(nexapp.New(context.Background(), cfg, nil, rdb, slog.Default()))
 }
 
 func TestHealthEndpoint_ReturnsOK(t *testing.T) {

@@ -1,12 +1,15 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/alicebob/miniredis/v2"
 	"github.com/gofiber/fiber/v3"
+	"github.com/redis/go-redis/v9"
 
 	"github.com/bigjakk/nexara/internal/api/handlers"
 	db "github.com/bigjakk/nexara/internal/db/generated"
@@ -201,21 +204,36 @@ func clusterProbeBody(method, path string) string {
 // TestFingerprintLimitersAreSeparateInstances pins the one thing about this
 // domain's rate limiting that "is a limiter attached" cannot see.
 //
-// fingerprintFetchLimiter() returns a NEW limiter on every call, and the legacy
+// fingerprintFetchLimiter returns a NEW limiter on every call, and the legacy
 // block called it TWICE — so fetch-fingerprint and verify-certificate each had
-// their own 30/min store despite both keying on <ip>:fetch-fingerprint. Handing
+// their own 30/min store. Handing
 // one instance to both would halve the budget for a caller who uses both, and
 // nothing about the route table would look different: the two closures are
 // indistinguishable by type, by name and by code pointer. Only spending one
-// budget and then checking the other tells them apart.
+// budget and then checking the other tells them apart. With Redis the bucket
+// names keep them apart, so it runs with and without.
 func TestFingerprintLimitersAreSeparateInstances(t *testing.T) {
+	for _, withRedis := range []bool{false, true} {
+		t.Run(fmt.Sprintf("redis %t", withRedis), func(t *testing.T) {
+			t.Parallel()
+			var configure []func(*Server)
+			if withRedis {
+				rdb := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
+				configure = append(configure, func(s *Server) { s.redis = rdb })
+			}
+			fingerprintLimitersAreSeparate(t, newRouteStubServer(t, configure...))
+		})
+	}
+}
+
+func fingerprintLimitersAreSeparate(t *testing.T, stub *Server) {
 	const budget = 30 // fingerprintFetchLimiter's Max; see middleware.go.
 
 	// A stub of its own — the test spends fetch-fingerprint's budget, and the shared
 	// stub's limiters live for the whole binary — and BOTH endpoints come from its one
 	// registry build: from two builds they would be separate instances whatever
 	// buildRegistry does, and the test would pass vacuously.
-	byKey := registryEndpointsByKey(newRouteStubServer(t).registry.Endpoints())
+	byKey := registryEndpointsByKey(stub.registry.Endpoints())
 	fetch, ok := byKey["POST "+clustersScope+"/fetch-fingerprint"]
 	if !ok {
 		t.Fatal("POST /api/v1/clusters/fetch-fingerprint is not declared")
