@@ -19,7 +19,7 @@ const defaultTaskHistoryRetention = 30 * 24 * time.Hour
 type Config struct {
 	APIPort             int           `envconfig:"API_PORT" default:"8080"`
 	LogLevel            string        `envconfig:"LOG_LEVEL" default:"info"`
-	DatabaseURL         string        `envconfig:"DATABASE_URL" required:"true"`
+	DatabaseURL         string        `envconfig:"DATABASE_URL"` // or DATABASE_URL_FILE; required (validate)
 	RedisURL            string        `envconfig:"REDIS_URL" default:"redis://localhost:6379"`
 	JWTSecret           string        `envconfig:"JWT_SECRET"`
 	EncryptionKey       string        `envconfig:"ENCRYPTION_KEY"`
@@ -190,12 +190,19 @@ func (c *Config) SlogLevel() slog.Level {
 	}
 }
 
-// Load reads configuration from environment variables, auto-generates
-// any missing secrets, and validates the result.
+// Load reads configuration from environment variables, and the secrets that name a
+// file from it (secret_files.go), auto-generates any missing secrets, and validates
+// the result.
 func Load() (*Config, error) {
 	var cfg Config
 	if err := envconfig.Process("", &cfg); err != nil {
 		return nil, err
+	}
+	if err := cfg.applySecretFiles(); err != nil {
+		return nil, err
+	}
+	if cfg.DatabaseURL == "" {
+		return nil, fmt.Errorf("required key DATABASE_URL missing value (set DATABASE_URL or DATABASE_URL_FILE)")
 	}
 	if err := cfg.ResolveSecrets(slog.Default()); err != nil {
 		return nil, fmt.Errorf("resolve secrets: %w", err)

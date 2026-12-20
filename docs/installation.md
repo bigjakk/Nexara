@@ -60,6 +60,29 @@ sed -i "s/changeme/$(openssl rand -base64 16 | tr -d '=/+')/" .env
 
 **Secrets (JWT_SECRET, ENCRYPTION_KEY) are auto-generated on first start** and persisted to the data volume at `/data/nexara/.secrets.json`. No manual secret generation is needed. If you prefer to manage secrets externally (e.g., via a secrets manager), you can still set them as env vars — they take precedence over the auto-generated file.
 
+**Secrets from files.** `JWT_SECRET`, `ENCRYPTION_KEY`, `DATABASE_URL` and `REDIS_URL` can each be read from a file instead, so a stack file need not carry them: set `NAME_FILE` to the file's path in the container and leave `NAME` itself empty. One trailing newline is dropped. Nexara refuses to start on an empty file, an unreadable one, or both `NAME` and `NAME_FILE` set. The file must be readable by the `PUID` user Nexara runs as (Docker Swarm mounts secrets readable by all by default). The bundled compose file sets `DATABASE_URL` and `REDIS_URL` itself, so empty each where you set its `_FILE`. Give `JWT_SECRET` and `ENCRYPTION_KEY` together: when only one comes from outside, Nexara generates the other and writes both to `/data/nexara/.secrets.json`. The database container takes its own password from a file the same way, through the image's `POSTGRES_PASSWORD_FILE`. With Docker Swarm secrets created beforehand (`docker secret create`), a stack file's Nexara service takes:
+
+```yaml
+services:
+  nexara:
+    environment:
+      JWT_SECRET_FILE: /run/secrets/nexara_jwt_secret
+      ENCRYPTION_KEY_FILE: /run/secrets/nexara_encryption_key
+      DATABASE_URL: ""
+      DATABASE_URL_FILE: /run/secrets/nexara_database_url
+    secrets:
+      - nexara_jwt_secret
+      - nexara_encryption_key
+      - nexara_database_url
+secrets:
+  nexara_jwt_secret:
+    external: true
+  nexara_encryption_key:
+    external: true
+  nexara_database_url:
+    external: true
+```
+
 ### 3. Start the Stack
 
 ```bash

@@ -10,6 +10,7 @@ import (
 
 	"github.com/golang-migrate/migrate/v4"
 
+	"github.com/bigjakk/nexara/internal/config"
 	"github.com/bigjakk/nexara/internal/db"
 )
 
@@ -31,10 +32,14 @@ func runMigrateCLI(args []string) {
 		os.Exit(2)
 	}
 
-	// Read DATABASE_URL directly instead of config.Load(): recovery must work
+	// Read DATABASE_URL (or DATABASE_URL_FILE) directly instead of config.Load(): recovery must work
 	// even when unrelated config (JWT_SECRET, ENCRYPTION_KEY, …) is missing
 	// or invalid — a half-broken .env may be exactly why the operator is here.
-	databaseURL := os.Getenv("DATABASE_URL")
+	databaseURL, err := config.EnvOrFile("DATABASE_URL")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "migrate: %v\n", err)
+		os.Exit(1)
+	}
 	if databaseURL == "" {
 		fmt.Fprint(os.Stderr, "migrate: DATABASE_URL is not set\n")
 		os.Exit(1)

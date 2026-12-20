@@ -2,7 +2,9 @@ package config
 
 import (
 	"os"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -271,5 +273,58 @@ func TestLoad_MissingEncryptionKey(t *testing.T) {
 	_, err := Load()
 	if err == nil {
 		t.Fatal("Load() should fail when ENCRYPTION_KEY is missing")
+	}
+}
+
+// A setting's NAME_FILE gives its value, less one trailing newline (Docker secrets), and both
+// spellings at once, an empty file or a missing one refuse to start. Not parallel: it sets
+// the process environment.
+func TestLoad_SecretFiles(t *testing.T) {
+	const key = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	dir := t.TempDir()
+	file := func(name, content string) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	for _, tc := range []struct {
+		name    string
+		env     map[string]string
+		wantErr string
+	}{
+		{"every secret from a file, the compose file's empty variables beside them", map[string]string{
+			"DATABASE_URL": "", "DATABASE_URL_FILE": file("db", "postgres://nexara:pw@db.example.com:5432/nexara\n"),
+			"REDIS_URL": "", "REDIS_URL_FILE": file("redis", "redis://redis.example.com:6379/0"),
+			"JWT_SECRET": "", "JWT_SECRET_FILE": file("jwt", "a-jwt-secret-of-sixteen-or-more\r\n"),
+			"ENCRYPTION_KEY": "", "ENCRYPTION_KEY_FILE": file("key", key+"\n"),
+		}, ""},
+		{"both set", map[string]string{"JWT_SECRET_FILE": file("jwt2", "a-jwt-secret-of-sixteen-or-more")}, "both set"},
+		{"an empty file", map[string]string{"JWT_SECRET": "", "JWT_SECRET_FILE": file("empty", "\n")}, "empty file"},
+		{"a missing file", map[string]string{"JWT_SECRET": "", "JWT_SECRET_FILE": filepath.Join(dir, "none")}, "JWT_SECRET_FILE"},
+		{"no database URL either way", map[string]string{"DATABASE_URL": ""}, "DATABASE_URL"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setRequiredEnv(t)
+			for k, v := range tc.env {
+				t.Setenv(k, v)
+			}
+			cfg, err := Load()
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("Load() error = %v, want one saying %q", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Load() error: %v", err)
+			}
+			got := []string{cfg.DatabaseURL, cfg.RedisURL, cfg.JWTSecret, cfg.EncryptionKey}
+			want := []string{"postgres://nexara:pw@db.example.com:5432/nexara", "redis://redis.example.com:6379/0", "a-jwt-secret-of-sixteen-or-more", key}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("settings read %q, want %q", got, want)
+			}
+		})
 	}
 }

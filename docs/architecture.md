@@ -97,7 +97,7 @@ Any other invocation starts the server.
 
 Reading `main()` from the top:
 
-1. **Configuration.** `config.Load()` (`internal/config`) reads the environment. `LOG_LEVEL` sets a JSON `slog` logger.
+1. **Configuration.** `config.Load()` (`internal/config`) reads the environment, and `DATABASE_URL`, `REDIS_URL`, `JWT_SECRET` and `ENCRYPTION_KEY` from the file `NAME_FILE` names when it is set (`EnvOrFile`, for Docker secrets). `LOG_LEVEL` sets a JSON `slog` logger.
 2. **PostgreSQL.** `db.ConnectWithRetry` opens the pool and retries until the database accepts connections. The pool opens up to 10 connections unless `pool_max_conns` says otherwise, closes idle ones after 5 minutes, and names them `nexara/` plus the host name in `pg_stat_activity`. `db.EnsureSchema` reads the recorded version through the pool; only when a migration is pending, or the record is dirty or newer, does it open golang-migrate's own connection (named `nexara-migrate/`, retried like the pool's while the server is full or starting) and apply the embedded `migrations/`. A restart therefore needs one connection, an upgrade two. `db.RepairIntegrity` removes duplicate rows from the inventory tables (`vms`, `storage_pools`, `nodes`), a no-op in normal operation. `db.BuildHistoryIndexes` runs in the background, because on a large install the audit-log indexes take longer to build than the healthcheck waits.
 3. **Redis.** The client is built lazily (`redisutil.NewClientLazy`, `pkg/redisutil`) and probed in the background (`redisutil.WaitUntilReady`), so `/healthz` never waits on Redis and a DNS gap during a rolling restart does not stop the process. An empty or unparseable `REDIS_URL` starts the process without Redis and without a session manager: the auth routes are not mounted and nobody can sign in.
 4. **pprof.** With `PPROF_ENABLED=true`, `debug.StartPprof` serves `/debug/pprof/*` on `127.0.0.1:$PPROF_PORT` (default `6060`), a listener of its own that the API port never exposes.
@@ -530,7 +530,7 @@ docker compose run --rm nexara migrate status
 | `down <n>` | Rolls back exactly `n` migrations with their `.down.sql`. Can drop data. |
 | `force <version>` | Overwrites the recorded version and clears the dirty flag without running any SQL. |
 
-The recovery is: inspect the database, `force` the version whose migration is actually fully applied (usually the one before the failure), then `up` or restart. Take a backup before `force` or `down`: `force` changes only the record, so forcing the wrong version leaves the schema and the record disagreeing. The subcommand reads `DATABASE_URL` directly rather than the full configuration, so it works when unrelated settings (`JWT_SECRET`, `ENCRYPTION_KEY`) are missing or wrong. The operator's procedure is in the [Installation Guide](installation.md#recovering-from-a-failed-upgrade).
+The recovery is: inspect the database, `force` the version whose migration is actually fully applied (usually the one before the failure), then `up` or restart. Take a backup before `force` or `down`: `force` changes only the record, so forcing the wrong version leaves the schema and the record disagreeing. The subcommand reads `DATABASE_URL` (or `DATABASE_URL_FILE`, through `config.EnvOrFile`) directly rather than the full configuration, so it works when unrelated settings (`JWT_SECRET`, `ENCRYPTION_KEY`) are missing or wrong. The operator's procedure is in the [Installation Guide](installation.md#recovering-from-a-failed-upgrade).
 
 ### sqlc
 
@@ -710,7 +710,7 @@ Secrets are stored encrypted with AES-256-GCM under `ENCRYPTION_KEY`, through `i
 
 `internal/crypto/tag.go` adds `Tag(hexKey, purpose, msg)`: an HMAC-SHA256 under a subkey derived from the encryption key with HKDF and bound to a purpose string, for authenticating a value (a token that pins a form to the read it came from, for example). The raw key is used in exactly two places, as the AES-GCM key and as the HKDF input; anything else that needs a key derives one through `Tag` with a purpose of its own. Compare tags with `hmac.Equal`.
 
-When `ENCRYPTION_KEY` is unset, the binary generates a key on first start and stores it with `JWT_SECRET` in `$DATA_DIR/.secrets.json`; an environment variable always wins over the stored value, except that the shipped placeholder values (`change-this-to-a-secure-random-string` for `JWT_SECRET`, `change-this-to-a-32-byte-hex-key` for `ENCRYPTION_KEY`) count as unset. A malformed key stops the binary from starting.
+When `ENCRYPTION_KEY` is unset, the binary generates a key on first start and stores it with `JWT_SECRET` in `$DATA_DIR/.secrets.json`; an environment variable (or its `_FILE`) always wins over the stored value, except that the shipped placeholder values (`change-this-to-a-secure-random-string` for `JWT_SECRET`, `change-this-to-a-32-byte-hex-key` for `ENCRYPTION_KEY`) count as unset. A malformed key stops the binary from starting.
 
 What is encrypted:
 
