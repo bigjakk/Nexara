@@ -39,7 +39,9 @@ export const POWER_ACTIONS: readonly PowerDef[] = [
     route: "stop",
     body: { force: true },
     confirm: true,
-    showWhen: (s) => on(s) || s === "paused" || s === "suspended",
+    // A suspended container is already off: its checkpoint is on disk.
+    showWhen: (s, k) =>
+      on(s) || ((s === "paused" || s === "suspended") && k === "vm"),
   },
   {
     action: "restart",

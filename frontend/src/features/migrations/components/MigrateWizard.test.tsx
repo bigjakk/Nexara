@@ -209,26 +209,33 @@ describe("MigrateWizard, creating a job and checking it", () => {
 
 describe("MigrateWizard, a container", () => {
   // As Proxmox's Migrate window: no live switch for a container, whose Mode
-  // follows its state in the cluster's guest list; running, restart=1.
-  it("shows a running container's restart mode and sends it", async () => {
-    let sent: Record<string, unknown> = {};
-    server.routes[`GET /api/v1/clusters/${CLUSTER}/containers`] = () =>
-      json({
-        items: [{ id: "guest-01", vmid: 101, type: "lxc", status: "running" }],
-        total: 1,
-      });
-    server.routes[CREATE] = (init) => {
-      sent = (
-        typeof init?.body === "string" ? JSON.parse(init.body) : {}
-      ) as Record<string, unknown>;
-      return created.promise;
-    };
-    await signInAs(ADMIN);
-    await pressCreate("LXC container", () => screen.findByText("Restart mode"));
+  // follows its state in the cluster's guest list; running, restart=1. A
+  // suspended one is stopped, its checkpoint on disk.
+  it.each([
+    ["running", "Restart mode", true],
+    ["suspended", "Offline", false],
+  ])(
+    "shows a %s container's mode and sends it",
+    async (status, mode, online) => {
+      let sent: Record<string, unknown> = {};
+      server.routes[`GET /api/v1/clusters/${CLUSTER}/containers`] = () =>
+        json({
+          items: [{ id: "guest-01", vmid: 101, type: "lxc", status }],
+          total: 1,
+        });
+      server.routes[CREATE] = (init) => {
+        sent = (
+          typeof init?.body === "string" ? JSON.parse(init.body) : {}
+        ) as Record<string, unknown>;
+        return created.promise;
+      };
+      await signInAs(ADMIN);
+      await pressCreate("LXC container", () => screen.findByText(mode));
 
-    expect(screen.queryByText("Live migration")).toBeNull();
-    expect(sent).toMatchObject({ vm_type: "lxc", online: true });
-  });
+      expect(screen.queryByText("Live migration")).toBeNull();
+      expect(sent).toMatchObject({ vm_type: "lxc", online });
+    },
+  );
 
   // A refused container list leaves the state unknown, and Create must not
   // default to offline for what may be a running container.

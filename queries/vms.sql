@@ -10,7 +10,17 @@ ON CONFLICT (cluster_id, vmid) DO UPDATE SET
     node_id = EXCLUDED.node_id,
     name = EXCLUDED.name,
     type = EXCLUDED.type,
-    status = EXCLUDED.status,
+    -- Proxmox lists a suspended container as stopped: pct suspend checkpoints it
+    -- to its node's disk and stops it (lxc-checkpoint -s), and no status, lock
+    -- or config key says so. Its "suspended" is the task watcher's, and holds
+    -- while it is listed stopped on that node; a start or resume ends it, a
+    -- move leaves the checkpoint behind, and a node out long enough for the
+    -- fast pass to write "unknown" (UpdateUnreportedVM) forgets it.
+    status = CASE
+        WHEN vms.type = 'lxc' AND EXCLUDED.type = 'lxc' AND vms.status = 'suspended'
+            AND EXCLUDED.status = 'stopped' AND vms.node_id = EXCLUDED.node_id THEN vms.status
+        ELSE EXCLUDED.status
+    END,
     cpu_count = EXCLUDED.cpu_count,
     mem_total = EXCLUDED.mem_total,
     disk_total = EXCLUDED.disk_total,

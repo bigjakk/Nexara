@@ -11,6 +11,7 @@ import {
 } from "../api/vm-queries";
 import type { CloneRequest, ResourceKind } from "../types/vm";
 import { contentAllows } from "@/features/storage/lib/content-types";
+import { containerState } from "@/lib/guest-state";
 
 export type CloneMode = "linked" | "full";
 
@@ -78,7 +79,9 @@ export function useCloneSource(
 ): CloneSource {
   const isCT = kind === "ct";
   const running =
-    isCT && status !== undefined && status.toLowerCase() !== "stopped";
+    isCT &&
+    status !== undefined &&
+    containerState(status.toLowerCase()) !== "stopped";
   const { data: guest } = useVM(clusterId, open ? resourceId : "", kind);
   const { data: clusterNodes } = useClusterNodes(open ? clusterId : "");
   const isTemplate = template ?? guest?.template === true;

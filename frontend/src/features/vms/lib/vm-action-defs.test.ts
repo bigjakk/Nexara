@@ -27,9 +27,12 @@ describe("lifecycleActions per guest state", () => {
     expect(offered(state)).toEqual(actions);
   });
 
-  // Its checkpoint comes back only by resume; a start would boot it afresh.
-  it("offers a suspended container Resume, not Start", () => {
-    expect(offered("suspended", "ct")).toEqual(["resume"]);
+  // Its checkpoint comes back only by resume; a start boots it afresh, so it asks.
+  it("offers a suspended container Resume, and a Start that asks first", () => {
+    expect(offered("suspended", "ct")).toEqual(["start", "resume"]);
+    expect(
+      lifecycleActions.find((a) => a.action === "start")?.consequence,
+    ).toMatch(/suspended in is lost/);
   });
 
   // Hibernate is QEMU's suspend to disk; a container has none.

@@ -320,7 +320,8 @@ func portalPowerPlan(g db.Vm, op string, flag bool) (string, error) {
 			return "start", nil
 		}
 	case portalOpStop, portalOpRestart:
-		if g.Status == "stopped" {
+		// A suspended container is stopped, its checkpoint on disk (UpsertVM).
+		if g.Status == "stopped" || (g.Type == "lxc" && g.Status == "suspended") {
 			return "", portalConflict("already_stopped", "The machine is already stopped")
 		}
 		if g.Status != "running" && g.Status != "suspended" {

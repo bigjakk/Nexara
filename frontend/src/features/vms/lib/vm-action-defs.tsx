@@ -113,16 +113,27 @@ export function useGuestActionAllowed(): (
 }
 
 export const lifecycleActions: ActionConfig[] = [
+  // A suspended container's Start asks first: pct suspend checkpoints it to
+  // disk and stops it (lxc-checkpoint -s, vm_suspend in pve-container's
+  // src/PVE/API2/LXC/Status.pm), and only resume restores that checkpoint
+  // (lxc-checkpoint -r); a start boots it afresh, for when Resume cannot. Ahead
+  // of the plain Start, which the confirmations find by action.
+  {
+    action: "start",
+    label: "Start",
+    icon: <Play className="h-4 w-4" />,
+    variant: "outline",
+    needsConfirm: true,
+    consequence:
+      "It boots afresh, and the state it was suspended in is lost. Resume restores that state.",
+    showWhen: (s, k) => s === "suspended" && k === "ct",
+  },
   {
     action: "start",
     label: "Start",
     icon: <Play className="h-4 w-4" />,
     variant: "outline",
     needsConfirm: false,
-    // Not for a suspended container: pct suspend checkpoints it to disk and
-    // stops it (lxc-checkpoint -s, vm_suspend in pve-container's
-    // src/PVE/API2/LXC/Status.pm), and only resume restores that checkpoint
-    // (lxc-checkpoint -r); a start boots it afresh and leaves it behind.
     showWhen: (s) => s === "stopped",
   },
   {

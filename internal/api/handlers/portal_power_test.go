@@ -55,6 +55,7 @@ func TestPortalPowerPlan(t *testing.T) {
 		{"restart a stopped VM", vm("stopped", ""), portalOpRestart, false, "", "already_stopped"},
 		{"restart hard a container", ct("running"), portalOpRestart, true, "", "not_supported"},
 		{"restart a container", ct("running"), portalOpRestart, false, "reboot", ""},
+		{"switch off a suspended container", ct("suspended"), portalOpStop, true, "", "already_stopped"},
 		{"a template", db.Vm{Type: "qemu", Status: "stopped", Template: true}, portalOpStart, false, "", "not_supported"},
 		{"a held lock", vm("running", "backup"), portalOpStop, false, "", "machine_busy"},
 		{"a hibernated container is a held lock", db.Vm{Type: "lxc", Status: "stopped", LockState: "suspended"}, portalOpStart, false, "", "machine_busy"},

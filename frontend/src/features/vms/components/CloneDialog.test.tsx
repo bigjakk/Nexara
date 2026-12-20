@@ -96,20 +96,24 @@ describe("CloneDialog for a container", () => {
     });
   });
 
-  it("clones a stopped container's current state without a snapshot", async () => {
-    serve();
-    const user = setupUser();
-    renderWithProviders(<CloneDialog {...props} kind="ct" status="stopped" />);
+  // A suspended container is stopped, its checkpoint on disk.
+  it.each(["stopped", "suspended"])(
+    "clones a %s container's current state without a snapshot",
+    async (status) => {
+      serve();
+      const user = setupUser();
+      renderWithProviders(<CloneDialog {...props} kind="ct" status={status} />);
 
-    expect(await screen.findByLabelText("Snapshot")).toHaveValue("");
-    await user.click(screen.getByRole("button", { name: "Clone" }));
-    await waitFor(() => {
-      expect(apiClient.post).toHaveBeenCalled();
-    });
-    expect(vi.mocked(apiClient.post).mock.calls[0]?.[1]).not.toHaveProperty(
-      "snapname",
-    );
-  });
+      expect(await screen.findByLabelText("Snapshot")).toHaveValue("");
+      await user.click(screen.getByRole("button", { name: "Clone" }));
+      await waitFor(() => {
+        expect(apiClient.post).toHaveBeenCalled();
+      });
+      expect(vi.mocked(apiClient.post).mock.calls[0]?.[1]).not.toHaveProperty(
+        "snapname",
+      );
+    },
+  );
 
   it("lists images storage for a VM", async () => {
     serve();

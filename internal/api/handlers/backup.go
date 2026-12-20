@@ -3040,8 +3040,14 @@ func (h *BackupHandler) stopForRestore(c fiber.Ctx, client *proxmox.Client, clus
 	}
 	if err != nil {
 		// pve-container refuses to stop a container that is not running, which
-		// a row lagging a stop made elsewhere can still say it is.
+		// a row lagging a stop made elsewhere can still say it is, and a suspended
+		// one's always does: the restore voids its checkpoint, so it is stopped.
 		if status, found, sErr := guestStatusOn(c.Context(), client, o.node, vmid, container); sErr == nil && (!found || status == "stopped") {
+			if container && o.vm.Status == "suspended" {
+				if err := h.queries.UpdateVMStatus(c.Context(), db.UpdateVMStatusParams{ID: o.vm.ID, Status: "stopped"}); err != nil {
+					slog.Warn("restore: could not mark the suspended container it overwrites stopped", "vmid", vmid, "error", err)
+				}
+			}
 			return nil
 		}
 		return fiber.NewError(fiber.StatusBadGateway,

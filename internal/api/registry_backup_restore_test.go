@@ -83,63 +83,68 @@ func TestRestoreReadsThroughTheRequestedServersStorage(t *testing.T) {
 		start   bool   // start_after_restore, sent as Proxmox's own "start"
 		ct      bool   // backup_type ct
 		guest   string // the existing guest's type; qemu when empty
-		stopped bool   // the existing guest's row says stopped
+		row     string // the existing guest's row's status; running when empty
 	}{
 		{"the storage of the requested server and datastore, on the node asked for", both, restoreStorages, false, 200,
-			[]string{storageGet, "POST /api2/json/nodes/pve-01/qemu"}, "store04", "address", false, false, "", false},
+			[]string{storageGet, "POST /api2/json/nodes/pve-01/qemu"}, "store04", "address", false, false, "", ""},
 		{"start after restore is asked of Proxmox with the restore itself", withExec, restoreStorages, false, 200,
-			[]string{storageGet, "POST /api2/json/nodes/pve-01/qemu"}, "store04", "address", true, false, "", false},
+			[]string{storageGet, "POST /api2/json/nodes/pve-01/qemu"}, "store04", "address", true, false, "", ""},
 		// Restoring is not starting: the start needs what the VM's power route needs.
-		{"start after restore without execute:vm: refused, nothing asked of Proxmox", both, restoreStorages, false, 403, nil, "", "", true, false, "", false},
-		{"a container's start needs execute:container", withExec, restoreStorages, false, 403, nil, "", "", true, true, "", false},
+		{"start after restore without execute:vm: refused, nothing asked of Proxmox", both, restoreStorages, false, 403, nil, "", "", true, false, "", ""},
+		{"a container's start needs execute:container", withExec, restoreStorages, false, 403, nil, "", "", true, true, "", ""},
 		{"execute:vm held on another cluster does not count", grantsOf("manage:backup", "view:backup", "execute:vm@"+otherCluster),
-			restoreStorages, false, 403, nil, "", "", true, false, "", false},
+			restoreStorages, false, 403, nil, "", "", true, false, "", ""},
 		// Proxmox refuses a restore over a guest of the other kind, so it is
 		// refused before the guest is stopped for nothing.
 		{"a VM backup over a container: refused before anything is stopped", withExecDel, restoreStorages, true, 409,
-			nil, "", "", false, false, "lxc", false},
+			nil, "", "", false, false, "lxc", ""},
 		{"over a running guest whose stop fails: nothing is restored", withExecDel, restoreStopFails, true, 409,
-			[]string{storageGet, stopPost, stopPoll}, "", "", false, false, "", false},
+			[]string{storageGet, stopPost, stopPoll}, "", "", false, false, "", ""},
 		// The stop is sent only once the caller holds what the power route asks.
 		{"over a running VM without execute:vm: nothing is stopped", withDel, restoreStorages, true, 403,
-			nil, "", "", false, false, "", false},
+			nil, "", "", false, false, "", ""},
 		// An HA-managed guest's stop task only queues the stop: the restore waits
 		// for the guest itself to be stopped.
 		{"over an HA-managed VM: the restore waits until it is stopped", withExecDel, restoreHAStop, true, 200,
-			[]string{storageGet, stopPost, stopPoll, listed, listed, restore}, "store02", "address", false, false, "", false},
+			[]string{storageGet, stopPost, stopPoll, listed, listed, restore}, "store02", "address", false, false, "", ""},
 		// pve-container refuses to stop a container that is not running, which a
 		// lagging row can still say it is: the restore goes on.
 		{"over a container its row says is running but is stopped: restored", grantsOf("manage:backup", "view:backup",
 			"execute:container", "delete:container"), restoreCTNotRunning, true, 200,
 			[]string{storageGet, "POST /api2/json/nodes/pve-02/lxc/101/status/stop", "GET /api2/json/nodes/pve-02/lxc",
-				"POST /api2/json/nodes/pve-02/lxc"}, "store02", "address", false, true, "lxc", false},
+				"POST /api2/json/nodes/pve-02/lxc"}, "store02", "address", false, true, "lxc", ""},
+		// A suspended container is stopped too, and the restore voids its checkpoint.
+		{"over a suspended container: restored, and suspended no longer", grantsOf("manage:backup", "view:backup",
+			"execute:container", "delete:container"), restoreCTNotRunning, true, 200,
+			[]string{storageGet, "POST /api2/json/nodes/pve-02/lxc/101/status/stop", "GET /api2/json/nodes/pve-02/lxc",
+				"POST /api2/json/nodes/pve-02/lxc"}, "store02", "address", false, true, "lxc", "suspended"},
 		// Overwriting is deleting: delete on the archive's kind, from the request
 		// alone, before the PBS server or any row is read (so a 403, not this caller's 404).
 		// No force needs none: the first row.
 		{"force without delete:vm: refused before the PBS server, nothing asked of Proxmox", grantsOf("manage:backup"),
-			restoreStorages, true, 403, nil, "", "", false, false, "", false},
-		{"a stopped container's overwrite needs delete:container", withDel, restoreStorages, true, 403, nil, "", "", false, true, "lxc", true},
+			restoreStorages, true, 403, nil, "", "", false, false, "", ""},
+		{"a stopped container's overwrite needs delete:container", withDel, restoreStorages, true, 403, nil, "", "", false, true, "lxc", "stopped"},
 		// A row that says stopped needs no execute, and sends no stop: Proxmox
 		// refuses the restore itself if the guest is running after all.
 		{"over a guest whose row says stopped: restored without a stop", withDel, restoreStorages, true, 200,
-			[]string{storageGet, restore}, "store02", "address", false, false, "", true},
+			[]string{storageGet, restore}, "store02", "address", false, false, "", "stopped"},
 		{"another Nexara PBS server owns the only pbs storage: nothing is dispatched", both, restoreOtherServerOnly, false, 400,
-			[]string{storageGet}, "", "", false, false, "", false},
+			[]string{storageGet}, "", "", false, false, "", ""},
 		{"the only candidate is used, and recorded as such", both, restoreAliasOnly, false, 200,
-			[]string{storageGet, "POST /api2/json/nodes/pve-01/qemu"}, "store05", "only_candidate", false, false, "", false},
+			[]string{storageGet, "POST /api2/json/nodes/pve-01/qemu"}, "store05", "only_candidate", false, false, "", ""},
 		{"over an existing guest: the storage is chosen on the guest's node, then the stop, then the restore", withExecDel, restoreStorages, true, 200,
-			[]string{storageGet, stopPost, stopPoll, listed, restore}, "store02", "address", false, false, "", false},
+			[]string{storageGet, stopPost, stopPoll, listed, restore}, "store02", "address", false, false, "", ""},
 		{"over an existing guest with no such storage: it is not stopped", withExecDel, restoreOtherServerOnly, true, 400,
-			[]string{storageGet}, "", "", false, false, "", false},
+			[]string{storageGet}, "", "", false, false, "", ""},
 		{"a storage list that never answers: refused in time, and the guest is not stopped", withExecDel, restoreHangs, true, 502,
-			[]string{storageGet}, "", "", false, false, "", false},
+			[]string{storageGet}, "", "", false, false, "", ""},
 		// pct restore with no storage would put the disks on "local".
-		{"a container restore without a storage: refused, nothing asked of Proxmox", both, restoreStorages, false, 400, nil, "", "", false, true, "", false},
+		{"a container restore without a storage: refused, nothing asked of Proxmox", both, restoreStorages, false, 400, nil, "", "", false, true, "", ""},
 		{"a container restore with a storage: it reaches Proxmox's lxc route", both, restoreStorages, false, 200,
-			[]string{storageGet, "POST /api2/json/nodes/pve-01/lxc"}, "store04", "address", false, true, "", false},
+			[]string{storageGet, "POST /api2/json/nodes/pve-01/lxc"}, "store04", "address", false, true, "", ""},
 		// A server the caller may not view is a missing one, and nothing is asked of Proxmox.
-		{"a caller who may manage backups here but not view the PBS server", grantsOf("manage:backup"), restoreStorages, false, 404, nil, "", "", false, false, "", false},
-		{"a caller who may view the PBS server but not manage backups here", grantsOf("view:backup"), restoreStorages, false, 403, nil, "", "", false, false, "", false},
+		{"a caller who may manage backups here but not view the PBS server", grantsOf("manage:backup"), restoreStorages, false, 404, nil, "", "", false, false, "", ""},
+		{"a caller who may view the PBS server but not manage backups here", grantsOf("view:backup"), restoreStorages, false, 403, nil, "", "", false, false, "", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -153,10 +158,7 @@ func TestRestoreReadsThroughTheRequestedServersStorage(t *testing.T) {
 				(*handlers.BackupHandler).RestoreBackup)
 			clusterID, nodeID := uuid.MustParse(testClusterID), uuid.MustParse("5c4b3a29-1817-4615-9413-000000000002")
 			guest, backupType := "qemu", "vm"
-			status := "running"
-			if tt.stopped {
-				status = "stopped"
-			}
+			status := cmp.Or(tt.row, "running")
 			if tt.guest != "" {
 				guest = tt.guest
 			}
@@ -166,6 +168,7 @@ func TestRestoreReadsThroughTheRequestedServersStorage(t *testing.T) {
 			pbs01 := db.PbsServer{ID: uuid.MustParse(testPBSServerID), Name: "pbs01", ApiUrl: "https://pbs01.example.com:8007"}
 			pbs02 := db.PbsServer{ID: uuid.MustParse("5c4b3a29-1817-4615-9413-000000000007"), Name: "pbs02", ApiUrl: "https://pbs02.example.com:8007"}
 			dbtx.lists = map[string][]any{"ListPBSServers": {pbs01, pbs02}}
+			dbtx.execs = []string{"UpdateVMStatus"}
 			dbtx.lookups = map[string]any{
 				"GetPBSServer": pbs01,
 				"GetCluster":   db.Cluster{ID: clusterID},
@@ -227,7 +230,11 @@ func TestRestoreReadsThroughTheRequestedServersStorage(t *testing.T) {
 			node := "pve-01"
 			wantTasks := []string{restoreRestoreUPID}
 			// A stop Proxmox refused (the container was already stopped) is no task.
-			stopSent := tt.force && !tt.stopped && tt.storage != restoreCTNotRunning
+			stopSent := tt.force && tt.row != "stopped" && tt.storage != restoreCTNotRunning
+			if marked := slices.Contains(dbtx.executed, "UpdateVMStatus"); marked != (tt.row == "suspended") ||
+				(marked && dbtx.execArgs["UpdateVMStatus"][1] != "stopped") {
+				t.Errorf("marked the guest stopped: %v (%v), want it only for a suspended container", marked, dbtx.execArgs["UpdateVMStatus"])
+			}
 			if tt.force {
 				node = "pve-02"
 			}

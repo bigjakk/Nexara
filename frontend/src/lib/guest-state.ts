@@ -66,6 +66,14 @@ export function canResume(state: string): boolean {
   return state === "suspended" || RESUMABLE.has(state);
 }
 
+/**
+ * A container's state as Proxmox has it: one Nexara keeps "suspended" (pct
+ * suspend checkpointed it to disk and stopped it) is stopped.
+ */
+export function containerState(status: string): string {
+  return status === "suspended" ? "stopped" : status;
+}
+
 /** States that are a fault, drawn red; the others are amber or quiet. */
 const FAULTS: ReadonlySet<string> = new Set<HaltedState>([
   "io-error",

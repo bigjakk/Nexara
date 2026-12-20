@@ -54,6 +54,7 @@ import {
   Loader2,
   Plus,
 } from "lucide-react";
+import { containerState } from "@/lib/guest-state";
 
 type WizardStep = "config" | "preflight" | "progress";
 
@@ -129,10 +130,13 @@ export function MigrateWizard() {
     isPending: guestsPending,
     isError: guestsFailed,
   } = useClusterContainers(vmType === "lxc" ? sourceClusterId : "");
-  const containerStatus =
+  const listedStatus =
     vmType === "lxc"
       ? sourceGuests?.find((g) => g.vmid === parseInt(vmid, 10))?.status
       : undefined;
+  // A suspended container moves offline, as the stopped container it is.
+  const containerStatus =
+    listedStatus === undefined ? undefined : containerState(listedStatus);
   // Why the mode is not known, for the line under it; none while no VMID is typed.
   const unknownReason =
     vmid === "" || sourceClusterId === ""

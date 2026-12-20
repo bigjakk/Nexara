@@ -24,6 +24,8 @@ describe("offeredActions", () => {
     ["running", "vm", ALL, ["shutdown", "forceOff", "restart", "reset"]],
     // Reset is a VM's only.
     ["running", "container", ALL, ["shutdown", "forceOff", "restart"]],
+    // A suspended container is off, its checkpoint on disk: Start resumes it.
+    ["suspended", "container", ALL, ["start"]],
     // Only what the person holds.
     ["running", "vm", ["control.restart"], ["restart", "reset"]],
     ["stopped", "vm", ["control.stop"], []],
