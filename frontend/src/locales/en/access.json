@@ -16,6 +16,7 @@
     "ready": "<code>{{tokenId}}</code> is ready to use.",
     "copyNow": "Copy this secret now. Proxmox shows it only once — there is no way to retrieve it later, and recovering from a lost secret means regenerating the token.",
     "copy": "Copy token secret",
+    "secretLabel": "Token secret",
     "copyFailed": "Copy failed. Select the secret above and copy it manually (Ctrl+C).",
     "done": "Done"
   },

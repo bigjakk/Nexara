@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Check, Copy } from "lucide-react";
 import { Trans, useTranslation } from "react-i18next";
 
@@ -41,6 +41,8 @@ export function TokenSecretDialog({
   const { t } = useTranslation("access");
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
+  const secretField = useRef<HTMLTextAreaElement>(null);
+  const copyButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!copied) return;
@@ -54,7 +56,10 @@ export function TokenSecretDialog({
 
   const handleCopy = () => {
     setCopyFailed(false);
-    void copyText(secret).then((ok) => {
+    // From the secret's own field when the clipboard API is out of reach
+    // (plain HTTP): this dialog traps focus, which a field outside it would
+    // lose.
+    void copyText(secret, secretField.current ?? undefined).then((ok) => {
       if (ok) setCopied(true);
       else setCopyFailed(true);
     });
@@ -67,7 +72,13 @@ export function TokenSecretDialog({
         if (!open) onClose();
       }}
     >
-      <DialogContent>
+      <DialogContent
+        onOpenAutoFocus={(e) => {
+          // Copy, not the secret: a screen reader would read it aloud.
+          e.preventDefault();
+          copyButton.current?.focus();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{t("tokenSecret.title")}</DialogTitle>
           <DialogDescription>
@@ -87,10 +98,20 @@ export function TokenSecretDialog({
           </div>
 
           <div className="flex items-center gap-2">
-            <code className="panel flex-1 rounded-[8px] px-3 py-2 font-mono text-sm break-all select-all">
-              {secret}
-            </code>
+            <textarea
+              ref={secretField}
+              readOnly
+              rows={2}
+              value={secret}
+              aria-label={t("tokenSecret.secretLabel")}
+              spellCheck={false}
+              className="panel min-w-0 flex-1 resize-none rounded-[8px] px-3 py-2 font-mono text-sm break-all"
+              onFocus={(e) => {
+                e.currentTarget.select();
+              }}
+            />
             <Button
+              ref={copyButton}
               variant="outline"
               size="icon"
               className="shrink-0"
