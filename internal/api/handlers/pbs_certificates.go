@@ -118,6 +118,9 @@ func (h *BackupHandler) GetPBSPinnedCertificate(c fiber.Ctx, p *apischema.Params
 // serves, never a silent re-pin: the caller sends the fingerprint they compared,
 // and the pin moves only if the server still serves exactly that one, and only
 // from the pin the row held when this request read it (UpdatePBSServerTLSFingerprint).
+// A server with no pin, trusted through the system CAs, is pinned this way once
+// they no longer vouch for what it serves (a custom certificate deleted, or one
+// no CA signed uploaded): Nexara's calls to it are refused until then.
 func (h *BackupHandler) TrustPBSCertificate(c fiber.Ctx, p *apischema.Params) error {
 	pbsID, err := pbsIDFromParams(p)
 	if err != nil {
@@ -131,10 +134,6 @@ func (h *BackupHandler) TrustPBSCertificate(c fiber.Ctx, p *apischema.Params) er
 	if err != nil {
 		return err
 	}
-	if server.TlsFingerprint == "" {
-		return fiber.NewError(fiber.StatusConflict,
-			"This server is verified by the system CAs; there is no pin to change.")
-	}
 	// The pin moves only from the one the operator saw.
 	if proxmox.NormalizeFingerprint(p.String("pinned_fingerprint")) != proxmox.NormalizeFingerprint(server.TlsFingerprint) {
 		return fiber.NewError(fiber.StatusConflict, "The pinned certificate changed; reload and compare.")
@@ -142,6 +141,10 @@ func (h *BackupHandler) TrustPBSCertificate(c fiber.Ctx, p *apischema.Params) er
 	live, err := pbsLiveLeaf(c, server)
 	if err != nil {
 		return err
+	}
+	if server.TlsFingerprint == "" && live.HostVerified {
+		return fiber.NewError(fiber.StatusConflict,
+			"This server is verified by the system CAs; there is no pin to change.")
 	}
 	if proxmox.NormalizeFingerprint(live.Fingerprint) != proxmox.NormalizeFingerprint(p.String("fingerprint")) {
 		return fiber.NewError(fiber.StatusConflict, "The certificate changed again; reload and compare.")

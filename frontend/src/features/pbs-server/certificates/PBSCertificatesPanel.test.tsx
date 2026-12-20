@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/test-utils";
 import { grantPermissions } from "@/test/permissions";
@@ -28,7 +28,13 @@ const CERT = {
   pem: "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n",
 };
 
-function mount(permissions: string[]) {
+function mount(
+  permissions: string[],
+  { notBefore = 1_700_000_000, ...pin } = {
+    pinned: true,
+    pinned_fingerprint: PINNED,
+  } as { pinned: boolean; pinned_fingerprint: string; notBefore?: number },
+) {
   grantPermissions(...permissions);
   vi.mocked(apiClient.list).mockImplementation((path: unknown) =>
     Promise.resolve(
@@ -38,12 +44,11 @@ function mount(permissions: string[]) {
     ),
   );
   vi.mocked(apiClient.get).mockResolvedValue({
-    pinned: true,
-    pinned_fingerprint: PINNED,
+    ...pin,
     matches_pin: false,
     live: {
       fingerprint: SERVED,
-      not_before: 1_700_000_000,
+      not_before: notBefore,
       not_after: 4_000_000_000,
       subject: "CN=pbs01.example.com",
       issuer: "CN=pbs01.example.com",
@@ -89,6 +94,31 @@ describe("PBSCertificatesPanel", () => {
       ),
     ).toBeInTheDocument();
     expect(await screen.findByText(SERVED)).toBeInTheDocument();
+  });
+
+  // A server with no pin is trusted through the system CAs: a delete leaves it a
+  // self-signed certificate they do not vouch for, so the Trust step follows.
+  it("ends a delete on an unpinned server in the Trust dialog", async () => {
+    const user = userEvent.setup();
+    // Made by PBS a moment ago: a browser clock behind it still asks.
+    mount(["view:pbs", "manage:pbs", "manage:certificate"], {
+      pinned: false,
+      pinned_fingerprint: "",
+      notBefore: Math.floor(Date.now() / 1000) + 5,
+    });
+    vi.mocked(apiClient.delete).mockResolvedValue(undefined);
+
+    await user.click(
+      await screen.findByRole("button", { name: /Delete custom certificate/ }),
+    );
+    await user.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Delete custom certificate",
+      }),
+    );
+    expect(
+      await screen.findByText("None: the system CAs vouched for it"),
+    ).toBeInTheDocument();
   });
 
   // Writes need manage:certificate beside manage:pbs; reading needs neither.

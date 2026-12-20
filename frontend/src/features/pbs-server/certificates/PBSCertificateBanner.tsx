@@ -9,6 +9,7 @@ import {
 } from "@/features/backup/api/backup-queries";
 import { usePBSServerCan } from "../hooks/usePBSServerCan";
 import { usePBSPinnedCertificate } from "./api/pbs-certificate-queries";
+import { needsTrust } from "./lib/trust";
 import { PBSTrustCertificateDialog } from "./PBSTrustCertificateDialog";
 
 const DAY_MS = 86_400_000;
@@ -17,9 +18,10 @@ const EXPIRY_WARNING_DAYS = 30;
 
 /**
  * The line under a PBS server's title when its certificate needs attention:
- * changed (Nexara still pins the old one, so every call fails until it is
- * trusted), about to expire, or expired. Nothing when all is well, and nothing
- * when the certificate cannot be read: the server's status says so.
+ * changed (Nexara still pins the old one, or, with no pin, the system CAs no
+ * longer vouch for it, so every call fails until it is trusted), about to
+ * expire, or expired. Nothing when all is well, and nothing when the
+ * certificate cannot be read: the server's status says so.
  */
 export function PBSCertificateBanner({ pbsId }: { pbsId: string }) {
   const { t } = useTranslation("pbs-certificates");
@@ -39,13 +41,13 @@ export function PBSCertificateBanner({ pbsId }: { pbsId: string }) {
   const cert = pinned.data;
   if (cert === undefined || server === undefined) return null;
   const name = server.name;
-  const changed = cert.pinned && !cert.matches_pin;
+  const changed = needsTrust(cert);
   const expiresAt = cert.live.not_after * 1000;
   const daysLeft = (expiresAt - Date.now()) / DAY_MS;
   if (!changed && daysLeft > EXPIRY_WARNING_DAYS) return null;
 
   const message = changed
-    ? t("banner.changed", { name })
+    ? t(cert.pinned ? "banner.changed" : "banner.untrusted", { name })
     : daysLeft < 0
       ? t("banner.expired", { name, date: formatDate(expiresAt) })
       : t("banner.expires", { name, date: formatDate(expiresAt) });

@@ -55,6 +55,9 @@ export function PBSTrustCertificateDialog({
 
   // Nothing is judged from a read that is being replaced: the certificate may just have changed.
   const live = pinned.isFetching ? undefined : pinned.data?.live.fingerprint;
+  // No pin, and the CAs vouch for it again: nothing to trust (the server would refuse).
+  const caVouches =
+    pinned.data?.pinned === false && pinned.data.live.ca_verified;
   const disagrees =
     attested !== undefined &&
     live !== undefined &&
@@ -83,7 +86,14 @@ export function PBSTrustCertificateDialog({
         <DialogHeader>
           <DialogTitle>{t("trust.title")}</DialogTitle>
           <DialogDescription>
-            {t("trust.description", { name: serverName })}
+            {t(
+              pinned.data?.pinned !== false
+                ? "trust.description"
+                : caVouches
+                  ? "trust.nothingToTrust"
+                  : "trust.descriptionUnpinned",
+              { name: serverName },
+            )}
           </DialogDescription>
         </DialogHeader>
         {pinned.isFetching || pinned.data === undefined ? (
@@ -103,7 +113,9 @@ export function PBSTrustCertificateDialog({
             <div>
               <dt className="text-muted-foreground">{t("trust.pinned")}</dt>
               <dd className="font-mono text-[12.5px] break-all">
-                {pinned.data.pinned_fingerprint}
+                {pinned.data.pinned
+                  ? pinned.data.pinned_fingerprint
+                  : t("trust.noPin")}
               </dd>
             </div>
           </dl>
@@ -130,7 +142,9 @@ export function PBSTrustCertificateDialog({
           </Button>
           <Button
             onClick={handleTrust}
-            disabled={live === undefined || disagrees || trust.isPending}
+            disabled={
+              live === undefined || disagrees || caVouches || trust.isPending
+            }
           >
             {trust.isPending ? t("trust.trusting") : t("trust.trust")}
           </Button>

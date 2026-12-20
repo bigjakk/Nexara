@@ -55,6 +55,7 @@ import {
   type PBSNodeACMEConfig,
 } from "./api/pbs-acme-queries";
 import { usePBSPinnedCertificate } from "./api/pbs-certificate-queries";
+import { needsTrust } from "./lib/trust";
 import { PBSTrustCertificateDialog } from "./PBSTrustCertificateDialog";
 
 /** A domain slot an edit opened for; "" is a new one in the first free slot. */
@@ -102,7 +103,7 @@ export function PBSACMEDomainsPanel({ pbsId }: { pbsId: string }) {
   const taskClosed = () => {
     setTask(null);
     void pinned.refetch().then((res) => {
-      if (res.data?.pinned === true && !res.data.matches_pin) setTrust(true);
+      if (res.data !== undefined && needsTrust(res.data)) setTrust(true);
     });
   };
 

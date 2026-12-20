@@ -47,8 +47,9 @@ func registerPBSCertificateEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		Method: fiber.MethodPut,
 		Path:   pbsBackupScope + "/pinned-certificate",
 		Description: "Trust the certificate a PBS server serves now: move its pin to the fingerprint the caller " +
-			"compared. Refused with 409 when the server serves another certificate by then, when it has no pin " +
-			"(the system CAs verify it), or when the pin or the address changed meanwhile. Never done by itself. " +
+			"compared, or pin a server that had none once the system CAs no longer vouch for what it serves. " +
+			"Refused with 409 when the server serves another certificate by then, when it has no pin and the " +
+			"system CAs still verify it, or when the pin or the address changed meanwhile. Never done by itself. " +
 			"Requires manage:pbs on the server's cluster, or the instance-wide manage:pbs when it is standalone.",
 		Group:       "PBS Server",
 		Permissions: Permissions{Deferred: pbsHostDeferredReason},

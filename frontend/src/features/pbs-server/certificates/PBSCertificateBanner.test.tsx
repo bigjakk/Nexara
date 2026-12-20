@@ -92,6 +92,54 @@ describe("PBSCertificateBanner", () => {
     });
   });
 
+  // A server with no pin is trusted through the system CAs: once they no longer
+  // vouch for what it serves, Trust pins it; while they do, or when it merely
+  // expired (renew it), there is nothing to trust, only the expiry line.
+  it.each([
+    [
+      "no longer vouches",
+      false,
+      12,
+      /No trusted CA vouches for .* pbs01/,
+      true,
+    ],
+    ["vouches", true, 12, /pbs01 expires on/, false],
+    ["refuses an expired one", false, -3, /pbs01 expired on/, false],
+  ])(
+    "an unpinned server whose CA %s",
+    async (_, caVerified, daysLeft, text, trusts) => {
+      const user = userEvent.setup();
+      const live = {
+        ...certificate({}, daysLeft).live,
+        ca_verified: caVerified,
+      };
+      mount(
+        certificate({
+          pinned: false,
+          pinned_fingerprint: "",
+          matches_pin: false,
+          live,
+        }),
+      );
+      expect(await screen.findByText(text)).toBeInTheDocument();
+      if (!trusts) {
+        expect(screen.queryByRole("button")).toBeNull();
+        return;
+      }
+      await user.click(
+        screen.getByRole("button", { name: "Compare and trust" }),
+      );
+      expect(await screen.findByText(LIVE)).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Trust" }));
+      await waitFor(() => {
+        expect(apiClient.put).toHaveBeenCalledWith(
+          "/api/v1/pbs-servers/p1/pinned-certificate",
+          { fingerprint: LIVE, pinned_fingerprint: "" },
+        );
+      });
+    },
+  );
+
   it.each([
     ["expires within 30 days", 12, "expires on", true],
     ["has expired", -3, "expired on", true],

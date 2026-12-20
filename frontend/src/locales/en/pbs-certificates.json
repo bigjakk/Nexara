@@ -2,6 +2,7 @@
   "title": "Certificates",
   "banner": {
     "changed": "The certificate of {{name}} changed, and Nexara still pins the old one.",
+    "untrusted": "No trusted CA vouches for the certificate of {{name}} any more, so Nexara's calls to it are refused.",
     "expires": "The certificate of {{name}} expires on {{date}}.",
     "expired": "The certificate of {{name}} expired on {{date}}.",
     "compareAndTrust": "Compare and trust"
@@ -9,8 +10,11 @@
   "trust": {
     "title": "Trust the new certificate",
     "description": "{{name}} serves a different certificate than the one Nexara pins, so Nexara's calls to it are refused.",
+    "descriptionUnpinned": "No trusted CA vouches for the certificate {{name}} serves now, so Nexara's calls to it are refused. Trusting it pins it: from then on Nexara accepts this certificate alone.",
     "serving": "The server serves now",
     "pinned": "Nexara pins",
+    "noPin": "None: the system CAs vouched for it",
+    "nothingToTrust": "The system CAs vouch for the certificate {{name}} serves, so there is nothing to trust.",
     "compareByHand": "Compare the serving fingerprint with the one in PBS's own Certificates panel (Configuration > Certificates) before you trust it.",
     "attestedMatches": "PBS reported this fingerprint when the certificate was changed here.",
     "attestedDiffers": "PBS reported {{fingerprint}} when the certificate was changed here, so something else answers at the server's address. Do not trust it.",

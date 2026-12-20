@@ -21,6 +21,7 @@ import {
   usePBSPinnedCertificate,
   type PBSCertificate,
 } from "./api/pbs-certificate-queries";
+import { needsTrust } from "./lib/trust";
 import { PBSTrustCertificateDialog } from "./PBSTrustCertificateDialog";
 import { PBSUploadCertificateDialog } from "./PBSUploadCertificateDialog";
 
@@ -53,9 +54,16 @@ export function PBSCertificatesPanel({ pbsId }: { pbsId: string }) {
   const [trust, setTrust] = useState<string | null>(null);
   const name = server?.name ?? "";
 
-  // A server verified by the system CAs has no pin to move.
+  // A server verified by the system CAs has no pin to move, unless they no
+  // longer vouch for the certificate it serves now.
   const changed = (attested: string) => {
-    if (pinned.data?.pinned !== false) setTrust(attested);
+    if (pinned.data?.pinned !== false) {
+      setTrust(attested);
+      return;
+    }
+    void pinned.refetch().then((res) => {
+      if (res.data !== undefined && needsTrust(res.data)) setTrust(attested);
+    });
   };
 
   return (

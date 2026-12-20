@@ -83,8 +83,8 @@ func TestGetPBSPinnedCertificate(t *testing.T) {
 
 // Trust moves the pin only to the certificate the caller compared and the server
 // still serves, from the pin the row held, and never silently: any other
-// fingerprint, an unpinned server, or a pin that moved meanwhile is 409 and
-// writes nothing.
+// fingerprint or a pin that moved meanwhile is 409 and writes nothing. An unpinned
+// server serving what no CA vouches for (a self-signed leaf here) is pinned.
 func TestTrustPBSCertificate(t *testing.T) {
 	t.Parallel()
 	const oldPin = "BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB"
@@ -101,7 +101,7 @@ func TestTrustPBSCertificate(t *testing.T) {
 		{"the live certificate", oldPin, func(live string) string { return live }, "", false, 200, true},
 		{"the live one, lower-case", oldPin, func(live string) string { return strings.ToLower(live) }, "", false, 200, true},
 		{"another fingerprint", oldPin, func(string) string { return other }, "", false, 409, false},
-		{"no pin to move", "", func(live string) string { return live }, "", false, 409, false},
+		{"no pin, and no CA behind the live one", "", func(live string) string { return live }, "", false, 200, true},
 		{"already the pin", "live", func(live string) string { return live }, "", false, 200, false},
 		{"another pin than the one seen", oldPin, func(live string) string { return live }, other, false, 409, false},
 		{"the pin moved meanwhile", oldPin, func(live string) string { return live }, "", true, 409, false},
@@ -142,8 +142,8 @@ func TestTrustPBSCertificate(t *testing.T) {
 				return
 			}
 			// The write names the pin the row held and the address it was read at.
-			if args := calls[0]; args[0] != live || args[2] != h.dbtx.row.ApiUrl || args[3] != oldPin {
-				t.Errorf("the update's arguments = %v, want the live pin from %s at %s", args, oldPin, h.dbtx.row.ApiUrl)
+			if args := calls[0]; args[0] != live || args[2] != h.dbtx.row.ApiUrl || args[3] != tt.pin {
+				t.Errorf("the update's arguments = %v, want the live pin from %q at %s", args, tt.pin, h.dbtx.row.ApiUrl)
 			}
 			if len(audits) != 1 || audits[0].Action != "pbs_certificate_trusted" ||
 				audits[0].ResourceType != "pbs_server" || audits[0].ClusterID != (pgtype.UUID{}) {
@@ -151,7 +151,7 @@ func TestTrustPBSCertificate(t *testing.T) {
 			}
 			var details map[string]string
 			if err := json.Unmarshal(audits[0].Details, &details); err != nil ||
-				details["previous_fingerprint"] != oldPin || details["new_fingerprint"] != live {
+				details["previous_fingerprint"] != tt.pin || details["new_fingerprint"] != live {
 				t.Errorf("audit details = %s, want the previous and new fingerprints", audits[0].Details)
 			}
 		})
