@@ -1,3 +1,4 @@
+import i18n from "@/lib/i18n";
 import type { UpsDevice, UpsEvent, UpsEventKind, UpsMetricPoint } from "../types/ups";
 
 export type UpsTone = "ok" | "warn" | "err" | "idle";
@@ -19,32 +20,32 @@ type StatusInput = Pick<
  * itself is the server's, derived the way upsmon reads ups.status.
  */
 export function upsStatus(d: StatusInput): UpsLabel {
-  if (!d.server_enabled) return { label: "Polling off", tone: "idle" };
-  if (d.reachability === "unknown") return { label: "Waiting", tone: "idle" };
+  if (!d.server_enabled) return { label: i18n.t("power:upsState.pollingOff"), tone: "idle" };
+  if (d.reachability === "unknown") return { label: i18n.t("power:upsState.waiting"), tone: "idle" };
   if (d.reachability === "unreachable") {
     // Down for a rolling update of its NUT server's node, not lost.
-    return { label: d.server_rolling_update === true ? "Rolling update" : "Unreachable", tone: "idle" };
+    return { label: d.server_rolling_update === true ? i18n.t("power:upsState.rollingUpdate") : i18n.t("power:upsState.unreachable"), tone: "idle" };
   }
   // Before the reading's age: a driver that is down leaves the last reading
   // where it was, so it goes stale while upsd still answers.
-  if (d.reachability === "driver_down") return { label: "Driver down", tone: "idle" };
-  if (d.reachability === "stale") return { label: "Data stale", tone: "idle" };
+  if (d.reachability === "driver_down") return { label: i18n.t("power:upsState.driverDown"), tone: "idle" };
+  if (d.reachability === "stale") return { label: i18n.t("power:upsState.dataStale"), tone: "idle" };
   // Read fine last time, but nothing since: the poller stopped reading.
-  if (d.reading_stale) return { label: "No recent reading", tone: "idle" };
+  if (d.reading_stale) return { label: i18n.t("power:upsState.noRecentReading"), tone: "idle" };
   switch (d.state) {
     case "low_battery":
       return {
-        label: d.flags.includes("FSD") ? "Shutting down" : "Low battery",
+        label: d.flags.includes("FSD") ? i18n.t("power:upsState.shuttingDown") : i18n.t("power:upsState.lowBattery"),
         tone: "err",
       };
     case "on_battery":
-      return { label: "On battery", tone: "warn" };
+      return { label: i18n.t("power:upsState.onBattery"), tone: "warn" };
     case "online":
-      return { label: "Online", tone: "ok" };
+      return { label: i18n.t("power:upsState.online"), tone: "ok" };
     case "off":
-      return { label: "Off", tone: "idle" };
+      return { label: i18n.t("power:upsState.off"), tone: "idle" };
     default:
-      return { label: "Unknown", tone: "idle" };
+      return { label: i18n.t("power:upsState.unknown"), tone: "idle" };
   }
 }
 
@@ -79,18 +80,19 @@ export function onBatteryRuns(points: UpsMetricPoint[], bucketMs: number): [numb
   return runs;
 }
 
-const FLAG_LABELS: Record<string, UpsLabel> = {
-  RB: { label: "Replace battery", tone: "warn" },
-  OVER: { label: "Overload", tone: "err" },
-  BYPASS: { label: "Bypass", tone: "warn" },
-  ALARM: { label: "Alarm", tone: "warn" },
-  CAL: { label: "Calibrating", tone: "idle" },
-  TRIM: { label: "Trimming voltage", tone: "idle" },
-  BOOST: { label: "Boosting voltage", tone: "idle" },
-  CHRG: { label: "Charging", tone: "idle" },
-  DISCHRG: { label: "Discharging", tone: "idle" },
-  HB: { label: "High battery", tone: "idle" },
-  LB: { label: "Low battery", tone: "warn" },
+/** Each flag's power:upsFlags key and tone. */
+const FLAG_LABELS: Record<string, { key: string; tone: UpsTone }> = {
+  RB: { key: "replaceBattery", tone: "warn" },
+  OVER: { key: "overload", tone: "err" },
+  BYPASS: { key: "bypass", tone: "warn" },
+  ALARM: { key: "alarm", tone: "warn" },
+  CAL: { key: "calibrating", tone: "idle" },
+  TRIM: { key: "trimmingVoltage", tone: "idle" },
+  BOOST: { key: "boostingVoltage", tone: "idle" },
+  CHRG: { key: "charging", tone: "idle" },
+  DISCHRG: { key: "discharging", tone: "idle" },
+  HB: { key: "highBattery", tone: "idle" },
+  LB: { key: "lowBattery", tone: "warn" },
 };
 
 /**
@@ -103,7 +105,10 @@ export function upsFlagChips(d: Pick<UpsDevice, "state" | "flags">): UpsLabel[] 
   if (d.state === "low_battery") covered.add("LB");
   return d.flags
     .filter((f) => !covered.has(f))
-    .map((f) => FLAG_LABELS[f] ?? { label: f, tone: "idle" });
+    .map((f) => {
+      const flag = FLAG_LABELS[f];
+      return flag === undefined ? { label: f, tone: "idle" } : { label: i18n.t(`power:upsFlags.${flag.key}`), tone: flag.tone };
+    });
 }
 
 /** Seconds as "24 min", "9m 40s" or "1h 05m". */
@@ -124,16 +129,17 @@ export function formatWatts(w: number | null, estimated: boolean): string {
   return `${estimated ? "≈" : ""}${String(Math.round(w))} W`;
 }
 
+/** Each event kind's power:upsEvents key. */
 const EVENT_LABELS: Record<UpsEventKind, string> = {
-  on_battery: "Power outage",
-  low_battery: "Low battery",
-  overload: "Overload",
-  bypass: "On bypass",
-  voltage_correction: "Voltage correction",
-  replace_battery: "Battery needs replacing",
-  unreachable: "Lost contact",
-  stale: "No fresh data from the driver",
-  self_test: "Self-test",
+  on_battery: "powerOutage",
+  low_battery: "lowBattery",
+  overload: "overload",
+  bypass: "onBypass",
+  voltage_correction: "voltageCorrection",
+  replace_battery: "batteryNeedsReplacing",
+  unreachable: "lostContact",
+  stale: "noFreshData",
+  self_test: "selfTest",
 };
 
 /** Whether a string is one of the power-event kinds, as a History entry's
@@ -145,13 +151,13 @@ export function isUpsEventKind(kind: string): kind is UpsEventKind {
 
 export function eventLabel(e: Pick<UpsEvent, "kind" | "details">): string {
   if (e.kind === "self_test" && e.details.result) {
-    return `Self-test: ${e.details.result}`;
+    return i18n.t("power:upsEvents.selfTestResult", { result: e.details.result });
   }
   // FSD opens a low-battery episode whatever the line power, as upsmon reads it.
   if (e.kind === "low_battery" && /\bFSD\b/.test(e.details.status ?? "")) {
-    return "Forced shutdown";
+    return i18n.t("power:upsEvents.forcedShutdown");
   }
-  return EVENT_LABELS[e.kind];
+  return i18n.t(`power:upsEvents.${EVENT_LABELS[e.kind]}`);
 }
 
 export function eventTone(e: Pick<UpsEvent, "kind" | "details">): UpsTone {
@@ -185,7 +191,7 @@ export function eventDuration(
 ): string {
   if (e.kind === "self_test") return "—";
   const start = Date.parse(e.started_at);
-  if (e.ended_at === null) return `ongoing · ${formatRuntime((now - start) / 1000)}`;
+  if (e.ended_at === null) return i18n.t("power:upsEvents.ongoingFor", { span: formatRuntime((now - start) / 1000) });
   const span = formatRuntime((Date.parse(e.ended_at) - start) / 1000);
   if (e.details?.ended_by !== undefined) return `≥ ${span}`;
   return e.end_observed ? span : `≤ ${span}`;
@@ -193,12 +199,12 @@ export function eventDuration(
 
 /** The Ended field: when, and if Nexara did not see it, why not. */
 export function eventEnded(e: Pick<UpsEvent, "ended_at" | "end_observed" | "details">, at: string): string {
-  if (e.ended_at === null) return "Ongoing";
+  if (e.ended_at === null) return i18n.t("power:upsEvents.ongoing");
   switch (e.details.ended_by) {
     case "polling_off":
-      return `Not seen: polling was turned off at ${at}`;
+      return i18n.t("power:upsEvents.notSeenPollingOff", { at });
     case "removed":
-      return `Not seen: upsd stopped listing the UPS at ${at}`;
+      return i18n.t("power:upsEvents.notSeenRemoved", { at });
   }
-  return e.end_observed ? at : `By ${at} (not seen: Nexara had lost contact)`;
+  return e.end_observed ? at : i18n.t("power:upsEvents.byNotSeen", { at });
 }

@@ -1,3 +1,4 @@
+import i18n from "@/lib/i18n";
 import type { NutServer, UpsDevice, UpsFeed } from "../types/ups";
 
 export type ProtectionTone = "ok" | "warn" | "muted";
@@ -14,25 +15,25 @@ export function protectionView(f: UpsFeed): ProtectionView {
   switch (f.protection) {
     case "protected":
       return {
-        label: "Protected",
+        label: i18n.t("power:upsFeeds.protected"),
         tone: "ok",
-        hint: f.login_address === "" ? "Its upsmon is logged in" : `upsmon logged in from ${f.login_address}`,
+        hint: f.login_address === "" ? i18n.t("power:upsFeeds.itsUpsmonIsLoggedIn") : i18n.t("power:upsFeeds.upsmonLoggedInFrom", { address: f.login_address }),
       };
     case "not_protected":
       return {
-        label: "Not protected",
+        label: i18n.t("power:upsFeeds.notProtected"),
         tone: "warn",
-        hint: "No upsmon on it is logged in to this UPS, so it would lose power without shutting down",
+        hint: i18n.t("power:upsFeeds.noUpsmonOnItIs"),
       };
     case "checked_elsewhere":
-      return { label: "Checked elsewhere", tone: "muted", hint: "Marked as shutting down some way Nexara cannot see" };
+      return { label: i18n.t("power:upsFeeds.checkedElsewhere"), tone: "muted", hint: i18n.t("power:upsFeeds.markedAsShuttingDown") };
     case "node_offline":
-      return { label: "Node offline", tone: "muted", hint: "The node is down, so there is nothing to judge" };
+      return { label: i18n.t("power:upsFeeds.nodeOffline"), tone: "muted", hint: i18n.t("power:upsFeeds.theNodeIsDown") };
     default:
       return {
-        label: "Not checked yet",
+        label: i18n.t("power:upsFeeds.notCheckedYet"),
         tone: "muted",
-        hint: "Nexara has not listed this UPS's logins on mains yet, or cannot tell this node's logins apart",
+        hint: i18n.t("power:upsFeeds.nexaraHasNotListedThis"),
       };
   }
 }
