@@ -56,7 +56,7 @@ func registerPortalPeopleEndpoints(reg *Registry, h *handlers.PortalPeopleHandle
 			"422 invalid_email, invalid_permissions; 403 not_grantable; 409 already_member, too_many_people (the machine " +
 			"has as many people as staff allow it), invites_not_ready (for every address, while the portal address or mail " +
 			"channel is not set), machine_suspended, machine_unavailable; 429 too_many_invites (20 an hour and 50 a day from " +
-			"one person and on one machine, and 3 a day to one address, staff's invites included). An interactive " +
+			"one person and on one machine, staff's invites not counted, and 3 a day to one address, staff's included). An interactive " +
 			"session only: an API key gets 403.",
 		Group:       "Portal",
 		Permissions: Permissions{Portal: "user.create"},

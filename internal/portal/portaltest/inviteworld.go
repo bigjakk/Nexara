@@ -141,9 +141,14 @@ func (w *InviteWorld) CountPortalInvitesSince(_ context.Context, a db.CountPorta
 	return n, nil
 }
 
-// CountPortalMachineInvitesSince counts the machine's invites this hour, or this day.
+// CountPortalMachineInvitesSince counts the machine's people's invites (via portal) this hour, or this day.
 func (w *InviteWorld) CountPortalMachineInvitesSince(_ context.Context, a db.CountPortalMachineInvitesSinceParams) (int64, error) {
-	n := w.MachineInvites + int64(len(w.Audits))
+	n := w.MachineInvites
+	for _, au := range w.Audits {
+		if strings.Contains(string(au.Details), `"via":"portal"`) {
+			n++
+		}
+	}
 	if w.isDay(a.Since) {
 		n += w.MachineInvitesDay
 	}

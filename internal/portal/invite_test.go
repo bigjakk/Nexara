@@ -136,6 +136,13 @@ func TestInviteCapsAndSetup(t *testing.T) {
 			if tc.want == nil && res.Mail != tc.mail {
 				t.Errorf("mail = %q, want %q", res.Mail, tc.mail)
 			}
+			// The per-machine caps count the rows tagged via portal: a member's invite, never staff's.
+			if tc.want == nil {
+				d := string(w.Audits[len(w.Audits)-1].Details)
+				if tagged := strings.Contains(d, `"via":"portal"`); tagged == tc.staff {
+					t.Errorf("audit row %s: tagged via portal = %v, from staff = %v", d, tagged, tc.staff)
+				}
+			}
 		})
 	}
 }

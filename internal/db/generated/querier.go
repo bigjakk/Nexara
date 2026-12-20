@@ -574,8 +574,9 @@ type Querier interface {
 	// The inviter's invites since the cut-off, read from the audit rows each
 	// invite writes (portal_invite): the count survives restarts and replicas.
 	CountPortalInvitesSince(ctx context.Context, arg CountPortalInvitesSinceParams) (int64, error)
-	// The invites made on one machine since the cut-off, from the portal_invite rows each invite
-	// writes: the per-machine hourly cap, so one slot cycled through dummy members is bounded too.
+	// The invites the machine's people made on it since the cut-off, from the portal_invite rows each
+	// invite writes (via portal; staff's are not counted, so an onboarding leaves the people theirs):
+	// the per-machine caps, so one slot cycled through dummy members is bounded too.
 	CountPortalMachineInvitesSince(ctx context.Context, arg CountPortalMachineInvitesSinceParams) (int64, error)
 	CountPortalMachineMembers(ctx context.Context, machineID uuid.UUID) (int64, error)
 	// For the users list: how many active machines each of the listed accounts owns or belongs to,

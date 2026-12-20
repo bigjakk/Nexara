@@ -17,6 +17,7 @@ const countPortalMachineInvitesSince = `-- name: CountPortalMachineInvitesSince 
 SELECT count(*) FROM audit_log
 WHERE action = 'portal_invite' AND resource_type = 'portal_machine'
   AND resource_id = $1::text AND created_at > $2::timestamptz
+  AND details->>'via' = 'portal'
 `
 
 type CountPortalMachineInvitesSinceParams struct {
@@ -24,8 +25,9 @@ type CountPortalMachineInvitesSinceParams struct {
 	Since     time.Time `json:"since"`
 }
 
-// The invites made on one machine since the cut-off, from the portal_invite rows each invite
-// writes: the per-machine hourly cap, so one slot cycled through dummy members is bounded too.
+// The invites the machine's people made on it since the cut-off, from the portal_invite rows each
+// invite writes (via portal; staff's are not counted, so an onboarding leaves the people theirs):
+// the per-machine caps, so one slot cycled through dummy members is bounded too.
 func (q *Queries) CountPortalMachineInvitesSince(ctx context.Context, arg CountPortalMachineInvitesSinceParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countPortalMachineInvitesSince, arg.MachineID, arg.Since)
 	var count int64

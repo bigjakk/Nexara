@@ -26,11 +26,13 @@ UPDATE portal_machine_users SET permissions = sqlc.arg(permissions)::text[]
 WHERE machine_id = sqlc.arg(machine_id) AND user_id = sqlc.arg(user_id);
 
 -- name: CountPortalMachineInvitesSince :one
--- The invites made on one machine since the cut-off, from the portal_invite rows each invite
--- writes: the per-machine hourly cap, so one slot cycled through dummy members is bounded too.
+-- The invites the machine's people made on it since the cut-off, from the portal_invite rows each
+-- invite writes (via portal; staff's are not counted, so an onboarding leaves the people theirs):
+-- the per-machine caps, so one slot cycled through dummy members is bounded too.
 SELECT count(*) FROM audit_log
 WHERE action = 'portal_invite' AND resource_type = 'portal_machine'
-  AND resource_id = sqlc.arg(machine_id)::text AND created_at > sqlc.arg(since)::timestamptz;
+  AND resource_id = sqlc.arg(machine_id)::text AND created_at > sqlc.arg(since)::timestamptz
+  AND details->>'via' = 'portal';
 
 -- name: PortalAddressIsOnMachine :one
 -- Whether an address names the owner or a member (ignoring case between plain-ASCII addresses,
