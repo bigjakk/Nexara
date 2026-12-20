@@ -100,10 +100,12 @@ func TestPoolVNetMember(t *testing.T) {
 	path := clusterScope + "/pools/:pool_id"
 	target := strings.Replace(backupRoute(path), ":pool_id", "pool01", 1)
 
-	read, _ := newPVEAppAs(t, stub.pve(), grantsOf("view:pool"), fiber.MethodGet, path,
+	release := map[string]any{"GetCluster": db.Cluster{ID: uuid.MustParse(testClusterID), PveVersion: "9.3"}}
+	read, readDB := newPVEAppAs(t, stub.pve(), grantsOf("view:pool"), fiber.MethodGet, path,
 		func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
 			return handlers.NewPoolHandler(q, backupRunEncKey, nil).GetPool
 		})
+	readDB.lookups = release
 	if status, body := sendAs(t, read, http.MethodGet, target, ""); status != http.StatusOK ||
 		!strings.Contains(string(body), `"network":"vnet/zone01/vnet01"`) ||
 		!strings.Contains(string(body), `"text":"vnet01 (zone01)"`) {
@@ -114,6 +116,7 @@ func TestPoolVNetMember(t *testing.T) {
 		func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
 			return handlers.NewPoolHandler(q, backupRunEncKey, nil).UpdatePool
 		})
+	dbtx.lookups = release
 	status, body := sendAs(t, update, http.MethodPut, target, `{"network":"vnet/zone01/vnet01","delete":"1"}`)
 	if want := []string{"delete=1&network=vnet%2Fzone01%2Fvnet01&poolid=pool01"}; status != http.StatusOK || !slices.Equal(stub.sent(), want) {
 		t.Errorf("answered %d %s after sending %v; want 200 after %v", status, body, stub.sent(), want)

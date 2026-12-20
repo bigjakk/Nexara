@@ -586,7 +586,7 @@ export function MigrateJobDialog({
   const showRestartTimeout = kind === "ct" && isRunning;
   const showMoveOptions =
     migrationType === "intra-cluster" && migrationMode !== "storage";
-  // Only the source node reads skip-config-check (from 9.2.33 on).
+  // Only the source node reads skip-config-check (from 9.2.31 on).
   const offersSkipConfigCheck =
     showMoveOptions &&
     isNodePVEAtLeast(

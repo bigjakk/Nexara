@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { PVE_FEATURES } from "@/lib/pve-version";
 import {
   consentTextOf,
   consentTextValue,
+  datacenterOptionOffered,
   locationValue,
   networkSuggestions,
   signInBreakage,
@@ -29,6 +31,41 @@ describe("networkSuggestions", () => {
     ["an address that is not one", [{ cidr6: "2001:db8::1::2/64" }], []],
   ])("%s", (_name, interfaces, want) => {
     expect(networkSuggestions([{ interfaces }])).toEqual(want);
+  });
+});
+
+// The token policy's gate (9.2.31): a release that may have it still needs
+// every node known at the patch, and a node not known is not known older.
+describe("datacenterOptionOffered", () => {
+  const floor = PVE_FEATURES.DC_TOKEN_POLICY;
+  const node = (v: string) => `pve-manager/${v}/0123abcd`;
+  it.each([
+    [
+      "every node at the floor",
+      "9.2",
+      undefined,
+      [node("9.2.31"), node("9.3.1")],
+      true,
+    ],
+    [
+      "a node below it",
+      "9.2",
+      undefined,
+      [node("9.3.1"), node("9.2.30")],
+      false,
+    ],
+    [
+      "a node whose version is not known",
+      "9.2",
+      undefined,
+      [node("9.2.31"), ""],
+      true,
+    ],
+    ["a release below the floor's", "9.1", undefined, [node("9.2.31")], false],
+    ["a release not known", "", undefined, [node("9.2.30")], true],
+    ["a policy already set", "9.1", { "max-expire": "30d" }, [], true],
+  ])("%s", (_name, release, stored, nodes, want) => {
+    expect(datacenterOptionOffered(release, floor, stored, nodes)).toBe(want);
   });
 });
 

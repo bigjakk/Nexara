@@ -43,12 +43,18 @@ func (h *PoolHandler) createProxmoxClient(c fiber.Ctx, clusterID uuid.UUID) (*pr
 	return CreateProxmoxClient(c, h.queries, h.encryptionKey, clusterID)
 }
 
-// pveVersion is the cluster's release as Nexara last saw it, which picks the
-// per-pool call form (query from 8.1, path before); empty when it cannot be read,
-// and an unknown version takes the query form.
-func (h *PoolHandler) pveVersion(c fiber.Ctx, clusterID uuid.UUID) string {
+// pveVersion is the cluster's release, which picks the per-pool call form
+// (query from 8.1, path before): as Nexara last saw it, or while it has none (a
+// cluster just added) as Proxmox answers. Empty when neither can be read, and an
+// unknown version takes the query form.
+func (h *PoolHandler) pveVersion(c fiber.Ctx, clusterID uuid.UUID, pxClient *proxmox.Client) string {
 	if cluster, err := h.queries.GetCluster(c.Context(), clusterID); err == nil {
-		return cluster.PveVersion
+		if _, _, _, known := proxmox.ParseVersion(cluster.PveVersion); known {
+			return cluster.PveVersion
+		}
+	}
+	if v, err := pxClient.GetVersion(c.Context()); err == nil {
+		return v.Version
 	}
 	return ""
 }
@@ -88,7 +94,7 @@ func (h *PoolHandler) GetPool(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return err
 	}
-	pool, err := pxClient.GetResourcePool(c.Context(), poolID, h.pveVersion(c, clusterID))
+	pool, err := pxClient.GetResourcePool(c.Context(), poolID, h.pveVersion(c, clusterID, pxClient))
 	if err != nil {
 		return mapProxmoxError(err)
 	}
@@ -146,7 +152,7 @@ func (h *PoolHandler) UpdatePool(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return err
 	}
-	if err := pxClient.UpdateResourcePool(c.Context(), poolID, req, h.pveVersion(c, clusterID)); err != nil {
+	if err := pxClient.UpdateResourcePool(c.Context(), poolID, req, h.pveVersion(c, clusterID, pxClient)); err != nil {
 		return mapProxmoxError(err)
 	}
 	// Each guest added is recorded as SetVMPool records a move: its row's pool,
@@ -218,7 +224,7 @@ func (h *PoolHandler) DeletePool(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return err
 	}
-	if err := pxClient.DeleteResourcePool(c.Context(), poolID, h.pveVersion(c, clusterID)); err != nil {
+	if err := pxClient.DeleteResourcePool(c.Context(), poolID, h.pveVersion(c, clusterID, pxClient)); err != nil {
 		return mapProxmoxError(err)
 	}
 	details, _ := json.Marshal(map[string]string{"poolid": poolID})

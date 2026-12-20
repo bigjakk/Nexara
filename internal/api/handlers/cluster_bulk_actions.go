@@ -95,7 +95,7 @@ func (h *NodeHandler) clusterBulk(c fiber.Ctx, p *apischema.Params, action strin
 	if err != nil {
 		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list nodes")
 	}
-	oldest, known := "", true
+	oldest, known, aliasIgnored := "", true, ""
 	for _, n := range nodes {
 		if nodeKnownOlder(n.PveVersion, proxmox.CapClusterBulkActions) {
 			return fiber.NewError(fiber.StatusBadRequest, fmt.Sprintf(
@@ -108,9 +108,20 @@ func (h *NodeHandler) clusterBulk(c fiber.Ctx, p *apischema.Params, action strin
 		} else if oldest == "" || !proxmox.VersionAtLeast(v, oldest) {
 			oldest = v
 		}
+		if proxmox.VersionAtLeast(v, proxmox.CapNodeBulkMaxWorkers) && !proxmox.VersionAtLeast(v, proxmox.CapNodeBulkWorkersAlias) {
+			aliasIgnored = n.Name
+		}
 	}
 	if !known {
 		oldest = ""
+	}
+	// Below CapNodeBulkMaxWorkers the alias maxworkers is sent, which a node on
+	// 9.1.2 ignores here, and any node may receive the call: refused, not dropped.
+	if _, sent := p.OptInt("max_workers"); sent && aliasIgnored != "" &&
+		!proxmox.VersionAtLeast(oldest, proxmox.CapNodeBulkMaxWorkers) {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Sprintf("max_workers would be ignored: %s runs Proxmox VE "+
+			"%s, which drops the spelling the older nodes need. Leave it out, or upgrade %s to %s first.",
+			aliasIgnored, proxmox.CapNodeBulkMaxWorkers, aliasIgnored, proxmox.CapNodeBulkWorkersAlias))
 	}
 
 	params := proxmox.ClusterBulkParams{NodeBulkParams: proxmox.NodeBulkParams{VMs: vmids, NodeVersion: oldest}}

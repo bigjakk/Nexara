@@ -629,7 +629,7 @@ describe("MigrateJobDialog, the job's options", () => {
         items: NODES.map((n) => ({
           ...n,
           pve_version:
-            n.name === "pve-01" ? "pve-manager/9.2.32/0123abcd" : n.pve_version,
+            n.name === "pve-01" ? "pve-manager/9.2.30/0123abcd" : n.pve_version,
         })),
         total: 2,
       });

@@ -111,33 +111,53 @@ it.each([
   },
 );
 
-// A 9.3 node's menu offers maintenance with no SSH credential: Proxmox takes it
-// through its API (useNodeMaintenanceAccess).
-it("offers maintenance on a 9.3 node that has no SSH credential", async () => {
-  grantPermissions("view:cluster", "manage:node");
-  api = stubApi({
-    "/api/v1/clusters": listOf([
-      { ...cluster("c1", "cluster01"), pve_version: "9.3" },
-    ]),
-    "/api/v1/clusters/c1/nodes": listOf([
-      makeNode({
-        id: "n1",
-        name: "pve-01",
-        pve_version: "pve-manager/9.3.1/0123abcd",
-      }),
-    ]),
-    "/api/v1/clusters/c1/vms": listOf([]),
-    "/api/v1/clusters/c1/ssh-credentials/configured": { configured: false },
-  });
-  renderWithProviders(<InventoryTree />, {
-    router: { initialEntries: ["/clusters/c1/nodes/n1"] },
-  });
+// With no SSH credential a node's menu offers maintenance only where Proxmox
+// takes it through its API, which needs every node at 9.2.33: the node versions
+// reach useNodeMaintenanceAccess, not just the cluster's release.
+it.each([
+  ["a 9.3.1 node", "9.3.1", true],
+  ["a 9.2.32 node", "9.2.32", false],
+])(
+  "maintenance with no SSH credential on %s",
+  async (_name, version, offered) => {
+    grantPermissions("view:cluster", "manage:node");
+    api = stubApi({
+      "/api/v1/clusters": listOf([
+        { ...cluster("c1", "cluster01"), pve_version: "9.3" },
+      ]),
+      "/api/v1/clusters/c1/nodes": listOf([
+        makeNode({
+          id: "n1",
+          name: "pve-01",
+          pve_version: `pve-manager/${version}/0123abcd`,
+        }),
+      ]),
+      "/api/v1/clusters/c1/vms": listOf([]),
+      "/api/v1/clusters/c1/ssh-credentials/configured": { configured: false },
+    });
+    renderWithProviders(<InventoryTree />, {
+      router: { initialEntries: ["/clusters/c1/nodes/n1"] },
+    });
 
-  fireEvent.contextMenu(await screen.findByText("pve-01"));
-  expect(
-    await screen.findByRole("menuitem", { name: "Enter maintenance" }),
-  ).toBeInTheDocument();
-});
+    fireEvent.contextMenu(await screen.findByText("pve-01"));
+    if (offered) {
+      expect(
+        await screen.findByRole("menuitem", { name: "Enter maintenance" }),
+      ).toBeInTheDocument();
+    } else {
+      // Asked only when the API cannot take it.
+      await waitFor(() => {
+        expect(api.sent).toContain(
+          "GET /api/v1/clusters/c1/ssh-credentials/configured",
+        );
+      });
+      expect(await screen.findByRole("menu")).toBeInTheDocument();
+      expect(
+        screen.queryByRole("menuitem", { name: "Enter maintenance" }),
+      ).not.toBeInTheDocument();
+    }
+  },
+);
 
 describe("InventoryTree — heading", () => {
   it("links the Datacenter heading to the Clusters page", async () => {

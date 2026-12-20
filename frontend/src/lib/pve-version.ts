@@ -220,10 +220,10 @@ export const PVE_NODE_FEATURES = {
   JOURNAL_FILTERS: "9.2.4",
   /** The agent's freeze-fs (qemu-server 9.1.6 renamed it; "ui: qga: rename freeze-fs-on-backup checkbox to freeze-fs"): 9.1.7. */
   AGENT_FREEZE_FS: "9.1.7",
-  /** The agent's sync-time-on-resume (qemu-server 9.2.19, with skip-config-check): 9.2.33, as for CapNodeMigrateSkipConfigCheck. */
-  AGENT_SYNC_TIME_ON_RESUME: "9.2.33",
-  /** A migration's skip-config-check (qemu-server 9.2.19, pve-container 6.1.24): 9.2.33, the first pve-manager that depends on them, as CapNodeMigrateSkipConfigCheck. */
-  MIGRATE_SKIP_CONFIG_CHECK: "9.2.33",
+  /** The agent's sync-time-on-resume (qemu-server 9.2.19): 9.2.31, whose changelog adds the option and whose d/control is the first to require that qemu-server. */
+  AGENT_SYNC_TIME_ON_RESUME: "9.2.31",
+  /** A migration's skip-config-check (qemu-server 9.2.19, pve-container 6.1.24): 9.2.31, the first pve-manager that requires them, as CapNodeMigrateSkipConfigCheck. */
+  MIGRATE_SKIP_CONFIG_CHECK: "9.2.31",
   /** "ui: qemu: tpm drive: non-raw image formats are now supported for TPM state" (qemu-server 9.0.26): 9.0.13. */
   TPM_FORMAT: "9.0.13",
   /** A token owner's privileges, asked by libpve-access-control 9.2.1 ("api server: drop the remaining support for legacy TFA tickets, which libpve-access-control 9.2.1 no longer accepts"): 9.2.28. */
@@ -248,8 +248,8 @@ export const PVE_NODE_FEATURES = {
   BULK_MAX_WORKERS: "9.1.2",
   /** A node's suspendall (pve-manager 8.0.8, changelog:3666-3669). */
   SUSPEND_ALL: "8.0.8",
-  /** HA migrate's skip-config-check and with-conntrack-state (pve-ha-manager 5.2.6 changelog:61-67, needs pve-manager 9.2.31 on all nodes; debian/control:93 needs pve-ha-manager 5.2.7, released just before 9.2.33; absent from the 9.2.32 apidoc). */
-  HA_MIGRATE_OPTIONS: "9.2.33",
+  /** HA migrate's skip-config-check and with-conntrack-state (pve-ha-manager 5.2.6, which sends them only with pve-manager 9.2.31 on every node; 9.2.31 requires it, d/control 99c1e58c). */
+  HA_MIGRATE_OPTIONS: "9.2.31",
   /** The ACL path /nodes/<n>/certificates (pve-manager changelog:712-716; libpve-access-control :62). */
   ACL_NODE_CERTIFICATES: "9.2.26",
   /** A storage plugin's metadata call (pve-manager changelog:575; libpve-storage-perl 9.1.17 changelog:219). */

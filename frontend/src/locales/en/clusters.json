@@ -462,6 +462,7 @@
     "typeCT": "CT",
     "noGuests": "No guest matches.",
     "selected": "{{selected}} of {{total}} selected",
+    "tooMany": "At most {{max}} guests at once. Narrow the filters or untick some.",
     "started": "{{action}} on {{node}}",
     "startedCluster": "{{action}} in the cluster",
     "cluster": "Cluster"

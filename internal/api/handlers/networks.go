@@ -89,8 +89,8 @@ func (h *NetworkHandler) ListNodeNetworkInterfaces(c fiber.Ctx, p *apischema.Par
 	}
 
 	ifaceType, _ := p.OptString("type")
-	if ifaceType == "fabric" {
-		if err := h.refuseParamsOnOlderNode(c, clusterID, nodeName, "type=fabric", proxmox.CapNodeNetworkFabric); err != nil {
+	if ifaceType == "fabric" || ifaceType == "include_sdn" {
+		if err := h.refuseParamsOnOlderNode(c, clusterID, nodeName, "type="+ifaceType, proxmox.CapNodeNetworkFabric); err != nil {
 			return err
 		}
 	}

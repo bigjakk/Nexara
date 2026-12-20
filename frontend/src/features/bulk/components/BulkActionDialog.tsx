@@ -28,6 +28,7 @@ import { useTaskLogStore } from "@/stores/task-log-store";
 import { useBulkAction, type BulkBody } from "../api/bulk-queries";
 import {
   activeFilterCount,
+  BULK_MAX_GUESTS,
   defaultFilters,
   filterGuests,
   actionKey,
@@ -98,7 +99,10 @@ export function BulkActionDialog({
 
   const [force, setForce] = useState(true);
   const [timeout, setTimeoutValue] = useState("");
-  const [workers, setWorkers] = useState(action === "migrateall" ? "1" : "");
+  // A node's migrate needs a count (Proxmox has none of its own before the
+  // datacenter's); the datacenter's falls back to 1 on every release.
+  const nodeMigrate = action === "migrateall" && node !== null;
+  const [workers, setWorkers] = useState(nodeMigrate ? "1" : "");
   const [target, setTarget] = useState("");
   const [localDisks, setLocalDisks] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -136,16 +140,16 @@ export function BulkActionDialog({
     action === "migrateall" &&
     selected.some((g) => g.type === "lxc" && g.status === "running");
 
+  const tooMany = selected.length > BULK_MAX_GUESTS;
   const workersValue = Number.parseInt(workers, 10);
   const timeoutValue = Number.parseInt(timeout, 10);
   const workersOK =
-    workers === ""
-      ? action !== "migrateall"
-      : workersValue >= 1 && workersValue <= 64;
+    workers === "" ? !nodeMigrate : workersValue >= 1 && workersValue <= 64;
   const timeoutOK =
     timeout === "" || (timeoutValue >= 0 && timeoutValue <= 7200);
   const ready =
     selected.length > 0 &&
+    !tooMany &&
     workersOK &&
     timeoutOK &&
     (action !== "migrateall" || target !== "") &&
@@ -420,6 +424,11 @@ export function BulkActionDialog({
               total: matching.length,
             })}
           </p>
+          {tooMany && (
+            <p className="text-xs text-destructive">
+              {t("bulkActions.tooMany", { max: BULK_MAX_GUESTS })}
+            </p>
+          )}
           <div className="max-h-56 space-y-0.5 overflow-auto rounded-md border p-1">
             {matching.length === 0 && (
               <p className="p-2 text-sm text-muted-foreground">

@@ -41,6 +41,11 @@ func TestClusterBulkRoutesReachProxmoxAndGateByGuestKind(t *testing.T) {
 		{"workers spelled by the oldest node", "shutdown", `{"vms":[101],"force_stop":false,"max_workers":2}`,
 			nodes("pve-manager/9.3.1/a", "pve-manager/9.1.1/a"), []string{"execute:vm"}, http.StatusOK,
 			"force-stop=0&maxworkers=2&vms=101"},
+		// 9.1.2 ignores the alias the older node needs, and either may receive the call.
+		{"workers a 9.1.2 node would ignore", "shutdown", `{"vms":[101],"max_workers":2}`,
+			nodes("pve-manager/9.1.2/a", "pve-manager/9.1.1/a"), []string{"execute:vm"}, http.StatusBadRequest, ""},
+		{"the same nodes without workers", "shutdown", `{"vms":[101]}`,
+			nodes("pve-manager/9.1.2/a", "pve-manager/9.1.1/a"), []string{"execute:vm"}, http.StatusOK, "vms=101"},
 		{"suspend to disk", "suspend", `{"to_disk":true,"statestorage":"store01"}`,
 			nodes("pve-manager/9.3.1/a", "pve-manager/9.3.1/a"), both, http.StatusOK, "statestorage=store01&to-disk=1"},
 		{"migrate", "migrate", `{"target":"pve-02","online":true,"with_local_disks":true}`,

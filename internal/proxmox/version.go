@@ -46,10 +46,10 @@ const (
 	// needs).
 	CapNodeMigrateConntrack = "9.0.0"
 	// CapNodeMigrateSkipConfigCheck — skip-config-check on a VM migration
-	// (qemu-server 9.2.19). pve-manager 9.2.33 is the first to depend on a
-	// qemu-server that has it; a 9.2.32 node's API lacks it. A container
-	// migration has it too (pve-container 6.1.24 changelog).
-	CapNodeMigrateSkipConfigCheck = "9.2.33"
+	// (qemu-server 9.2.19) and a container's (pve-container 6.1.24). pve-manager
+	// 9.2.31 is the first to require both (d/control, 99c1e58c) and adds the
+	// Migrate window's Config Check.
+	CapNodeMigrateSkipConfigCheck = "9.2.31"
 	// CapNodeGuestIdentity — the first pve-manager that keeps a guest's identity
 	// (pve-guest-common GuestIdentity MIN_PVE_MANAGER_VERSION). A source from
 	// it on refuses to move a guest with a uid to an older node, and its
@@ -81,13 +81,14 @@ const (
 	// configuration using new parameter from SDN stack"); a PVE 8 node's schema
 	// refuses it.
 	CapNodeNetworkRegenerateFRR = "9.0.0"
-	// CapNodeNetworkFabric — the interface list's type=fabric filter, with the
-	// SDN fabrics (pve-manager 9.0.0~4); a PVE 8 node's schema refuses the value.
+	// CapNodeNetworkFabric — the interface list's type=fabric and include_sdn
+	// filters, with the SDN fabrics (pve-manager 9.0.0~4, one commit); a PVE 8
+	// node's schema refuses either value.
 	CapNodeNetworkFabric = "9.0.0"
 	// CapNodeRollbackSyncTime — sync-time-on-resume on a VM rollback
-	// (qemu-server 9.2.19); the first pve-manager with it is 9.2.33, as for
+	// (qemu-server 9.2.19); the first pve-manager with it is 9.2.31, as for
 	// CapNodeMigrateSkipConfigCheck.
-	CapNodeRollbackSyncTime = "9.2.33"
+	CapNodeRollbackSyncTime = "9.2.31"
 	// CapNodeBackupFleecing — fleecing on a vzdump (pve-manager 8.1.11, "fix
 	// #4136: backup: implement fleecing option").
 	CapNodeBackupFleecing = "8.1.11"
@@ -112,14 +113,21 @@ const (
 	// CapNodeBulkMaxWorkers — max-workers on the bulk calls (pve-manager
 	// 9.1.2, changelog:2053-2075; the alias fix is 9.1.3).
 	CapNodeBulkMaxWorkers = "9.1.2"
+	// CapNodeBulkWorkersAlias — the cluster bulk calls honour the alias
+	// maxworkers again ("workaround broken 'maxworkers' alias", pve-manager 9.1.3).
+	CapNodeBulkWorkersAlias = "9.1.3"
+	// CapNodePCIMdevByMapping — a PCI mapping's id in place of a PCI address on
+	// …/hardware/pci/{id}/mdev (pve-manager 8.2.9, "api/ui: improve mdev
+	// listing for PCI mappings"); an older node's schema refuses it.
+	CapNodePCIMdevByMapping = "8.2.9"
 	// CapNodeSuspendAll — a node's suspendall (pve-manager 8.0.8,
 	// changelog:3666-3669).
 	CapNodeSuspendAll = "8.0.8"
 	// CapNodeHAMigrateOptions — HA migrate's skip-config-check and
-	// with-conntrack-state: pve-ha-manager 5.2.6 (changelog:61-67); pve-manager
-	// 9.2.33 is the first to require pve-ha-manager >= 5.2.7
-	// (debian/control:93), so 9.2.33 is the floor; absent from the 9.2.32 apidoc.
-	CapNodeHAMigrateOptions = "9.2.33"
+	// with-conntrack-state: pve-ha-manager 5.2.6, which sends them only with
+	// pve-manager 9.2.31 on every node (its changelog), the first to require it
+	// (d/control, 99c1e58c).
+	CapNodeHAMigrateOptions = "9.2.31"
 )
 
 // PBS capability thresholds, compared with VersionAtLeast against the server's

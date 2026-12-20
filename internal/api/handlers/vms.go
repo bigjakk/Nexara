@@ -2578,6 +2578,22 @@ func (h *VMHandler) ListNodePCIMdevTypes(c fiber.Ctx, p *apischema.Params) error
 		return fiber.NewError(fiber.StatusBadRequest, "id is not a PCI address or mapping id")
 	}
 
+	// A mapping's id (never with the "." a PCI address has) takes pve-manager
+	// 8.2.9; a node whose version is not known is asked anyway.
+	if !strings.Contains(source, ".") {
+		node, err := h.queries.GetNodeByClusterAndName(c.Context(),
+			db.GetNodeByClusterAndNameParams{ClusterID: clusterID, Name: p.String("node_name")})
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return fiber.NewError(fiber.StatusInternalServerError, "Failed to look up the node")
+		}
+		if err == nil {
+			if err := refuseOnOlderNode("Listing a PCI mapping's mediated device types",
+				proxmox.CapNodePCIMdevByMapping, node); err != nil {
+				return err
+			}
+		}
+	}
+
 	pxClient, err := h.createProxmoxClient(c, clusterID)
 	if err != nil {
 		return err

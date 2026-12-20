@@ -21,7 +21,7 @@ func TestHAMotionRoutes(t *testing.T) {
 	t.Parallel()
 	const (
 		now   = "pve-manager/9.2.33/0123abcd"
-		old   = "pve-manager/9.2.32/0123abcd"
+		old   = "pve-manager/9.2.30/0123abcd"
 		queue = `{"data":{"sid":"vm:101","requested-node":"pve-02"}}`
 		pair  = `{"data":[{"rule":"r1","type":"resource-affinity","affinity":"positive","resources":"vm:101,ct:102"}]}`
 		off   = `{"data":[{"rule":"r1","type":"resource-affinity","affinity":"positive","disable":1,"resources":"vm:101,ct:102"}]}`
@@ -44,7 +44,7 @@ func TestHAMotionRoutes(t *testing.T) {
 			grants: []string{"manage:ha", "execute:vm"}, inventory: "lxc", want: 403},
 		{name: "conntrack on a container", verb: "migrate", sid: "ct%3A102", body: `{"node":"pve-02","with_conntrack_state":true}`,
 			grants: []string{"manage:ha", "execute:container"}, versions: now, want: 400},
-		{name: "an option with a node on 9.2.32", verb: "migrate", sid: "vm%3A101", body: `{"node":"pve-02","skip_config_check":true}`,
+		{name: "an option with a node on 9.2.30", verb: "migrate", sid: "vm%3A101", body: `{"node":"pve-02","skip_config_check":true}`,
 			grants: []string{"manage:ha", "execute:vm"}, versions: old, want: 400},
 		{name: "an option with a node of unknown version", verb: "migrate", sid: "vm%3A101", body: `{"node":"pve-02","skip_config_check":true}`,
 			grants: []string{"manage:ha", "execute:vm"}, versions: "", want: 400},

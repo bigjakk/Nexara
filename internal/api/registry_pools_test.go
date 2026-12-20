@@ -349,15 +349,16 @@ func TestPoolDeleteAnswersEverySpellingOfAPoolID(t *testing.T) {
 		refusal string // a prefix of the refusal's message
 		pve     string // what the stand-in Proxmox was sent; "" for nothing
 	}{
-		{"pool01", fiber.StatusOK, "", "DELETE /api2/json/pools"}, // the 8.1 query form (unknown version): the id is not a path segment
-		{"..", fiber.StatusBadRequest, trailingSlashRefusal, ""},  // the cluster's path, with its slash
-		{".", fiber.StatusBadRequest, trailingSlashRefusal, ""},   // the collection's path, ditto
+		// No version stored, and none read back: the 8.1 query form, where the id is not a path segment.
+		{"pool01", fiber.StatusOK, "", "GET /api2/json/version, DELETE /api2/json/pools"},
+		{"..", fiber.StatusBadRequest, trailingSlashRefusal, ""}, // the cluster's path, with its slash
+		{".", fiber.StatusBadRequest, trailingSlashRefusal, ""},  // the collection's path, ditto
 		{"%2e%2e", fiber.StatusBadRequest, trailingSlashRefusal, ""},
 		{"%2E%2E", fiber.StatusBadRequest, trailingSlashRefusal, ""},
 		{"%252e%252e", fiber.StatusBadRequest, "pool_id: ", ""}, // "%2e%2e" to the rule, which admits no "%"
 		{"a%2fb", fiber.StatusBadRequest, "pool_id: ", ""},      // kept encoded, as "a%2Fb"
-		{"%41", fiber.StatusOK, "", "DELETE /api2/json/pools"},
-		{"pool01.", fiber.StatusOK, "", "DELETE /api2/json/pools"},
+		{"%41", fiber.StatusOK, "", "GET /api2/json/version, DELETE /api2/json/pools"},
+		{"pool01.", fiber.StatusOK, "", "GET /api2/json/version, DELETE /api2/json/pools"},
 	} {
 		t.Run(tt.segment, func(t *testing.T) {
 			// The handler needs the stand-in database newClusterDeleteApp builds.
@@ -446,6 +447,31 @@ func TestPoolUpdateMovesAGuestFromAnotherPool(t *testing.T) {
 			}
 			if !slices.Equal(actions, want) || !slices.Equal(dbtx.executed, []string{"UpdateVMPool"}) {
 				t.Errorf("audited %q and ran %v; want %q and UpdateVMPool", actions, dbtx.executed, want)
+			}
+		})
+	}
+}
+
+// A cluster whose release Nexara has not stored yet (just added) is asked for it, so
+// one before 8.1 gets the path form its pool calls need, not the 8.1 query form.
+func TestPoolRoutesAskARelease(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ live, form, answer string }{
+		{"8.0.4", "GET /pools/web", `{"data":{"poolid":"web"}}`},
+		{"9.1.2", "GET /pools", `{"data":[{"poolid":"web"}]}`},
+	} {
+		t.Run(tt.live, func(t *testing.T) {
+			t.Parallel()
+			// Any call it is not told to answer fails the test.
+			stub := &pve93Stub{answers: map[string]string{
+				"GET /version": `{"data":{"version":"` + tt.live + `"}}`, tt.form: tt.answer}}
+			app, dbtx := newPVEAppAs(t, stub.pve(), grantsOf("view:pool"), http.MethodGet, clusterScope+"/pool",
+				func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+					return handlers.NewPoolHandler(q, backupRunEncKey, nil).GetPool
+				})
+			dbtx.lookups = map[string]any{"GetCluster": db.Cluster{ID: uuid.MustParse(testClusterID)}}
+			if status, body := sendAs(t, app, http.MethodGet, backupRoute(clusterScope+"/pool")+"?pool_id=web", ""); status != http.StatusOK {
+				t.Errorf("answered %d %s, want 200", status, body)
 			}
 		})
 	}

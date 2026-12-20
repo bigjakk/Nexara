@@ -1845,28 +1845,42 @@ func TestVMPendingAnswersProxmoxsRows(t *testing.T) {
 
 // GET …/hardware/pci/:id/mdev answers Proxmox's mdevscan list for a mapping,
 // and for a PCI address whose colons the SPA percent-encodes, decoded before
-// it reaches Proxmox's path.
+// it reaches Proxmox's path. A node before 8.2.9 takes no mapping: refused,
+// not asked.
 func TestNodePCIMdevTypesAnswerProxmoxsList(t *testing.T) {
 	t.Parallel()
 	const types = `[{"type":"nvidia-63","available":4,"description":"num_heads=4","name":"GRID P4-1Q"}]`
-	for _, tt := range []struct{ name, id, proxmoxPath string }{
-		{"a mapping", "gpu01", "/nodes/pve-01/hardware/pci/gpu01/mdev"},
-		{"a PCI address", "0000%3A04%3A00.0", "/nodes/pve-01/hardware/pci/0000:04:00.0/mdev"},
+	for _, tt := range []struct {
+		name, id, proxmoxPath, version string
+		want                           int
+	}{
+		{"a mapping", "gpu01", "/nodes/pve-01/hardware/pci/gpu01/mdev", "", http.StatusOK},
+		{"a PCI address", "0000%3A04%3A00.0", "/nodes/pve-01/hardware/pci/0000:04:00.0/mdev", "", http.StatusOK},
+		{"a mapping on 8.2.8", "gpu01", "", "pve-manager/8.2.8/0123abcd", http.StatusBadRequest},
+		{"a PCI address on 8.2.8", "0000%3A04%3A00.0", "/nodes/pve-01/hardware/pci/0000:04:00.0/mdev",
+			"pve-manager/8.2.8/0123abcd", http.StatusOK},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			stub := &pve93Stub{answers: map[string]string{"GET " + tt.proxmoxPath: `{"data":` + types + `}`}}
 			path := clusterScope + "/nodes/:node_name/hardware/pci/:id/mdev"
-			app, _ := newPVEAppAs(t, stub.pve(), grantsOf("view:node"), fiber.MethodGet, path,
+			app, dbtx := newPVEAppAs(t, stub.pve(), grantsOf("view:node"), fiber.MethodGet, path,
 				func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
 					return handlers.NewVMHandler(q, backupRunEncKey, nil).ListNodePCIMdevTypes
 				})
+			if tt.version != "" {
+				dbtx.lookups = map[string]any{"GetNodeByClusterAndName": db.Node{
+					ClusterID: uuid.MustParse(testClusterID), Name: "pve-01", PveVersion: tt.version}}
+			}
 			target := strings.NewReplacer(":cluster_id", testClusterID, ":node_name", "pve-01", ":id", tt.id).
 				Replace(path)
 			status, body := sendAs(t, app, http.MethodGet, target, "")
-			if want := `{"items":` + types + `,"total":1}`; status != http.StatusOK ||
-				strings.TrimSpace(string(body)) != want {
-				t.Errorf("answered %d %s, want 200 %s", status, body, want)
+			want := `{"items":` + types + `,"total":1}`
+			if tt.want != http.StatusOK {
+				want = `requires Proxmox VE 8.2.9 or newer on pve-01`
+			}
+			if status != tt.want || !strings.Contains(string(body), want) {
+				t.Errorf("answered %d %s, want %d %s", status, body, tt.want, want)
 			}
 		})
 	}
@@ -2015,7 +2029,7 @@ func TestGuestPowerRouteOptions(t *testing.T) {
 
 // A snapshot delete sends Proxmox's force (a query flag), a rollback its start and
 // a VM's sync-time-on-resume, each only when given, and the audit row records them.
-// sync_time_on_resume needs pve-manager 9.2.33 on the VM's node: an older one is
+// sync_time_on_resume needs pve-manager 9.2.31 on the VM's node: an older one is
 // refused before anything is sent.
 func TestSnapshotDeleteAndRollbackOptions(t *testing.T) {
 	t.Parallel()
@@ -2030,14 +2044,14 @@ func TestSnapshotDeleteAndRollbackOptions(t *testing.T) {
 		{"container delete with force", "lxc", "", http.MethodDelete, "?force=true", "", "", http.StatusOK,
 			[]string{"force=1"}, map[string]any{"force": true}},
 		{"VM rollback with start and sync", "qemu", "/rollback", http.MethodPost, "",
-			`{"start":true,"sync_time_on_resume":false}`, "pve-manager/9.2.33/0123abcd", http.StatusOK,
+			`{"start":true,"sync_time_on_resume":false}`, "pve-manager/9.2.31/0123abcd", http.StatusOK,
 			[]string{"start=1&sync-time-on-resume=0"}, map[string]any{"start": true, "sync_time_on_resume": false}},
 		{"VM rollback, nothing given", "qemu", "/rollback", http.MethodPost, "", `{}`, "", http.StatusOK,
 			[]string{""}, map[string]any{"start": false}},
 		{"container rollback with start", "lxc", "/rollback", http.MethodPost, "", `{"start":true}`, "",
 			http.StatusOK, []string{"start=1"}, map[string]any{"start": true}},
-		{"VM rollback with sync on 9.2.32", "qemu", "/rollback", http.MethodPost, "",
-			`{"sync_time_on_resume":true}`, "pve-manager/9.2.32/0123abcd", http.StatusBadRequest, nil, nil},
+		{"VM rollback with sync on 9.2.30", "qemu", "/rollback", http.MethodPost, "",
+			`{"sync_time_on_resume":true}`, "pve-manager/9.2.30/0123abcd", http.StatusBadRequest, nil, nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

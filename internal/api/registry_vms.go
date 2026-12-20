@@ -1402,7 +1402,9 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 		Description: "List the mediated device types a PCI device offers on a node, by its address or by the " +
 			"PCI mapping that passes it through, as Proxmox's PCI dialog lists them for MDev Type: type, " +
 			"available (instances still free), description and, where the driver gives one, name. For an " +
-			"address Proxmox wants Sys.Audit on / for the cluster's token, for a mapping Mapping.Use on it.",
+			"address Proxmox wants Sys.Audit on / for the cluster's token, for a mapping Mapping.Use on it. A " +
+			"mapping needs Proxmox VE " + proxmox.CapNodePCIMdevByMapping + " or newer on the node: 400 on one " +
+			"known to be older.",
 		Group:       "Nodes",
 		Permissions: clusterCheck("view", "node"),
 		Parameters:  nodeParams(apischema.Properties{"id": pciMdevSourceParam}),

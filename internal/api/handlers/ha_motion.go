@@ -159,7 +159,7 @@ func (h *HAHandler) requireHAStatePower(c fiber.Ctx, clusterID uuid.UUID, sid st
 // command may run on any node; Proxmox sends the options only when all of them
 // are 9.2.31 or newer and otherwise drops them with a log line, answering as if
 // it had queued them. An unknown version counts as old. The floor is
-// CapNodeHAMigrateOptions (9.2.33).
+// CapNodeHAMigrateOptions (9.2.31).
 func (h *HAHandler) requireHAMigrateOptionsEverywhere(c fiber.Ctx, clusterID uuid.UUID, option string) error {
 	nodes, err := h.queries.ListNodesByCluster(c.Context(), clusterID)
 	if err != nil {

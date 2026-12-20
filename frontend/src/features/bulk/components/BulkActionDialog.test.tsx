@@ -11,17 +11,28 @@ const NODES = "/api/v1/clusters/c1/nodes";
 const VMS = "/api/v1/clusters/c1/vms";
 const STOPALL = `/api/v1/clusters/c1/nodes/pve-01/stopall`;
 
+const cap = vi.hoisted(() => ({ max: 1000 }));
+vi.mock("../lib/bulk-filters", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/bulk-filters")>()),
+  get BULK_MAX_GUESTS() {
+    return cap.max;
+  },
+}));
+
 afterEach(() => {
   vi.unstubAllGlobals();
   grantPermissions();
+  cap.max = 1000;
 });
 
 const CLUSTER_SHUTDOWN = "/api/v1/clusters/c1/bulk-action/guest/shutdown";
+const CLUSTER_MIGRATE = "/api/v1/clusters/c1/bulk-action/guest/migrate";
 
 function renderDialog(
   clusterVersion = "9.2",
   nodeVersion = "pve-manager/9.2.1/abc",
   node: string | null = "pve-01",
+  action: "stopall" | "migrateall" = "stopall",
 ) {
   stubApi(
     {
@@ -47,6 +58,10 @@ function renderDialog(
         status: "ok",
         upid: "UPID:pve-01:1:1:1:bulk-shutdown::u@pam:",
       },
+      [`POST ${CLUSTER_MIGRATE}`]: {
+        status: "ok",
+        upid: "UPID:pve-01:1:1:1:bulk-migrate::u@pam:",
+      },
     },
   );
   renderWithProviders(
@@ -56,7 +71,7 @@ function renderDialog(
       node={node}
       nodePveVersion={nodeVersion}
       otherNodes={["pve-02"]}
-      action="stopall"
+      action={action}
       onClose={vi.fn()}
     />,
   );
@@ -95,6 +110,43 @@ describe("BulkActionDialog", () => {
         { vms: [101, 200, 300], max_workers: 2, force_stop: true },
       ]);
     });
+  });
+
+  // The datacenter's migrate falls back to Proxmox's own count, so it sends none
+  // unless one is typed: a count is refused while a 9.1.2 node sits beside an
+  // older one.
+  it("without a node, Migrate sends no Parallel jobs unless one is typed", async () => {
+    grantPermissions("execute:vm", "execute:container");
+    renderDialog("9.2", "", null, "migrateall");
+    const user = setupUser();
+    await user.selectOptions(
+      await screen.findByLabelText("Target node"),
+      "pve-02",
+    );
+    await user.click(
+      screen.getByRole("button", { name: /^Migrate \d+ guests$/ }),
+    );
+    await waitFor(() => {
+      expect(bodiesOf("POST", CLUSTER_MIGRATE)).toHaveLength(1);
+    });
+    expect(bodiesOf("POST", CLUSTER_MIGRATE)[0]).not.toHaveProperty(
+      "max_workers",
+    );
+  });
+
+  // The API takes at most BULK_MAX_GUESTS in vms (lowered here): a larger
+  // selection holds the button with a hint, rather than sending a list the
+  // server refuses.
+  it("holds a selection over the guests the API takes", async () => {
+    grantPermissions("execute:vm", "execute:container");
+    cap.max = 1;
+    renderDialog();
+    expect(
+      await screen.findByText(/At most 1 guests at once/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Shut down 2 guests" }),
+    ).toBeDisabled();
   });
 
   it.each([

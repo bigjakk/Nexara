@@ -12,6 +12,9 @@ export function actionKey(action: BulkAction, node: string | null): string {
   return node === null && action === "suspendall" ? "suspendallRam" : action;
 }
 
+/** The most guests the API takes in vms (registry_bulk.go bulkCommonParams). */
+export const BULK_MAX_GUESTS = 1000;
+
 /** The datacenter's spelling of each (/cluster/bulk-action/guest/…). */
 export const CLUSTER_PATH: Record<BulkAction, string> = {
   startall: "start",

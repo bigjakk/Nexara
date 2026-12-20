@@ -788,7 +788,7 @@ function HardwarePanelBody({
     isNodePVEAtLeast(nodeVersion, PVE_NODE_FEATURES.EFI_MS_CERT_2023);
   // The agent's freeze-fs goes under that name only to a node known to have
   // it (qemu-server's rename, pve-manager 9.1.7); every node reads its older
-  // name, freeze-fs-on-backup. Sync time on resume is the node's from 9.2.33.
+  // name, freeze-fs-on-backup. Sync time on resume is the node's from 9.2.31.
   const nodeVersionKnown = isPVEVersionKnown(nodePVEVersion(nodeVersion));
   const freezeFsKey =
     nodeVersionKnown &&

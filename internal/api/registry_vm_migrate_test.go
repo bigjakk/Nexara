@@ -30,7 +30,7 @@ const (
 func TestMigrateRoutes_LocalDisksAndVersionedOptions(t *testing.T) {
 	t.Parallel()
 	const (
-		old = "pve-manager/9.2.32/0123abcd"
+		old = "pve-manager/9.2.30/0123abcd"
 		now = "pve-manager/9.3.1/0123abcd"
 	)
 	for _, tt := range []struct {
@@ -40,7 +40,7 @@ func TestMigrateRoutes_LocalDisksAndVersionedOptions(t *testing.T) {
 	}{
 		{"local disks to a target storage", "qemu", `{"target":"pve-02","online":true,"target_storage":"store02"}`,
 			old, old, http.StatusOK, []string{"online=1&target=pve-02&targetstorage=store02&with-local-disks=1"}},
-		{"skip_config_check, source on 9.2.32", "qemu", `{"target":"pve-02","skip_config_check":true}`, old, now,
+		{"skip_config_check, source on 9.2.30", "qemu", `{"target":"pve-02","skip_config_check":true}`, old, now,
 			http.StatusBadRequest, nil},
 		{"skip_config_check, source on 9.3.1", "qemu", `{"target":"pve-02","skip_config_check":true}`, now, old,
 			http.StatusOK, []string{"skip-config-check=1&target=pve-02&with-local-disks=1"}},
@@ -51,7 +51,7 @@ func TestMigrateRoutes_LocalDisksAndVersionedOptions(t *testing.T) {
 		{"container restart migration", "lxc", `{"target":"pve-02","online":true,"target_storage":"store02",` +
 			`"bwlimit":10240,"timeout":60,"skip_config_check":true}`, now, old, http.StatusOK,
 			[]string{"bwlimit=10240&restart=1&skip-config-check=1&target=pve-02&target-storage=store02&timeout=60"}},
-		{"container skip_config_check, source on 9.2.32", "lxc", `{"target":"pve-02","skip_config_check":true}`,
+		{"container skip_config_check, source on 9.2.30", "lxc", `{"target":"pve-02","skip_config_check":true}`,
 			old, now, http.StatusBadRequest, nil},
 		{"container skip_config_check, source of unknown version", "lxc", `{"target":"pve-02","skip_config_check":true}`,
 			"", now, http.StatusBadRequest, nil},
