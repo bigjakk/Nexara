@@ -5,6 +5,7 @@ import { grantPermissions } from "@/test/permissions";
 import { renderWithProviders } from "@/test/test-utils";
 import { fill, setupUser } from "@/test/user";
 import { ClusterOptionsTab } from "./ClusterOptionsTab";
+import { preloadMarkdownNotes } from "@/test/lazy-chunks";
 
 const CLUSTER = "cccccccc-0000-0000-0000-000000000009";
 const OPTIONS = `/api/v1/clusters/${CLUSTER}/options`;
@@ -361,9 +362,7 @@ describe("ClusterOptionsTab notes", () => {
   });
 
   it("shows the notes as Markdown, and Edit opens the stored text in the dialog and saves it", async () => {
-    // The Markdown body is a lazy chunk: load it before rendering, so findBy's
-    // one second is not spent waiting for it under a loaded full run.
-    await import("@/components/MarkdownNotesBody");
+    await preloadMarkdownNotes();
     grantPermissions("manage:cluster");
     const DESC = `/api/v1/clusters/${CLUSTER}/description`;
     const { sent } = stubApi({

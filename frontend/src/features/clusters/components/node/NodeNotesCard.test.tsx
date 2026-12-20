@@ -11,6 +11,7 @@ import { renderWithProviders } from "@/test/test-utils";
 import { fill } from "@/test/user";
 import type { NodeNotes } from "../../api/node-options-queries";
 import { NodeNotesCard } from "./NodeNotesCard";
+import { preloadMarkdownNotes } from "@/test/lazy-chunks";
 
 // The Notes card's dialog works as the Options card's (digest pin, 409 re-read and failure
 // toast are tested in NodeOptionsCard.test.tsx); here only what notes add: they are read from
@@ -127,9 +128,7 @@ beforeEach(() => {
 
 describe("what the card shows", () => {
   it("shows the notes as Markdown, in a box that scrolls from the keyboard", async () => {
-    // The Markdown body is a lazy chunk: load it before rendering, so findBy's
-    // one second is not spent waiting for it under a loaded full run.
-    await import("@/components/MarkdownNotesBody");
+    await preloadMarkdownNotes();
     serve({ description: "**bold** note\n", digest: "d1" });
     renderCard();
 
