@@ -25,6 +25,7 @@ import {
   useRefreshBackupArchives,
 } from "@/features/backup/api/backup-queries";
 import { ArchiveRowActions } from "@/features/backup/components/ArchiveRowActions";
+import { archiveHasActions } from "@/features/backup/lib/archive-actions";
 import { ProviderBadge } from "@/features/backup/components/ProviderIdentity";
 import { BackupTime } from "@/features/backup/components/BackupTime";
 import { storagePlaces } from "@/features/backup/lib/backup-places";
@@ -123,6 +124,10 @@ export function PVEArchivePanel({
       l.visibility === "partial",
   );
   const latest: PVEBackupArchive | undefined = items[0];
+  // No Actions column where no row offers one: a role without the backup
+  // grants has a row's only for an archive of a kind it may view, which a VM's
+  // former container's archives may not be.
+  const anyRowAction = items.some((a) => archiveHasActions(a, hasPermission));
   const holding = storagePlaces(items);
   // An action rests on the archive's storage having been read at its last
   // listing, as the server requires.
@@ -225,9 +230,11 @@ export function PVEArchivePanel({
                   <TableHead className="hidden md:table-cell">
                     Protected
                   </TableHead>
-                  <TableHead className="w-24">
-                    <span className="sr-only">Actions</span>
-                  </TableHead>
+                  {anyRowAction && (
+                    <TableHead className="w-24">
+                      <span className="sr-only">Actions</span>
+                    </TableHead>
+                  )}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -284,13 +291,15 @@ export function PVEArchivePanel({
                         <span className="text-muted-foreground">No</span>
                       )}
                     </TableCell>
-                    <TableCell>
-                      <ArchiveRowActions
-                        archive={a}
-                        readable={listed.has(`${a.storage}/${a.node}`)}
-                        defaultNode={nodeName}
-                      />
-                    </TableCell>
+                    {anyRowAction && (
+                      <TableCell>
+                        <ArchiveRowActions
+                          archive={a}
+                          readable={listed.has(`${a.storage}/${a.node}`)}
+                          defaultNode={nodeName}
+                        />
+                      </TableCell>
+                    )}
                   </TableRow>
                 ))}
               </TableBody>

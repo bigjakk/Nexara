@@ -222,3 +222,28 @@ it("flags an archive whose notes name another guest", async () => {
     await screen.findByText("Notes say linux03, not linux07"),
   ).toBeInTheDocument();
 });
+
+// Without the backup grants a row offers only the configuration, on view of its
+// guest's kind: a VM's former container's archive offers nothing to a role
+// that may not view containers, and no row offering one, no Actions column.
+it.each([
+  ["qemu", true],
+  ["lxc", false],
+] as const)(
+  "with view:vm, a %s archive keeps an Actions column: %s",
+  async (guestType, shown) => {
+    grantPermissions("view:backup", "view:vm");
+    serve({
+      items: [{ ...archive("store01", "", 1795482004), guest_type: guestType }],
+      total: 1,
+      listings: [listing("store01", "")],
+    });
+    renderWithProviders(
+      <PVEArchivePanel clusterId="c1" vmid={107} nodeName="pve-01" kind="vm" />,
+    );
+    await screen.findByText("linux07");
+    expect(
+      screen.queryByRole("columnheader", { name: "Actions" }) !== null,
+    ).toBe(shown);
+  },
+);

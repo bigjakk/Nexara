@@ -30,6 +30,10 @@ import {
   useUpdateBackupArchiveNotes,
 } from "../api/backup-queries";
 import { archivePlace } from "../lib/backup-places";
+import {
+  archiveHasActions,
+  canShowArchiveConfig,
+} from "../lib/archive-actions";
 import type { BackupArchiveRef, PVEBackupArchive } from "../types/backup";
 import { NotesDialog } from "./NotesDialog";
 import { FileRestoreDialog } from "./FileRestoreDialog";
@@ -64,15 +68,7 @@ export function ArchiveRowActions({
   const { hasPermission } = usePermissions();
   const canManage = hasPermission("manage", "backup");
   const canDelete = hasPermission("delete", "backup");
-  // A backup's configuration is its guest's: the server asks view on the
-  // guest's kind, and on both for a backup of no known kind.
-  const canShowConfig = (
-    archive.guest_type === "qemu"
-      ? ["vm"]
-      : archive.guest_type === "lxc"
-        ? ["container"]
-        : ["vm", "container"]
-  ).every((kind) => hasPermission("view", kind));
+  const canShowConfig = canShowArchiveConfig(archive, hasPermission);
   const [deleting, setDeleting] = useState<PVEBackupArchive | null>(null);
   const [editingNotes, setEditingNotes] = useState(false);
   const [showingConfig, setShowingConfig] = useState(false);
@@ -84,7 +80,7 @@ export function ArchiveRowActions({
   // and view on the guest's kind, as it does for the configuration.
   const canBrowse =
     canManage && canShowConfig && archive.format.startsWith("pbs-");
-  if (!canManage && !canDelete && !canShowConfig) return null;
+  if (!archiveHasActions(archive, hasPermission)) return null;
   if (!readable) {
     return (
       <span
