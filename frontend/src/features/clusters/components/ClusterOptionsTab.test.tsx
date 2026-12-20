@@ -98,10 +98,7 @@ describe("ClusterOptionsTab save", () => {
       });
       const user = setupUser();
       renderWithProviders(
-        <ClusterOptionsTab
-          clusterId={CLUSTER}
-          pveVersion="pve-manager/9.2.1/x"
-        />,
+        <ClusterOptionsTab clusterId={CLUSTER} pveVersion="9.2" />,
       );
       await user.click(await screen.findByRole("button", { name: "General" }));
       fill(await screen.findByLabelText(label as string), value as string);
@@ -204,10 +201,7 @@ describe("ClusterOptionsTab clearing", () => {
     });
     const user = setupUser();
     renderWithProviders(
-      <ClusterOptionsTab
-        clusterId={CLUSTER}
-        pveVersion="pve-manager/9.2.1/x"
-      />,
+      <ClusterOptionsTab clusterId={CLUSTER} pveVersion="9.2" />,
     );
     await user.click(await screen.findByRole("button", { name: "General" }));
     fill(await screen.findByLabelText("Max workers"), "");
@@ -234,10 +228,7 @@ describe("ClusterOptionsTab clearing", () => {
     });
     const user = setupUser();
     renderWithProviders(
-      <ClusterOptionsTab
-        clusterId={CLUSTER}
-        pveVersion="pve-manager/9.2.1/x"
-      />,
+      <ClusterOptionsTab clusterId={CLUSTER} pveVersion="9.2" />,
     );
     await user.click(await screen.findByRole("button", { name: "Tags" }));
     fill(await screen.findByLabelText("Registered tags"), "");
@@ -273,6 +264,26 @@ describe("ClusterOptionsTab clearing", () => {
     await vi.waitFor(() => {
       expect(bodiesOf("PUT", TAGS)).toEqual([{ tag_style: "shape=dense" }]);
     });
+  });
+
+  // Saving tags with nothing changed says so, as the general options do.
+  it("Save tags with nothing changed says so", async () => {
+    const TAGS = `/api/v1/clusters/${CLUSTER}/tags`;
+    grantPermissions("manage:cluster");
+    stubApi({
+      [OPTIONS]: {},
+      [`/api/v1/clusters/${CLUSTER}/description`]: { description: "" },
+      [TAGS]: { registered_tags: "", user_tag_access: {}, tag_style: {} },
+      [`/api/v1/clusters/${CLUSTER}/networks`]: [],
+    });
+    const user = setupUser();
+    renderWithProviders(
+      <ClusterOptionsTab clusterId={CLUSTER} pveVersion="9.3" />,
+    );
+    await user.click(await screen.findByRole("button", { name: "Tags" }));
+    await user.click(await screen.findByRole("button", { name: "Save tags" }));
+    expect(screen.getByText("No changes to save.")).toBeInTheDocument();
+    expect(bodiesOf("PUT", TAGS)).toEqual([]);
   });
 });
 

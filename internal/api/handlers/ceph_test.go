@@ -521,8 +521,9 @@ func TestCephStatusMarksMutedChecksAndFullness(t *testing.T) {
 		return fmt.Sprintf(`%q:{"severity":"HEALTH_WARN","summary":{"message":%q,"count":1},"detail":[],`+
 			`"muted":%t,"blocks-restart":{"osd":1,"mon":0,"mgr":0,"mds":0}}`, code, message, muted)
 	}
-	mute := func(code string) string {
-		return fmt.Sprintf(`{"code":%q,"ttl":"2026-11-27T01:10:00.000000+0000","sticky":false,"count":1}`, code)
+	// A mute carries its own check's summary (Ceph's HealthMonitor).
+	mute := func(code, summary string) string {
+		return fmt.Sprintf(`{"code":%q,"ttl":"2026-11-27T01:10:00.000000+0000","sticky":false,"summary":%q,"count":1}`, code, summary)
 	}
 	for _, tt := range []struct {
 		name, health string // Ceph's health status, its checks and mutes
@@ -531,12 +532,12 @@ func TestCephStatusMarksMutedChecksAndFullness(t *testing.T) {
 		wantIssues   []string // the dashboard's, from the checks as stored
 	}{
 		{"a muted check", `"status":"HEALTH_WARN","checks":{` + check("MON_DISK_LOW", "mon pve-01 is low on space", true) +
-			`,` + check("OSD_DOWN", "1 osds down", false) + `},"mutes":[` + mute("MON_DISK_LOW") + `]`,
+			`,` + check("OSD_DOWN", "1 osds down", false) + `},"mutes":[` + mute("MON_DISK_LOW", "mon pve-01 is low on space") + `]`,
 			[]string{"OSD_DOWN", "MON_DISK_LOW muted"}, false, []string{"1 osds down"}},
 		{"near full", `"status":"HEALTH_WARN","checks":{` + check("OSD_NEARFULL", "1 nearfull osd(s)", false) + `}`,
 			[]string{"OSD_NEARFULL"}, true, []string{"1 nearfull osd(s)"}},
 		{"near full, muted", `"status":"HEALTH_OK","checks":{` + check("OSD_NEARFULL", "1 nearfull osd(s)", true) +
-			`},"mutes":[` + mute("OSD_NEARFULL") + `]`, []string{"OSD_NEARFULL muted"}, false, nil},
+			`},"mutes":[` + mute("OSD_NEARFULL", "1 nearfull osd(s)") + `]`, []string{"OSD_NEARFULL muted"}, false, nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

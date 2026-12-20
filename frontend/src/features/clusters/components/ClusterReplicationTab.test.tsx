@@ -350,7 +350,7 @@ describe("ClusterReplicationTab — a job's log", () => {
   const line = (n: number) => ({ n, t: `line ${String(n)}` });
   // The log on the node that reported the job; a longer one than a page is
   // read again from where its last page starts.
-  it.each<[string, Record<string, unknown>, string, string | null]>([
+  it.each<[string, Record<string, unknown>, string | RegExp, string | null]>([
     [
       "a short log whole",
       { [LOG]: { items: [line(1), line(2)], total: 2 } },
@@ -360,14 +360,18 @@ describe("ClusterReplicationTab — a job's log", () => {
     [
       "a long log's last page",
       {
-        [LOG]: { items: [line(1)], total: 600 },
+        // Proxmox's whole pages: lines 1 to 500, then 101 to 600.
+        [LOG]: {
+          items: Array.from({ length: 500 }, (_, i) => line(1 + i)),
+          total: 600,
+        },
         [`${JOBS_PATH}/101-0/log?node=pve-01&start=100&limit=500`]: {
-          items: [line(599), line(600)],
+          items: Array.from({ length: 500 }, (_, i) => line(101 + i)),
           total: 600,
         },
       },
-      "line 599 line 600",
-      "The first 598 lines are not shown.",
+      /^line 101 .* line 600$/,
+      "The first 100 lines are not shown.",
     ],
   ])("shows %s", async (_name, pages, shown, cut) => {
     served = [

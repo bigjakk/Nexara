@@ -1391,6 +1391,7 @@ function TagsSection({
     parseTagStyle(undefined),
   );
   const [problem, setProblem] = useState<string | null>(null);
+  const [noChanges, setNoChanges] = useState(false);
   const [initialized, setInitialized] = useState(false);
   const uid = useId();
 
@@ -1414,6 +1415,8 @@ function TagsSection({
       { registeredTags: tagInput, mode: tagMode, allowList: tagList, tagStyle },
       tagsFormOf(tagsQuery.data),
     );
+    // Said, as the general options' Save says it, rather than doing nothing.
+    setNoChanges(Object.keys(params).length === 0);
     if (Object.keys(params).length === 0) return;
     updateTags.mutate(params);
   };
@@ -1505,6 +1508,11 @@ function TagsSection({
         <SettingsFooter>
           {problem !== null && (
             <p className="mr-auto text-sm text-destructive">{problem}</p>
+          )}
+          {problem === null && noChanges && (
+            <p className="mr-auto text-sm text-muted-foreground">
+              No changes to save.
+            </p>
           )}
           <Button
             onClick={handleSave}

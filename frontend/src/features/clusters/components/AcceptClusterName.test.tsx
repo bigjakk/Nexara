@@ -20,6 +20,8 @@ const ISSUE: HealthIssue = {
   target: "",
   summary: "Cluster name changed",
   detail: `The API URL now reaches a cluster named cluster02, not cluster01, so Nexara removes no node from this cluster. If the cluster was renamed or this entry was moved to it on purpose, accept the new name (POST /api/v1/clusters/${CLUSTER}/accept-cluster-name). Otherwise point the API URL back at cluster01.`,
+  recorded_name: "cluster01",
+  reported_name: "cluster02",
 };
 
 beforeEach(() => {
@@ -76,27 +78,17 @@ describe("AcceptClusterName", () => {
     }
   });
 
-  // The fields are the server's word on the names; the detail is only prose.
-  it("takes the names from the issue's fields over its detail", async () => {
-    const user = userEvent.setup();
+  // The names come from the issue's fields alone: its detail is only prose.
+  it("offers no accept for an issue without its names", () => {
+    const worded: HealthIssue = { ...ISSUE };
+    delete worded.recorded_name;
+    delete worded.reported_name;
     renderWithProviders(
-      <AcceptClusterName
-        clusterId={CLUSTER}
-        issue={{
-          ...ISSUE,
-          detail: "Reworded: now cluster09 answers.",
-          recorded_name: "cluster01",
-          reported_name: "cluster03",
-        }}
-      />,
+      <AcceptClusterName clusterId={CLUSTER} issue={worded} />,
     );
-
-    await user.click(screen.getByRole("button", { name: "Accept new name" }));
     expect(
-      screen.getByRole("dialog", {
-        name: "Accept the cluster name cluster03?",
-      }),
-    ).toHaveTextContent("Nexara recorded this cluster as cluster01");
+      screen.queryByRole("button", { name: "Accept new name" }),
+    ).not.toBeInTheDocument();
   });
 
   it("is not offered without manage:cluster", () => {
