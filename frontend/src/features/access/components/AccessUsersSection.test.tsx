@@ -1101,14 +1101,14 @@ describe("an edit whose read of the account fails or stalls", () => {
     expect(mockedGet).toHaveBeenCalledTimes(2);
   });
 
-  it("shows a fallback in place of the form when the failure carries no message", async () => {
+  it("says it could not load the account, in place of the form, when the failure is not the server's", async () => {
     mockedGet.mockRejectedValueOnce(new Error("socket hang up"));
     renderSection();
 
     const edit = await openEdit();
 
     expect(
-      await within(edit).findByText("Failed to load user"),
+      await within(edit).findByText("Could not load this account."),
     ).toBeInTheDocument();
     expectNoForm(edit);
   });
@@ -1164,6 +1164,8 @@ describe("an edit whose read of the account fails or stalls", () => {
         expect(qc.getQueryState(OWN_KEY)?.fetchStatus).toBe("paused");
       });
       expectNoForm(edit);
+      // Said, not a skeleton that never resolves.
+      expect(edit).toHaveTextContent("Loading this account is paused.");
       expect(mockedGet).not.toHaveBeenCalled();
 
       act(() => {

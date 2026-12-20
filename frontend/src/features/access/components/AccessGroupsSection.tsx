@@ -25,7 +25,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Skeleton } from "@/components/ui/skeleton";
+import { QueryStateNotice } from "@/components/QueryStateNotice";
 import {
   Table,
   TableBody,
@@ -246,14 +246,15 @@ export function AccessGroupsSection({ clusterId, capabilities }: Props) {
       }
     >
       <>
-        {groupsQuery.isLoading ? (
+        {!groupsQuery.data || groupsQuery.data.length === 0 ? (
           <div className="px-[18px] pb-1">
-            <Skeleton className="h-20 w-full" />
+            <QueryStateNotice
+              query={groupsQuery}
+              subject={t("groups.listSubject")}
+              empty={t("groups.none")}
+              skeletonClassName="h-20 w-full"
+            />
           </div>
-        ) : !groupsQuery.data || groupsQuery.data.length === 0 ? (
-          <p className="px-[18px] pb-1 text-sm text-muted-foreground">
-            {t("groups.none")}
-          </p>
         ) : (
           <Table>
             <TableHeader>
@@ -462,12 +463,15 @@ function AddressableGroupMembers({
   const { t } = useTranslation("access");
   const groupQuery = useAccessGroup(clusterId, groupid);
 
-  if (groupQuery.isLoading) return <Skeleton className="h-10 w-full" />;
-
   const members = groupQuery.data?.members ?? [];
   if (members.length === 0) {
     return (
-      <p className="text-sm text-muted-foreground">{t("groups.noMembers")}</p>
+      <QueryStateNotice
+        query={groupQuery}
+        subject={t("groups.membersSubject")}
+        empty={t("groups.noMembers")}
+        skeletonClassName="h-10 w-full"
+      />
     );
   }
 

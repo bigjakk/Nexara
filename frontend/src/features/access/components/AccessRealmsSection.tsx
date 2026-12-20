@@ -11,7 +11,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { TypeToConfirmDialog } from "@/components/TypeToConfirmDialog";
 import { Panel } from "@/components/page/Panel";
-import { Skeleton } from "@/components/ui/skeleton";
+import { QueryStateNotice } from "@/components/QueryStateNotice";
 import {
   Table,
   TableBody,
@@ -132,14 +132,15 @@ export function AccessRealmsSection({ clusterId }: { clusterId: string }) {
         />
       </p>
 
-      {domainsQuery.isLoading ? (
+      {!domainsQuery.data || domainsQuery.data.length === 0 ? (
         <div className="px-[18px] pb-1">
-          <Skeleton className="h-20 w-full" />
+          <QueryStateNotice
+            query={domainsQuery}
+            subject={t("realms.listSubject")}
+            empty={t("realms.none")}
+            skeletonClassName="h-20 w-full"
+          />
         </div>
-      ) : !domainsQuery.data || domainsQuery.data.length === 0 ? (
-        <p className="px-[18px] pb-1 text-sm text-muted-foreground">
-          {t("realms.none")}
-        </p>
       ) : (
         <Table>
           <TableHeader>

@@ -24,7 +24,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import { Skeleton } from "@/components/ui/skeleton";
+import { QueryStateNotice } from "@/components/QueryStateNotice";
 import {
   Select,
   SelectContent,
@@ -535,14 +535,15 @@ export function AccessACLSection({
           </div>
         )}
 
-        {aclQuery.isLoading ? (
+        {!entries || entries.length === 0 ? (
           <div className="px-[18px] pb-1">
-            <Skeleton className="h-24 w-full" />
+            <QueryStateNotice
+              query={aclQuery}
+              subject={t("acl.listSubject")}
+              empty={t("acl.none")}
+              skeletonClassName="h-24 w-full"
+            />
           </div>
-        ) : !entries || entries.length === 0 ? (
-          <p className="px-[18px] pb-1 text-sm text-muted-foreground">
-            {t("acl.none")}
-          </p>
         ) : (
           <Table>
             <TableHeader>

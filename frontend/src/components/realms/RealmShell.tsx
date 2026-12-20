@@ -10,7 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Skeleton } from "@/components/ui/skeleton";
+import { QueryStateNotice } from "@/components/QueryStateNotice";
 import { usePinnedRead } from "@/hooks/usePinnedRead";
 
 export const selectClass =
@@ -54,36 +54,33 @@ export function RealmDialog({
 export function PinnedRealmRead<T>({
   query,
   onClose,
-  loadFailed,
+  subject,
   children,
 }: {
   query: UseQueryResult<T>;
   onClose: () => void;
-  /** What the dialog says when the read fails (each product keeps its own text). */
-  loadFailed: string;
+  /** Completes "Could not load ..." when the read fails: "the realm". */
+  subject: string;
   children: (opened: T, reload: () => Promise<boolean>) => ReactNode;
 }) {
   const { t } = useTranslation();
   const { opened, generation, reload } = usePinnedRead(query);
   if (opened === null) {
-    return query.isError && !query.isFetching ? (
+    // Loading, failed (with Retry), or a paused read: never an endless skeleton.
+    return (
       <>
-        <p className="text-sm text-destructive">{loadFailed}</p>
+        <QueryStateNotice
+          query={query}
+          subject={subject}
+          empty={null}
+          skeletonClassName="h-48"
+        />
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
             {t("common:cancel")}
           </Button>
-          <Button
-            onClick={() => {
-              void query.refetch();
-            }}
-          >
-            {t("common:refresh")}
-          </Button>
         </DialogFooter>
       </>
-    ) : (
-      <Skeleton className="h-48" />
     );
   }
   return <div key={generation}>{children(opened, reload)}</div>;

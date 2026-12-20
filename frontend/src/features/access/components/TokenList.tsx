@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { useTranslation } from "react-i18next";
+import type { QueryStateLike } from "@/hooks/useSettledQueryError";
 
 import {
   AlertDialog,
@@ -15,7 +16,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
+import { QueryStateNotice } from "@/components/QueryStateNotice";
 import {
   Table,
   TableBody,
@@ -134,7 +135,7 @@ export function UserTokens({
       <TokenList
         clusterId={clusterId}
         tokens={tokensQuery.data}
-        loading={tokensQuery.isLoading}
+        read={tokensQuery}
         manageable={manageable}
         privileges={privileges}
         ownTokenId={ownTokenId}
@@ -155,7 +156,7 @@ export function UserTokens({
 export function TokenList({
   clusterId,
   tokens,
-  loading,
+  read,
   manageable,
   privileges,
   ownTokenId,
@@ -164,7 +165,8 @@ export function TokenList({
 }: {
   clusterId: string;
   tokens: AccessToken[] | undefined;
-  loading: boolean;
+  /** The read the tokens come from: its loading, failed and paused states. */
+  read: QueryStateLike;
   manageable: boolean;
   privileges: AccessPermissions | undefined;
   /** The full token id Nexara reaches the cluster with, when known. */
@@ -315,12 +317,13 @@ export function TokenList({
 
   return (
     <div className="space-y-3">
-      {loading ? (
-        <Skeleton className="h-12 w-full" />
-      ) : !tokens || tokens.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          {owner === null ? t("tokens.noneAll") : t("tokens.none")}
-        </p>
+      {!tokens || tokens.length === 0 ? (
+        <QueryStateNotice
+          query={read}
+          subject={t("tokens.listSubject")}
+          empty={owner === null ? t("tokens.noneAll") : t("tokens.none")}
+          skeletonClassName="h-12 w-full"
+        />
       ) : (
         <Table>
           <TableHeader>

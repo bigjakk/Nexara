@@ -8,7 +8,7 @@ import {
 
 export { RealmDialog };
 
-/** The shared pinned read, with PBS's own load-failed text. */
+/** The shared pinned read, naming the realm in PBS's own words. */
 export function PinnedRealmRead<T>({
   query,
   onClose,
@@ -23,7 +23,7 @@ export function PinnedRealmRead<T>({
     <SharedPinnedRealmRead
       query={query}
       onClose={onClose}
-      loadFailed={t("common.loadFailed")}
+      subject={t("common.realmSubject")}
     >
       {children}
     </SharedPinnedRealmRead>

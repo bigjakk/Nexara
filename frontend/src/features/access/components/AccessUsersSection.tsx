@@ -35,7 +35,6 @@ import {
 import { Panel } from "@/components/page/Panel";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
   TableBody,
@@ -64,6 +63,7 @@ import { mayReadPermissionsOf, realmOf } from "../lib/tokens";
 import { SelfCredentialConfirm } from "./SelfCredentialConfirm";
 import { isOverridable, refusedBeyondOverride } from "./selfCredentialRefusal";
 import { errorMessage, useInCluster, useSingleFlight } from "./accessSaves";
+import { QueryStateNotice } from "@/components/QueryStateNotice";
 import { ErrorBanner } from "./ErrorBanner";
 import { holdFocusInDialog } from "./holdFocusInDialog";
 import { PermissionsButton } from "./PermissionsButton";
@@ -280,14 +280,15 @@ export function AccessUsersSection({ clusterId, capabilities }: Props) {
           </div>
         )}
 
-        {usersQuery.isLoading ? (
+        {!usersQuery.data || usersQuery.data.length === 0 ? (
           <div className="px-[18px] pb-1">
-            <Skeleton className="h-24 w-full" />
+            <QueryStateNotice
+              query={usersQuery}
+              subject={t("users.listSubject")}
+              empty={t("users.none")}
+              skeletonClassName="h-24 w-full"
+            />
           </div>
-        ) : !usersQuery.data || usersQuery.data.length === 0 ? (
-          <p className="px-[18px] pb-1 text-sm text-muted-foreground">
-            {t("users.none")}
-          </p>
         ) : (
           <Table>
             <TableHeader>
@@ -823,25 +824,14 @@ function EditUserDialog({
               </Button>
             </DialogFooter>
           </form>
-        ) : userQuery.isError ? (
-          <div className="space-y-4">
-            <p role="alert" className="text-sm text-destructive">
-              {errorMessage(userQuery.error, t("users.loadFailed"))}
-            </p>
-            <div className="flex justify-end">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  void userQuery.refetch();
-                }}
-              >
-                {t("users.retry")}
-              </Button>
-            </div>
-          </div>
         ) : (
-          <Skeleton className="h-32 w-full" />
+          // Loading, failed (with Retry), or a paused retry: never an empty form.
+          <QueryStateNotice
+            query={userQuery}
+            subject={t("users.accountSubject")}
+            empty={null}
+            skeletonClassName="h-32 w-full"
+          />
         )}
         {/* Stacked over this dialog, which stays open beneath it, so
             dismissing it returns to the form with the edit intact. */}

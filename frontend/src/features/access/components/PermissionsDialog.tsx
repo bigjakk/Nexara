@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 
+import { QueryStateNotice } from "@/components/QueryStateNotice";
 import {
   Dialog,
   DialogContent,
@@ -7,7 +8,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
   TableBody,
@@ -18,7 +18,6 @@ import {
 } from "@/components/ui/table";
 
 import { useAccessPermissionsOf } from "../api/access-queries";
-import { errorMessage } from "./accessSaves";
 
 /**
  * What a user or an API token may do, path by path, as Proxmox's Permissions
@@ -101,12 +100,13 @@ export function PermissionsDialog({
               </TableBody>
             </Table>
           )
-        ) : query.isError ? (
-          <p role="alert" className="text-sm text-destructive">
-            {errorMessage(query.error, t("permissions.loadFailed"))}
-          </p>
         ) : (
-          <Skeleton className="h-32 w-full" />
+          <QueryStateNotice
+            query={query}
+            subject={t("permissions.subject")}
+            empty={t("permissions.none")}
+            skeletonClassName="h-32 w-full"
+          />
         )}
       </DialogContent>
     </Dialog>

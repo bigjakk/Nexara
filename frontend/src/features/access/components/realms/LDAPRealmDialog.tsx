@@ -119,7 +119,7 @@ function EditDirectory({
     <PinnedRealmRead
       query={query}
       onClose={onClose}
-      loadFailed={t("realms.details.loadFailed")}
+      subject={t("realms.details.subject")}
     >
       {(opened, reload) => (
         <DirectoryForm

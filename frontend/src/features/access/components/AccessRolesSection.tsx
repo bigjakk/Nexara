@@ -25,7 +25,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Skeleton } from "@/components/ui/skeleton";
+import { QueryStateNotice } from "@/components/QueryStateNotice";
 import {
   Table,
   TableBody,
@@ -325,14 +325,15 @@ export function AccessRolesSection({ clusterId, capabilities }: Props) {
             />
           </p>
         )}
-        {rolesQuery.isLoading ? (
+        {!rolesQuery.data || rolesQuery.data.length === 0 ? (
           <div className="px-[18px] pb-1">
-            <Skeleton className="h-24 w-full" />
+            <QueryStateNotice
+              query={rolesQuery}
+              subject={t("roles.listSubject")}
+              empty={t("roles.none")}
+              skeletonClassName="h-24 w-full"
+            />
           </div>
-        ) : !rolesQuery.data || rolesQuery.data.length === 0 ? (
-          <p className="px-[18px] pb-1 text-sm text-muted-foreground">
-            {t("roles.none")}
-          </p>
         ) : (
           <Table>
             <TableHeader>

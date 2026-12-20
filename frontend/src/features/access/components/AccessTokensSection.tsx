@@ -46,7 +46,7 @@ export function AccessTokensSection({
         <TokenList
           clusterId={clusterId}
           tokens={tokens}
-          loading={usersQuery.isLoading}
+          read={usersQuery}
           manageable={canManage("access") && capabilities.canModifyUsers}
           privileges={capabilities.privileges}
           ownTokenId={ownTokenId}

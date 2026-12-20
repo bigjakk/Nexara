@@ -16,6 +16,7 @@
     "showPermissions": "Show permissions",
     "working": "Working...",
     "loadFailed": "Could not read this from PBS.",
+    "realmSubject": "the realm",
     "onlyOwnUser": "Nexara's token lacks Sys.Audit on /access/users, so PBS lists only its own user.",
     "ownCredentialWarning": "This is the credential Nexara uses to reach this PBS server. If it is removed, disabled or expires, the server shows as unreachable until its token is replaced in Nexara."
   },

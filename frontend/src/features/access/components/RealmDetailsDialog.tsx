@@ -10,14 +10,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { PropertyList, PropertyRow } from "@/components/page/Panel";
-import { Skeleton } from "@/components/ui/skeleton";
+import { QueryStateNotice } from "@/components/QueryStateNotice";
 import { parsePropString } from "@/features/clusters/lib/prop-string";
 
 import {
   type AccessDomainDetail,
   useAccessDomain,
 } from "../api/access-queries";
-import { errorMessage } from "./accessSaves";
 
 /** Proxmox's names for its LDAP modes (dc/AuthEditLDAP.js). */
 const MODE_LABELS: Record<string, string> = {
@@ -80,12 +79,13 @@ export function RealmDetailsDialog({
               </PropertyList>
             </section>
           ))
-        ) : query.isError ? (
-          <p role="alert" className="text-sm text-destructive">
-            {errorMessage(query.error, t("realms.details.loadFailed"))}
-          </p>
         ) : (
-          <Skeleton className="h-32 w-full" />
+          <QueryStateNotice
+            query={query}
+            subject={t("realms.details.subject")}
+            empty={null}
+            skeletonClassName="h-32 w-full"
+          />
         )}
       </DialogContent>
     </Dialog>
