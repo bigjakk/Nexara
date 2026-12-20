@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { StatusFact } from "@/components/page/DetailHeader";
-import { haltedState } from "@/lib/guest-state";
+import { guestState, haltedState } from "@/lib/guest-state";
 import { formatUptime } from "@/lib/format";
 
 /**
@@ -10,13 +10,26 @@ import { formatUptime } from "@/lib/format";
 export function GuestStateFact({
   status,
   runState,
+  lockState,
   uptime,
 }: {
   status: string;
   runState: string | undefined;
+  lockState?: string | undefined;
   uptime: number;
 }) {
   const { t } = useTranslation("vms");
+  if (guestState(status, runState, lockState) === "hibernated") {
+    return (
+      <StatusFact
+        status="hibernated"
+        label={t("hibernated.label")}
+        detail={
+          <span className="text-muted-foreground">{t("hibernated.hint")}</span>
+        }
+      />
+    );
+  }
   const halted = haltedState(status, runState);
   if (halted) {
     return (

@@ -63,11 +63,12 @@ func TestGlobalSearchFindsUps(t *testing.T) {
 	}
 }
 
-// A guest result carries its halted QEMU state, which the SPA's dot shows in
-// place of Running.
+// A guest result carries its halted QEMU state and its lock, which the SPA's
+// dot and menu read (a hibernated VM's lock refuses most actions).
 func TestGlobalSearchCarriesRunState(t *testing.T) {
 	t.Parallel()
-	vm := db.ListAllVMsRow{ID: uuid.New(), ClusterID: uuid.New(), Vmid: 101, Name: "linux01", Type: "qemu", Status: "running", RunState: "io-error"}
+	vm := db.ListAllVMsRow{ID: uuid.New(), ClusterID: uuid.New(), Vmid: 101, Name: "linux01", Type: "qemu", Status: "running", RunState: "io-error",
+		LockState: "backup"}
 	dbtx := &auditRowsDBTX{rowsFor: map[string][]any{"ListAllVMs": {vm}}}
 	h := NewSearchHandler(db.New(dbtx), testEncryptionKey, nil)
 	app := fiber.New(fiber.Config{ErrorHandler: testErrorHandler})
@@ -89,8 +90,8 @@ func TestGlobalSearchCarriesRunState(t *testing.T) {
 	if err := json.Unmarshal(raw, &page); err != nil {
 		t.Fatalf("%v (%s)", err, raw)
 	}
-	if len(page.Items) != 1 || page.Items[0].RunState != "io-error" {
-		t.Errorf("results %s, want linux01 with run_state io-error", raw)
+	if len(page.Items) != 1 || page.Items[0].RunState != "io-error" || page.Items[0].LockState != "backup" {
+		t.Errorf("results %s, want linux01 with run_state io-error and lock_state backup", raw)
 	}
 }
 

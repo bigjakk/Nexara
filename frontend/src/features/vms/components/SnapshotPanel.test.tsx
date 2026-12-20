@@ -22,8 +22,12 @@ describe("SnapshotPanel", () => {
   });
 
   // The tab offered Take snapshot, Rollback and Delete whatever the role.
-  it("offers a user without the permissions no snapshot action", async () => {
-    grantPermissions("view:vm");
+  // A hibernated VM's lock refuses every snapshot change, as a missing grant does.
+  it.each([
+    ["a user without the permissions", ["view:vm"], false],
+    ["a hibernated VM", GUEST_ACTION_PERMISSIONS, true],
+  ])("offers %s no snapshot action", async (_, grants, hibernated) => {
+    grantPermissions(...grants);
     mockedList.mockResolvedValue([
       { name: "before-upgrade", snap_time: 1767225600, description: "clean" },
     ]);
@@ -33,6 +37,7 @@ describe("SnapshotPanel", () => {
         resourceId={VM}
         kind="vm"
         resourceName="linux01"
+        hibernated={hibernated}
       />,
     );
     expect(await screen.findByText("before-upgrade")).toBeInTheDocument();

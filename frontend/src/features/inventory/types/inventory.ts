@@ -18,6 +18,8 @@ export interface InventoryRow {
   status: ResourceStatus;
   /** A running VM's halted QEMU state, "" otherwise (lib/guest-state.ts). */
   runState?: string | undefined;
+  /** The guest's Proxmox lock, "" when none (lib/guest-state.ts). */
+  lockState?: string | undefined;
   clusterName: string;
   clusterId: string;
   nodeName: string;

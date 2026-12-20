@@ -119,7 +119,9 @@ function FavoriteRow({
 
       {fav.resource_type === "vm" && (
         <>
-          <StatusIcon status={guestState(fav.status, fav.run_state)} />
+          <StatusIcon
+            status={guestState(fav.status, fav.run_state, fav.lock_state)}
+          />
           <VMIcon type={fav.vm_kind} template={fav.template} />
           {(classifyOS(fav.ostype) !== "unknown" ||
             classifyOS(fav.config_ostype) !== "unknown") && (
@@ -154,6 +156,7 @@ function FavoriteRow({
           kind: fav.vm_kind === "lxc" ? "ct" : "vm",
           status: fav.status,
           runState: fav.run_state,
+          lockState: fav.lock_state,
           currentNode: fav.node_name,
           template: fav.template,
         }}

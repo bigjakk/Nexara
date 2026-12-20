@@ -35,6 +35,11 @@ const statusConfig: Record<string, { label: string; className: string }> = {
     className:
       "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400",
   },
+  hibernated: {
+    label: "Hibernated",
+    className:
+      "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400",
+  },
   unknown: {
     label: "Unknown",
     className: "border-muted-foreground/30 bg-muted text-muted-foreground",
@@ -48,17 +53,23 @@ interface StatusBadgeProps {
   status: string;
   /** A running VM's halted QEMU state (run_state), which it is shown as. */
   runState?: string | undefined;
+  /** The guest's Proxmox lock (lock_state): a hibernated VM is shown so. */
+  lockState?: string | undefined;
 }
 
 const AMBER =
   "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400";
 const QUIET = "border-muted-foreground/30 bg-muted text-muted-foreground";
 
-export function StatusBadge({ status: given, runState }: StatusBadgeProps) {
+export function StatusBadge({
+  status: given,
+  runState,
+  lockState,
+}: StatusBadgeProps) {
   const { t } = useTranslation("vms");
   // One source for the state a guest is shown in (lib/guest-state.ts): a
   // paused or I/O-error VM reads as that, not as Running.
-  const status = guestState(given, runState);
+  const status = guestState(given, runState, lockState);
   const config = isHaltedState(status)
     ? {
         label: t(`runState.${status}`),

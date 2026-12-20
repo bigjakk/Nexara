@@ -16,4 +16,13 @@ describe("guestState", () => {
   ])("%s with run state %j is %s", (status, runState, want) => {
     expect(guestState(status, runState)).toBe(want);
   });
+
+  // Hibernation is the lock "suspended" on a stopped VM, not any lock.
+  it.each([
+    ["stopped", "suspended", "hibernated"],
+    ["stopped", "backup", "stopped"],
+    ["running", "suspended", "running"],
+  ])("%s with the lock %j is %s", (status, lock, want) => {
+    expect(guestState(status, undefined, lock)).toBe(want);
+  });
 });

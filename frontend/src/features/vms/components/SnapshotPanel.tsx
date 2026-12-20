@@ -29,6 +29,8 @@ interface SnapshotPanelProps {
   resourceId: string;
   kind: ResourceKind;
   resourceName: string;
+  /** A VM hibernated to disk, whose lock refuses every snapshot change. */
+  hibernated?: boolean;
 }
 
 export function SnapshotPanel({
@@ -36,6 +38,7 @@ export function SnapshotPanel({
   resourceId,
   kind,
   resourceName,
+  hibernated = false,
 }: SnapshotPanelProps) {
   const { t } = useTranslation("vms");
   const queryClient = useQueryClient();
@@ -170,7 +173,7 @@ export function SnapshotPanel({
                 : t("snapshotPanel.taken", { number: String(taken.length) })
         }
         actions={
-          allowed("snapshot", kind) ? (
+          allowed("snapshot", kind) && !hibernated ? (
             <Button
               size="sm"
               className="gap-1.5"
@@ -185,6 +188,12 @@ export function SnapshotPanel({
           ) : undefined
         }
       >
+        {hibernated && (
+          <p className="px-[18px] py-3 text-sm text-muted-foreground">
+            {t("snapshotPanel.hibernated")}
+          </p>
+        )}
+
         {isLoading && (
           <p className="px-[18px] py-6 text-sm text-muted-foreground">
             {t("snapshotPanel.readingThisGuestSSnapshots")}
@@ -213,8 +222,8 @@ export function SnapshotPanel({
                 onRollback={handleRollback}
                 deletePending={deleteMutation.isPending}
                 rollbackPending={rollbackMutation.isPending}
-                canRollback={allowed("rollback", kind)}
-                canDelete={allowed("delete-snapshot", kind)}
+                canRollback={allowed("rollback", kind) && !hibernated}
+                canDelete={allowed("delete-snapshot", kind) && !hibernated}
                 onEdit={setEditing}
                 formatDate={formatDate}
               />
@@ -231,7 +240,7 @@ export function SnapshotPanel({
         clusterId={clusterId}
         resourceId={resourceId}
         kind={kind}
-        canEdit={allowed("snapshot", kind)}
+        canEdit={allowed("snapshot", kind) && !hibernated}
       />
 
       <CreateSnapshotDialog

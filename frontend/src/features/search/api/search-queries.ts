@@ -10,6 +10,8 @@ export interface SearchResult {
   status?: string;
   /** A running VM's halted QEMU state (VMResponse.run_state), if any. */
   run_state?: string;
+  /** The guest's Proxmox lock (VMResponse.lock_state), if any. */
+  lock_state?: string;
   cluster_id: string;
   cluster_name: string;
   vmid?: number;

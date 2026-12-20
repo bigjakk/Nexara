@@ -408,7 +408,10 @@ export function SearchBar() {
     (perm?: string, global = false) => {
       if (!perm) return true;
       const parts = perm.split(":");
-      return (global ? hasGlobalPermission : hasPermission)(parts[0] ?? "", parts[1] ?? "");
+      return (global ? hasGlobalPermission : hasPermission)(
+        parts[0] ?? "",
+        parts[1] ?? "",
+      );
     },
     [hasPermission, hasGlobalPermission],
   );
@@ -626,7 +629,10 @@ export function SearchBar() {
   }, [q, clusters, can]);
 
   const pinnedPages = useMemo(
-    () => GLOBAL_PAGES.filter((p) => p.pinned && can(p.requiredPermission, p.global)),
+    () =>
+      GLOBAL_PAGES.filter(
+        (p) => p.pinned && can(p.requiredPermission, p.global),
+      ),
     [can],
   );
 
@@ -824,6 +830,7 @@ export function SearchBar() {
                             kind: r.type === "ct" ? "ct" : "vm",
                             status: r.status ?? "unknown",
                             runState: r.run_state,
+                            lockState: r.lock_state,
                             currentNode: r.node ?? "",
                             template: r.template ?? false,
                           }}
@@ -839,6 +846,7 @@ export function SearchBar() {
                               status={guestState(
                                 r.status ?? "unknown",
                                 r.run_state,
+                                r.lock_state,
                               )}
                             />
                             <RowIcon>{getIcon(r.type)}</RowIcon>

@@ -184,7 +184,8 @@ export const lifecycleActions: ActionConfig[] = [
     icon: <HardDriveDownload className="h-4 w-4" />,
     variant: "outline",
     needsConfirm: true,
-    consequence: "Its memory is saved to disk and it stops. Start resumes it.",
+    consequence:
+      "Its memory is saved to disk and it stops. Resume restores it.",
     showWhen: (s, k) => s === "running" && k === "vm",
   },
   {
@@ -203,7 +204,8 @@ export const managementActions: ManagementActionConfig[] = [
     label: "Take snapshot",
     icon: <Camera className="h-4 w-4" />,
     variant: "outline",
-    showWhen: (_s, _k, template) => !template,
+    // A hibernated VM's lock refuses a snapshot, a clone and a migration.
+    showWhen: (s, _k, template) => !template && s !== "hibernated",
   },
   {
     action: "deploy",
@@ -217,21 +219,21 @@ export const managementActions: ManagementActionConfig[] = [
     label: "Clone",
     icon: <Copy className="h-4 w-4" />,
     variant: "outline",
-    showWhen: () => true,
+    showWhen: (s) => s !== "hibernated",
   },
   {
     action: "clone-to-template",
     label: "Clone to template",
     icon: <FileBox className="h-4 w-4" />,
     variant: "outline",
-    showWhen: (_s, _k, template) => !template,
+    showWhen: (s, _k, template) => !template && s !== "hibernated",
   },
   {
     action: "migrate",
     label: "Migrate",
     icon: <ArrowRightLeft className="h-4 w-4" />,
     variant: "outline",
-    showWhen: () => true,
+    showWhen: (s) => s !== "hibernated",
   },
   {
     action: "convert-to-template",

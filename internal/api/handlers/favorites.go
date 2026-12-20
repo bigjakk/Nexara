@@ -98,6 +98,8 @@ type favoriteResponse struct {
 	Status   string `json:"status"`
 	// RunState is a running guest's halted QEMU state, read beside Status.
 	RunState string `json:"run_state,omitempty"`
+	// LockState is the guest's Proxmox lock; "suspended" when hibernated.
+	LockState string `json:"lock_state,omitempty"`
 	// VMKind is "qemu" or "lxc" for a guest and empty otherwise. It selects the
 	// SPA's /inventory/:kind route segment as well as the icon.
 	VMKind string `json:"vm_kind"`
@@ -205,6 +207,7 @@ func (h *FavoritesHandler) ListFavorites(c fiber.Ctx, _ *apischema.Params) error
 				Name:         r.VmName,
 				Status:       r.Status,
 				RunState:     r.RunState,
+				LockState:    r.LockState,
 				VMKind:       r.Type,
 				VMID:         r.Vmid,
 				Template:     r.Template,

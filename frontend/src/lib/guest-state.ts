@@ -38,8 +38,21 @@ export function haltedState(
   return fromRunState[runState] ?? null;
 }
 
-/** The state to show and act on: the halted state, else the status. */
-export function guestState(status: string, runState?: string): string {
+/**
+ * The state to show and act on: a hibernated VM's, the halted state, else the
+ * status. A VM hibernated to disk is stopped with its config locked
+ * "suspended" (lockState): its start resumes it, and the lock refuses
+ * snapshots, clones, migrations and config changes until then (qemu-server
+ * check_lock); it can still be deleted.
+ */
+export function guestState(
+  status: string,
+  runState?: string,
+  lockState?: string,
+): string {
+  if (status.toLowerCase() === "stopped" && lockState === "suspended") {
+    return "hibernated";
+  }
   return haltedState(status, runState) ?? status.toLowerCase();
 }
 
@@ -63,7 +76,9 @@ const RESUMABLE: ReadonlySet<string> = new Set<HaltedState>([
 ]);
 
 export function canResume(state: string): boolean {
-  return state === "suspended" || RESUMABLE.has(state);
+  return (
+    state === "suspended" || state === "hibernated" || RESUMABLE.has(state)
+  );
 }
 
 /**

@@ -71,6 +71,10 @@ type vmResponse struct {
 	// internal-error, debug), "" otherwise.
 	RunState string `json:"run_state"`
 
+	// LockState is the guest config's Proxmox lock ("backup", "migrate", ...),
+	// "" when none: "suspended" on a stopped VM is one hibernated to disk.
+	LockState string `json:"lock_state"`
+
 	// UID and RTime are Proxmox VE 9.3's guest identity: the uid Proxmox keeps
 	// across restores and migrations, and when the guest got it in this
 	// cluster (ms since the epoch); "" and 0 until reported.
@@ -92,6 +96,7 @@ func toVMResponse(v db.Vm) vmResponse {
 		Type:         v.Type,
 		Status:       v.Status,
 		RunState:     v.RunState,
+		LockState:    v.LockState,
 		CPUCount:     v.CpuCount,
 		MemTotal:     v.MemTotal,
 		DiskTotal:    v.DiskTotal,

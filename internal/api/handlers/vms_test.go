@@ -3,6 +3,7 @@ package handlers
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -13,8 +14,18 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 
+	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/proxmox"
 )
+
+// The SPA shows a VM hibernated to disk from its lock (lib/guest-state.ts).
+func TestVMResponseCarriesTheLock(t *testing.T) {
+	t.Parallel()
+	raw, err := json.Marshal(toVMResponse(db.Vm{Status: "stopped", LockState: "suspended"}))
+	if err != nil || !strings.Contains(string(raw), `"lock_state":"suspended"`) {
+		t.Fatalf("toVMResponse = %s, %v; want lock_state suspended", raw, err)
+	}
+}
 
 // The card's Hostname is get-host-name's answer, not get-osinfo's name (the
 // OS), and an agent that refuses get-host-name still gets the rest of the card.

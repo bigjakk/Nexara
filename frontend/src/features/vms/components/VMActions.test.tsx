@@ -133,6 +133,25 @@ describe("VMActions", () => {
     ).toBeNull();
   });
 
+  // A hibernated VM's lock refuses snapshots, clones and migrations, and its
+  // start resumes it, as Proxmox's own Resume does.
+  it("offers a hibernated VM Resume and nothing its lock refuses", async () => {
+    renderWithProviders(
+      <VMActions
+        {...defaultProps}
+        status="stopped"
+        lockState="suspended"
+        onSnapshot={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Resume" })).toBeEnabled();
+    for (const name of ["Start", "Snapshot", "Migrate"]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
+    await userEvent.click(screen.getByRole("button", { name: "More actions" }));
+    expect(screen.queryByRole("menuitem", { name: "Clone" })).toBeNull();
+  });
+
   it("keeps Snapshot and Migrate one click away, and Snapshot off a template", () => {
     const { unmount } = renderWithProviders(
       <VMActions {...defaultProps} onSnapshot={vi.fn()} />,

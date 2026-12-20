@@ -17,6 +17,10 @@
     "debug": "In debugger",
     "asleep": "Asleep"
   },
+  "hibernated": {
+    "label": "Hibernated",
+    "hint": "Its memory is saved to disk, and Resume restores it. Until then Proxmox refuses snapshots, backups, clones, migrations, disk moves and config changes."
+  },
   "runStateHint": {
     "io-error": "Paused on a storage I/O error. Resume once the storage is back.",
     "internal-error": "QEMU stopped on an internal error. Reset or stop it.",
@@ -906,6 +910,7 @@
     "save": "Save"
   },
   "snapshotPanel": {
+    "hibernated": "The VM is hibernated: Proxmox changes no snapshot until it resumes.",
     "snapshotOperation": "Snapshot operation",
     "snapshots": "Snapshots",
     "loading": "Loading...",

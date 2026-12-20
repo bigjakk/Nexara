@@ -61,4 +61,32 @@ describe("VMContextMenu", () => {
     expect(items.includes("Console")).toBe(offered);
     expect(items.includes("Migrate")).toBe(offered);
   });
+
+  // A hibernated VM's lock refuses snapshots, clones and migrations, and its
+  // start resumes it: the menu offers Resume and none of those.
+  it("offers a hibernated VM Resume and nothing its lock refuses", () => {
+    grantPermissions(...GUEST_ACTION_PERMISSIONS);
+    renderWithProviders(
+      <VMContextMenu
+        target={{
+          clusterId: "c1",
+          resourceId: "vm-1",
+          vmid: 101,
+          name: "linux01",
+          kind: "vm",
+          status: "stopped",
+          lockState: "suspended",
+          currentNode: "pve-01",
+        }}
+      >
+        <div>linux01</div>
+      </VMContextMenu>,
+    );
+    fireEvent.contextMenu(screen.getByText("linux01"));
+    const items = screen.queryAllByRole("menuitem").map((i) => i.textContent);
+    expect(items.some((t) => t.includes("Resume"))).toBe(true);
+    for (const name of ["Start", "Take snapshot", "Clone", "Migrate"]) {
+      expect(items.some((t) => t.includes(name))).toBe(false);
+    }
+  });
 });

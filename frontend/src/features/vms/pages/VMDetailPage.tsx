@@ -105,6 +105,7 @@ import {
   formatPercent,
 } from "@/lib/format";
 import { DATA_COLOR } from "@/lib/chart-colors";
+import { guestState } from "@/lib/guest-state";
 
 export function VMDetailPage() {
   const {
@@ -374,6 +375,7 @@ export function VMDetailPage() {
             <GuestStateFact
               status={vm.status}
               runState={vm.run_state}
+              lockState={vm.lock_state}
               uptime={vm.uptime}
             />
             <Fact label={kind === "ct" ? "CT" : "VM"}>{String(vm.vmid)}</Fact>
@@ -430,6 +432,7 @@ export function VMDetailPage() {
             kind={kind}
             status={vm.status}
             runState={vm.run_state}
+            lockState={vm.lock_state}
             name={vm.name}
             template={vm.template}
             bannerContainer={bannerSlot}
@@ -672,6 +675,9 @@ export function VMDetailPage() {
             resourceId={vmId}
             kind={kind}
             resourceName={vm.name}
+            hibernated={
+              guestState(vm.status, undefined, vm.lock_state) === "hibernated"
+            }
           />
         </TabsContent>
 

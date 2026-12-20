@@ -35,8 +35,10 @@ import { TaskProgressBanner } from "./TaskProgressBanner";
 import {
   actionVerb,
   lifecycleActions,
+  managementActions,
   useGuestActionAllowed,
   type ActionConfig,
+  type ManagementAction,
 } from "../lib/vm-action-defs";
 import type { VMAction, VMActionOptions, ResourceKind } from "../types/vm";
 import { cn } from "@/lib/utils";
@@ -67,6 +69,8 @@ interface VMActionsProps {
   status: string;
   /** A running VM's halted QEMU state (VMResponse.run_state). */
   runState?: string | undefined;
+  /** The guest's Proxmox lock (VMResponse.lock_state). */
+  lockState?: string | undefined;
   name: string;
   template?: boolean;
   onSnapshot?: () => void;
@@ -94,6 +98,7 @@ export function VMActions({
   kind,
   status,
   runState,
+  lockState,
   name,
   template,
   onSnapshot,
@@ -189,20 +194,29 @@ export function VMActions({
   // A halted VM is offered what Proxmox does for its QEMU state.
   const powerActions = lifecycleActions.filter(
     (a) =>
-      a.showWhen(guestState(status, runState), kind) && allowed(a.action, kind),
+      a.showWhen(guestState(status, runState, lockState), kind) &&
+      allowed(a.action, kind),
   );
+  // The menus' rules (vm-action-defs), a hibernated VM's lock included.
+  const manages = (action: ManagementAction) =>
+    managementActions.some(
+      (a) =>
+        a.action === action &&
+        a.showWhen(guestState(status, undefined, lockState), kind, template),
+    );
   // Where resuming is offered it leads: it is what the guest waits for.
   const primaryPower =
     powerActions.find((a) => a.action === "resume") ?? powerActions[0];
   const otherPower = powerActions.filter((a) => a !== primaryPower);
   const canConvert =
-    !template &&
-    normalizedStatus === "stopped" &&
+    manages("convert-to-template") &&
     onConvertToTemplate &&
     allowed("convert-to-template", kind);
-  const canClone = allowed("clone", kind);
+  const canClone = manages("clone") && allowed("clone", kind);
   const canCloneToTemplate =
-    !template && onCloneToTemplate && allowed("clone-to-template", kind);
+    manages("clone-to-template") &&
+    onCloneToTemplate &&
+    allowed("clone-to-template", kind);
   const canDestroy = allowed("destroy", kind);
   // What the More menu holds once the role is counted; it goes when that is nothing.
   const anyMore =
@@ -276,7 +290,7 @@ export function VMActions({
           </div>
         )}
 
-        {!template && onSnapshot && allowed("snapshot", kind) && (
+        {manages("snapshot") && onSnapshot && allowed("snapshot", kind) && (
           <Button
             variant="outline"
             size="sm"
@@ -302,7 +316,7 @@ export function VMActions({
           </Button>
         )}
 
-        {allowed("migrate", kind) && (
+        {manages("migrate") && allowed("migrate", kind) && (
           <Button
             variant="outline"
             size="sm"

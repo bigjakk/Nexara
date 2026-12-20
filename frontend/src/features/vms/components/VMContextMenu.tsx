@@ -85,13 +85,19 @@ export function VMContextMenu({
   const allowed = useGuestActionAllowed();
   const visibleLifecycle = lifecycleActions.filter(
     (a) =>
-      a.showWhen(guestState(target.status, target.runState), target.kind) &&
-      allowed(a.action, target.kind),
+      a.showWhen(
+        guestState(target.status, target.runState, target.lockState),
+        target.kind,
+      ) && allowed(a.action, target.kind),
   );
 
   const visibleManagement = managementActions.filter(
     (a) =>
-      a.showWhen(normalizedStatus, target.kind, target.template) &&
+      a.showWhen(
+        guestState(target.status, undefined, target.lockState),
+        target.kind,
+        target.template,
+      ) &&
       allowed(a.action, target.kind) &&
       (a.action !== "migrate" || nodeKnown),
   );

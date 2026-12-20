@@ -14,6 +14,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import { ContextMenuItem } from "@/components/ui/context-menu";
 import { useClusterNodes } from "@/features/clusters/api/cluster-queries";
+import { guestState } from "@/lib/guest-state";
 import { StatusBadge } from "@/features/inventory/components/StatusBadge";
 import { VMContextMenu } from "@/features/vms/components/VMContextMenu";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -40,6 +41,7 @@ interface GuestRow {
   status: string;
   /** A running VM's halted QEMU state, if any. */
   runState: string;
+  lockState: string;
   /** Resolved host node name; "" when unknown. */
   nodeName: string;
   cpuCount: number;
@@ -137,6 +139,7 @@ export function StorageGuestTable({
         name: meta?.name ?? `(unknown ${kind === "ct" ? "container" : "VM"})`,
         status: meta?.status ?? "",
         runState: meta?.run_state ?? "",
+        lockState: meta?.lock_state ?? "",
         nodeName: meta ? (nodeNameById.get(meta.node_id) ?? "") : "",
         cpuCount: meta?.cpu_count ?? 0,
         memTotal: meta?.mem_total ?? 0,
@@ -320,7 +323,11 @@ export function StorageGuestTable({
                 </TableCell>
                 <TableCell>
                   {row.status ? (
-                    <StatusBadge status={row.status} runState={row.runState} />
+                    <StatusBadge
+                      status={row.status}
+                      runState={row.runState}
+                      lockState={row.lockState}
+                    />
                   ) : (
                     <span className="text-muted-foreground">—</span>
                   )}
@@ -417,11 +424,15 @@ export function StorageGuestTable({
                   kind: row.guestKind,
                   status: row.status,
                   runState: row.runState,
+                  lockState: row.lockState,
                   currentNode: row.nodeName,
                   template: row.template,
                 }}
                 pageItems={
-                  canMove(row.guestKind)
+                  // A hibernated VM's lock refuses a disk move.
+                  canMove(row.guestKind) &&
+                  guestState(row.status, undefined, row.lockState) !==
+                    "hibernated"
                     ? [
                         <ContextMenuItem
                           key="migrate-disks"

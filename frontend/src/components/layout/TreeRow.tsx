@@ -133,6 +133,7 @@ export function TreeGuestRow({
         kind: vm.type === "lxc" ? "ct" : "vm",
         status: vm.status,
         runState: vm.run_state,
+        lockState: vm.lock_state,
         currentNode,
         template: vm.template,
       }}
@@ -146,7 +147,9 @@ export function TreeGuestRow({
         className={treeRowClass({ active })}
         style={treeIndent(depth, true)}
       >
-        <StatusIcon status={guestState(vm.status, vm.run_state)} />
+        <StatusIcon
+          status={guestState(vm.status, vm.run_state, vm.lock_state)}
+        />
         <VMIcon type={vm.type} template={vm.template} />
         {knownOS && (
           <OSIcon

@@ -304,6 +304,8 @@ export interface Favorite {
   status: string;
   /** A running guest's halted QEMU state (VMResponse.run_state), if any. */
   run_state?: string;
+  /** The guest's Proxmox lock (VMResponse.lock_state), if any. */
+  lock_state?: string;
   /** "qemu" | "lxc" for a guest, "" otherwise. Picks the route and the icon. */
   vm_kind: string;
   vmid: number;
@@ -871,6 +873,8 @@ export interface VMResponse {
    * or debug; "" otherwise. See lib/guest-state.ts.
    */
   run_state?: string;
+  /** Proxmox's config lock, "" when none; "suspended" on a stopped VM is hibernation. */
+  lock_state?: string;
   cpu_count: number;
   mem_total: number;
   disk_total: number;

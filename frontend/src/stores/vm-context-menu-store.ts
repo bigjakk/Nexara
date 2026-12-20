@@ -10,6 +10,7 @@ export interface VMContextTarget {
   status: string;
   /** A running VM's halted QEMU state (VMResponse.run_state), if any. */
   runState?: string | undefined;
+  lockState?: string | undefined;
   currentNode: string;
   template?: boolean;
 }

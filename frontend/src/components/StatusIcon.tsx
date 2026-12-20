@@ -55,6 +55,7 @@ export function StatusIcon({
   } else if (
     normalized === "paused" ||
     normalized === "suspended" ||
+    normalized === "hibernated" ||
     normalized === "degraded" ||
     // A node in HA maintenance: up, and deliberately taking no guests.
     normalized === "maintenance" ||

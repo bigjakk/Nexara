@@ -14,4 +14,17 @@ describe("GuestStateFact", () => {
     ).toBeInTheDocument();
     expect(screen.queryByText("Running")).not.toBeInTheDocument();
   });
+
+  it("names a hibernated VM and what its lock refuses", () => {
+    renderWithProviders(
+      <GuestStateFact
+        status="stopped"
+        runState=""
+        lockState="suspended"
+        uptime={0}
+      />,
+    );
+    expect(screen.getByText("Hibernated")).toBeInTheDocument();
+    expect(screen.getByText(/Resume restores it/)).toBeInTheDocument();
+  });
 });

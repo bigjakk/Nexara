@@ -266,6 +266,7 @@ function toContextTarget(row: InventoryRow): VMContextTarget | null {
     kind: row.type === "ct" ? "ct" : "vm",
     status: row.status,
     runState: row.runState,
+    lockState: row.lockState,
     currentNode: row.nodeName,
     template: row.template,
   };
@@ -359,13 +360,18 @@ function RowContextMenu({
   const allowed = useGuestActionAllowed();
   const visibleLifecycle = lifecycleActions.filter(
     (a) =>
-      a.showWhen(guestState(target.status, target.runState), target.kind) &&
-      allowed(a.action, target.kind),
+      a.showWhen(
+        guestState(target.status, target.runState, target.lockState),
+        target.kind,
+      ) && allowed(a.action, target.kind),
   );
   const visibleManagement = managementActions.filter(
     (a) =>
-      a.showWhen(normalizedStatus, target.kind, target.template) &&
-      allowed(a.action, target.kind),
+      a.showWhen(
+        guestState(target.status, undefined, target.lockState),
+        target.kind,
+        target.template,
+      ) && allowed(a.action, target.kind),
   );
 
   useEffect(() => {
@@ -603,7 +609,7 @@ function buildColumns(
       header: ({ column }) => <SortHeader column={column}>Name</SortHeader>,
       cell: ({ row, getValue }) => {
         const r = row.original;
-        const state = guestState(r.status, r.runState);
+        const state = guestState(r.status, r.runState, r.lockState);
         return (
           <span className="flex min-w-0 items-center gap-2">
             <StatusIcon status={state} />
