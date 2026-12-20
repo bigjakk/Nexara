@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gofiber/fiber/v3"
 	"github.com/redis/go-redis/v9"
 
 	nexapp "github.com/bigjakk/nexara/internal/app"
@@ -179,6 +180,37 @@ func TestCORS_OnlyTheNamedOrigins(t *testing.T) {
 		_ = resp.Body.Close()
 		if got := resp.Header.Get("Access-Control-Allow-Origin"); got != tc.want {
 			t.Errorf("CORS_ALLOW_ORIGINS %q, Origin %s: Access-Control-Allow-Origin %q, want %q", tc.setting, tc.origin, got, tc.want)
+		}
+	}
+}
+
+// TRUSTED_PROXIES decides whose address a limiter counts: behind a trusted proxy each
+// client named in X-Forwarded-For has its own sign-in budget; with the proxy not
+// trusted, the header is ignored and every client shares the proxy's.
+func TestTrustedProxies_DecideWhoseAddressIsCounted(t *testing.T) {
+	t.Parallel()
+	for _, trusted := range []bool{true, false} {
+		s := newTestServerOn(t, nil, func(c *config.Config) {
+			c.ProxyHeader = fiber.HeaderXForwardedFor
+			if trusted {
+				c.TrustedProxies = []string{"0.0.0.0"} // the test connection's own address
+			}
+		})
+		login := func(client string) int {
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", nil)
+			req.Header.Set(fiber.HeaderXForwardedFor, client)
+			resp, err := s.App().Test(req)
+			if err != nil {
+				t.Fatalf("request failed: %v", err)
+			}
+			_ = resp.Body.Close()
+			return resp.StatusCode
+		}
+		for range 15 {
+			login("192.0.2.10")
+		}
+		if got := login("192.0.2.11"); (got == fiber.StatusTooManyRequests) == trusted {
+			t.Errorf("trusted %t: another client after one spent its budget answered %d", trusted, got)
 		}
 	}
 }
