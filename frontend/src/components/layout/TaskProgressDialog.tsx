@@ -20,6 +20,11 @@ import { useTaskLogStore } from "@/stores/task-log-store";
 import { StopTaskButton } from "@/components/StopTaskButton";
 import { DownloadTaskLogButton } from "@/components/DownloadTaskLogButton";
 
+/** A log the server refuses this caller: asking again will not change that. */
+function isRefusedLog(error: unknown): boolean {
+  return error instanceof ApiClientError && error.status === 403;
+}
+
 /**
  * Global task progress dialog driven by `focusedTask` in the task-log store.
  * Shows live progress bar, status, speed extraction, and streaming task log.
@@ -51,16 +56,18 @@ export function TaskProgressDialog() {
   const isFailed = task?.status === "stopped" && !isOk;
 
   // Fetch task log with live polling — separate from the stale useTaskLog cache
-  const { data: logLines } = useQuery({
+  const { data: logLines, error: logError } = useQuery({
     queryKey: ["task-progress-dialog-log", clusterId, upid],
     queryFn: () =>
       apiClient.list<TaskLogLine>(
         apiPath`/api/v1/clusters/${clusterId}/tasks/${upid}/log`,
       ),
     enabled: !!upid && clusterId.length > 0,
-    refetchInterval: isActive ? 2000 : false,
+    refetchInterval: (query) =>
+      isActive && !isRefusedLog(query.state.error) ? 2000 : false,
     staleTime: 0,
   });
+  const logRefused = isRefusedLog(logError);
 
   // Auto-scroll the log container
   const logRef = useRef<HTMLPreElement>(null);
@@ -212,7 +219,14 @@ export function TaskProgressDialog() {
             </div>
           )}
 
-          {allLogText.length === 0 && isActive && (
+          {logRefused && (
+            <div className="space-y-0.5 text-xs text-muted-foreground">
+              <p>{t("taskLogRefused")}</p>
+              {logError?.message && <p>{logError.message}</p>}
+            </div>
+          )}
+
+          {allLogText.length === 0 && isActive && !logRefused && (
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <Loader2 className="h-3 w-3 animate-spin" />
               {t("waitingForTaskLog")}
