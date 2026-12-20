@@ -136,7 +136,7 @@ Some rules fail `npm test` or `npm run lint` when broken, so do not work around 
 - **A failed mutation is reported once.** Put `onError` on the mutation hook, or spread `errorsHandledLocally` and settle the save through `useSaveOutcome` (`hooks/useSaveOutcome.ts`). Never pass `onError` to a call of `mutate`: TanStack Query v5 keeps it on the observer, so the global handler in `lib/query-client.ts` toasts as well (`lib/query-client.guard.test.ts`).
 - **Dates** are formatted only through `lib/format.ts` or the `DateTime` component, so the user's date preference applies everywhere (`lib/date-format.guard.test.ts`).
 
-One rule no test checks: a list or status query takes its `refetchInterval` from `useRefreshInterval(<designed ms>)` (`lib/refresh-interval.ts`), which scales it by the user's refresh setting. A poll whose rate is part of how a feature works (a running task's progress, a live chart) keeps its own interval.
+Two rules no test checks. UI text is sentence case: labels, buttons, titles and headings capitalise the first word and proper names only. Kept as they are on purpose: keyboard-layout names, the About dialog's credits, the API catalog's group names and the docs' headings, Proxmox's own names quoted in prose, key names, and the "Rolling Update" rule name in notifications, which a channel may filter on. And a list or status query takes its `refetchInterval` from `useRefreshInterval(<designed ms>)` (`lib/refresh-interval.ts`), which scales it by the user's refresh setting. A poll whose rate is part of how a feature works (a running task's progress, a live chart) keeps its own interval.
 
 ### Frontend Feature Modules
 
@@ -233,7 +233,7 @@ The annotation decides the generated signature: `:one` returns one row (`pgx.Err
 
 5. Migrations are applied **automatically against existing user databases** on container startup — the binary reads its own `go:embed`ed copy of `migrations/` and runs the same chain the CLI does. The default expectation is therefore that a new migration upgrades an existing install **unattended**. Always safe: `CREATE TABLE IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS … NOT NULL DEFAULT X`, `CREATE INDEX IF NOT EXISTS`, lookup-table inserts with `ON CONFLICT DO NOTHING`. Renames, drops, `ALTER COLUMN … TYPE`, new `UNIQUE`/`NOT NULL` constraints and derived backfills need the migration to resolve the problem *itself* (dedupe before adding the constraint, backfill before setting `NOT NULL`) — `migrations/000075_settings_null_scope_unique.up.sql` is the worked example. A change is breaking **only if the operator must do something**; then the `.up.sql` opens with a `⚠️ BREAKING UPGRADE` header documenting the full procedure and the commit carries a `BREAKING:` prefix. When in doubt, make the change additive: write the new column or table alongside the old one, ship a release that dual-writes, and drop the old one later.
 
-6. Each migration runs inside a single transaction (golang-migrate's default), so non-transactional statements such as `CREATE INDEX CONCURRENTLY` are not supported.
+6. Each migration runs inside a single transaction (golang-migrate's default), so non-transactional statements such as `CREATE INDEX CONCURRENTLY` are not supported. A migration that back-fills or rewrites rows runs over an existing install's whole table at startup, and one cut off leaves the database dirty: run its statements with `EXPLAIN ANALYZE` on a table of about a million rows before shipping it.
 
 7. If a startup migration fails, operators recover with `nexara migrate status|up|down|force`, which acts on the exact migration set baked into that binary.
 
@@ -348,7 +348,7 @@ NEXARA_TEST_DB_URL="postgres://nexara:changeme@localhost:5432/nexara_chaintest?s
   go test -race ./internal/db/...
 ```
 
-Never point it at `nexara`, `nexara_dev`, or anything else you care about. CI sets it against a TimescaleDB service container for every pull request, every `v*` tag, and every direct push to `master`, so the round-trip always runs there. A push to a feature branch runs nothing until you open the PR — that is deliberate, so a branch with a PR open does not burn two identical runs per push.
+Never point it at `nexara`, `nexara_dev`, or anything else you care about. Two runs that migrate the same database fail each other, so give each concurrent run (a full gate, a reviewer's narrow run) a throwaway database of its own. CI sets it against a TimescaleDB service container for every pull request, every `v*` tag, and every direct push to `master`, so the round-trip always runs there. A push to a feature branch runs nothing until you open the PR — that is deliberate, so a branch with a PR open does not burn two identical runs per push.
 
 Use table-driven tests:
 
@@ -610,6 +610,8 @@ Several of those items are enforced mechanically: a violation fails `make test`,
 | `internal/db/scope_sql_guard_test.go`, `internal/db/cve_scope_sql_guard_test.go`, `internal/db/drs_rule_scope_sql_guard_test.go` | scoped reads in `queries/*.sql` carry their exact cluster or scan scope clause |
 | `internal/db/session_insert_guard_test.go`, `internal/db/gated_upsert_guard_test.go` | every session insert is the conditional one, and the column lists of the inventory upserts agree |
 | `internal/db/testdb_guard_test.go` | migration tests obtain `NEXARA_TEST_DB_URL` through the throwaway-database guard, never `os.Getenv` directly |
+
+**What the guards do not see.** `TestGuard_EveryBodyNodeIsCheckedOrAccountedFor` reads a body's top-level parameters, so a node name nested in an object parameter is not checked. The frontend's source scans (`import.meta.glob`) skip dot-files, files reached through a Vite query suffix, and symlinks. `accessAuditBuilders` lists the audit-detail builders, whose comments name the tests that pin them, but nothing checks that those tests still exist. The route sweep refuses outbound name lookups, so a dial to a literal address goes unseen.
 
 ### Merge Strategy
 

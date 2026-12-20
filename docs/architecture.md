@@ -515,7 +515,7 @@ The envelope (`Event` in `internal/events/publisher.go`) is deliberately thin: a
 
 `migrations/` is the one source of the schema: the same files drive `make migrate-up`/`make migrate-down` (the golang-migrate CLI reading the directory) and the binary's startup (`db.EnsureSchema`, running golang-migrate over the copy `migrations/embed.go` embeds with `//go:embed *.sql`). State lives in golang-migrate's `schema_migrations` table: the current version and a `dirty` flag. A database an older runner tracked in `applied_schema_files` is carried into `schema_migrations` on first boot.
 
-Each migration runs in one transaction (golang-migrate's default, not turned off), so `CREATE INDEX CONCURRENTLY` cannot be used. An index too slow to build inside a migration is built after startup instead, as `db.BuildHistoryIndexes` does for the audit log. How to write a migration, and when one counts as breaking, is in [Contributing](contributing.md#adding-a-migration).
+Each migration runs in one transaction (golang-migrate's default, not turned off), so `CREATE INDEX CONCURRENTLY` cannot be used. An index too slow to build inside a migration is built after startup instead, as `db.BuildHistoryIndexes` does for the audit log; until it is built, or on an install where it never builds, the History selectors still answer through the narrower indexes the migrations made, reading more rows. How to write a migration, and when one counts as breaking, is in [Contributing](contributing.md#adding-a-migration).
 
 A failed migration leaves `schema_migrations` dirty, and every later start refuses to boot. Recovery runs from the shipped image, with no golang-migrate install:
 
