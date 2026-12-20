@@ -579,14 +579,14 @@ export function AddStorageDialog({
 
             {/* Storage Type */}
             <div className="space-y-1.5">
-              <Label>Type</Label>
+              <Label htmlFor="storage-type">Type</Label>
               <Select
                 value={storageType}
                 onValueChange={(v) => {
                   handleTypeChange(v);
                 }}
               >
-                <SelectTrigger>
+                <SelectTrigger id="storage-type">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>

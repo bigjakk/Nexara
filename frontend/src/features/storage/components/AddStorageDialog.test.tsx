@@ -39,12 +39,7 @@ let user: UserEvent;
 
 /** Picks a storage type from the Type select and names the storage, unless id is null. */
 async function chooseType(typeLabel: string, id: string | null = "store01") {
-  // The Type select is the only combobox showing "Directory" on open.
-  const typeSelect = screen
-    .getAllByRole("combobox")
-    .find((el) => el.textContent.includes("Directory"));
-  if (!typeSelect) throw new Error("no Type select");
-  await user.click(typeSelect);
+  await user.click(screen.getByRole("combobox", { name: "Type" }));
   await user.click(await screen.findByRole("option", { name: typeLabel }));
   if (id !== null) fill(screen.getByLabelText("ID"), id);
 }
@@ -652,11 +647,7 @@ describe("AddStorageDialog — NVMe over Fabrics", () => {
     );
     renderWithProviders(<AddStorageDialog clusterId="c1" />);
     await user.click(screen.getByRole("button", { name: "Add storage" }));
-    const typeSelect = screen
-      .getAllByRole("combobox")
-      .find((el) => el.textContent.includes("Directory"));
-    if (!typeSelect) throw new Error("no Type select");
-    await user.click(typeSelect);
+    await user.click(screen.getByRole("combobox", { name: "Type" }));
     await screen.findByRole("option", { name: "NFS" });
     await waitFor(() => {
       expect(
@@ -996,11 +987,7 @@ describe("AddStorageDialog — GlusterFS", () => {
     await waitFor(() => {
       expect(mockedList).toHaveBeenCalled();
     });
-    const typeSelect = screen
-      .getAllByRole("combobox")
-      .find((el) => el.textContent.includes("Directory"));
-    if (!typeSelect) throw new Error("no Type select");
-    await user.click(typeSelect);
+    await user.click(screen.getByRole("combobox", { name: "Type" }));
     await screen.findByRole("option", { name: "NFS" });
     await waitFor(() => {
       expect(!!screen.queryByRole("option", { name: "GlusterFS" })).toBe(
