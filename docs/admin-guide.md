@@ -1011,7 +1011,7 @@ Open a guest and choose its **Portal** tab. Handing over, adding a person, chang
 
 1. Enter the **Owner's email** and the limits, and click **Hand over**.
 2. An address Nexara has not seen gets a new account and an email with a set-password link. An address that already has an account is added to the machine and notified. A template cannot be handed over: its **Portal** tab shows only while a handover is still on it, so you can detach it.
-3. A container that is privileged, mounts a folder of the host, passes a device through or has raw LXC settings is flagged on the tab. Handing it over, changing its owner, confirming it or giving someone its console asks first: click **Hand over anyway** (or **Add anyway**) to acknowledge it, and the audit entry records which risks you acknowledged.
+3. A container that is privileged, mounts a folder of the host, passes a device through or has raw LXC settings is flagged on the tab. The raw lines Proxmox writes itself for a container made from an OCI image (`lxc.init.uid`, `lxc.init.gid`, `lxc.init.groups`, `lxc.init.cwd` and `lxc.signal.halt`) do not count: its raw LXC settings count only for a line beyond those. Handing it over, changing its owner, confirming it or giving someone its console asks first: click **Hand over anyway** (or **Add anyway**) to acknowledge it, and the audit entry records which risks you acknowledged.
 4. Staff see how the mail went: sent, failed (the person is added; use **Resend invite**), or skipped (the address already has a password and mail is not set up). A customer inviting someone is told the same thing whether or not the address had an account.
 
 On the same tab:
