@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { QueryStateNotice } from "@/components/QueryStateNotice";
+import { Skeleton } from "@/components/ui/skeleton";
 import { usePinnedRead } from "@/hooks/usePinnedRead";
 
 export const selectClass =
@@ -67,14 +68,20 @@ export function PinnedRealmRead<T>({
   const { opened, generation, reload } = usePinnedRead(query);
   if (opened === null) {
     // Loading, failed (with Retry), or a paused read: never an endless skeleton.
+    // With a read from the cache, the editor waits for the one it pins, and a
+    // pause of that read is said as a first read's would be.
     return (
       <>
-        <QueryStateNotice
-          query={query}
-          subject={subject}
-          empty={null}
-          skeletonClassName="h-48"
-        />
+        {query.isSuccess && !query.isPaused ? (
+          <Skeleton className="h-48" />
+        ) : (
+          <QueryStateNotice
+            query={query.isSuccess ? { ...query, isSuccess: false } : query}
+            subject={subject}
+            empty={null}
+            skeletonClassName="h-48"
+          />
+        )}
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
             {t("common:cancel")}

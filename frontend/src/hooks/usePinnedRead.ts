@@ -10,7 +10,15 @@ import type { UseQueryResult } from "@tanstack/react-query";
 export function usePinnedRead<T>(query: UseQueryResult<T>) {
   const [opened, setOpened] = useState<T | null>(null);
   const [generation, setGeneration] = useState(0);
-  const { isSuccess, isFetchedAfterMount, isFetching, data } = query;
+  const { isSuccess, isFetchedAfterMount, isFetching, data, refetch } = query;
+  // Data the cache still counts as fresh is not refetched on mount, so no read
+  // would ever land: ask for one. Only with data, so a disabled read is left be.
+  useEffect(() => {
+    if (opened === null && isSuccess && !isFetchedAfterMount && !isFetching) {
+      // Without cancelling one already on its way (an editor that refetches itself).
+      void refetch({ cancelRefetch: false });
+    }
+  }, [opened, isSuccess, isFetchedAfterMount, isFetching, refetch]);
   useEffect(() => {
     if (opened === null && isSuccess && isFetchedAfterMount && !isFetching) {
       setOpened(data);
