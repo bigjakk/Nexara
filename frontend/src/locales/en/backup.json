@@ -970,5 +970,10 @@
     "download": "Download",
     "downloadAs": "Download as",
     "notDownloadable": "File of type {{type}} cannot be downloaded directly, download a parent directory instead."
+  },
+  "datastoreComment": {
+    "title": "Comment",
+    "edit": "Edit the comment",
+    "none": "None"
   }
 }

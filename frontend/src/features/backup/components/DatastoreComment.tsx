@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Pencil } from "lucide-react";
 import { MarkdownNotes } from "@/components/MarkdownNotes";
 import { Button } from "@/components/ui/button";
@@ -19,6 +20,7 @@ export function DatastoreComment({
   store: string;
   canManage: boolean;
 }) {
+  const { t } = useTranslation("backup");
   const { data: config } = useDatastoreConfig(pbsId, store);
   const [editing, setEditing] = useState(false);
   // Nothing until the configuration is read: the Configuration card shows the
@@ -29,10 +31,12 @@ export function DatastoreComment({
   return (
     <div className="border-t px-[18px] pb-3 pt-4">
       <div className="flex items-center pb-2">
-        <h3 className="text-[13.5px] font-semibold">Comment</h3>
+        <h3 className="text-[13.5px] font-semibold">
+          {t("datastoreComment.title")}
+        </h3>
         {canManage && (
           <Button
-            aria-label="Edit the comment"
+            aria-label={t("datastoreComment.edit")}
             variant="ghost"
             size="icon"
             className="ml-1 h-6 w-6 text-muted-foreground"
@@ -44,7 +48,7 @@ export function DatastoreComment({
           </Button>
         )}
       </div>
-      <MarkdownNotes text={comment} empty="None" />
+      <MarkdownNotes text={comment} empty={t("datastoreComment.none")} />
       {editing && (
         <DatastoreOptionDialog
           pbsId={pbsId}
