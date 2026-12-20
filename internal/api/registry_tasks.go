@@ -356,8 +356,8 @@ func registerTaskEndpoints(reg *Registry, h *handlers.TaskHandler) {
 			"field is written on every call, so one left out is cleared rather than kept. Only a task the " +
 			"caller filed (POST, still source filed) is written, 403 for any other, and it stays running: " +
 			"how a task ends is the collector's, read from Proxmox, so a task that has finished is refused " +
-			"with 409, and a status other than running or a finish time with 400. A write that finds the " +
-			"row changed under it reads it back for the answer, and a failed read-back is 503. A task on a Proxmox Backup Server is no task here: 404.",
+			"with 409, and a status other than running or a finish time with 400. A task that cannot be read is " +
+			"503, as is a failed read-back of a row that changed under the write. A task on a Proxmox Backup Server is no task here: 404.",
 		Group: "Tasks",
 		Permissions: Permissions{Deferred: "the cluster is read from the task ROW the :upid resolves to, " +
 			"not from the request, so middleware has nothing to resolve; the handler loads the row and then " +

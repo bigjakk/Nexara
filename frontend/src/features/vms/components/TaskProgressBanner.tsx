@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { Loader2, CheckCircle2, XCircle } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTaskStatus } from "@/features/tasks/api/tasks-queries";
+import { ApiClientError } from "@/lib/api-client";
 
 interface TaskProgressBannerProps {
   clusterId: string;
@@ -15,8 +16,11 @@ export function TaskProgressBanner({
   upid,
   onComplete,
 }: TaskProgressBannerProps) {
-  const { data: task } = useTaskStatus(clusterId, upid);
+  const { data: task, error } = useTaskStatus(clusterId, upid);
   const queryClient = useQueryClient();
+  // Starting a task can need less than viewing tasks (manage:node, not view:task).
+  const unfollowable =
+    !task && error instanceof ApiClientError && error.status === 403;
 
   const isStopped = task?.status === "stopped";
   const isOk =
@@ -46,7 +50,13 @@ export function TaskProgressBanner({
       role="status"
       className="flex items-center gap-2 rounded-[10px] bg-info/10 px-3.5 py-2.5 text-sm"
     >
-      {!isStopped && (
+      {unfollowable && (
+        <span>
+          Task started. You may not view tasks, so its progress isn&apos;t
+          shown.
+        </span>
+      )}
+      {!isStopped && !unfollowable && (
         <>
           <Loader2 className="h-4 w-4 animate-spin text-info" />
           <div className="flex flex-1 items-center gap-2">

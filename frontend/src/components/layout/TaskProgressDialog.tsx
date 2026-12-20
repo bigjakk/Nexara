@@ -10,7 +10,7 @@ import {
 } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { apiClient } from "@/lib/api-client";
+import { ApiClientError, apiClient } from "@/lib/api-client";
 import { apiPath } from "@/lib/api-path";
 import {
   useTaskStatus,
@@ -34,10 +34,15 @@ export function TaskProgressDialog() {
   const description = focusedTask?.description ?? "Task";
 
   // Poll Proxmox task status (includes progress extracted from log)
-  const { data: task } = useTaskStatus(clusterId, upid || null);
+  const { data: task, error } = useTaskStatus(clusterId, upid || null);
   const queryClient = useQueryClient();
+  // Starting a task can need less than viewing tasks, which its status and
+  // log both need: refused, there is nothing to follow.
+  const unfollowable =
+    !task && error instanceof ApiClientError && error.status === 403;
 
-  const isActive = !!upid && (!task || task.status !== "stopped");
+  const isActive =
+    !!upid && !unfollowable && (!task || task.status !== "stopped");
   const isOk =
     task?.status === "stopped" &&
     (task.exit_status === "OK" ||
@@ -128,18 +133,24 @@ export function TaskProgressDialog() {
                 upid={upid}
                 stopped={task?.status === "stopped"}
               />
-              <Badge
-                variant="outline"
-                className={
-                  isActive
-                    ? "bg-blue-100 text-blue-700"
+              {!unfollowable && (
+                <Badge
+                  variant="outline"
+                  className={
+                    isActive
+                      ? "bg-blue-100 text-blue-700"
+                      : isOk
+                        ? "bg-emerald-100 text-emerald-700"
+                        : "bg-red-100 text-red-700"
+                  }
+                >
+                  {isActive
+                    ? t("running")
                     : isOk
-                      ? "bg-emerald-100 text-emerald-700"
-                      : "bg-red-100 text-red-700"
-                }
-              >
-                {isActive ? t("running") : isOk ? t("completed") : t("failed")}
-              </Badge>
+                      ? t("completed")
+                      : t("failed")}
+                </Badge>
+              )}
             </div>
           </div>
 
@@ -165,6 +176,12 @@ export function TaskProgressDialog() {
                 )}
               </div>
             </div>
+          )}
+
+          {unfollowable && (
+            <p className="text-sm text-muted-foreground">
+              {t("taskNotViewable")}
+            </p>
           )}
 
           {/* Completion messages */}

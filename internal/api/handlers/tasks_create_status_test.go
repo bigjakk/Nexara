@@ -41,8 +41,9 @@ func runningTask(_ fiber.Ctx, _ uuid.UUID, node, upid string) (*proxmox.TaskStat
 // insertConflicts makes the insert find its UPID taken. With task set it is
 // that task's row too: GetTaskByUpid answers it, and UpdateTaskHistory counts
 // its writes and updates one row — or, with missed, none, after which
-// GetTaskByUpid answers reread, or fails with rereadErr. audits counts the
-// audit rows written, and details keeps the last one's.
+// GetTaskByUpid answers reread, or fails with rereadErr. With readErr the read
+// before any write fails. audits counts the audit rows written, and details
+// keeps the last one's.
 type taskInsertDBTX struct {
 	args            []any
 	task            *db.TaskHistory
@@ -50,6 +51,7 @@ type taskInsertDBTX struct {
 	missed          bool
 	reread          *db.TaskHistory
 	rereadErr       error
+	readErr         error
 	members         []string
 	onRecord        bool
 	insertConflicts bool
@@ -80,6 +82,8 @@ func (*taskInsertDBTX) Query(context.Context, string, ...any) (pgx.Rows, error) 
 func (d *taskInsertDBTX) QueryRow(_ context.Context, sql string, args ...any) pgx.Row {
 	if d.task != nil && strings.Contains(sql, "-- name: GetTaskByUpid :one") {
 		switch {
+		case d.updates == 0 && d.readErr != nil:
+			return failRow{err: d.readErr}
 		case d.updates == 0:
 		case d.rereadErr != nil:
 			return failRow{err: d.rereadErr}
@@ -324,13 +328,15 @@ func TestTaskUpdateWritesOnlyARunningNexaraTask(t *testing.T) {
 	}
 }
 
-// A PBS task has no cluster to gate on and its routes are the server's: PUT
-// /tasks/:upid answers 404 for one, even to a caller who may manage every task.
+// PUT /tasks/:upid answers 404 for a task it has no row of (a UPID naming no
+// node has none), and for a PBS task, which has no cluster to gate on and whose
+// routes are its server's, even to a caller who may manage every task. A read
+// that could not answer is 503.
 func TestTaskUpdateKnowsNoPBSTask(t *testing.T) {
 	t.Parallel()
 	caller := uuid.New()
-	dbtx := &taskInsertDBTX{task: &db.TaskHistory{Status: "running", Source: "filed", UserID: caller,
-		PbsServerID: pgtype.UUID{Bytes: uuid.New(), Valid: true}}}
+	pbsTask := db.TaskHistory{Status: "running", Source: "filed", UserID: caller,
+		PbsServerID: pgtype.UUID{Bytes: uuid.New(), Valid: true}}
 	mirror := compiledMirror(t, apischema.Properties{
 		"upid":        {Type: apischema.String, MaxLength: apischema.Ptr(512)},
 		"status":      {Type: apischema.String, Optional: true},
@@ -338,24 +344,38 @@ func TestTaskUpdateKnowsNoPBSTask(t *testing.T) {
 		"progress":    {Type: apischema.Number, Optional: true},
 		"finished_at": {Type: apischema.String, Optional: true},
 	})
-	handler := NewTaskHandler(db.New(dbtx), nil, 0)
-	app := fiber.New(fiber.Config{ErrorHandler: testErrorHandler})
-	app.Use(func(c fiber.Ctx) error {
-		c.Locals("user_id", caller)
-		// Grants the zero cluster a PBS row reads as, which is what the 404 must not rely on.
-		c.Locals("rbac_engine", clusterGrantEngine{"manage", "task", uuid.Nil})
-		return c.Next()
-	})
-	app.Put("/tasks/:upid", withRequestParams(t, mirror, []string{"upid"}, handler.Update))
-	req := httptest.NewRequest(http.MethodPut, "/tasks/UPID:pbs-01:0000A:0001:0002:6500AAAA:verify:datastore01:alice@pbs:",
-		strings.NewReader(`{}`))
-	req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
-	resp, err := app.Test(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusNotFound || dbtx.updates != 0 {
-		t.Errorf("a PBS task: status %d after %d writes, want 404 and none", resp.StatusCode, dbtx.updates)
+	const pbsUPID = "UPID:pbs-01:0000A:0001:0002:6500AAAA:verify:datastore01:alice@pbs:"
+	for _, tt := range []struct {
+		name, upid string
+		readErr    error
+		want       int
+	}{
+		{"a PBS task", pbsUPID, nil, http.StatusNotFound},
+		{"no such task", pbsUPID, pgx.ErrNoRows, http.StatusNotFound},
+		{"a read that failed", pbsUPID, errors.New("db down"), http.StatusServiceUnavailable},
+		// Postgres refuses a NUL with an error, not "no row": never asked.
+		{"a UPID naming no node", "UPID:pve%0001:0000A:0001:0002:6500AAAA:qmstart:100:root@pam:",
+			errors.New("SQLSTATE 22021"), http.StatusNotFound},
+	} {
+		dbtx := &taskInsertDBTX{task: &pbsTask, readErr: tt.readErr}
+		handler := NewTaskHandler(db.New(dbtx), nil, 0)
+		app := fiber.New(fiber.Config{ErrorHandler: testErrorHandler})
+		app.Use(func(c fiber.Ctx) error {
+			c.Locals("user_id", caller)
+			// Grants the zero cluster a PBS row reads as, which is what the 404 must not rely on.
+			c.Locals("rbac_engine", clusterGrantEngine{"manage", "task", uuid.Nil})
+			return c.Next()
+		})
+		app.Put("/tasks/:upid", withRequestParams(t, mirror, []string{"upid"}, handler.Update))
+		req := httptest.NewRequest(http.MethodPut, "/tasks/"+tt.upid, strings.NewReader(`{}`))
+		req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != tt.want || dbtx.updates != 0 {
+			t.Errorf("%s: status %d after %d writes, want %d and none", tt.name, resp.StatusCode, dbtx.updates, tt.want)
+		}
 	}
 }

@@ -106,6 +106,9 @@ func TestExtractNodeFromUPID(t *testing.T) {
 		{"invalid", ""},
 		{"", ""},
 		{"UPID:", ""},
+		// Not a UPID: no prefix, or a node no Proxmox node could be named.
+		{"pve1:000012:00AB:65000000:qmstart:100:user@pam:", ""},
+		{"UPID:pve1/..:000012:00AB:65000000:qmstart:100:user@pam:", ""},
 	}
 
 	for _, tt := range tests {
@@ -113,19 +116,6 @@ func TestExtractNodeFromUPID(t *testing.T) {
 		if got != tt.want {
 			t.Errorf("extractNodeFromUPID(%q) = %q, want %q", tt.upid, got, tt.want)
 		}
-	}
-}
-
-func TestSplitUPID(t *testing.T) {
-	parts := splitUPID("UPID:pve1:000012:00AB:65000000:qmstart:100:user@pam:")
-	if len(parts) != 8 {
-		t.Fatalf("expected 8 parts, got %d: %v", len(parts), parts)
-	}
-	if parts[0] != "UPID" {
-		t.Errorf("parts[0] = %q, want UPID", parts[0])
-	}
-	if parts[1] != "pve1" {
-		t.Errorf("parts[1] = %q, want pve1", parts[1])
 	}
 }
 

@@ -353,6 +353,13 @@ func (s *Syncer) ingestTask(ctx context.Context, cluster db.Cluster, nodeName st
 			return fmt.Errorf("insert external task_history: %w", err)
 		}
 		if task.EndTime > 0 {
+			// Audited already, the entry may be routine (TrackTask's Routine), and
+			// finalizeTask, which shows a failed one again, never sees this task.
+			if audited[task.UPID] && taskStatus == "failed" {
+				if err := q.ShowFailedRoutineTask(ctx, db.ShowFailedRoutineTaskParams{ClusterID: cluster.ID, Upid: task.UPID}); err != nil {
+					return fmt.Errorf("show a failed task in Activity: %w", err)
+				}
+			}
 			var err error
 			announcePortal, err = s.portalGuestTaskFinished(ctx, q, cluster, task.UPID, taskStatus, finishedAt.Time, true)
 			return err

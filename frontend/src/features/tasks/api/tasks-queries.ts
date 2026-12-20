@@ -4,7 +4,7 @@ import {
   useQueryClient,
   type UseQueryResult,
 } from "@tanstack/react-query";
-import { apiClient } from "@/lib/api-client";
+import { ApiClientError, apiClient } from "@/lib/api-client";
 import { apiPath } from "@/lib/api-path";
 import type { SortDirection } from "@/hooks/useTableSort";
 import type {
@@ -126,6 +126,9 @@ export function useTaskStatus(clusterId: string, upid: string | null) {
     refetchInterval: (query) => {
       const data = query.state.data;
       if (data && data.status === "stopped") return false;
+      // A caller who may not view tasks is refused every read: asking again changes nothing.
+      const error = query.state.error;
+      if (error instanceof ApiClientError && error.status === 403) return false;
       return 3_000; // fast polling for smooth progress bars; WS events also trigger invalidation
     },
   });

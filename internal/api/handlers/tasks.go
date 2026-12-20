@@ -534,9 +534,19 @@ func (h *TaskHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 	// is here rather than in the declaration because the cluster is a property
 	// of the ROW, which middleware has no way to read — see the Deferred reason
 	// on this route.
-	task, err := h.queries.GetTaskByUpid(c.Context(), upid)
-	if err != nil {
+	// No task is recorded under a UPID naming no node (Create refuses one), and a
+	// percent-decoded NUL or a byte that is not UTF-8 would fail the read itself.
+	if extractNodeFromUPID(upid) == "" {
 		return fiber.NewError(fiber.StatusNotFound, "Task not found")
+	}
+	task, err := h.queries.GetTaskByUpid(c.Context(), upid)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return fiber.NewError(fiber.StatusNotFound, "Task not found")
+	}
+	if err != nil {
+		// Could not look is not "no such task".
+		slog.Error("task update: read the task", "error", err)
+		return fiber.NewError(fiber.StatusServiceUnavailable, "Could not read the task. Try again.")
 	}
 	// A PBS task (000170) has no cluster to gate on and is read and stopped through
 	// its server's routes; here it is no task at all, whoever asks.

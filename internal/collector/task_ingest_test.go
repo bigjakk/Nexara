@@ -170,25 +170,33 @@ func TestIngestTask_External(t *testing.T) {
 
 	// TrackTask writes the audit entry and the task row apart, and a failed
 	// row insert left the task audited but rowless: skipped as seen, it never
-	// got a row. A recent one gets its row now, and no second audit entry.
+	// got a row. A recent one gets its row now, and no second audit entry. One
+	// that failed before this pass has its entry, maybe routine, shown again.
 	t.Run("an audited task with no row gets the row and no second entry", func(t *testing.T) {
 		for _, tc := range []struct {
-			name    string
-			started time.Time
-			wantRow bool
+			name              string
+			started           time.Time
+			status            string
+			wantRow, wantShow bool
 		}{
-			{"recent", time.Now(), true},
-			{"older than the window, maybe pruned", time.Now().Add(-2 * auditedTaskAdoptWindow), false},
+			{"recent", time.Now(), "", true, false},
+			{"older than the window, maybe pruned", time.Now().Add(-2 * auditedTaskAdoptWindow), "", false, false},
+			{"finished and failed", time.Now(), "command 'apt-get update' failed: exit code 100", true, true},
+			{"finished and succeeded", time.Now(), "OK", true, false},
 		} {
 			q := newMockQueries()
 			s := &Syncer{queries: q, logger: testLogger()}
-			task := proxmox.NodeTask{UPID: "UPID:pve1:qmstart:104", Type: "qmstart", ID: "104", StartTime: tc.started.Unix()}
+			task := proxmox.NodeTask{UPID: "UPID:pve1:qmstart:104", Type: "qmstart", ID: "104", StartTime: tc.started.Unix(), Status: tc.status}
+			if tc.status != "" {
+				task.EndTime = tc.started.Add(time.Second).Unix()
+			}
 			if _, err := s.ingestTask(context.Background(), cluster, "pve1", task, nil, map[string]bool{task.UPID: true}); err != nil {
 				t.Fatalf("%s: ingestTask: %v", tc.name, err)
 			}
-			if got := len(q.externalTaskCalls) == 1; got != tc.wantRow || len(q.auditWithSourceCalls) != 0 {
-				t.Errorf("%s: %d task rows and %d audit entries, want row %v and no entry",
-					tc.name, len(q.externalTaskCalls), len(q.auditWithSourceCalls), tc.wantRow)
+			if got := len(q.externalTaskCalls) == 1; got != tc.wantRow || len(q.auditWithSourceCalls) != 0 ||
+				(len(q.showFailed) == 1) != tc.wantShow {
+				t.Errorf("%s: %d task rows, %d audit entries and %d shown, want row %v, no entry and shown %v",
+					tc.name, len(q.externalTaskCalls), len(q.auditWithSourceCalls), len(q.showFailed), tc.wantRow, tc.wantShow)
 			}
 		}
 	})

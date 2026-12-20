@@ -87,6 +87,7 @@
   "inProgress": "In progress...",
   "taskCompletedSuccessfully": "Task completed successfully.",
   "taskFailed": "Task failed",
+  "taskNotViewable": "Task started. You may not view tasks, so its progress isn't shown.",
   "waitingForTaskLog": "Waiting for task log...",
   "closeTaskBackground": "Close (task continues in background)",
   "stopTask": {

@@ -690,7 +690,7 @@ func (h *VMHandler) taskUPID(c fiber.Ctx, p *apischema.Params) (upid, node strin
 	// UPID format: UPID:<node>:<pid_hex>:<pstart_hex>:<starttime_hex>:<type>:<id>:<user>@<realm>:
 	node = extractNodeFromUPID(upid)
 	if node == "" {
-		return "", "", fiber.NewError(fiber.StatusBadRequest, "Could not extract node from UPID")
+		return "", "", fiber.NewError(fiber.StatusBadRequest, "The UPID does not name a valid node")
 	}
 	// Held to the node-name format a URL's node is held to before it is looked
 	// up. The UPID is percent-decoded above, so without this a NUL or a byte
@@ -1177,31 +1177,14 @@ func (h *VMHandler) createProxmoxClient(c fiber.Ctx, clusterID uuid.UUID) (*prox
 	return CreateProxmoxClient(c, h.queries, h.encryptionKey, clusterID)
 }
 
-// extractNodeFromUPID extracts the node name from a Proxmox UPID string.
-// UPID format: UPID:<node>:<pid_hex>:<pstart_hex>:<starttime_hex>:<type>:<id>:<user>@<realm>:
+// extractNodeFromUPID is the node a Proxmox UPID names (proxmox.TaskNode), or
+// "" for a string that is not a UPID naming a node.
 func extractNodeFromUPID(upid string) string {
-	// Split on colons: UPID, node, pid, pstart, starttime, type, id, user
-	parts := splitUPID(upid)
-	if len(parts) < 2 {
+	node, err := proxmox.TaskNode(upid)
+	if err != nil {
 		return ""
 	}
-	return parts[1]
-}
-
-// splitUPID splits a UPID into its colon-separated components.
-func splitUPID(upid string) []string {
-	var parts []string
-	start := 0
-	for i := 0; i < len(upid); i++ {
-		if upid[i] == ':' {
-			parts = append(parts, upid[start:i])
-			start = i + 1
-		}
-	}
-	if start < len(upid) {
-		parts = append(parts, upid[start:])
-	}
-	return parts
+	return node
 }
 
 // parseTransferredProgress extracts progress from Proxmox log lines like:
