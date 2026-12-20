@@ -273,3 +273,47 @@ func TestPreFlightChecksAContainersVolumes(t *testing.T) {
 		})
 	}
 }
+
+// Proxmox refuses to migrate an HA resource to another cluster, in any state
+// (service_is_configured): the check fails one before anything is sent.
+func TestPreFlightChecksRefuseAnHAResourceAcrossClusters(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, vmType, resources string
+		want                    CheckSeverity
+	}{
+		{"an HA resource", VMTypeQEMU, `[{"sid":"vm:100","state":"started"}]`, SeverityFail},
+		{"an ignored one", VMTypeQEMU, `[{"sid":"vm:100","state":"ignored"}]`, SeverityFail},
+		{"an HA container", VMTypeLXC, `[{"sid":"ct:100","state":"started"}]`, SeverityFail},
+		{"other guests'", VMTypeQEMU, `[{"sid":"ct:100","state":"started"},{"sid":"vm:101","state":"started"}]`, SeverityPass},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			mux := http.NewServeMux()
+			mux.HandleFunc("/api2/json/cluster/ha/resources", func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(`{"data":` + tt.resources + `}`))
+			})
+			srv := httptest.NewServer(mux)
+			t.Cleanup(srv.Close)
+			client, err := proxmox.NewClient(proxmox.ClientConfig{BaseURL: srv.URL, TokenID: "user@pam!test", TokenSecret: "x"})
+			if err != nil {
+				t.Fatalf("NewClient: %v", err)
+			}
+
+			report, err := RunPreFlightChecks(context.Background(), client, client, "pve-01", "pve-02", 100,
+				tt.vmType, TypeCrossCluster, ModeLive, nil, nil, 0, "")
+			if err != nil {
+				t.Fatalf("RunPreFlightChecks: %v", err)
+			}
+			for _, c := range report.Checks {
+				if c.Name == "ha_resource" {
+					if c.Severity != tt.want {
+						t.Errorf("ha_resource = %v %q, want %v", c.Severity, c.Message, tt.want)
+					}
+					return
+				}
+			}
+			t.Fatal("no ha_resource check in the report")
+		})
+	}
+}

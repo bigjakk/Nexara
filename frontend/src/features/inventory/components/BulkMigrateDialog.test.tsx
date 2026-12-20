@@ -377,3 +377,29 @@ describe("BulkMigrateDialog, to another cluster", () => {
     });
   });
 });
+
+describe("BulkMigrateDialog, a failed check", () => {
+  // A guest that fails its checks says which and why, as the other dialogs do.
+  it("names the check a guest failed and its reason", async () => {
+    server.routes[CHECK] = () =>
+      json({
+        passed: false,
+        checks: [
+          { name: "target_node_online", severity: "pass", message: "Online" },
+          {
+            name: "ha_resource",
+            severity: "fail",
+            message: "The guest is an HA resource.",
+          },
+        ],
+      });
+    await signInAs(ADMIN);
+    await pressCreate();
+
+    created.resolve(json({ id: "job-01", status: "pending" }));
+
+    expect(
+      await screen.findByText("HA resource: The guest is an HA resource."),
+    ).toBeInTheDocument();
+  });
+});

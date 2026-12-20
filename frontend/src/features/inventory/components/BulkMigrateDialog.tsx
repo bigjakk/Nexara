@@ -49,6 +49,7 @@ import type {
   VMType,
 } from "@/features/migrations/types/migration";
 import { MigrationStatusText } from "@/features/migrations/components/MigrationStatusText";
+import { checkLabel } from "@/features/migrations/lib/job-summary";
 import { movesStoppedHAGuest } from "@/features/migrations/lib/ha-migrate";
 import {
   identityRefusesTarget,
@@ -78,6 +79,8 @@ interface JobEntry {
   jobId: string;
   preflightPassed: boolean | null;
   error: string | null;
+  /** The checks it failed, each as "label: message". */
+  failedChecks: string[];
 }
 
 export function BulkMigrateDialog({
@@ -396,6 +399,9 @@ export function BulkMigrateDialog({
           node: r.nodeName,
           jobId: created.id,
           passed: report.passed,
+          failedChecks: report.checks
+            .filter((c) => c.severity === "fail")
+            .map((c) => `${checkLabel(c.name)}: ${c.message}`),
         };
       }),
     );
@@ -414,6 +420,7 @@ export function BulkMigrateDialog({
           jobId: result.value.jobId,
           preflightPassed: result.value.passed,
           error: null,
+          failedChecks: result.value.failedChecks,
         });
       } else {
         newJobs.push({
@@ -427,6 +434,7 @@ export function BulkMigrateDialog({
             result.reason instanceof Error
               ? result.reason.message
               : String(result.reason),
+          failedChecks: [],
         });
       }
     }
@@ -629,11 +637,19 @@ export function BulkMigrateDialog({
                         {j.error}
                       </p>
                     )}
-                    {!j.error && !j.preflightPassed && (
-                      <p className="text-xs text-destructive">
-                        Pre-flight checks failed
-                      </p>
-                    )}
+                    {!j.error &&
+                      !j.preflightPassed &&
+                      (j.failedChecks.length > 0 ? (
+                        j.failedChecks.map((f) => (
+                          <p key={f} className="text-xs text-destructive">
+                            {f}
+                          </p>
+                        ))
+                      ) : (
+                        <p className="text-xs text-destructive">
+                          Pre-flight checks failed
+                        </p>
+                      ))}
                   </div>
                 </div>
               ))}

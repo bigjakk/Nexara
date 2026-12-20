@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/bigjakk/nexara/internal/proxmox"
@@ -47,6 +48,7 @@ func RunPreFlightChecks(
 	report.addCheck(checkPVEVersion(ctx, targetClient, targetNode))
 	report.addCheck(checkCPUCompatibility(ctx, sourceClient, targetClient, sourceNode, targetNode))
 	report.addCheck(checkTargetNodeOnline(ctx, targetClient, targetNode))
+	report.addCheck(checkNotHAResource(ctx, sourceClient, vmid, vmType))
 
 	if targetVMID > 0 {
 		report.addCheck(checkTargetVMIDAvailable(ctx, targetClient, targetNode, targetVMID, vmType))
@@ -253,6 +255,29 @@ func checkContainerVolumes(ctx context.Context, client *proxmox.Client, node str
 			"to ZFS. Stop it first.", strings.Join(left, ", ")))
 	}
 	return result(SeverityPass, "Its volumes move with its restart migration.")
+}
+
+// checkNotHAResource fails a guest its cluster has as an HA resource, in any
+// state, ignored included: Proxmox refuses to migrate one to another cluster
+// ("cannot remote-migrate VM that is configured for HA", qemu-server and
+// pve-container remote_migrate_vm, service_is_configured).
+func checkNotHAResource(ctx context.Context, client *proxmox.Client, vmid int, vmType string) CheckResult {
+	sid := "vm:" + strconv.Itoa(vmid)
+	if vmType == VMTypeLXC {
+		sid = "ct:" + strconv.Itoa(vmid)
+	}
+	resources, err := client.GetHAResources(ctx)
+	if err != nil {
+		return CheckResult{Name: "ha_resource", Severity: SeverityWarn,
+			Message: fmt.Sprintf("Could not read the source cluster's HA resources: %v", err)}
+	}
+	for _, r := range resources {
+		if r.SID == sid {
+			return CheckResult{Name: "ha_resource", Severity: SeverityFail,
+				Message: "The guest is an HA resource, and Proxmox migrates none to another cluster. Remove it from HA first."}
+		}
+	}
+	return CheckResult{Name: "ha_resource", Severity: SeverityPass, Message: "The guest is not an HA resource."}
 }
 
 func checkTargetVMIDAvailable(ctx context.Context, client *proxmox.Client, _ string, vmid int, _ string) CheckResult {
