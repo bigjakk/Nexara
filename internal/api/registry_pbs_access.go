@@ -182,7 +182,7 @@ func registerPBSAccessEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		Method: fiber.MethodPut,
 		Path:   pbsBackupScope + "/access/users/:userid/unlock-tfa",
 		Description: "Clear a PBS user's second-factor lock-out, as PBS's Unlock TFA does, and answer whether " +
-			"the user was locked. Requires manage:pbs on the server's cluster, or the instance-wide manage:pbs " +
+			"the user was locked (false for a user with no second factor; 404 for a user PBS does not have). Requires manage:pbs on the server's cluster, or the instance-wide manage:pbs " +
 			"when it is standalone." + pbsAccessWriteNote + " Audited as pbs_user_tfa_unlocked.",
 		Group:       "PBS Server",
 		Permissions: Permissions{Deferred: pbsHostDeferredReason},

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -289,12 +290,29 @@ func (h *BackupHandler) UnlockPBSUserTFA(c fiber.Ctx, p *apischema.Params) error
 	}
 	wasLocked, err := client.UnlockUserTFA(c.Context(), userid)
 	if err != nil {
-		return mapPBSHostError(err, "users-act")
+		// PBS's unlock (proxmox-tfa) says "no such user" for a user with no second-factor entry:
+		// nothing was locked, which is not a missing PBS user. Only the user read tells the two
+		// apart, as for Proxmox VE (UnlockAccessUserTFA).
+		if !strings.Contains(err.Error(), "no such user") {
+			return mapPBSHostError(err, "users-act")
+		}
+		if _, _, uerr := client.GetUser(c.Context(), userid); uerr != nil {
+			return pbsUserReadError(uerr)
+		}
+		wasLocked = false
 	}
 	h.auditPBS(c, scope, pbsID, "", "pbs_user_tfa_unlocked", map[string]any{
 		"resource_name": userid, "userid": userid, "was_locked": wasLocked,
 	})
 	return c.JSON(fiber.Map{"status": "unlocked", "was_locked": wasLocked})
+}
+
+// pbsUserReadError answers a failed read of one PBS user: PBS's "no such user" is 404.
+func pbsUserReadError(err error) error {
+	if errors.Is(err, proxmox.ErrNotFound) || strings.Contains(err.Error(), "no such user") {
+		return fiber.NewError(fiber.StatusNotFound, "No such user")
+	}
+	return mapPBSHostError(err, "users")
 }
 
 // DeletePBSUser handles DELETE /api/v1/pbs-servers/:pbs_id/access/users/:userid.
