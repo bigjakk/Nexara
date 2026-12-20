@@ -467,15 +467,22 @@ describe("GuestPortalTab - handed over", () => {
     });
   });
 
-  it("says so when an owner change meets an open restore", async () => {
+  // An owner change's 409s that are not about a field, in our words.
+  it.each([
+    ["restore_running", "A restore is running on this machine"],
+    [
+      "identity_changed",
+      "The guest under this VMID changed since you looked. Review it again.",
+    ],
+  ])("says what a 409 %s on an owner change means", async (error, sentence) => {
     stubApi(
       { [PORTAL]: handedOver() },
       {
         [`PUT ${PORTAL}`]: () =>
-          new Response(
-            JSON.stringify({ error: "restore_running", message: "x" }),
-            { status: 409, headers: { "Content-Type": "application/json" } },
-          ),
+          new Response(JSON.stringify({ error, message: "server words" }), {
+            status: 409,
+            headers: { "Content-Type": "application/json" },
+          }),
       },
     );
     const user = userEvent.setup();
@@ -492,9 +499,7 @@ describe("GuestPortalTab - handed over", () => {
         name: "Change owner",
       }),
     );
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "A restore is running on this machine",
-    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(sentence);
   });
 
   // Each of these loses someone their access, so it asks first and sends

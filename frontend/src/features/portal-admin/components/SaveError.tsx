@@ -62,12 +62,14 @@ export function SaveError({
   if (
     code === "too_many_invites" ||
     code === "conflict" ||
-    code === "restore_running"
+    code === "restore_running" ||
+    code === "identity_changed"
   ) {
     const key = {
       too_many_invites: "tooManyInvites",
       conflict: "conflict",
       restore_running: "guest.restoreRunningOwner",
+      identity_changed: "identityChanged",
     }[code];
     return (
       <p role="alert" className="text-sm text-destructive">
