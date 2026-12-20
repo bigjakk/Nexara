@@ -9,6 +9,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2 } from "lucide-react";
+import { localDayStart } from "@/lib/local-day";
 
 import { Panel } from "@/components/page/Panel";
 import { QueryStateNotice } from "@/components/QueryStateNotice";
@@ -50,10 +51,9 @@ function dayValue(daysAgo: number): string {
   return `${String(d.getFullYear())}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 }
 
-/** The local midnight starting a YYYY-MM-DD day, `days` later, in unix seconds. */
+/** localDayStart for the span's days, which are never empty: Update is disabled while one is. */
 function dayStart(value: string, days = 0): number {
-  const [y = 0, m = 1, d = 1] = value.split("-").map(Number);
-  return Math.floor(new Date(y, m - 1, d + days).getTime() / 1000);
+  return localDayStart(value, days) ?? 0;
 }
 
 const LINE_TIME: Intl.DateTimeFormatOptions = {

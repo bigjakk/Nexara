@@ -29,6 +29,7 @@ import { StateText } from "./StateText";
 import { DateTime } from "@/components/DateTime";
 import { epochToDateInput } from "@/lib/format";
 import { StopTaskButton } from "@/components/StopTaskButton";
+import { localDayStart } from "@/lib/local-day";
 
 /** The task types PBS lists, as the substring its type filter matches. */
 const TASK_TYPES = [
@@ -51,21 +52,6 @@ const RESULTS = [
   ["warning", "Warnings"],
   ["error", "Errors"],
 ] as const;
-
-/** A date input's value as the Unix second its day starts at (local time). */
-function dayStart(day: string): number | undefined {
-  if (day === "") return undefined;
-  return Math.floor(new Date(`${day}T00:00:00`).getTime() / 1000);
-}
-
-/** The day's end for Until, as PBS's own Tasks view takes it: the start of the next day. */
-function dayEnd(day: string): number | undefined {
-  const start = dayStart(day);
-  if (start === undefined) return undefined;
-  const next = new Date(`${day}T00:00:00`);
-  next.setDate(next.getDate() + 1);
-  return Math.floor(next.getTime() / 1000);
-}
 
 function formatTime(unix: number) {
   return <DateTime value={unix * 1000} fallback="-" />;
@@ -248,7 +234,7 @@ export function PBSTaskTable({
               max={until === "" ? undefined : until}
               onChange={(e) => {
                 setSince(e.target.value);
-                filter({ since: dayStart(e.target.value) });
+                filter({ since: localDayStart(e.target.value) });
               }}
               className="h-8 w-36"
             />
@@ -262,7 +248,8 @@ export function PBSTaskTable({
               min={since === "" ? undefined : since}
               onChange={(e) => {
                 setUntil(e.target.value);
-                filter({ until: dayEnd(e.target.value) });
+                // PBS's Until takes the start of the next day.
+                filter({ until: localDayStart(e.target.value, 1) });
               }}
               className="h-8 w-36"
             />

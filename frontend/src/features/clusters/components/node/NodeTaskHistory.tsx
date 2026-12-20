@@ -32,6 +32,7 @@ import {
   type NodeTaskFilters,
   type NodeTaskRow,
 } from "../../api/node-task-queries";
+import { localDayStart } from "@/lib/local-day";
 
 const RESULTS = [
   ["ok", "OK"],
@@ -39,20 +40,6 @@ const RESULTS = [
   ["error", "Errors"],
   ["unknown", "Unknown"],
 ] as const;
-
-/** A date input's value as the Unix second its day starts at (local time). */
-function dayStart(day: string): number | undefined {
-  if (day === "") return undefined;
-  return Math.floor(new Date(`${day}T00:00:00`).getTime() / 1000);
-}
-
-/** The last second of the day, as Proxmox's Until takes it (a DST day is not 24 hours). */
-function dayEnd(day: string): number | undefined {
-  if (day === "") return undefined;
-  const next = new Date(`${day}T00:00:00`);
-  next.setDate(next.getDate() + 1);
-  return Math.floor(next.getTime() / 1000) - 1;
-}
 
 /** What a task's status says, as PVE words it: OK, WARNINGS: n, or the error. */
 function outcomeOf(task: NodeTaskRow): "running" | "ok" | "warn" | "bad" {
@@ -152,7 +139,7 @@ export function NodeTaskHistory({
               type="date"
               aria-label="Since"
               onChange={(e) => {
-                filter({ since: dayStart(e.target.value) });
+                filter({ since: localDayStart(e.target.value) });
               }}
               className="h-8 w-36"
             />
@@ -163,7 +150,9 @@ export function NodeTaskHistory({
               type="date"
               aria-label="Until"
               onChange={(e) => {
-                filter({ until: dayEnd(e.target.value) });
+                // Proxmox's Until takes the day's last second.
+                const next = localDayStart(e.target.value, 1);
+                filter({ until: next === undefined ? undefined : next - 1 });
               }}
               className="h-8 w-36"
             />

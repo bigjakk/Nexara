@@ -1,4 +1,5 @@
 import type { AptHistoryEntry, AptHistoryPackage } from "../types/apt-history";
+import { localDayStart } from "@/lib/local-day";
 
 /**
  * The apt history's rules, as proxmox-widget-toolkit's node/APTUtils.js and
@@ -165,13 +166,6 @@ export function matchingChanges(
   );
 }
 
-/** A day's local midnight in unix seconds, `days` later; null for an empty field. */
-function dayStart(value: string, days = 0): number | null {
-  if (value === "") return null;
-  const [y = 0, m = 1, d = 1] = value.split("-").map(Number);
-  return Math.floor(new Date(y, m - 1, d + days).getTime() / 1000);
-}
-
 export function filtersActive(f: AptHistoryFilters): boolean {
   return (
     f.status !== "all" ||
@@ -190,8 +184,8 @@ export function filterHistory(
 ): AptHistoryEntry[] {
   const terms = packageTerms(f.packages);
   const search = f.search.trim().toLowerCase();
-  const since = dayStart(f.since) ?? -Infinity;
-  const until = dayStart(f.until, 1) ?? Infinity;
+  const since = localDayStart(f.since) ?? -Infinity;
+  const until = localDayStart(f.until, 1) ?? Infinity;
   return entries
     .filter(
       (e) =>
