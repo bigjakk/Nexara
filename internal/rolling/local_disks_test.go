@@ -69,15 +69,35 @@ func TestRestore_SendsWithLocalDisksAsTheJobSays(t *testing.T) {
 
 // With local disk migration off, the pre-flight names each running VM on the
 // nodes to drain that has local disks, and no other: not one HA manages, as
-// HA's migrate copies its disks regardless.
+// HA's migrate copies its disks regardless, unless a disarm in ignore mode has
+// HA manage none.
 func TestAnalyzeLocalDisks_NamesEachRunningVMWithLocalDisks(t *testing.T) {
 	t.Parallel()
+	for _, tt := range []struct {
+		name, haStatus string
+		want           []int
+	}{
+		{"HA armed", `{"data":[{"id":"fencing","type":"fencing","armed-state":"armed"}]}`, []int{101}},
+		{"HA disarmed to ignore", `{"data":[{"id":"fencing","type":"fencing","armed-state":"disarmed","resource_mode":"ignore"}]}`,
+			[]int{101, 104}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			analyzeLocalDisks(t, tt.haStatus, tt.want)
+		})
+	}
+}
+
+func analyzeLocalDisks(t *testing.T, haStatus string, want []int) {
+	t.Helper()
 	localDisk := func(vmid string) string {
 		return `{"data":{"running":1,"local_disks":[{"volid":"store01:vm-` + vmid + `-disk-0","cdrom":0,"is_unused":0}]}}`
 	}
 	_, client, _ := engineOn(t, &memberDB{t: t}, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
+		case "/api2/json/cluster/ha/status/current":
+			_, _ = w.Write([]byte(haStatus))
 		case "/api2/json/cluster/ha/resources":
 			_, _ = w.Write([]byte(`{"data":[{"sid":"vm:104","type":"vm","state":"started"}]}`))
 		case "/api2/json/nodes/pve-01/qemu":
@@ -96,7 +116,13 @@ func TestAnalyzeLocalDisks_NamesEachRunningVMWithLocalDisks(t *testing.T) {
 	})
 
 	got := AnalyzeLocalDisks(context.Background(), client, []string{"pve-01"})
-	if len(got) != 1 || got[0].VMID != 101 || got[0].Node != "pve-01" || got[0].Severity != "warning" {
-		t.Errorf("conflicts = %+v, want one warning for VM 101 on pve-01", got)
+	var vmids []int
+	for _, c := range got {
+		if c.Node == "pve-01" && c.Severity == "warning" {
+			vmids = append(vmids, c.VMID)
+		}
+	}
+	if slices.Sort(vmids); !slices.Equal(vmids, want) || len(got) != len(want) {
+		t.Errorf("conflicts = %+v, want a warning on pve-01 for each of %v", got, want)
 	}
 }

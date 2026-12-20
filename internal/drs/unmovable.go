@@ -169,12 +169,23 @@ func (e *Engine) pinLocalDiskGuests(ctx context.Context, client *proxmox.Client,
 }
 
 // haManagedGuests is the VMIDs HA manages (proxmox.HAResource.Managed); none
-// when HA's resources cannot be listed, which leaves such VMs in place.
+// when HA's resources or status cannot be read, or while a disarm in ignore mode
+// leaves HA managing none (proxmox.HAResourcesIgnored), which leaves such VMs in
+// place.
 func (e *Engine) haManagedGuests(ctx context.Context, client *proxmox.Client, clusterID uuid.UUID) map[int]bool {
 	resources, err := client.GetHAResources(ctx)
 	if err != nil {
 		e.logger.Warn("DRS could not list HA resources; leaving every VM with local disks in place",
 			"cluster_id", clusterID, "error", err)
+		return nil
+	}
+	status, err := client.GetHAStatus(ctx)
+	if err != nil {
+		e.logger.Warn("DRS could not read HA status; leaving every VM with local disks in place",
+			"cluster_id", clusterID, "error", err)
+		return nil
+	}
+	if proxmox.HAResourcesIgnored(status) {
 		return nil
 	}
 	managed := make(map[int]bool, len(resources))

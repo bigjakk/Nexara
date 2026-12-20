@@ -68,6 +68,15 @@ func TestEvaluate_LeavesBusyAndBackedOffGuestsInPlace(t *testing.T) {
 		}
 	}
 
+	// inHA while HA is disarmed in ignore mode, which manages no resource.
+	disarmed := func(h map[string]http.HandlerFunc) map[string]http.HandlerFunc {
+		h[haStatusPath] = func(w http.ResponseWriter, _ *http.Request) {
+			haData(w, []proxmox.HAStatusEntry{{ID: "quorum", Type: "quorum", Status: "OK"},
+				{ID: "fencing", Type: "fencing", ArmedState: "disarming", ResourceMode: "ignore"}})
+		}
+		return h
+	}
+
 	for _, tc := range []struct {
 		name      string
 		handlers  map[string]http.HandlerFunc
@@ -81,6 +90,8 @@ func TestEvaluate_LeavesBusyAndBackedOffGuestsInPlace(t *testing.T) {
 		}, want: []int{102}, wantLocal: []int{101}},
 		{name: "HA-managed VM with local disks", handlers: inHA("started"), want: []int{101}},
 		{name: "HA-ignored VM with local disks", handlers: inHA("ignored"), want: []int{102}, wantLocal: []int{101}},
+		{name: "HA-managed VM with local disks, HA disarmed to ignore", handlers: disarmed(inHA("started")),
+			want: []int{102}, wantLocal: []int{101}},
 		{name: "a free container moves", handlers: listCT(""), want: []int{101}},
 		{name: "running disk move", handlers: task(node1TasksPath, "qmmove", 0), want: []int{102}},
 		{name: "task running on another node", handlers: task(node2TasksPath, "qmigrate", 0), want: []int{102}},

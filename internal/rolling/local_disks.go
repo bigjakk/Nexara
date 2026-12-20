@@ -19,13 +19,16 @@ func migrateParams(job db.RollingUpdateJob, target string, online bool) proxmox.
 // AnalyzeLocalDisks is the pre-flight of a job with local disk migration off: it
 // names each running VM on the nodes to drain that has local disks, whose live
 // migration Proxmox refuses without with-local-disks, unless HA manages it: HA's
-// migrate always sends it (pve-ha-manager PVEVM.pm). A node or VM that cannot be
-// read is left out, as the check only warns.
+// migrate always sends it (pve-ha-manager PVEVM.pm), and HA manages none while
+// a disarm in ignore mode lasts (proxmox.HAResourcesIgnored). A node or VM that
+// cannot be read is left out, as the check only warns.
 func AnalyzeLocalDisks(ctx context.Context, client *proxmox.Client, nodesToDrain []string) []HAConflict {
 	managed := map[string]bool{}
 	if resources, err := client.GetHAResources(ctx); err == nil {
-		for _, r := range resources {
-			managed[r.SID] = r.Managed()
+		if status, err := client.GetHAStatus(ctx); err != nil || !proxmox.HAResourcesIgnored(status) {
+			for _, r := range resources {
+				managed[r.SID] = r.Managed()
+			}
 		}
 	}
 	var conflicts []HAConflict

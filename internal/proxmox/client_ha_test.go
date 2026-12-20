@@ -609,3 +609,27 @@ func TestHARuleWrites_NodeAffinityDefaultIsUnset(t *testing.T) {
 		})
 	}
 }
+
+// Proxmox manages no resource through HA once a disarm in ignore mode is
+// recorded, still disarming or not; a disarm that freezes leaves them managed.
+func TestHAResourcesIgnored(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		armed, mode string // the fencing entry's; "" sends none
+		want        bool
+	}{
+		{"", "", false},
+		{"armed", "", false},
+		{"disarmed", "freeze", false},
+		{"disarming", "ignore", true},
+		{"disarmed", "ignore", true},
+	} {
+		status := []HAStatusEntry{{ID: "quorum", Type: "quorum", Status: "OK"}}
+		if tt.armed != "" {
+			status = append(status, HAStatusEntry{ID: "fencing", Type: "fencing", ArmedState: tt.armed, ResourceMode: tt.mode})
+		}
+		if got := HAResourcesIgnored(status); got != tt.want {
+			t.Errorf("%s %s: HAResourcesIgnored = %v, want %v", tt.armed, tt.mode, got, tt.want)
+		}
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"math"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1881,6 +1882,16 @@ type HAResource struct {
 // Managed reports whether HA acts for the resource. An ignored one behaves as
 // not HA-managed: Proxmox migrates it directly (pve-ha-manager Config.pm).
 func (r HAResource) Managed() bool { return r.State != "ignored" }
+
+// HAResourcesIgnored reports whether HA's status records a cluster-wide disarm in
+// ignore mode, disarming or disarmed: Proxmox then manages no resource through
+// HA and migrates each directly (pve-ha-manager Config.pm reads only the
+// disarm's mode), so a resource's Managed no longer holds.
+func HAResourcesIgnored(status []HAStatusEntry) bool {
+	return slices.ContainsFunc(status, func(e HAStatusEntry) bool {
+		return e.Type == "fencing" && e.ResourceMode == "ignore"
+	})
+}
 
 // HAGroup represents an HA group from GET /cluster/ha/groups.
 //
