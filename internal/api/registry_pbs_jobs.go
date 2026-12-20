@@ -48,8 +48,8 @@ func registerPBSJobEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		Path:   pbsBackupScope + "/verify-jobs/:job_id",
 		Description: "Change a verify job, as PBS's Edit does: only what the body names is sent, delete clears the " +
 			"options it names, an empty ns moves the job to the root namespace, and digest, the job read's, makes " +
-			"PBS refuse the change (409) when its configuration has changed since. The job's row is written " +
-			"from PBS's read-back, and its audit row (verify_job_updated) names the options the change " +
+			"PBS refuse the change (409) when its configuration has changed since; a job PBS no longer holds is " +
+			"404. The job's row is written from PBS's read-back, and its audit row (verify_job_updated) names the options the change " +
 			"moved. Requires manage:backup on the server's cluster, or the instance-wide manage:backup when " +
 			"it is standalone.",
 		Group:       "Backup",
@@ -61,7 +61,8 @@ func registerPBSJobEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		Method: fiber.MethodDelete,
 		Path:   pbsBackupScope + "/verify-jobs/:job_id",
 		Description: "Remove a verify job; the snapshots it verified keep their verification. With digest PBS " +
-			"refuses (409) when its configuration has changed since that read. Requires delete:backup on the " +
+			"refuses (409) when its configuration has changed since that read. A job PBS no longer holds is 404, " +
+			"and its row goes. Requires delete:backup on the " +
 			"server's cluster, or the instance-wide delete:backup when it is standalone.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: backupDeferredReason},
@@ -98,8 +99,9 @@ func registerPBSJobEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		Path:   pbsBackupScope + "/prune-jobs/:job_id",
 		Description: "Change a prune job, as PBS's Edit does: only what the body names is sent, delete clears the " +
 			"options it names, an empty ns moves the job to the root namespace, and digest, the job read's, makes " +
-			"PBS refuse the change (409) when its configuration has changed since. Requires delete:backup on the " +
-			"server's cluster, or the instance-wide delete:backup when it is standalone, as the job deletes backups.",
+			"PBS refuse the change (409) when its configuration has changed since; a job PBS no longer holds is 404. " +
+			"Requires delete:backup on the server's cluster, or the instance-wide delete:backup when it is standalone, " +
+			"as the job deletes backups.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: backupDeferredReason},
 		Parameters:  jobParams(pbsPruneJobParams(true)),

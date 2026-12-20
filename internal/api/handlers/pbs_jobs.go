@@ -198,8 +198,8 @@ func mapPBSJobError(err error) error {
 	return mapProxmoxDieError(fiber.StatusNotFound, pbsJobMissingMessage, pbsJobMissingPhrases, err)
 }
 
-// mapPBSJobRemovalError is mapPBSConfigError for a removal, which also finds the job missing.
-func mapPBSJobRemovalError(err error) error {
+// mapPBSJobChangeError is mapPBSConfigError for a change or a removal, which also finds the job missing.
+func mapPBSJobChangeError(err error) error {
 	var fe *fiber.Error
 	if mapped := mapPBSJobError(err); errors.As(mapped, &fe) && fe.Code == fiber.StatusNotFound {
 		return mapped
@@ -283,7 +283,7 @@ func (h *BackupHandler) UpdateVerifyJob(c fiber.Ctx, p *apischema.Params) error 
 	before := h.readPBSJob(c, read)
 	form := changeForm(p, pbsVerifyJobOptions.form(p))
 	if err := client.UpdateVerifyJob(c.Context(), id, form); err != nil {
-		return mapPBSConfigError(err)
+		return mapPBSJobChangeError(err)
 	}
 
 	after := h.readPBSJob(c, read)
@@ -313,17 +313,27 @@ func (h *BackupHandler) DeleteVerifyJob(c fiber.Ctx, p *apischema.Params) error 
 	digest, _ := p.OptString("digest")
 	store := h.verifyJobStore(c.Context(), pbsID, id)
 	if err := client.DeleteVerifyJob(c.Context(), id, digest); err != nil {
-		return mapPBSJobRemovalError(err)
+		mapped := mapPBSJobChangeError(err)
+		if fe := (*fiber.Error)(nil); errors.As(mapped, &fe) && fe.Code == fiber.StatusNotFound {
+			h.dropVerifyJobRow(c.Context(), pbsID, id) // PBS no longer has it: nor does the list, which the event refreshes
+			h.eventPub.SystemEvent(c.Context(), events.KindPBSChange, "verify_job_deleted")
+		}
+		return mapped
 	}
 
-	if err := h.queries.DeletePBSVerifyJob(c.Context(), db.DeletePBSVerifyJobParams{PbsServerID: pbsID, JobID: id}); err != nil {
-		slog.Warn("PBS verify job row not removed; the next PBS pass removes it",
-			"pbs_id", pbsID, "job_id", id, "error", err)
-	}
+	h.dropVerifyJobRow(c.Context(), pbsID, id)
 	h.auditPBS(c, cluster, pbsID, store, "verify_job_deleted",
 		map[string]any{"job_id": id, "job_type": "verify", "resource_name": id})
 	h.eventPub.SystemEvent(c.Context(), events.KindPBSChange, "verify_job_deleted")
 	return c.JSON(fiber.Map{"status": "deleted"})
+}
+
+// dropVerifyJobRow removes a verify job's row; one left behind goes with the next PBS pass.
+func (h *BackupHandler) dropVerifyJobRow(ctx context.Context, pbsID uuid.UUID, id string) {
+	if err := h.queries.DeletePBSVerifyJob(ctx, db.DeletePBSVerifyJobParams{PbsServerID: pbsID, JobID: id}); err != nil {
+		slog.Warn("PBS verify job row not removed; the next PBS pass removes it",
+			"pbs_id", pbsID, "job_id", id, "error", err)
+	}
 }
 
 // GetPruneJob handles GET /api/v1/pbs-servers/:pbs_id/prune-jobs/:job_id, as
@@ -400,7 +410,7 @@ func (h *BackupHandler) UpdatePruneJob(c fiber.Ctx, p *apischema.Params) error {
 	})
 	form := changeForm(p, pbsPruneJobOptions.form(p))
 	if err := client.UpdatePruneJob(c.Context(), id, form); err != nil {
-		return mapPBSConfigError(err)
+		return mapPBSJobChangeError(err)
 	}
 
 	details := auditFields(pbsJobDetails(id, "prune", form), auditSentOf(form), before, pbsJobFields)
@@ -432,7 +442,7 @@ func (h *BackupHandler) DeletePruneJob(c fiber.Ctx, p *apischema.Params) error {
 		return client.GetPruneJobConfig(ctx, id)
 	}))
 	if err := client.DeletePruneJob(c.Context(), id, digest); err != nil {
-		return mapPBSJobRemovalError(err)
+		return mapPBSJobChangeError(err)
 	}
 
 	h.auditPBS(c, cluster, pbsID, store, "prune_job_deleted",

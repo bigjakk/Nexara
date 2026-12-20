@@ -349,18 +349,34 @@ func TestPBSPruneJobWritesTakeDelete(t *testing.T) {
 	}
 }
 
-// A verify or prune job PBS no longer holds is a 404 on read and removal, not the 502
-// of section-config's plain "no such" 400.
-func TestPBSMissingJobReadAndRemovalAre404(t *testing.T) {
+// A job PBS does not hold is 404 to a read, a change and a removal, not the 502 of section-config's
+// plain "no such" 400; the removal of a verify job drops its row too, which would otherwise stay
+// listed until the next PBS pass.
+func TestPBSMissingJobIs404(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ method, kind, cfg string }{
-		{http.MethodGet, "verify", "verification"}, {http.MethodDelete, "verify", "verification"},
-		{http.MethodGet, "prune", "prune"}, {http.MethodDelete, "prune", "prune"},
+		{http.MethodGet, "verify", "verification"}, {http.MethodPut, "verify", "verification"}, {http.MethodDelete, "verify", "verification"},
+		{http.MethodGet, "prune", "prune"}, {http.MethodPut, "prune", "prune"}, {http.MethodDelete, "prune", "prune"},
 	} {
 		h := newPBSJobHarness(t)
+		h.dbtx.allow("DeletePBSVerifyJob")
 		h.answer(tc.method, "/config/"+tc.kind+"/gone", pbsRefusal(http.StatusBadRequest, "no such "+tc.cfg+" 'gone'"))
-		if status, out := h.call(t, tc.method, "/"+tc.kind+"-jobs/gone", ""); status != http.StatusNotFound {
+		body := ""
+		if tc.method == http.MethodPut {
+			body = `{"comment":"c1"}`
+		}
+		if status, out := h.call(t, tc.method, "/"+tc.kind+"-jobs/gone", body); status != http.StatusNotFound {
 			t.Errorf("%s %s job: status %d (%s), want 404", tc.method, tc.kind, status, out)
+		}
+		dropped := len(h.dbtx.queried("DeletePBSVerifyJob")) == 1
+		if dropped != (tc.method == http.MethodDelete && tc.kind == "verify") {
+			t.Errorf("%s %s job: row dropped %v", tc.method, tc.kind, dropped)
+		}
+		// The open list refreshes on the change event, as after a removal PBS answered.
+		if dropped && !slices.ContainsFunc(h.published(t), func(ev events.Event) bool {
+			return ev.Kind == events.KindPBSChange && ev.Action == "verify_job_deleted"
+		}) {
+			t.Errorf("a dropped row published no %s event", events.KindPBSChange)
 		}
 	}
 }
