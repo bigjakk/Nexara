@@ -228,6 +228,7 @@ func (w *InviteWorld) SetPortalMachineOwner(_ context.Context, a db.SetPortalMac
 	w.Owner = a.OwnerID.Bytes
 	return 1, nil
 }
+
 // PortalAddressIsOnMachine answers as the query does: the address names the owner or a member,
 // ignoring case.
 func (w *InviteWorld) PortalAddressIsOnMachine(_ context.Context, a db.PortalAddressIsOnMachineParams) (bool, error) {

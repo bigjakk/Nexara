@@ -281,12 +281,12 @@ func staffApp(t *testing.T, w *staffWorld, perms ...auth.ScopedPermission) *fibe
 		return out
 	}
 	body := apischema.Properties{
-		"owner_email":      {Type: apischema.String, Optional: true},
-		"snapshot_limit":   {Type: apischema.Integer, Optional: true},
-		"people_limit":     {Type: apischema.Integer, Optional: true},
-		"restore_limit":    {Type: apischema.Integer, Optional: true},
-		"backup_limit":     {Type: apischema.Integer, Optional: true},
-		"memory_snapshots": {Type: apischema.Boolean, Optional: true},
+		"owner_email":       {Type: apischema.String, Optional: true},
+		"snapshot_limit":    {Type: apischema.Integer, Optional: true},
+		"people_limit":      {Type: apischema.Integer, Optional: true},
+		"restore_limit":     {Type: apischema.Integer, Optional: true},
+		"backup_limit":      {Type: apischema.Integer, Optional: true},
+		"memory_snapshots":  {Type: apischema.Boolean, Optional: true},
 		"acknowledge_risks": {Type: apischema.Boolean, Optional: true},
 	}
 	gp, up := []string{"cluster_id", "vmid"}, []string{"cluster_id", "vmid", "user_id"}
