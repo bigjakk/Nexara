@@ -17,27 +17,24 @@ const MODELS = `${BASE}/qemu/custom-cpu-models`;
 let sent: string[];
 let bodies: unknown[];
 
-const ANSWERS: Record<string, unknown> = {
-  [`${BASE}/nodes`]: {
-    items: [{ name: "pve-01", pve_version: "pve-manager/9.3.1/abc" }],
-    total: 1,
+const NODES = [{ name: "pve-01", pve_version: "pve-manager/9.3.1/abc" }];
+const LISTING = [
+  {
+    cputype: "custom-model01",
+    "reported-model": "EPYC",
+    hidden: true,
+    "hv-vendor-id": "example01",
+    digest: "d1",
   },
+];
+
+const ANSWERS: Record<string, unknown> = {
+  [`${BASE}/nodes`]: { items: NODES, total: 1 },
   [`${BASE}/nodes/pve-01/cpu-models`]: {
     items: [{ name: "EPYC", vendor: "AMD", custom: false, abstract: false }],
     total: 1,
   },
-  [MODELS]: {
-    items: [
-      {
-        cputype: "custom-model01",
-        "reported-model": "EPYC",
-        hidden: true,
-        "hv-vendor-id": "example01",
-        digest: "d1",
-      },
-    ],
-    total: 1,
-  },
+  [MODELS]: { items: LISTING, total: 1 },
 };
 
 function json(body: unknown): Response {
@@ -81,9 +78,14 @@ afterEach(() => {
 const times = (key: string) => sent.filter((k) => k === key).length;
 
 function open(version = "9.3") {
+  // With the nodes and the listing cached the rows draw inside render(), so no
+  // findBy waits on the section's first draw, which outran a loaded run's second.
+  const client = createTestQueryClient({ keepCache: true });
+  client.setQueryData(["clusters", CLUSTER, "nodes"], NODES);
+  client.setQueryData(["clusters", CLUSTER, "custom-cpu-models"], LISTING);
   renderWithProviders(
     <CustomCPUModelsSection clusterId={CLUSTER} pveVersion={version} />,
-    { client: createTestQueryClient({ keepCache: true }), router: false },
+    { client, router: false },
   );
   return userEvent.setup();
 }

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import { useLocation } from "react-router-dom";
-import { renderWithProviders } from "@/test/test-utils";
+import { createTestQueryClient, renderWithProviders } from "@/test/test-utils";
 import { listOf, stubApi } from "@/test/fetch-stub";
 import { makeCluster } from "@/test/cluster.fixtures";
 import { makeRollingUpdateJob } from "@/test/rolling-update.fixtures";
@@ -34,7 +34,12 @@ describe("SecurityDashboardPage — posture", () => {
     stubApi({
       "/api/v1/clusters": { items: [makeCluster({ id: "c1" })], total: 1 },
     });
-    renderWithProviders(<SecurityDashboardPage />);
+    // With the clusters cached the page draws in full inside render(), so
+    // findBy waits for the posture's answer alone: the first draw, cold, took
+    // a loaded run past findBy's second.
+    const client = createTestQueryClient({ keepCache: true });
+    client.setQueryData(["clusters"], [makeCluster({ id: "c1" })]);
+    renderWithProviders(<SecurityDashboardPage />, { client });
 
     const line = await screen.findByText(
       "Could not load the security posture.",
