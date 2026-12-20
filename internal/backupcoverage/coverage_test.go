@@ -614,25 +614,41 @@ func TestCompute_MatchesPBSThroughTheInventorysDatastore(t *testing.T) {
 
 // A pbs storage reads its own namespace alone, so a snapshot of the same VMID in
 // another namespace of the datastore, perhaps another cluster's guest, covers nothing.
+// So does one not read yet, named like its datastore: the root is not its namespace.
+// One not read that names another datastore credits none: a datastore of that name
+// may be another server's.
 func TestCompute_MatchesPBSByNamespace(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 9, 14, 6, 0, 0, 0, time.UTC)
+	unread := db.PveBackupListing{Storage: "store01", StorageType: "pbs", State: "unreadable", Visibility: "none",
+		Datastore: "store01", Namespace: "ns01"}
+	elsewhere := unread
+	elsewhere.Datastore = "datastore07"
 	for _, tc := range []struct {
-		ns        string // the snapshot's namespace; cluster A's storage reads ns01
-		wantCount int
-	}{{"ns01", 1}, {"ns02", 0}, {"", 0}} {
-		store := newEstate(now)
-		store.snaps[pbs01] = append(store.snaps[pbs01], db.PbsSnapshot{PbsServerID: pbs01, Datastore: "datastore07",
-			Ns: tc.ns, BackupType: "vm", BackupID: "104", BackupTime: now.Add(-time.Hour).Unix()})
-		store.listings = map[uuid.UUID][]db.PveBackupListing{
-			clusterA: {{Storage: "store01", StorageType: "pbs", State: "registered_pbs", Datastore: "datastore07", Namespace: "ns01"}},
-		}
-		entries, err := Compute(context.Background(), store, Scope{Veeam: allVeeam}, Options{Now: now})
-		if err != nil {
-			t.Fatalf("Compute: %v", err)
-		}
-		if e := mustEntry(t, byName(entries), "cluster01/win01"); e.BackupCount != tc.wantCount {
-			t.Errorf("a snapshot in %q: win01 has %d PBS snapshots credited, want %d", tc.ns, e.BackupCount, tc.wantCount)
+		listing db.PveBackupListing
+		want    map[string]int // win01's snapshots credited, by the snapshot's namespace
+	}{
+		{db.PveBackupListing{Storage: "store01", StorageType: "pbs", State: "registered_pbs", Datastore: "datastore07",
+			Namespace: "ns01"}, map[string]int{"ns01": 1}},
+		{unread, map[string]int{"ns01": 1}},
+		{elsewhere, map[string]int{}},
+	} {
+		for _, ns := range []string{"ns01", "ns02", ""} {
+			store := newEstate(now)
+			// In the datastore it reads, and in one named like it.
+			for _, ds := range slices.Compact([]string{tc.listing.Datastore, tc.listing.Storage}) {
+				store.snaps[pbs01] = append(store.snaps[pbs01], db.PbsSnapshot{PbsServerID: pbs01, Datastore: ds,
+					Ns: ns, BackupType: "vm", BackupID: "104", BackupTime: now.Add(-time.Hour).Unix()})
+			}
+			store.listings = map[uuid.UUID][]db.PveBackupListing{clusterA: {tc.listing}}
+			entries, err := Compute(context.Background(), store, Scope{Veeam: allVeeam}, Options{Now: now})
+			if err != nil {
+				t.Fatalf("Compute: %v", err)
+			}
+			if e := mustEntry(t, byName(entries), "cluster01/win01"); e.BackupCount != tc.want[ns] {
+				t.Errorf("%s storage reading %s/ns01, a snapshot in %q: win01 has %d PBS snapshots credited, want %d",
+					tc.listing.State, tc.listing.Datastore, ns, e.BackupCount, tc.want[ns])
+			}
 		}
 	}
 }

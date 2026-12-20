@@ -340,8 +340,10 @@ func Compute(ctx context.Context, q Querier, scope Scope, opts Options) ([]Entry
 	// pbs_snapshots (registered_pbs) names its datastore, which need not be the
 	// storage's own name, and its namespace: a pbs storage reads exactly one.
 	// One the inventory lists itself is counted as Proxmox VE's (step 2b), so
-	// its name is not matched here as well. One the inventory has not seen yet
-	// keeps the older rule: its name taken as the datastore's, in the root.
+	// its name is not matched here as well. One it could not read (yet) keeps
+	// the older rule, its name taken as the datastore's, in the namespace its
+	// listing names, and only when the listing names no other datastore. One
+	// the inventory has not seen yet keeps the older rule in the root.
 	clusterDatastores := make(map[uuid.UUID]map[pbsPlace]bool)
 	for _, cl := range clusters {
 		if !inScope(cl.ID) {
@@ -372,9 +374,17 @@ func Compute(ctx context.Context, q Querier, scope Scope, opts Options) ([]Entry
 				add(cmp.Or(l.Datastore, l.Storage), l.Namespace)
 			case l.ListedAt.Valid && l.Visibility != "none":
 				// Proxmox VE has listed it, and what it holds is counted as
-				// Proxmox VE's. One that never listed, or whose backups the
-				// token cannot see, keeps the name rule below meanwhile.
+				// Proxmox VE's.
 				inventoried[l.Storage] = true
+			default:
+				// It never listed, or the token cannot see its backups: the
+				// name rule, never in the root when it reads a namespace. A
+				// datastore of its name it does not read, perhaps on another
+				// server, credits nothing.
+				inventoried[l.Storage] = true
+				if cmp.Or(l.Datastore, l.Storage) == l.Storage {
+					add(l.Storage, l.Namespace)
+				}
 			}
 		}
 		for _, pool := range pools {
@@ -390,10 +400,8 @@ func Compute(ctx context.Context, q Querier, scope Scope, opts Options) ([]Entry
 	// only the PVE storage name, which for a PBS storage is the datastore
 	// name on whichever server the storage points at. Two PBS servers that
 	// both expose a datastore called "store01" are therefore merged, and a
-	// PVE storage whose name differs from its datastore is not matched at
-	// all. Resolving either needs the datastore and server recorded on the
-	// storage pool by the collector; until then this is the same rule the
-	// coverage page has always applied.
+	// PVE storage whose name differs from its datastore is matched only once
+	// the archive inventory ties it to its server (registered_pbs, step 1).
 	type backupInfo struct {
 		latestTime int64
 		count      int
