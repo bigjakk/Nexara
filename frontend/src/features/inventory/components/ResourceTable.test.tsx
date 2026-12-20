@@ -364,6 +364,40 @@ describe("ResourceTable — the row menu gives focus back", () => {
     expect(actions).toHaveAttribute("aria-expanded", "false");
   });
 
+  // Released off the button, that press clicks nothing: it closes the menu as
+  // any other outside press does.
+  it("closes on a press of the open row's Actions button released off it", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<ResourceTable data={[makeRow({ key: "c1:vm:0" })]} />);
+    const actions = screen.getByRole("button", { name: "Actions for test-vm" });
+    await user.click(actions);
+
+    await user.pointer([
+      { keys: "[MouseLeft>]", target: actions },
+      { target: document.body },
+      { keys: "[/MouseLeft]" },
+    ]);
+    expect(screen.queryByRole("button", { name: "Clone" })).toBeNull();
+    expect(actions).toHaveAttribute("aria-expanded", "false");
+  });
+
+  // A refresh or a filter can take the row away: its menu goes with it.
+  it("closes when its row leaves the table", async () => {
+    const user = userEvent.setup();
+    const rows = [
+      makeRow({ key: "c1:vm:0" }),
+      makeRow({ key: "c1:vm:1", id: "id-2", name: "test-vm-2", vmid: 101 }),
+    ];
+    const view = renderWithProviders(<ResourceTable data={rows} />);
+    await user.click(
+      screen.getByRole("button", { name: "Actions for test-vm" }),
+    );
+    expect(screen.getByRole("button", { name: "Clone" })).toBeInTheDocument();
+
+    view.rerender(<ResourceTable data={rows.slice(1)} />);
+    expect(screen.queryByRole("button", { name: "Clone" })).toBeNull();
+  });
+
   it("to the row's Actions button when one of its items is chosen", async () => {
     const user = userEvent.setup();
     renderWithProviders(<ResourceTable data={[makeRow({ key: "c1:vm:0" })]} />);

@@ -375,26 +375,41 @@ function RowContextMenu({
   );
 
   useEffect(() => {
+    // The Actions button of the row whose menu is open, while pressed.
+    let pressedTrigger: Element | null = null;
     function handleClickOutside(e: MouseEvent) {
       const at = e.target as Node;
       if (!ref.current || ref.current.contains(at)) return;
       // A press on the Actions button of the row whose menu is open: that
       // button's click closes the menu, which an outside press here would
       // close first for the click to open again.
-      if (
-        at instanceof Element &&
-        at.closest(`[${ROW_MENU_TRIGGER}][aria-expanded="true"]`)
-      )
+      const trigger =
+        at instanceof Element
+          ? at.closest(`[${ROW_MENU_TRIGGER}][aria-expanded="true"]`)
+          : null;
+      if (trigger) {
+        pressedTrigger = trigger;
         return;
+      }
       onDismiss();
+    }
+    // Released off that button, the press clicks nothing: it closes the menu
+    // as any other outside press does.
+    function handleRelease(e: MouseEvent) {
+      const trigger = pressedTrigger;
+      pressedTrigger = null;
+      if (trigger && !(e.target instanceof Node && trigger.contains(e.target)))
+        onDismiss();
     }
     function handleEscape(e: KeyboardEvent) {
       if (e.key === "Escape") onClose();
     }
     document.addEventListener("mousedown", handleClickOutside);
+    document.addEventListener("mouseup", handleRelease);
     document.addEventListener("keydown", handleEscape);
     return () => {
       document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("mouseup", handleRelease);
       document.removeEventListener("keydown", handleEscape);
     };
   }, [onClose, onDismiss]);
@@ -1020,6 +1035,18 @@ export function ResourceTable({
       pagination: { pageSize: PAGE_SIZE },
     },
   });
+
+  // A menu whose row has left the table (a refresh, a filter) closes: its
+  // guest may be gone, and its Actions button is.
+  if (
+    contextMenu &&
+    !table.getRowModel().rows.some((row) => {
+      const target = toContextTarget(row.original);
+      return target !== null && menuKey(target) === menuKey(contextMenu.target);
+    })
+  ) {
+    setContextMenu(null);
+  }
 
   const selectedCount = table.getFilteredSelectedRowModel().rows.length;
   const pageCount = table.getPageCount() || 1;

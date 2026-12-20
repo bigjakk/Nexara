@@ -1,5 +1,11 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/test-utils";
 import { GUEST_ACTION_PERMISSIONS, grantPermissions } from "@/test/permissions";
@@ -141,4 +147,61 @@ it("closes the guest menu on a second click of its actions button", async () => 
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
   expect(actions).toHaveAttribute("aria-expanded", "false");
+});
+
+function guestTable(items: StorageContentItem[]) {
+  return (
+    <StorageGuestTable
+      items={items}
+      clusterId="c1"
+      migrateTargets={["store02"]}
+    />
+  );
+}
+
+// The press that closes the menu (an outside press) skips the click it makes,
+// and only that one: released off the button, it makes none, and the
+// keyboard's click that comes next still opens the menu.
+it("opens the guest menu from the keyboard after a press released off its button", async () => {
+  grantPermissions("view:storage", ...GUEST_ACTION_PERMISSIONS);
+  const user = userEvent.setup();
+  renderWithProviders(guestTable([volume("images", 101)]));
+  const actions = await screen.findByRole("button", {
+    name: "Actions for linux01",
+  });
+  await user.click(actions);
+  await screen.findByRole("menu");
+
+  await user.pointer([
+    { keys: "[MouseLeft>]", target: actions },
+    { target: document.body },
+    { keys: "[/MouseLeft]" },
+  ]);
+  await waitFor(() => {
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+  act(() => {
+    actions.focus();
+  });
+  await user.keyboard("{Enter}");
+  expect(await screen.findByRole("menu")).toBeInTheDocument();
+});
+
+// A row that goes with its menu open takes the menu along, and Radix reports
+// no close: back, its button reads closed and its first click opens the menu.
+it("forgets the open menu of a guest row that went", async () => {
+  grantPermissions("view:storage", ...GUEST_ACTION_PERMISSIONS);
+  const user = userEvent.setup();
+  const view = renderWithProviders(guestTable([volume("images", 101)]));
+  await user.click(
+    await screen.findByRole("button", { name: "Actions for linux01" }),
+  );
+  await screen.findByRole("menu");
+
+  view.rerender(guestTable([]));
+  view.rerender(guestTable([volume("images", 101)]));
+  const actions = screen.getByRole("button", { name: "Actions for linux01" });
+  expect(actions).toHaveAttribute("aria-expanded", "false");
+  await user.click(actions);
+  expect(await screen.findByRole("menu")).toBeInTheDocument();
 });

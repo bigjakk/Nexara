@@ -153,6 +153,17 @@ export function StorageGuestTable({
     return Array.from(groups.values()).sort((a, b) => a.vmid - b.vmid);
   }, [items, vmsQuery.data, ctsQuery.data, nodesQuery.data]);
 
+  // A row gone with its menu open (its disks left this store) took the menu
+  // along unreported: its key must not read as open when the row is back.
+  if (
+    menuRow !== null &&
+    !rows.some(
+      (r) => r.guestId !== "" && `${r.guestKind}:${String(r.vmid)}` === menuRow,
+    )
+  ) {
+    setMenuRow(null);
+  }
+
   // Only the rows this role may migrate can be selected.
   const movableRows = rows.filter((r) => canMove(r.guestKind));
   const allSelected =
@@ -392,10 +403,13 @@ export function StorageGuestTable({
                           pressedOpen.current = menuRow === key;
                         }}
                         onClick={(e) => {
-                          if (pressedOpen.current) {
-                            pressedOpen.current = false;
-                            return;
-                          }
+                          // Only the click of that press: a press released
+                          // off the button clicks nothing, and a keyboard's
+                          // click (detail 0) follows no press.
+                          const closedByPress =
+                            pressedOpen.current && e.detail > 0;
+                          pressedOpen.current = false;
+                          if (closedByPress) return;
                           openRowMenu(e.currentTarget);
                         }}
                       >
