@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
@@ -118,7 +119,7 @@ func TestBackupJobChangeRowsNameTheJob(t *testing.T) {
 				return true
 			}}
 			path := clusterScope + "/backup-jobs/:job_id"
-			app, dbtx := newBackupAppAs(t, pve, grantsOf("manage:backup", "delete:backup", "execute:vm", "execute:container"),
+			app, dbtx := newBackupAppAs(t, pve, grantsOf("manage:backup", "delete:backup", "manage:cluster", "execute:vm", "execute:container"),
 				tt.method, path, tt.handler)
 
 			req := httptest.NewRequest(tt.method, backupRoute(path), strings.NewReader(tt.body))
@@ -319,5 +320,43 @@ func TestStorageRetentionThatPrunesNeedsDeleteBackup(t *testing.T) {
 	status, env := send(t, newRegistryApp(t, auth, e), req)
 	if status != fiber.StatusForbidden || !strings.Contains(env.Message, "delete:backup") {
 		t.Errorf("status %d (%q), want 403 naming delete:backup", status, env.Message)
+	}
+}
+
+// A backup's bandwidth limit, I/O priority or performance options need manage:cluster,
+// as Proxmox asks Sys.Modify on / for them: set on a backup run now or a job, cleared
+// from a job, or stored on the job Run now starts. Nothing reaches Proxmox's write.
+func TestBackupTuningNeedsManageCluster(t *testing.T) {
+	t.Parallel()
+	jobPath, run := clusterScope+"/backup-jobs/:job_id", clusterScope+"/backup-jobs/:job_id/run"
+	for _, tt := range []struct {
+		name, method, path, body string
+		handler                  func(*handlers.BackupHandler, fiber.Ctx, *apischema.Params) error
+	}{
+		{"a backup run now with a bandwidth limit", fiber.MethodPost, clusterScope + "/backup",
+			`{"vmid":"101","node":"pve-01","mode":"snapshot","bwlimit":1000}`, (*handlers.BackupHandler).TriggerBackup},
+		{"a job created with an I/O priority", fiber.MethodPost, clusterScope + "/backup-jobs",
+			`{"schedule":"sat 02:00","storage":"store01","all":1,"mode":"snapshot","ionice":5}`, (*handlers.BackupHandler).CreateBackupJob},
+		{"a job's performance options cleared", fiber.MethodPut, jobPath, `{"delete":["performance"]}`, (*handlers.BackupHandler).UpdateBackupJob},
+		{"Run now of a job with a bandwidth limit", fiber.MethodPost, run, ``, (*handlers.BackupHandler).RunBackupJob},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var wrote atomic.Bool
+			pve := &backupRunPVE{handle: func(w http.ResponseWriter, r *http.Request) bool {
+				if r.Method != http.MethodGet {
+					wrote.Store(true)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"data":{"id":"` + backupRunJobID + `","mode":"snapshot","storage":"store01","all":1,"bwlimit":1000}}`))
+				return true
+			}}
+			app, _ := newBackupAppAs(t, pve, grantsOf("manage:backup", "delete:backup", "execute:vm", "execute:container"),
+				tt.method, tt.path, tt.handler)
+			status, body := sendAs(t, app, tt.method, backupRoute(tt.path), tt.body)
+			if status != fiber.StatusForbidden || !strings.Contains(string(body), "manage:cluster") || wrote.Load() {
+				t.Errorf("answered %d %s, wrote to Proxmox %t; want 403 naming manage:cluster, nothing written", status, body, wrote.Load())
+			}
+		})
 	}
 }

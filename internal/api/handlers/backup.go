@@ -1504,6 +1504,23 @@ func requireBackupStopPerm(c fiber.Ctx, clusterID uuid.UUID) error {
 	return requireGuestActionPerm(c, "manage", "node", clusterID, "Stopping the node's running backups")
 }
 
+// requireBackupTuningPerm holds a backup's bandwidth limit, I/O priority or
+// performance options to manage:cluster: Proxmox asks Sys.Modify on / for any of
+// them, set or cleared, on a job and on a backup run now (pve-manager API2/Backup.pm,
+// assert_param_permission_common), and Nexara's token holds it.
+func requireBackupTuningPerm(c fiber.Ctx, clusterID uuid.UUID) error {
+	return requireGuestActionPerm(c, "manage", "cluster", clusterID,
+		"Setting a backup's bandwidth limit, I/O priority or performance options, which Proxmox lets only Sys.Modify on / do,")
+}
+
+// tunesBackup is whether a backup sets or clears one of the options
+// requireBackupTuningPerm holds.
+func tunesBackup(bwlimit, ionice bool, performance bool, cleared []string) bool {
+	return bwlimit || ionice || performance || slices.ContainsFunc(cleared, func(k string) bool {
+		return k == "bwlimit" || k == "ionice" || k == "performance"
+	})
+}
+
 // requireBackupModePerms holds a backup in stop or suspend mode, which power-cycles
 // each guest it backs up, to execute on the kinds it reaches: the listed
 // guests' own, and both for a pool or all guests. A guest this cluster has no
@@ -1701,6 +1718,11 @@ func (h *BackupHandler) TriggerBackup(c fiber.Ctx, p *apischema.Params) error {
 	}
 	if req.Stop != nil && *req.Stop {
 		if err := requireBackupStopPerm(c, clusterID); err != nil {
+			return err
+		}
+	}
+	if o := req.Options; tunesBackup(o.BWLimit != nil, o.IONice != nil, o.Performance != "", nil) {
+		if err := requireBackupTuningPerm(c, clusterID); err != nil {
 			return err
 		}
 	}
@@ -2236,6 +2258,11 @@ func (h *BackupHandler) CreateBackupJob(c fiber.Ctx, p *apischema.Params) error 
 			return err
 		}
 	}
+	if tunesBackup(req.BWLimit != nil, req.IONice != nil, req.Performance != "", nil) {
+		if err := requireBackupTuningPerm(c, clusterID); err != nil {
+			return err
+		}
+	}
 	if err := h.requireModePerms(c, clusterID, req.Mode, req.jobVMIDs(nil)); err != nil {
 		return err
 	}
@@ -2331,6 +2358,11 @@ func (h *BackupHandler) UpdateBackupJob(c fiber.Ctx, p *apischema.Params) error 
 	}
 	if (req.Stop != nil && *req.Stop) || (req.Stop == nil && stored.Stop != nil && bool(*stored.Stop) && !slices.Contains(req.Delete, "stop")) {
 		if err := requireBackupStopPerm(c, clusterID); err != nil {
+			return err
+		}
+	}
+	if tunesBackup(req.BWLimit != nil, req.IONice != nil, req.Performance != "", req.Delete) {
+		if err := requireBackupTuningPerm(c, clusterID); err != nil {
 			return err
 		}
 	}
@@ -2489,6 +2521,11 @@ func (h *BackupHandler) RunBackupJob(c fiber.Ctx, p *apischema.Params) error {
 	}
 	if stored.Stop != nil && bool(*stored.Stop) {
 		if err := requireBackupStopPerm(c, clusterID); err != nil {
+			return err
+		}
+	}
+	if tunesBackup(stored.BWLimit != nil, stored.IONice != nil, len(stored.Performance) > 0, nil) {
+		if err := requireBackupTuningPerm(c, clusterID); err != nil {
 			return err
 		}
 	}

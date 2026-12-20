@@ -791,7 +791,8 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 			"with a 400 naming the version, before Proxmox is asked. Proxmox needs Sys.Modify on / from the " +
 			"cluster's token for bwlimit, ionice and performance, and Datastore.Allocate on the storage for " +
 			"prune-backups. A backup that prunes (remove, which Proxmox defaults to on, or a retention keeping " +
-			"fewer than all backups) also needs delete:backup, stop needs manage:node, and a mode of stop or suspend, " +
+			"fewer than all backups) also needs delete:backup, stop needs manage:node, bwlimit, ionice or performance " +
+			"need manage:cluster (Proxmox lets only Sys.Modify on / set them), and a mode of stop or suspend, " +
 			"or none (vzdump.conf's may be either), needs execute on the guests' kind. The audit entry records protected and both modes, of the notes and recipients only " +
 			"that they were set, and of the other options only their names (options).",
 		Group:       "Backup",
@@ -942,7 +943,8 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 			"{status: created, id} with the id the job was created under. Proxmox refuses a token " +
 			"without Sys.Modify on / and Datastore.Allocate on the job's storage. A job that prunes (remove, which " +
 			"Proxmox defaults to on, or a retention keeping fewer than all backups) also needs delete:backup, " +
-			"one with stop needs manage:node, and one in stop or suspend mode, or with none (vzdump.conf's " +
+			"one with stop needs manage:node, one with bwlimit, ionice or performance manage:cluster (Proxmox lets only " +
+			"Sys.Modify on / set them), and one in stop or suspend mode, or with none (vzdump.conf's " +
 			"may be either), execute on the guests' kind.",
 		Group:       "Backup",
 		Permissions: clusterCheck("manage", "backup"),
@@ -956,7 +958,8 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 			"others, an explicitly empty node or comment clears that property, and delete clears the " +
 			"options it names — anything the body leaves out stays as it is. Setting remove or a retention " +
 			"keeping fewer than all backups, or clearing either, also needs delete:backup, and so does any change to a " +
-			"job that prunes, as it is after the change; stop needs manage:node, and stop or suspend mode, " +
+			"job that prunes, as it is after the change; stop needs manage:node, setting or clearing bwlimit, ionice " +
+			"or performance manage:cluster (Proxmox lets only Sys.Modify on / set them), and stop or suspend mode, " +
 			"or none, execute on the guests' kind, as the job is after the change. Proxmox refuses a token " +
 			"without Sys.Modify on / and Datastore.Allocate on the job's storage.",
 		Group:       "Backup",
@@ -996,7 +999,8 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 			"nothing to back up, and possibly on a node refused afterwards). Answers 502 " +
 			"when no task was confirmed and a node failed or went unconfirmed, and 409 when the job's own " +
 			"node is not online, in which case nothing is sent. A job that prunes needs delete:backup, as saving " +
-			"it does, one with stop needs manage:node, and one in stop or suspend mode, or with none, " +
+			"it does, one with stop needs manage:node, one with bwlimit, ionice or performance manage:cluster (Proxmox " +
+			"lets only Sys.Modify on / set them), and one in stop or suspend mode, or with none, " +
 			"execute on the guests' kind.",
 		Group:       "Backup",
 		Permissions: clusterCheck("manage", "backup"),

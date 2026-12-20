@@ -462,7 +462,7 @@ func newBackupRunApp(t *testing.T, pve *backupRunPVE) (*fiber.App, *backupRunDBT
 func newBackupJobApp(t *testing.T, pve *backupRunPVE, method, path string,
 	handler func(*handlers.BackupHandler, fiber.Ctx, *apischema.Params) error) (*fiber.App, *backupRunDBTX) {
 	t.Helper()
-	return newBackupAppAs(t, pve, grantsOf("manage:backup", "delete:backup", "manage:node", "execute:vm", "execute:container"),
+	return newBackupAppAs(t, pve, grantsOf("manage:backup", "delete:backup", "manage:node", "manage:cluster", "execute:vm", "execute:container"),
 		method, path, handler)
 }
 
