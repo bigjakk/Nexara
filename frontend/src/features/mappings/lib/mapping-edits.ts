@@ -47,3 +47,20 @@ export const workLabel: Record<WorkKind, string> = {
 
 /** Where the re-read after a 409 stands, and what it found. */
 export type Reread = "none" | "reading" | "reloaded" | "gone" | "failed";
+
+/** Whether an entry's Replace device is offered on its node. */
+export type ReplaceOffer = "offered" | "held" | "none";
+
+/**
+ * Replace device reads its entry's node's devices, and Proxmox looks up and
+ * connects to a name that is not one of the cluster's nodes: it is offered on
+ * a node the cluster is known to have (`nodes`, undefined while the list is
+ * loading or could not be read), held until then, and not offered on another.
+ */
+export function replaceOffer(
+  nodes: string[] | undefined,
+  node: string,
+): ReplaceOffer {
+  if (nodes === undefined) return "held";
+  return nodes.includes(node) ? "offered" : "none";
+}

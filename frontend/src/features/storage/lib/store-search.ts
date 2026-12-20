@@ -53,8 +53,11 @@ export const storeSearch: ListSearchSchema<StoreItem> = {
       key: "node",
       label: "Node",
       words: ["host"],
+      // A shared store is on every node that reports it.
       values: (item) =>
-        item.group.rows.map((row) => row.nodeName).filter((n) => n !== ""),
+        item.group.rows.flatMap((row) =>
+          row.nodeName !== "" ? [row.nodeName] : (row.sharedOn ?? []),
+        ),
     },
     {
       kind: "enum",

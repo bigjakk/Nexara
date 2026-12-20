@@ -572,6 +572,8 @@ export function ZFSPoolsSection({
                     <AlertDialog
                       onOpenChange={(open) => {
                         setDestroying(open ? p.name : null);
+                        // One mutation serves every row's dialog: a row's error is not the next's.
+                        if (open && !deleteZFS.isPending) deleteZFS.reset();
                       }}
                     >
                       <DestroyTrigger label={`Destroy pool ${p.name}`} />
@@ -872,6 +874,8 @@ export function LVMSection({
                       <AlertDialog
                         onOpenChange={(open) => {
                           setDestroying(open ? vg.name : null);
+                          // One mutation serves every row's dialog: a row's error is not the next's.
+                          if (open && !deleteLVM.isPending) deleteLVM.reset();
                         }}
                       >
                         <DestroyTrigger
@@ -1080,6 +1084,8 @@ export function LVMThinSection({
                     <AlertDialog
                       onOpenChange={(open) => {
                         setDestroying(open ? `${p.vg}/${p.lv}` : null);
+                        // One mutation serves every row's dialog: a row's error is not the next's.
+                        if (open && !deleteThin.isPending) deleteThin.reset();
                       }}
                     >
                       <DestroyTrigger
@@ -1292,6 +1298,8 @@ export function DirectorySection({
                       <AlertDialog
                         onOpenChange={(open) => {
                           setDestroying(open ? name : null);
+                          // One mutation serves every row's dialog: a row's error is not the next's.
+                          if (open && !deleteDir.isPending) deleteDir.reset();
                         }}
                       >
                         <DestroyTrigger label={`Destroy directory ${name}`} />

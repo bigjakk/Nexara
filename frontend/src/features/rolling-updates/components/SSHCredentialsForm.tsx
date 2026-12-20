@@ -50,6 +50,12 @@ export function SSHCredentialsForm({ clusterId }: SSHCredentialsFormProps) {
   const { t } = useTranslation("security");
   const { data: creds, isLoading } = useSSHCredentials(clusterId);
   const { data: nodes } = useClusterNodes(clusterId);
+  // One array per read: the pin dialog starts its scan over, and drops the
+  // pins of the open it began in, whenever its nodes change.
+  const pinNodes = useMemo(
+    () => (nodes ?? []).map((n) => ({ name: n.name, address: n.address })),
+    [nodes],
+  );
   const { data: knownHosts } = useSSHKnownHosts(clusterId);
   const upsert = useUpsertSSHCredentials();
   const deleteCreds = useDeleteSSHCredentials();
@@ -379,10 +385,7 @@ export function SSHCredentialsForm({ clusterId }: SSHCredentialsFormProps) {
           open={bulkOpen}
           onOpenChange={setBulkOpen}
           clusterId={clusterId}
-          nodes={(nodes ?? []).map((n) => ({
-            name: n.name,
-            address: n.address,
-          }))}
+          nodes={pinNodes}
         />
 
         {testState.kind === "pending" && (

@@ -57,7 +57,9 @@ import { usePinnedMapping } from "../hooks/usePinnedMapping";
 import {
   isConflict,
   ownValue,
+  replaceOffer,
   workLabel,
+  type ReplaceOffer,
   type WorkKind,
 } from "../lib/mapping-edits";
 import {
@@ -200,17 +202,13 @@ export function PCIMappingsCard({ clusterId }: { clusterId: string }) {
   const clusterNodes = (nodesQuery.data ?? [])
     .map((n) => n.name)
     .sort((a, b) => a.localeCompare(b));
-  // Replace reads its entry's node's devices, and Proxmox looks up and
-  // connects to a name that is not one of the cluster's nodes (the listing's
-  // node checks never ask one, checkMappingNodes in the handlers says why):
-  // Replace is offered on a node the cluster is known to have, held while the
-  // node list is loading or could not be read, and not offered on any other.
+  // The listing's node checks never ask a node the cluster lacks either
+  // (checkMappingNodes in the handlers says why).
   const replaceOn = (name: string): ReplaceOffer =>
-    nodesQuery.data === undefined
-      ? "held"
-      : clusterNodes.includes(name)
-        ? "offered"
-        : "none";
+    replaceOffer(
+      nodesQuery.data === undefined ? undefined : clusterNodes,
+      name,
+    );
 
   const openEdit = (target: EditTarget) => {
     setActionError("");
@@ -539,9 +537,6 @@ function removeDescription(
 // ---------------------------------------------------------------------------
 // Rows
 // ---------------------------------------------------------------------------
-
-/** Whether Replace is offered on an entry's node (PCIMappingsCard says why). */
-type ReplaceOffer = "offered" | "held" | "none";
 
 interface MappingRowsProps {
   clusterId: string;

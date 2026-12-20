@@ -152,7 +152,7 @@ describe("HARuleForm — inline HA management", () => {
       expect(mockCreateHAResource).toHaveBeenCalledTimes(1);
     });
     expect(mockCreateHAResource).toHaveBeenCalledWith(
-      expect.objectContaining({ sid: "vm:100", state: "started", failback: 1 }),
+      expect.objectContaining({ sid: "vm:100", state: "started" }),
     );
     expect(mockCreateHARule).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -260,13 +260,11 @@ describe("HARuleForm — inline add-to-HA per version", () => {
     mockCreateHAResource.mockResolvedValue(undefined);
   });
 
-  it("adds the guest with failback on PVE 9", async () => {
+  // Proxmox's defaults are left unset, as its editor leaves them.
+  it("adds the guest with Proxmox's defaults unset on PVE 9", async () => {
     expect(await createRuleOn("9.0.6")).toEqual({
       sid: "vm:100",
       state: "started",
-      max_restart: 1,
-      max_relocate: 1,
-      failback: 1,
     });
   });
 
@@ -282,8 +280,6 @@ describe("HARuleForm — inline add-to-HA per version", () => {
     expect(body).toEqual({
       sid: "vm:100",
       state: "started",
-      max_restart: 1,
-      max_relocate: 1,
     });
   });
 
@@ -300,8 +296,6 @@ describe("HARuleForm — inline add-to-HA per version", () => {
       sid: "vm:100",
       state: "started",
       max_restart: 10,
-      max_relocate: 1,
-      failback: 1,
     });
   });
 });

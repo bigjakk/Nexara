@@ -116,8 +116,10 @@ export function VMConsolePreview({
               rfbInstance.addEventListener("connect", () => {
                 setStatus("connected");
               });
+              // A disconnect this effect asked for (the tab hidden, another
+              // guest) is no failure: the next state is the effect's own.
               rfbInstance.addEventListener("disconnect", () => {
-                setStatus("error");
+                if (!cancelled) setStatus("error");
                 rfbRef.current = null;
               });
               rfbInstance.addEventListener("securityfailure", () => {
@@ -137,10 +139,10 @@ export function VMConsolePreview({
       };
 
       localWs.onclose = () => {
-        if (!rfbRef.current) setStatus("error");
+        if (!cancelled && !rfbRef.current) setStatus("error");
       };
       localWs.onerror = () => {
-        setStatus("error");
+        if (!cancelled) setStatus("error");
       };
     };
 

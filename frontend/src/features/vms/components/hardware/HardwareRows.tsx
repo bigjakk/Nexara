@@ -188,12 +188,19 @@ export function IconAction({
 export function DeviceList({
   children,
   className,
+  ref,
 }: {
   children: ReactNode;
   className?: string;
+  /** Makes the list a place focus can land, once a row it held is gone. */
+  ref?: Ref<HTMLUListElement>;
 }) {
   return (
-    <ul className={cn("divide-y border-t empty:hidden", className)}>
+    <ul
+      ref={ref}
+      tabIndex={ref ? -1 : undefined}
+      className={cn("divide-y border-t outline-none empty:hidden", className)}
+    >
       {children}
     </ul>
   );

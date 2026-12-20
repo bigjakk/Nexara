@@ -305,3 +305,52 @@ it("destroys a directory storage with both cleanups", async () => {
     ]);
   });
 });
+
+// The rows' Destroy dialogs share one mutation: the error a destroy left in one
+// row's dialog is not shown in the next row's.
+it("opens a row's Destroy dialog without the error another row's left", async () => {
+  const dir = (name: string, device: string) => ({
+    path: `/mnt/pve/${name}`,
+    device,
+    type: "ext4",
+    options: "defaults",
+    unitfile: `/etc/systemd/system/mnt-pve-${name}.mount`,
+  });
+  stubApi(
+    {
+      [`${NODE}/disks/directory`]: listOf([
+        dir("store05", "/dev/sdb1"),
+        dir("store06", "/dev/sdc1"),
+      ]),
+      [UNUSED]: listOf([]),
+    },
+    {
+      [`DELETE ${NODE}/disks/directory/store05?cleanup-disks=true&cleanup-config=true`]:
+        () =>
+          new Response(
+            JSON.stringify({
+              error: "proxmox_error",
+              message: "umount failed",
+            }),
+            { status: 502, headers: { "Content-Type": "application/json" } },
+          ),
+    },
+  );
+  const user = setupUser();
+  renderWithProviders(
+    <DirectorySection clusterId="c1" nodeName="pve-01" canEdit />,
+  );
+  await user.click(
+    await screen.findByRole("button", { name: "Destroy directory store05" }),
+  );
+  const first = await screen.findByRole("alertdialog");
+  await user.click(within(first).getByRole("button", { name: "Destroy" }));
+  expect(await within(first).findByText(/umount failed/)).toBeInTheDocument();
+  await user.click(within(first).getByRole("button", { name: "Cancel" }));
+
+  await user.click(
+    screen.getByRole("button", { name: "Destroy directory store06" }),
+  );
+  const next = await screen.findByRole("alertdialog");
+  expect(within(next).queryByText(/umount failed/)).toBeNull();
+});

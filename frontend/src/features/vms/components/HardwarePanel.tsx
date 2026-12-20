@@ -764,6 +764,8 @@ function HardwarePanelBody({
   // Where focus goes once that confirmation stages the removal: the Remove
   // button that opened it is gone, replaced by the row's Undo.
   const cdromList = useRef<HTMLDivElement>(null);
+  // Where focus goes once an unused disk's Remove, and its row, are gone.
+  const diskList = useRef<HTMLUListElement>(null);
 
   // Which device rows have their editor open, and whether the rarely used
   // options are showing. Display only: closing a row keeps what was typed.
@@ -3146,7 +3148,7 @@ function HardwarePanelBody({
                 )}
             </div>
 
-            <DeviceList>
+            <DeviceList ref={diskList}>
               {firmwareDisks.map(({ key }) => {
                 // Staged like any other device removal, so marked like one.
                 if (deviceRemovals.has(key)) {
@@ -5125,7 +5127,7 @@ function HardwarePanelBody({
           if (!open && !detachDisk.isPending) closeUnusedDelete();
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent fallbackFocus={() => diskList.current}>
           <AlertDialogHeader>
             <AlertDialogTitle>
               {unusedToDelete?.key === "vmstate"

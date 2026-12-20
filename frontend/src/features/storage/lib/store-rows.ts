@@ -159,6 +159,8 @@ export interface StoreRow {
   pool: StorageResponse;
   /** The node a local store is on; "" for a shared one. */
   nodeName: string;
+  /** The nodes that report a shared store, which it is on. */
+  sharedOn?: string[];
   percent: number | null;
   level: UsageLevel;
 }
@@ -173,17 +175,39 @@ export function storeRows(
   pools: readonly StorageResponse[],
   nodeNames: ReadonlyMap<string, string>,
 ): StoreRow[] {
-  const sharedSeen = new Set<string>();
+  // A shared store is reported by every node, disabled on those its `nodes`
+  // option leaves out (storeGroups says why): it is kept once, as an enabled
+  // report shows it, and is on the nodes that report it enabled.
+  const shared = new Map<string, StorageResponse[]>();
   const rows: StoreRow[] = [];
   for (const pool of pools) {
     if (pool.shared) {
-      if (sharedSeen.has(pool.storage)) continue;
-      sharedSeen.add(pool.storage);
+      const reports = shared.get(pool.storage);
+      if (reports === undefined) shared.set(pool.storage, [pool]);
+      else reports.push(pool);
+      continue;
     }
     const percent = storePercent(pool);
     rows.push({
       pool,
-      nodeName: pool.shared ? "" : (nodeNames.get(pool.node_id) ?? ""),
+      nodeName: nodeNames.get(pool.node_id) ?? "",
+      percent,
+      level: usageLevel(percent),
+    });
+  }
+  for (const reports of shared.values()) {
+    const on = reports.some((r) => r.enabled)
+      ? reports.filter((r) => r.enabled)
+      : reports;
+    const [pool] = on;
+    if (pool === undefined) continue;
+    const percent = storePercent(pool);
+    rows.push({
+      pool,
+      nodeName: "",
+      sharedOn: on
+        .map((r) => nodeNames.get(r.node_id) ?? "")
+        .filter((n) => n !== ""),
       percent,
       level: usageLevel(percent),
     });

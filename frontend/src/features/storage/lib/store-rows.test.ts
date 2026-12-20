@@ -30,6 +30,29 @@ const LOCAL = [
 ].map((pool) => ({ ...pool, total: 50 * GIB, used: 10 * GIB }));
 
 describe("storeRows", () => {
+  // A node its `nodes` option leaves out reports it disabled: not where it is.
+  it("keeps a shared store as an enabled node reports it, on the nodes that do", () => {
+    const [row] = storeRows(
+      [
+        makeStorage({
+          id: "a1",
+          node_id: "n1",
+          storage: "store01",
+          shared: true,
+          enabled: false,
+        }),
+        makeStorage({
+          id: "a2",
+          node_id: "n2",
+          storage: "store01",
+          shared: true,
+        }),
+      ],
+      NODES,
+    );
+    expect([row?.pool.id, row?.sharedOn]).toEqual(["a2", ["pve-02"]]);
+  });
+
   it("keeps a shared store once and a local store per node, shared first then by node", () => {
     const rows = storeRows([...LOCAL, ...SHARED], NODES);
     expect(rows.map((r) => [r.pool.id, r.nodeName, r.level])).toEqual([

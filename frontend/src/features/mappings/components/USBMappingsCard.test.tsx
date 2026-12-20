@@ -349,6 +349,31 @@ describe("USBMappingsCard listing", () => {
     ).toBeInTheDocument();
   });
 
+  // Replace reads the entry's node's devices, and Proxmox would look up and
+  // dial a name the cluster lacks (PCIMappingsCard's rows hold the same).
+  it("offers no Replace on a node the cluster does not have", async () => {
+    listing = [
+      usbMapping({
+        id: "usbdev05",
+        map: ["node=pve-01,id=1234:5678", "node=pve-09,id=1234:5678"],
+        node_checks: { "pve-01": [] },
+        unchecked: { "pve-09": "This cluster has no node of that name." },
+      }),
+    ];
+    renderCard(card());
+    const known = await entryRow("usbdev05", "pve-01");
+    await waitFor(() => {
+      expect(
+        within(known).getByRole("button", { name: /Replace device/ }),
+      ).toBeEnabled();
+    });
+    const stray = await entryRow("usbdev05", "pve-09");
+    expect(
+      within(stray).queryByRole("button", { name: /Replace device/ }),
+    ).not.toBeInTheDocument();
+    expect(within(stray).getByRole("button", { name: /Remove/ })).toBeEnabled();
+  });
+
   it("says what is odd about a mapping: an id too long to address, an entry naming no node, no entries", async () => {
     const long = "u".repeat(129);
     listing = [

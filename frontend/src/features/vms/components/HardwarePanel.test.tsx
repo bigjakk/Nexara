@@ -370,6 +370,8 @@ describe("HardwarePanel unused disk removal", () => {
     await waitFor(() => {
       expect(screen.queryByText("unused0")).not.toBeInTheDocument();
     });
+    // The Remove that opened it went with its row: focus stays with the disks.
+    expect(document.activeElement).toBe(diskRow("efidisk0").closest("ul"));
     expect(mockedPost.mock.calls).toEqual([
       [DETACH_URL, { disk: "unused0" }],
       [DETACH_URL, { disk: "unused0" }],

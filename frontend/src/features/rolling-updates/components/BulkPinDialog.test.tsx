@@ -102,17 +102,21 @@ async function sessionEnds() {
   await signInAs(VIEWER);
 }
 
-function openTheDialog() {
-  return render(
+function theDialog(open = true) {
+  return (
     <QueryClientProvider client={queryClient}>
       <BulkPinDialog
-        open
+        open={open}
         onOpenChange={() => undefined}
         clusterId={CLUSTER}
         nodes={NODES}
       />
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+}
+
+function openTheDialog() {
+  return render(theDialog());
 }
 
 /** Scans every node and presses Trust and pin on all of them. */
@@ -253,6 +257,22 @@ describe("BulkPinDialog, pinning the host keys", () => {
     await signInAs(ADMIN);
     const view = await pinEveryNode();
     view.unmount();
+
+    firstPin.resolve(PINNED("pve-01"));
+    await flush();
+    await flush();
+
+    expect(server.times(PIN)).toBe(1);
+    expect(laterPinCallers).toEqual([]);
+  });
+
+  // The loops' stop was one flag that the next open cleared: a pin in flight
+  // went on to the next node once the dialog had opened again.
+  it("stops pinning when the dialog is closed, though it opens again", async () => {
+    await signInAs(ADMIN);
+    const view = await pinEveryNode();
+    view.rerender(theDialog(false));
+    view.rerender(theDialog(true));
 
     firstPin.resolve(PINNED("pve-01"));
     await flush();

@@ -1,5 +1,9 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import { useLocation } from "react-router-dom";
+import {
+  NavigationType,
+  useLocation,
+  useNavigationType,
+} from "react-router-dom";
 import { ListFilter, X } from "lucide-react";
 import { Segmented, type SegmentedOption } from "@/components/ui/segmented";
 import { normalizeTreeFilter } from "@/lib/tree-filter";
@@ -88,18 +92,22 @@ export function TreeView({ className }: { className?: string }) {
   // once, when it is first on the page. A row that mounts again later (its
   // branch reopened, the grouping switched) leaves the panel where it is, and a
   // link followed in this panel scrolls nothing: Favorites would scroll away.
-  // An earlier panel's click (before a reload) does not count.
+  // An earlier panel's click (before a reload) does not count, nor does Back or
+  // Forward, whose entry may carry the mark of a panel since unmounted.
   const location = useLocation();
+  const navigationType = useNavigationType();
   const mountedAt = useRef(location.key);
   const pendingReveal = useRef<string | null>(null);
   useLayoutEffect(() => {
     const fromThisPanel =
-      location.key !== mountedAt.current && isFromTree(location.state);
+      navigationType !== NavigationType.Pop &&
+      location.key !== mountedAt.current &&
+      isFromTree(location.state);
     pendingReveal.current =
       openGuest(location.pathname) !== null && !fromThisPanel
         ? location.key
         : null;
-  }, [location.key, location.pathname, location.state]);
+  }, [location.key, location.pathname, location.state, navigationType]);
   const reveal = useCallback((row: HTMLElement, navigation: string) => {
     if (pendingReveal.current !== navigation) return;
     pendingReveal.current = null;

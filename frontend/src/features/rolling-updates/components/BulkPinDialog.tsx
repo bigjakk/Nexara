@@ -60,10 +60,9 @@ export function BulkPinDialog({
   const [phase, setPhase] = useState<
     "scanning" | "review" | "pinning" | "done"
   >("scanning");
-  // Cross-closure cancellation: stored in a ref so the async IIFE below
-  // can observe re-renders / unmount without ESLint flagging the read as
-  // "always falsy" (which it would for a plain `let`).
-  const cancelRef = useRef(false);
+  // The current open's token, which its close marks closed: a loop holds the
+  // token of the open it began in, so it stops even once the dialog reopens.
+  const openRef = useRef({ closed: true });
 
   useEffect(() => {
     if (!open) return;
@@ -78,9 +77,11 @@ export function BulkPinDialog({
       })),
     );
 
-    cancelRef.current = false;
+    const opened = { closed: false };
+    openRef.current = opened;
+    const closed = () => opened.closed;
     // The session the dialog was opened in. Closing it stops the loops
-    // (cancelRef), but a session can change hands under a dialog that stays
+    // (openRef), but a session can change hands under a dialog that stays
     // open; from then on nothing is sent for it — a pin tells the cluster to
     // trust a host key, and it would carry the next user's token.
     const ended = sessionScope();
@@ -93,7 +94,7 @@ export function BulkPinDialog({
             apiPath`/api/v1/clusters/${clusterId}/ssh-credentials/test`,
             { node_name: n.name },
           );
-          if (cancelRef.current || ended()) return;
+          if (closed() || ended()) return;
           setRows((prev) =>
             prev.map((row, idx) => {
               if (idx !== i) return row;
@@ -141,7 +142,7 @@ export function BulkPinDialog({
             }),
           );
         } catch (err) {
-          if (cancelRef.current || ended()) return;
+          if (closed() || ended()) return;
           const msg = err instanceof Error ? err.message : "Scan failed";
           setRows((prev) =>
             prev.map((row, idx) =>
@@ -156,11 +157,11 @@ export function BulkPinDialog({
           );
         }
       }
-      if (!cancelRef.current) setPhase("review");
+      if (!closed()) setPhase("review");
     })();
 
     return () => {
-      cancelRef.current = true;
+      opened.closed = true;
     };
   }, [open, clusterId, nodes]);
 
@@ -182,6 +183,8 @@ export function BulkPinDialog({
 
   const handlePinAll = () => {
     setPhase("pinning");
+    const opened = openRef.current;
+    const closed = () => opened.closed;
     // The session whose user chose these host keys to trust; see the scan.
     const ended = sessionScope();
     void (async () => {
@@ -208,14 +211,14 @@ export function BulkPinDialog({
               expected_fingerprint: expectedFingerprint,
             },
           );
-          if (cancelRef.current || ended()) return;
+          if (closed() || ended()) return;
           setRows((prev) =>
             prev.map((r, idx) =>
               idx === i ? { ...r, pinResult: "pinned" } : r,
             ),
           );
         } catch (err) {
-          if (cancelRef.current || ended()) return;
+          if (closed() || ended()) return;
           const msg = err instanceof Error ? err.message : "Pin failed";
           setRows((prev) =>
             prev.map((r, idx) =>
@@ -224,7 +227,7 @@ export function BulkPinDialog({
           );
         }
       }
-      if (!cancelRef.current) {
+      if (!closed()) {
         void qc.invalidateQueries({ queryKey: ["ssh-known-hosts", clusterId] });
         setPhase("done");
       }

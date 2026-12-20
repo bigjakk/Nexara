@@ -43,7 +43,13 @@ import {
 } from "../api/mapping-queries";
 import { useMappingRowHolds } from "../hooks/useMappingRowHolds";
 import { usePinnedMapping } from "../hooks/usePinnedMapping";
-import { isConflict, workLabel, type WorkKind } from "../lib/mapping-edits";
+import {
+  isConflict,
+  replaceOffer,
+  workLabel,
+  type ReplaceOffer,
+  type WorkKind,
+} from "../lib/mapping-edits";
 import {
   buildUSBMappingEntry,
   characterCount,
@@ -171,6 +177,11 @@ export function USBMappingsCard({ clusterId }: { clusterId: string }) {
   const clusterNodes = (nodesQuery.data ?? [])
     .map((n) => n.name)
     .sort((a, b) => a.localeCompare(b));
+  const replaceOn = (name: string): ReplaceOffer =>
+    replaceOffer(
+      nodesQuery.data === undefined ? undefined : clusterNodes,
+      name,
+    );
 
   const openEdit = (target: EditTarget) => {
     setActionError("");
@@ -312,6 +323,15 @@ export function USBMappingsCard({ clusterId }: { clusterId: string }) {
               subject="the USB mappings"
               className="px-[18px]"
             />
+            {/* Only for a user Replace is offered to: the node list needs
+                view:node, which a role with view:cluster may not have. */}
+            {canEdit && nodesQuery.data === undefined && (
+              <QueryFailureNote
+                query={nodesQuery}
+                subject="the cluster's nodes, which Replace device needs"
+                className="px-[18px]"
+              />
+            )}
             <div>
               <Table>
                 <TableHeader>
@@ -335,6 +355,7 @@ export function USBMappingsCard({ clusterId }: { clusterId: string }) {
                       mapping={m}
                       canEdit={canEdit}
                       clusterNodes={clusterNodes}
+                      replaceOn={replaceOn}
                       working={workFor(m.id)}
                       onAddNode={() => {
                         openEdit({ kind: "add-node", mapping: m });
@@ -462,6 +483,7 @@ interface MappingRowsProps {
   mapping: ClusterUSBMapping;
   canEdit: boolean;
   clusterNodes: string[];
+  replaceOn: (node: string) => ReplaceOffer;
   /** A write of this mapping, or of another, in flight or being read back. */
   working: WorkKind | undefined;
   onAddNode: () => void;
@@ -476,6 +498,7 @@ function MappingRows({
   mapping,
   canEdit,
   clusterNodes,
+  replaceOn,
   working,
   onAddNode,
   onEditDescription,
@@ -600,11 +623,11 @@ function MappingRows({
             <TableCell className="text-right whitespace-nowrap">
               {actions && (
                 <div className="flex justify-end gap-1">
-                  {e.node !== "" && (
+                  {e.node !== "" && replaceOn(e.node) !== "none" && (
                     <Button
                       variant="ghost"
                       size="sm"
-                      disabled={busy}
+                      disabled={busy || replaceOn(e.node) === "held"}
                       onClick={() => {
                         onReplace(e);
                       }}
@@ -1061,9 +1084,12 @@ function EditMappingDialog({
   // description when it reads usb.cfg back, so none is written.
   const trimmedDescription = description.trim();
 
+  // Only a node the cluster is known to have has its devices read, should the
+  // node list change while the dialog is open (replaceOffer).
+  const nodeKnown = clusterNodes.includes(node);
   const devicesQuery = useNodeUSBDevices(
     clusterId,
-    target.kind === "description" ? "" : node,
+    target.kind === "description" || !nodeKnown ? "" : node,
   );
   const candidates = passthroughCandidates(devicesQuery.data);
   const sharedIds = [
@@ -1129,6 +1155,7 @@ function EditMappingDialog({
     !busy &&
     reread !== "reading" &&
     reread !== "gone" &&
+    (target.kind !== "replace" || nodeKnown) &&
     doubledNodes.length === 0 &&
     nextMap !== null &&
     !unchanged &&
@@ -1301,6 +1328,13 @@ function EditMappingDialog({
             <p className="text-xs text-destructive">
               This entry changed since it was loaded. Close this and pick it
               again from the list.
+            </p>
+          )}
+          {target.kind === "replace" && !nodeKnown && (
+            <p className="text-xs text-destructive">
+              {clusterNodes.length === 0
+                ? "The cluster's nodes are not available: still loading, or they could not be read."
+                : `${cleanDeviceText(node)} is not one of the cluster's nodes now, so Nexara cannot read its devices. Remove the entry instead.`}
             </p>
           )}
           {target.kind === "add-node" &&

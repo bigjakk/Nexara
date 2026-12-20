@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { makeCluster, makeNode, makeVM } from "@/test/cluster.fixtures";
 import { listOf, stubApi } from "@/test/fetch-stub";
 import { renderWithProviders } from "@/test/test-utils";
@@ -65,8 +65,8 @@ describe("TreeView filter", () => {
 
 // The open guest's row is brought into sight when the panel mounts on its page
 // (even one an earlier panel's click led to: a reload), and once per link
-// followed from outside. Reopening its branch leaves the panel where it is, and
-// a guest opened in this panel scrolls nothing: Favorites would scroll away.
+// followed from outside or per Back and Forward. Reopening its branch leaves the
+// panel where it is, and a guest opened in this panel scrolls nothing.
 it("scrolls to the open guest on mounting and once per outside link", async () => {
   stubApi({
     "/api/v1/clusters": listOf([makeCluster({ name: "cluster01" })]),
@@ -82,9 +82,19 @@ it("scrolls to the open guest on mounting and once per outside link", async () =
   const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
   const scrolledTo = () =>
     scroll.mock.contexts.map((row) => (row as HTMLElement).title);
+  function History() {
+    const navigate = useNavigate();
+    return (
+      <>
+        <button onClick={() => void navigate(-1)}>back</button>
+        <button onClick={() => void navigate(1)}>forward</button>
+      </>
+    );
+  }
   renderWithProviders(
     <>
       <Link to="/inventory/vm/c1/v2">outside</Link>
+      <History />
       <TreeView />
     </>,
     {
@@ -112,5 +122,12 @@ it("scrolls to the open guest on mounting and once per outside link", async () =
   fireEvent.click(screen.getByRole("button", { name: "Expand node pve-01" }));
   fireEvent.click(screen.getByTitle("linux01 (101)"));
   expect(scroll).toHaveBeenCalledTimes(3);
+
+  // Forward lands on the entry the tree's click marked, and scrolls all the same.
+  fireEvent.click(screen.getByRole("button", { name: "back" }));
+  fireEvent.click(screen.getByRole("button", { name: "forward" }));
+  await waitFor(() => {
+    expect(scrolledTo().slice(3)).toEqual(["linux02 (102)", "linux01 (101)"]);
+  });
   scroll.mockRestore();
 });

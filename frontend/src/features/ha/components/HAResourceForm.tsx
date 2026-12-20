@@ -27,6 +27,7 @@ import {
   parseRetryCount,
   type HAResource,
   type UpdateHAResourceRequest,
+  haResourceCreateBody,
 } from "@/features/ha/api/ha-queries";
 import { ApiClientError } from "@/lib/api-client";
 import { usePinnedRead } from "@/hooks/usePinnedRead";
@@ -248,16 +249,15 @@ export function HAResourceForm(props: Props) {
     if (props.mode === "create") {
       settle(
         createMut.mutateAsync({
-          sid,
-          state,
-          ...(groupValue ? { group: groupValue } : {}),
-          ...(maxRestartNum !== undefined
-            ? { max_restart: maxRestartNum }
-            : {}),
-          ...(maxRelocateNum !== undefined
-            ? { max_relocate: maxRelocateNum }
-            : {}),
-          ...(hasFailback ? { failback: failback ? 1 : 0 } : {}),
+          ...haResourceCreateBody({
+            sid,
+            state,
+            group: groupValue,
+            maxRestart: maxRestartNum,
+            maxRelocate: maxRelocateNum,
+            failback,
+            hasFailback,
+          }),
           // Only off is sent: on is Proxmox's default, as its editor does.
           ...(hasAutoRebalance && !autoRebalance
             ? { "auto-rebalance": 0 }

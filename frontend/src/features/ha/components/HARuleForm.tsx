@@ -29,6 +29,7 @@ import {
   parseRetryCount,
   serializeNodePriorities,
   type HARuleEntry,
+  haResourceCreateBody,
 } from "@/features/ha/api/ha-queries";
 import { NodePriorityGrid } from "./NodePriorityGrid";
 import { ApiClientError, sessionScope } from "@/lib/api-client";
@@ -298,18 +299,17 @@ export function HARuleForm(props: Props) {
         const groupValue = resGroup === "__none__" ? "" : resGroup;
         for (const sid of unmanagedSelected) {
           if (ended()) return;
-          await createResourceMut.mutateAsync({
-            sid,
-            state: stateToSet,
-            ...(groupValue ? { group: groupValue } : {}),
-            ...(maxRestartNum !== undefined
-              ? { max_restart: maxRestartNum }
-              : {}),
-            ...(maxRelocateNum !== undefined
-              ? { max_relocate: maxRelocateNum }
-              : {}),
-            ...(hasFailback ? { failback: resFailback ? 1 : 0 } : {}),
-          });
+          await createResourceMut.mutateAsync(
+            haResourceCreateBody({
+              sid,
+              state: stateToSet,
+              group: groupValue,
+              maxRestart: maxRestartNum,
+              maxRelocate: maxRelocateNum,
+              failback: resFailback,
+              hasFailback,
+            }),
+          );
         }
       }
 

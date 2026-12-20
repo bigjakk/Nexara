@@ -243,8 +243,8 @@ const UNMANAGED_VM = {
   template: false,
 } as unknown as VMResponse;
 
-/** Opens the create form, picks the one guest, and presses Create. */
-async function createOn(pveVersion: string) {
+/** Opens the create form, picks the one guest, turns off a switch if named, and presses Create. */
+async function createOn(pveVersion: string, switchOff?: string) {
   const user = userEvent.setup();
   renderWithProviders(
     <HAResourceForm
@@ -259,6 +259,8 @@ async function createOn(pveVersion: string) {
   if (!guestTrigger) throw new Error("guest select not rendered");
   await user.click(guestTrigger);
   await user.click(screen.getByRole("option", { name: "vm:105 — linux05" }));
+  if (switchOff)
+    await user.click(screen.getByRole("switch", { name: switchOff }));
   await user.click(screen.getByRole("button", { name: "Create" }));
   expect(mockedPost).toHaveBeenCalledTimes(1);
   return mockedPost.mock.calls[0];
@@ -285,12 +287,17 @@ describe("HAResourceForm — per-version fields, unset state, re-seeding", () =>
     expect(onlyPut()).toEqual([PUT_PATH, { comment: "note" }]);
   });
 
-  it("creates without failback on PVE 8, where Proxmox refuses the key", async () => {
-    expect(await createOn(PVE8)).toEqual([
-      CREATE_PATH,
-      { sid: "vm:105", state: "started", max_restart: 1, max_relocate: 1 },
-    ]);
-  });
+  // Proxmox's defaults are left unset, as its editor leaves them; PVE 8
+  // refuses the failback key outright.
+  it.each([PVE8, PVE9])(
+    "creates with Proxmox's defaults unset on %s",
+    async (version) => {
+      expect(await createOn(version)).toEqual([
+        CREATE_PATH,
+        { sid: "vm:105", state: "started" },
+      ]);
+    },
+  );
 
   // Auto-Rebalance (PVE 9.2): a create sends only off, PVE's default being
   // on; an edit sends it only when changed, as every field.
@@ -333,16 +340,10 @@ describe("HAResourceForm — per-version fields, unset state, re-seeding", () =>
     expect(onlyPut()).toEqual([PUT_PATH, { "auto-rebalance": 1 }]);
   });
 
-  it("creates with failback on PVE 9", async () => {
-    expect(await createOn(PVE9)).toEqual([
+  it("creates with failback off on PVE 9 as failback 0", async () => {
+    expect(await createOn(PVE9, "Failback")).toEqual([
       CREATE_PATH,
-      {
-        sid: "vm:105",
-        state: "started",
-        max_restart: 1,
-        max_relocate: 1,
-        failback: 1,
-      },
+      { sid: "vm:105", state: "started", failback: 0 },
     ]);
   });
 
@@ -465,7 +466,7 @@ describe("HAResourceForm — per-version fields, unset state, re-seeding", () =>
     expect(mockedPost).toHaveBeenCalledTimes(1);
     expect(mockedPost.mock.calls[0]).toEqual([
       CREATE_PATH,
-      { sid: "vm:105", state: "started", max_restart: 10, max_relocate: 1 },
+      { sid: "vm:105", state: "started", max_restart: 10 },
     ]);
   });
 

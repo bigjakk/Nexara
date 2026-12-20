@@ -199,6 +199,36 @@ export interface CreateHAResourceRequest {
   "auto-rebalance"?: number;
 }
 
+/**
+ * An HA resource's create, from either form: a count or failback at Proxmox's
+ * default is left unset, not stored, as its editor does on create
+ * (delete_if_default); failback only where the cluster has it.
+ */
+export function haResourceCreateBody(r: {
+  sid: string;
+  state: string;
+  group: string;
+  maxRestart: number | undefined;
+  maxRelocate: number | undefined;
+  failback: boolean;
+  hasFailback: boolean;
+}): CreateHAResourceRequest {
+  return {
+    sid: r.sid,
+    state: r.state,
+    ...(r.group ? { group: r.group } : {}),
+    ...(r.maxRestart !== undefined &&
+    r.maxRestart !== HA_RESOURCE_DEFAULTS.max_restart
+      ? { max_restart: r.maxRestart }
+      : {}),
+    ...(r.maxRelocate !== undefined &&
+    r.maxRelocate !== HA_RESOURCE_DEFAULTS.max_relocate
+      ? { max_relocate: r.maxRelocate }
+      : {}),
+    ...(r.hasFailback && !r.failback ? { failback: 0 } : {}),
+  };
+}
+
 export interface UpdateHAResourceRequest {
   state?: string;
   group?: string;

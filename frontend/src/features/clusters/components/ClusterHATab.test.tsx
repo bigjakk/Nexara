@@ -325,10 +325,11 @@ describe("ClusterHATab — HA resource settings", () => {
   });
 
   // The dialog must get the cluster's real version: hard-coding one would
-  // send failback to PVE 8, or withhold it on PVE 9.
+  // send failback to PVE 8, or withhold it on PVE 9. Off is sent; on, the
+  // default, is left unset.
   it.each([
     { version: PVE8, resources: PVE8_RESOURCES, failback: {} },
-    { version: PVE9, resources: RESOURCES, failback: { failback: 1 } },
+    { version: PVE9, resources: RESOURCES, failback: { failback: 0 } },
   ])(
     "creates through Add Resource with the failback $version allows",
     async ({ version, resources, failback }) => {
@@ -341,6 +342,11 @@ describe("ClusterHATab — HA resource settings", () => {
       await user.click(
         await screen.findByRole("option", { name: "vm:105 — linux05" }),
       );
+      if (version === PVE9) {
+        await user.click(
+          within(dialog).getByRole("switch", { name: "Failback" }),
+        );
+      }
       await user.click(within(dialog).getByRole("button", { name: "Create" }));
 
       await waitFor(() => {
@@ -348,13 +354,7 @@ describe("ClusterHATab — HA resource settings", () => {
       });
       expect(postMock.mock.calls[0]).toEqual([
         `/api/v1/clusters/${CLUSTER}/ha/resources`,
-        {
-          sid: "vm:105",
-          state: "started",
-          max_restart: 1,
-          max_relocate: 1,
-          ...failback,
-        },
+        { sid: "vm:105", state: "started", ...failback },
       ]);
     },
   );
