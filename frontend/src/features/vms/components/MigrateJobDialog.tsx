@@ -52,7 +52,11 @@ import {
   useMigratePreconditions,
   useMigrationJob,
 } from "@/features/migrations/api/migration-queries";
-import { movesStoppedHAGuest } from "@/features/migrations/lib/ha-migrate";
+import {
+  haIgnoresGuests,
+  movesStoppedHAGuest,
+} from "@/features/migrations/lib/ha-migrate";
+import { useHAStatus } from "@/features/ha/api/ha-queries";
 import { refusedTargets } from "@/features/migrations/lib/migrate-refusal";
 import { isNodePVEAtLeast, PVE_NODE_FEATURES } from "@/lib/pve-version";
 import { useVMConfig, useContainerConfig } from "../api/vm-queries";
@@ -455,13 +459,19 @@ export function MigrateJobDialog({
 
   // A node move within the cluster of a stopped HA guest: warned, and the
   // execute button says it goes ahead anyway. clusterVMs is this cluster's here.
-  const haStopped =
+  const stoppedHAMove =
     migrationType === "intra-cluster" &&
     migrationMode !== "storage" &&
     movesStoppedHAGuest(
       status,
       clusterVMs?.find((vm) => vm.id === resourceId)?.ha_state ?? "",
     );
+  // Not while HA is disarmed in ignore mode, when Proxmox migrates it directly.
+  // Read while the dialog is open: it stays mounted on the guest's page.
+  const { data: haStatus } = useHAStatus(
+    open && stoppedHAMove ? clusterId : "",
+  );
+  const haStopped = stoppedHAMove && !haIgnoresGuests(haStatus);
   const haStoppedWarning = haStopped && (
     <WarningCallout title={t("haStoppedMigrateTitle")}>
       <p>{t("haStoppedMigrateBody", { node: currentNode })}</p>

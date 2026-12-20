@@ -173,21 +173,36 @@ describe("BulkMigrateDialog, creating jobs and checking them", () => {
 });
 
 describe("BulkMigrateDialog, a stopped HA guest", () => {
-  it("warns that the HA manager moves it, and executes only 'anyway'", async () => {
+  // While HA is disarmed in ignore mode Proxmox migrates each directly.
+  it.each([
+    [
+      "warns that the HA manager moves it, and executes only 'anyway'",
+      { "armed-state": "armed" },
+      "Execute 1 migration anyway",
+    ],
+    [
+      "warns of nothing while HA is disarmed in ignore mode",
+      { "armed-state": "disarmed", resource_mode: "ignore" },
+      "Execute 1 migration",
+    ],
+  ])("%s", async (_name, fencing, execute) => {
     const [row] = ROWS;
     const stopped = [
       { original: { ...row?.original, status: "stopped", haState: "stopped" } },
     ] as unknown as Row<InventoryRow>[];
+    server.routes[`GET /api/v1/clusters/${CLUSTER}/ha/status`] = () =>
+      json({
+        items: [{ id: "fencing", type: "fencing", status: "", ...fencing }],
+        total: 1,
+      });
     await signInAs(ADMIN);
     await pressCreate(stopped);
 
-    expect(
-      screen.getByText("1 selected guest is stopped and HA-managed"),
-    ).toBeInTheDocument();
     created.resolve(json({ id: "job-01", status: "pending" }));
+    expect(await screen.findByRole("button", { name: execute })).toBeEnabled();
     expect(
-      await screen.findByRole("button", { name: "Execute 1 migration anyway" }),
-    ).toBeEnabled();
+      screen.queryByText("1 selected guest is stopped and HA-managed") !== null,
+    ).toBe(execute.endsWith("anyway"));
   });
 });
 

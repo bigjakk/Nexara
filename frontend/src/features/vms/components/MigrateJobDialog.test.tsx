@@ -221,10 +221,27 @@ it("reports a refused execute once, through the app's toast", async () => {
 });
 
 describe("MigrateJobDialog, a stopped HA guest", () => {
-  it("warns that the HA manager moves it, and executes only 'anyway'", async () => {
+  // While HA is disarmed in ignore mode Proxmox migrates it directly.
+  it.each([
+    [
+      "warns that the HA manager moves it, and executes only 'anyway'",
+      { "armed-state": "armed" },
+      "Execute migration anyway",
+    ],
+    [
+      "warns of nothing while HA is disarmed in ignore mode",
+      { "armed-state": "disarmed", resource_mode: "ignore" },
+      "Execute migration",
+    ],
+  ])("%s", async (_name, fencing, execute) => {
     server.routes[`GET /api/v1/clusters/${CLUSTER}/vms`] = () =>
       json({
         items: [{ id: "guest-01", vmid: 101, ha_state: "stopped" }],
+        total: 1,
+      });
+    server.routes[`GET /api/v1/clusters/${CLUSTER}/ha/status`] = () =>
+      json({
+        items: [{ id: "fencing", type: "fencing", status: "", ...fencing }],
         total: 1,
       });
     server.routes["GET /api/v1/migrations/job-01"] = () =>
@@ -236,13 +253,36 @@ describe("MigrateJobDialog, a stopped HA guest", () => {
     await signInAs(ADMIN);
     await pressCreate("stopped");
 
-    expect(
-      await screen.findByText("This guest is stopped and HA-managed"),
-    ).toBeInTheDocument();
     created.resolve(json({ id: "job-01", status: "pending" }));
+    expect(await screen.findByRole("button", { name: execute })).toBeEnabled();
     expect(
-      await screen.findByRole("button", { name: "Execute migration anyway" }),
-    ).toBeEnabled();
+      screen.queryByText("This guest is stopped and HA-managed") !== null,
+    ).toBe(execute.endsWith("anyway"));
+  });
+});
+
+// The dialog stays mounted, closed, on every guest page: HA's status, which
+// the server reads from Proxmox, is asked for only while it is open.
+it("asks for HA's status only while open", async () => {
+  const vms = `GET /api/v1/clusters/${CLUSTER}/vms`;
+  const status = `GET /api/v1/clusters/${CLUSTER}/ha/status`;
+  server.routes[vms] = () =>
+    json({
+      items: [{ id: "guest-01", vmid: 101, ha_state: "stopped" }],
+      total: 1,
+    });
+  server.routes[status] = () => json({ items: [], total: 0 });
+  await signInAs(ADMIN);
+  const view = render(dialog("stopped", false));
+  await waitFor(() => {
+    expect(server.times(vms)).toBeGreaterThan(0);
+  });
+  await flush();
+  expect(server.times(status)).toBe(0);
+
+  view.rerender(dialog("stopped", true));
+  await waitFor(() => {
+    expect(server.times(status)).toBe(1);
   });
 });
 

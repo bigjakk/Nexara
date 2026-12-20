@@ -1,3 +1,5 @@
+import type { HAStatusEntry } from "@/features/ha/api/ha-queries";
+
 /**
  * Whether migrating this guest hands a stopped guest to the HA manager.
  *
@@ -12,4 +14,19 @@
 export function movesStoppedHAGuest(status: string, haState: string): boolean {
   const ha = haState.trim().toLowerCase();
   return ha !== "" && ha !== "ignored" && status.toLowerCase() !== "running";
+}
+
+/**
+ * Whether HA's status records a cluster-wide disarm in ignore mode, disarming
+ * or disarmed: Proxmox then manages no guest through HA and migrates each
+ * directly (pve-ha-manager Config.pm reads only the disarm's mode), as DRS and
+ * the rolling pre-flight read it (proxmox.HAResourcesIgnored). An unread status
+ * is no disarm.
+ */
+export function haIgnoresGuests(
+  status: readonly HAStatusEntry[] | undefined,
+): boolean {
+  return (status ?? []).some(
+    (e) => e.type === "fencing" && e.resource_mode === "ignore",
+  );
 }

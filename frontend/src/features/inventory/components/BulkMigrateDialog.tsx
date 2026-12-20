@@ -50,7 +50,11 @@ import type {
 } from "@/features/migrations/types/migration";
 import { MigrationStatusText } from "@/features/migrations/components/MigrationStatusText";
 import { checkLabel } from "@/features/migrations/lib/job-summary";
-import { movesStoppedHAGuest } from "@/features/migrations/lib/ha-migrate";
+import {
+  haIgnoresGuests,
+  movesStoppedHAGuest,
+} from "@/features/migrations/lib/ha-migrate";
+import { useHAStatus } from "@/features/ha/api/ha-queries";
 import {
   identityRefusesTarget,
   isNodePVEAtLeast,
@@ -495,12 +499,18 @@ export function BulkMigrateDialog({
 
   // The selected guests a node move hands, stopped, to the HA manager: warned,
   // and the execute button says it goes ahead anyway when one of them passed.
-  const haStoppedRows =
+  const stoppedHARows =
     migrationType === "intra-cluster" && migrationMode !== "storage"
       ? rows.filter((r) =>
           movesStoppedHAGuest(r.original.status, r.original.haState),
         )
       : [];
+  // None while HA is disarmed in ignore mode, when Proxmox migrates each directly.
+  // Read while the dialog is open: it stays mounted under a selection.
+  const { data: haStatus } = useHAStatus(
+    open && singleCluster && stoppedHARows.length > 0 ? clusterId : "",
+  );
+  const haStoppedRows = haIgnoresGuests(haStatus) ? [] : stoppedHARows;
   const haStoppedVmids = new Set(haStoppedRows.map((r) => r.original.vmid));
   const executesHAStopped = jobs.some(
     (j) => j.preflightPassed && haStoppedVmids.has(j.vmid),
