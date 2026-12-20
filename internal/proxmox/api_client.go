@@ -14,6 +14,7 @@ import (
 	"mime/multipart"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"regexp"
 	"slices"
@@ -179,9 +180,9 @@ func (a *apiClient) doQuery(ctx context.Context, path string, query url.Values, 
 	}
 	a.applyAuth(req)
 
-	resp, err := a.httpClient.Do(req)
+	resp, err := a.send(a.httpClient, req, query)
 	if err != nil {
-		return a.connectionFailed(err, query)
+		return err
 	}
 	defer resp.Body.Close()
 
@@ -201,9 +202,9 @@ func (a *apiClient) doCapped(ctx context.Context, path string, maxBytes int64, d
 		return fmt.Errorf("build request: %w", err)
 	}
 	a.applyAuth(req)
-	resp, err := a.httpClient.Do(req)
+	resp, err := a.send(a.httpClient, req, nil)
 	if err != nil {
-		return a.connectionFailed(err, nil)
+		return err
 	}
 	defer resp.Body.Close()
 	body, err := a.readBodyLimit(resp, nil, maxBytes)
@@ -225,9 +226,9 @@ func (a *apiClient) doEnvelope(ctx context.Context, path string, dst interface{}
 	}
 	a.applyAuth(req)
 
-	resp, err := a.httpClient.Do(req)
+	resp, err := a.send(a.httpClient, req, nil)
 	if err != nil {
-		return response{}, a.connectionFailed(err, nil)
+		return response{}, err
 	}
 	defer resp.Body.Close()
 
@@ -266,9 +267,9 @@ func (a *apiClient) doPostRaw(ctx context.Context, path string, rawBody string, 
 	// A body that does not parse sends nothing to scrub out but the
 	// credentials; ParseQuery returns what it could read alongside the error.
 	sent, _ := url.ParseQuery(rawBody)
-	resp, err := a.httpClient.Do(req)
+	resp, err := a.send(a.httpClient, req, sent)
 	if err != nil {
-		return a.connectionFailed(err, sent)
+		return err
 	}
 	defer resp.Body.Close()
 
@@ -298,9 +299,9 @@ func (a *apiClient) doPost(ctx context.Context, path string, params url.Values, 
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
 
-	resp, err := a.httpClient.Do(req)
+	resp, err := a.send(a.httpClient, req, params)
 	if err != nil {
-		return a.connectionFailed(err, params)
+		return err
 	}
 	defer resp.Body.Close()
 
@@ -328,9 +329,9 @@ func (a *apiClient) doDeleteSent(ctx context.Context, path string, sent url.Valu
 	}
 	a.applyAuth(req)
 
-	resp, err := a.httpClient.Do(req)
+	resp, err := a.send(a.httpClient, req, sent)
 	if err != nil {
-		return a.connectionFailed(err, sent)
+		return err
 	}
 	defer resp.Body.Close()
 
@@ -360,9 +361,9 @@ func (a *apiClient) doPut(ctx context.Context, path string, params url.Values, d
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
 
-	resp, err := a.httpClient.Do(req)
+	resp, err := a.send(a.httpClient, req, params)
 	if err != nil {
-		return a.connectionFailed(err, params)
+		return err
 	}
 	defer resp.Body.Close()
 
@@ -573,14 +574,14 @@ func (a *apiClient) doMultipart(ctx context.Context, path string, fields map[str
 		CheckRedirect: refuseRedirect,
 	}
 
-	resp, err := uploadClient.Do(req)
+	resp, err := a.send(uploadClient, req, nil)
 	if err != nil {
 		// After the read in progress, so its error is the last one.
 		file.release()
 		if failure := file.failure(); failure != nil {
 			return failure
 		}
-		return a.connectionFailed(err, nil)
+		return err
 	}
 	defer resp.Body.Close()
 
@@ -647,16 +648,36 @@ func (a *apiClient) readBodyLimit(resp *http.Response, sent url.Values, limit in
 	return body, nil
 }
 
-// connectionFailed is a request that got no answer, as ErrConnectionFailed.
-// net/http's text can carry what the peer chose — the Location of a refused
-// redirect, a malformed status line — so it is cleaned like an answer's.
-func (a *apiClient) connectionFailed(err error, sent url.Values) error {
+// send makes req on client. A failure to get an answer is connectionFailed's, told whether
+// the request was written to a connection, read off httptrace's WroteRequest as
+// startVzdump reads it: a timeout before that (a dial, a TLS handshake the server never
+// answers) cannot have reached Proxmox.
+func (a *apiClient) send(client *http.Client, req *http.Request, sent url.Values) (*http.Response, error) {
+	var written atomic.Bool
+	req = req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{
+		WroteRequest: func(httptrace.WroteRequestInfo) { written.Store(true) },
+	}))
+	resp, err := client.Do(req) //nolint:gosec // G704: every req is built by this client's methods, on its configured base URL
+	if err != nil {
+		return nil, a.connectionFailed(err, sent, written.Load())
+	}
+	return resp, nil
+}
+
+// connectionFailed is a request that got no answer, as ErrConnectionFailed, and
+// ErrNoAnswerInTime too when it timed out after it was written (a write may
+// have gone through). net/http's text can carry what the peer chose — the
+// Location of a refused redirect, a malformed status line — so it is cleaned
+// like an answer's.
+func (a *apiClient) connectionFailed(err error, sent url.Values, written bool) error {
 	if a.onUnreachable != nil && dialFailed(err) {
 		a.onUnreachable()
 	}
 	text := cleanErrorText(err.Error(), a.requestSecrets(sent))
 	var netErr net.Error
-	if (errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout())) && !dialFailed(err) {
+	// A reused connection whose flush wrote nothing is retried on a new dial: that dial's failure
+	// was written, as net/http counts it, and never sent.
+	if written && !dialFailed(err) && (errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout())) {
 		return fmt.Errorf("%w: %w: %s", ErrConnectionFailed, ErrNoAnswerInTime, text)
 	}
 	return fmt.Errorf("%w: %s", ErrConnectionFailed, text)
@@ -1161,9 +1182,9 @@ func (a *apiClient) doWithMeta(ctx context.Context, path string, dst interface{}
 	}
 	a.applyAuth(req)
 
-	resp, err := a.httpClient.Do(req)
+	resp, err := a.send(a.httpClient, req, nil)
 	if err != nil {
-		return 0, nil, a.connectionFailed(err, nil)
+		return 0, nil, err
 	}
 	defer resp.Body.Close()
 
@@ -1185,9 +1206,9 @@ func (a *apiClient) doGetTotal(ctx context.Context, path string) (int, error) {
 	}
 	a.applyAuth(req)
 
-	resp, err := a.httpClient.Do(req)
+	resp, err := a.send(a.httpClient, req, nil)
 	if err != nil {
-		return 0, a.connectionFailed(err, nil)
+		return 0, err
 	}
 	defer resp.Body.Close()
 

@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 // checkStatus is where a Proxmox response body becomes a typed error, and it is
@@ -337,26 +338,58 @@ func TestShortPasswordLeavesIsLockedError(t *testing.T) {
 	}
 }
 
-// A timeout after the connection was made is "no answer in time" (a write may
-// have gone through); a dial that timed out, or text that merely says timeout
-// (a server named timeout01), is plain unreachable.
+// A timeout after the request was written is "no answer in time" (a write may
+// have gone through); one before it (a dial, a stalled TLS handshake), or text
+// that merely says timeout (a server named timeout01), is plain unreachable.
 func TestConnectionFailedNoAnswerInTime(t *testing.T) {
 	t.Parallel()
 	a := &apiClient{}
 	for _, tt := range []struct {
-		name string
-		err  error
-		want bool
+		name    string
+		err     error
+		written bool
+		want    bool
 	}{
-		{"a read that timed out", &net.OpError{Op: "read", Err: timeoutErr{}}, true},
-		{"a deadline", fmt.Errorf("Put: %w", context.DeadlineExceeded), true},
-		{"a dial that timed out", &net.OpError{Op: "dial", Err: timeoutErr{}}, false},
-		{"text naming timeout01", errors.New("dial tcp timeout01.example.com: connection refused"), false},
+		{"a read that timed out", &net.OpError{Op: "read", Err: timeoutErr{}}, true, true},
+		{"a deadline", fmt.Errorf("Put: %w", context.DeadlineExceeded), true, true},
+		{"a deadline before anything was written", fmt.Errorf("Put: %w", context.DeadlineExceeded), false, false},
+		{"a dial that timed out", &net.OpError{Op: "dial", Err: timeoutErr{}}, true, false}, // written by net/http's count, then redialled
+		{"text naming timeout01", errors.New("dial tcp timeout01.example.com: connection refused"), true, false},
 	} {
-		got := a.connectionFailed(tt.err, nil)
+		got := a.connectionFailed(tt.err, nil, tt.written)
 		if !errors.Is(got, ErrConnectionFailed) || errors.Is(got, ErrNoAnswerInTime) != tt.want {
 			t.Errorf("%s: %v, want no-answer-in-time = %v", tt.name, got, tt.want)
 		}
+	}
+}
+
+// A server that takes the connection and never answers the TLS handshake was sent
+// nothing: send tells connectionFailed so.
+func TestSendATLSStallIsNotNoAnswerInTime(t *testing.T) {
+	t.Parallel()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	conns := make(chan net.Conn, 1)
+	go func() {
+		if c, err := ln.Accept(); err == nil {
+			conns <- c // held open, silent
+		}
+	}()
+	t.Cleanup(func() {
+		_ = ln.Close()
+		select {
+		case c := <-conns:
+			_ = c.Close()
+		default:
+		}
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	err = newTestClient(t, "https://"+ln.Addr().String()).doPost(ctx, "/nodes/pve-01/vzdump", url.Values{"vmid": {"100"}}, nil)
+	if !errors.Is(err, ErrConnectionFailed) || errors.Is(err, ErrNoAnswerInTime) {
+		t.Errorf("err = %v, want unreachable and not no-answer-in-time", err)
 	}
 }
 

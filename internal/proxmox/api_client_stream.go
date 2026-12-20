@@ -101,7 +101,7 @@ func (a *apiClient) doStream(ctx context.Context, path string) (*Stream, error) 
 		cancel()
 	})
 
-	resp, err := client.Do(req)
+	resp, err := a.send(client, req, nil)
 	if err != nil {
 		timer.Stop()
 		cancel()
@@ -109,7 +109,7 @@ func (a *apiClient) doStream(ctx context.Context, path string) (*Stream, error) 
 		if fired.Load() {
 			return nil, fmt.Errorf("%w: no answer for %s", ErrDownloadStalled, stall)
 		}
-		return nil, a.connectionFailed(err, nil)
+		return nil, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		defer func() {

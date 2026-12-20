@@ -18,9 +18,10 @@ var (
 	ErrConnectionFailed = errors.New("connection failed")
 
 	// ErrNoAnswerInTime rides alongside ErrConnectionFailed when the request
-	// reached the server (the connection was made) and the answer did not come
-	// before a deadline: a write may have gone through. A dial that timed out
-	// is ErrConnectionFailed alone. Set from net.Error.Timeout(), never from text.
+	// was written to a connection (httptrace's WroteRequest) and the answer did
+	// not come before a deadline: a write may have gone through. A timeout
+	// before that (a dial, a TLS handshake the server never answers) is
+	// ErrConnectionFailed alone. Set from net.Error.Timeout(), never from text.
 	ErrNoAnswerInTime = errors.New("no answer in time")
 
 	// ErrInvalidResponse indicates the API returned an unparseable response.
