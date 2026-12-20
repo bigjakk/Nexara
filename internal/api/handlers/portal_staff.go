@@ -720,14 +720,15 @@ func requireMachineView(c fiber.Ctx, clusterID uuid.UUID, rec db.PortalMachine) 
 	return requireGuestActionPerm(c, "view", kind, clusterID, "A "+kind+"'s portal")
 }
 
-// riskGuest is the guest row the risk check reads. A container with no row cannot be checked
-// (errStaffConfigUnread), a VM needs no check, and a database error is an error.
+// riskGuest is the guest row the risk check reads. A container with no row is gone from the VMID:
+// there is nothing to check or to give, and no retry brings a configuration to read
+// (errStaffIdentityChanged). A VM needs no check, and a database error is an error.
 func (h *PortalStaffHandler) riskGuest(ctx context.Context, sc *staffCall, kind string) (vm db.Vm, ok bool, err error) {
 	vm, err = h.q.GetVMByClusterAndVmid(ctx, db.GetVMByClusterAndVmidParams{ClusterID: sc.clusterID, Vmid: sc.vmid})
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		if kind == "container" {
-			return vm, false, errStaffConfigUnread
+			return vm, false, errStaffIdentityChanged
 		}
 		return vm, false, nil
 	case err != nil:
@@ -1205,9 +1206,6 @@ func (h *PortalStaffHandler) ConfirmIdentity(c fiber.Ctx, p *apischema.Params) e
 		}
 		// Confirming gives the owner this guest, container risks included.
 		vm, ok, err := h.riskGuest(c.Context(), sc, kind)
-		if errors.Is(err, errStaffConfigUnread) {
-			return errStaffIdentityChanged // the container's row is gone: no guest is there to confirm
-		}
 		if err != nil {
 			return err // change answers it: staffError writes the response and returns nil
 		}

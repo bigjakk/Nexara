@@ -1258,15 +1258,6 @@ func TestPortalStaffContainerRisksOtherPaths(t *testing.T) {
 			t.Fatalf("status %d %v, audit %v", status, out, w.rows)
 		}
 	})
-	t.Run("confirm-identity with the container's row gone is identity_changed, not an unread configuration", func(t *testing.T) {
-		t.Parallel()
-		w, app := setup()
-		inReview(w)
-		delete(w.vms, staffVmid)
-		if status, out := staffDo(t, app, w, http.MethodPost, "/confirm-identity", confirmBody("uid-1")); status != 409 || out["error"] != "identity_changed" {
-			t.Fatalf("status %d %v, want 409 identity_changed", status, out)
-		}
-	})
 	t.Run("adding a person asks only when they get the console, on the container's grants", func(t *testing.T) {
 		t.Parallel()
 		w, app := setup()
@@ -1349,15 +1340,22 @@ func TestPortalStaffRiskOrderAndGuestRow(t *testing.T) {
 			t.Fatalf("status %d %v, audits %v; want 409 conflict and nothing written", status, out, w.actions())
 		}
 	})
-	t.Run("a container whose row is gone is unreadable, not clean", func(t *testing.T) {
+	// Gone, not clean, and not a 503 that no retry clears, on each route that reads a container's risks.
+	t.Run("a container whose row is gone is identity_changed", func(t *testing.T) {
 		t.Parallel()
-		w := newStaffWorld()
-		w.handedOver()
-		w.machine.GuestType = "lxc"
-		delete(w.vms, staffVmid)
-		app := staffApp(t, w, append(staffGrants(""), containerGrants()...)...)
-		if status, out := staffDo(t, app, w, http.MethodPut, "", `{"owner_email":"alice@example.com"}`); status != 503 {
-			t.Fatalf("status %d %v, want 503", status, out)
+		for _, tc := range []struct{ method, suffix, body string }{
+			{http.MethodPut, "", `{"owner_email":"alice@example.com"}`},
+			{http.MethodPost, "/users", `{"email":"bob@example.com","permissions":["control.console"],"expected_owner_id":"$OWNER"}`},
+			{http.MethodPost, "/confirm-identity", confirmBody("uid-1")},
+		} {
+			w := newStaffWorld()
+			w.handedOver()
+			w.machine.GuestType = "lxc"
+			delete(w.vms, staffVmid)
+			app := staffApp(t, w, append(staffGrants(""), containerGrants()...)...)
+			if status, out := staffDo(t, app, w, tc.method, tc.suffix, tc.body); status != http.StatusConflict || out["error"] != "identity_changed" || w.written() {
+				t.Errorf("%s %q: status %d %v, written %v; want 409 identity_changed and nothing written", tc.method, tc.suffix, status, out, w.written())
+			}
 		}
 	})
 }

@@ -52,7 +52,8 @@ func registerPortalStaffEndpoints(reg *Registry, h *handlers.PortalStaffHandler)
 		"invite and the portal address or mail channel is not set; 422 invalid_request with one message per field. "+
 		"Every change here needs the full handover set, view included. A container with host-level access (privileged, "+
 		"a host bind mount, a passed-through device or raw lxc.* settings) is handed over, or given a new owner, only "+
-		"with acknowledge_risks: otherwise 422 container_risks with the risks; 503 when its configuration cannot be read.",
+		"with acknowledge_risks: otherwise 422 container_risks with the risks; 503 when its configuration cannot be read, "+
+		"and 409 identity_changed when a new owner is set on a container gone from the VMID.",
 		h.Put, apischema.Properties{
 			"owner_email": optString(254, "<email>", "The person the machine is handed to. Needed for the first handover."),
 			"snapshot_limit": {
@@ -101,7 +102,8 @@ func registerPortalStaffEndpoints(reg *Registry, h *handlers.PortalStaffHandler)
 		"(409 too_many_people: raise people_limit first). Needs view, execute, console, manage and delete on the "+
 		"machine's kind at the cluster, as a handover does: nobody grants through the portal what they do not hold. "+
 		"Giving the console of a container with host-level access needs acknowledge_risks (422 container_risks, 503 "+
-		"when its configuration cannot be read). Answers mail: sent, failed (the person is added, use Resend) or "+
+		"when its configuration cannot be read, 409 identity_changed when the container is gone from the VMID). "+
+		"Answers mail: sent, failed (the person is added, use Resend) or "+
 		"skipped (the address already had a password and mail is not set up). 404 when the guest is not handed "+
 		"over; 409 conflict when the machine's owner is no longer expected_owner_id, already_member when the "+
 		"address is the owner's or a person's on the machine, invites_not_set_up when the address needs a "+
