@@ -36,7 +36,7 @@ type portalBackupEngine interface {
 type portalBackupMadeStore interface {
 	portalBackupStore
 	GetPortalMachineBackupState(ctx context.Context, machineID uuid.UUID) (db.GetPortalMachineBackupStateRow, error)
-	GetPortalBackupTarget(ctx context.Context, clusterID uuid.UUID) (string, error)
+	GetLivePortalBackupTarget(ctx context.Context, clusterID uuid.UUID) (string, error)
 	SetPortalMachineBackupSchedule(ctx context.Context, arg db.SetPortalMachineBackupScheduleParams) (int64, error)
 }
 
@@ -232,8 +232,9 @@ func (h *PortalBackupMadeHandler) PutSchedule(c fiber.Ctx, p *apischema.Params) 
 	weekday, hour := int16(p.Int("weekday")), int16(p.Int("hour")) //nolint:gosec // the registry bounds them to 0..6 and 0..23
 	var next pgtype.Timestamptz
 	if schedule != portalbackup.ScheduleOff {
-		// Turning a schedule on needs backups to be on for the machine: a target chosen, a limit, a known guest.
-		if _, terr := h.store.GetPortalBackupTarget(ctx, m.ClusterID); errors.Is(terr, pgx.ErrNoRows) || m.BackupLimit == 0 || m.PveUid == "" {
+		// Turning a schedule on needs backups to be on for the machine: a target chosen that is still a backup
+		// storage of the cluster, a limit, a known guest.
+		if _, terr := h.store.GetLivePortalBackupTarget(ctx, m.ClusterID); errors.Is(terr, pgx.ErrNoRows) || m.BackupLimit == 0 || m.PveUid == "" {
 			return h.refused(c, guest, &portalbackup.Refusal{Code: portalbackup.CodeBackupsOff, Reason: "schedule_while_off"})
 		} else if terr != nil {
 			return portalBackupUnavailable("reading the target storage", terr)
@@ -261,7 +262,7 @@ func ownBackups(ctx context.Context, eng portalBackupEngine, store portalBackupM
 	}
 	available := false
 	if !set.Empty && a.BackupLimit > 0 && set.Scope.PveUid != "" {
-		if _, terr := store.GetPortalBackupTarget(ctx, set.Scope.ClusterID); terr == nil {
+		if _, terr := store.GetLivePortalBackupTarget(ctx, set.Scope.ClusterID); terr == nil {
 			available = true
 		} else if !errors.Is(terr, pgx.ErrNoRows) {
 			return nil, terr

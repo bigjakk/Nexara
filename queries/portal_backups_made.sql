@@ -23,9 +23,21 @@ WHERE id = sqlc.arg(machine_id)::uuid;
 SELECT pg_advisory_xact_lock(hashtextextended('portal_backups:' || sqlc.arg(cluster_id)::text, 0));
 
 -- name: GetPortalBackupTarget :one
--- The storage customer backups go to on the cluster; no row: none chosen.
+-- The storage staff chose for customer backups on the cluster, even one that left it; no row: none
+-- chosen. A run reads this one, so it waits for a storage that went missing (target_space, which
+-- a node back within six hours still runs) instead of moving on; the tab reads GetLivePortalBackupTarget.
 SELECT storage FROM portal_backup_storages
 WHERE cluster_id = sqlc.arg(cluster_id)::uuid AND portal_target;
+
+-- name: GetLivePortalBackupTarget :one
+-- The target as the Backups tab offers it: only while it is still a backup storage of the cluster
+-- (as ListPortalBackupStorageChoices finds one). While it is not, the tab offers neither Back up
+-- now nor a schedule, and a schedule can't be turned on.
+SELECT pbs.storage FROM portal_backup_storages pbs
+WHERE pbs.cluster_id = sqlc.arg(cluster_id)::uuid AND pbs.portal_target
+  AND EXISTS (SELECT 1 FROM storage_pools sp
+              WHERE sp.cluster_id = pbs.cluster_id AND sp.storage = pbs.storage
+                AND 'backup' = ANY (string_to_array(replace(sp.content, ' ', ''), ',')));
 
 -- name: CountOpenPortalRestoresOfMachine :one
 -- As HasOpenPortalRestore: a 'checking' claim a crashed request left behind (10 minutes) is not open.

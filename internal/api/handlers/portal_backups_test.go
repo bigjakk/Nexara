@@ -37,7 +37,7 @@ func (f *fakeBackupStore) GetPortalMachineBackupState(context.Context, uuid.UUID
 	return f.state, nil
 }
 
-func (f *fakeBackupStore) GetPortalBackupTarget(context.Context, uuid.UUID) (string, error) {
+func (f *fakeBackupStore) GetLivePortalBackupTarget(context.Context, uuid.UUID) (string, error) {
 	if f.target == "" {
 		return "", pgx.ErrNoRows
 	}

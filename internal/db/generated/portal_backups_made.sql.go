@@ -229,6 +229,24 @@ func (q *Queries) GetLastScheduledPortalBackupDue(ctx context.Context, machineID
 	return due, err
 }
 
+const getLivePortalBackupTarget = `-- name: GetLivePortalBackupTarget :one
+SELECT pbs.storage FROM portal_backup_storages pbs
+WHERE pbs.cluster_id = $1::uuid AND pbs.portal_target
+  AND EXISTS (SELECT 1 FROM storage_pools sp
+              WHERE sp.cluster_id = pbs.cluster_id AND sp.storage = pbs.storage
+                AND 'backup' = ANY (string_to_array(replace(sp.content, ' ', ''), ',')))
+`
+
+// The target as the Backups tab offers it: only while it is still a backup storage of the cluster
+// (as ListPortalBackupStorageChoices finds one). While it is not, the tab offers neither Back up
+// now nor a schedule, and a schedule can't be turned on.
+func (q *Queries) GetLivePortalBackupTarget(ctx context.Context, clusterID uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, getLivePortalBackupTarget, clusterID)
+	var storage string
+	err := row.Scan(&storage)
+	return storage, err
+}
+
 const getOpenPortalBackupOfMachine = `-- name: GetOpenPortalBackupOfMachine :one
 SELECT created_at, scheduled FROM portal_backups
 WHERE machine_id = $1::uuid AND state IN ('starting', 'running')
@@ -343,7 +361,9 @@ SELECT storage FROM portal_backup_storages
 WHERE cluster_id = $1::uuid AND portal_target
 `
 
-// The storage customer backups go to on the cluster; no row: none chosen.
+// The storage staff chose for customer backups on the cluster, even one that left it; no row: none
+// chosen. A run reads this one, so it waits for a storage that went missing (target_space, which
+// a node back within six hours still runs) instead of moving on; the tab reads GetLivePortalBackupTarget.
 func (q *Queries) GetPortalBackupTarget(ctx context.Context, clusterID uuid.UUID) (string, error) {
 	row := q.db.QueryRow(ctx, getPortalBackupTarget, clusterID)
 	var storage string

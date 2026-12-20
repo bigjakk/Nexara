@@ -1421,6 +1421,10 @@ type Querier interface {
 	// The latest take or release of a cluster's SDN lock, whose user is the likely
 	// holder when the answer is a take (sdn_lock_acquired).
 	GetLatestSDNLockAction(ctx context.Context, clusterID pgtype.UUID) (GetLatestSDNLockActionRow, error)
+	// The target as the Backups tab offers it: only while it is still a backup storage of the cluster
+	// (as ListPortalBackupStorageChoices finds one). While it is not, the tab offers neither Back up
+	// now nor a schedule, and a schedule can't be turned on.
+	GetLivePortalBackupTarget(ctx context.Context, clusterID uuid.UUID) (string, error)
 	GetMaintenanceWindow(ctx context.Context, id uuid.UUID) (MaintenanceWindow, error)
 	GetMigrationJob(ctx context.Context, id uuid.UUID) (MigrationJob, error)
 	// Pressure stall information (PSI): guests' in vm_metrics, written with the
@@ -1515,7 +1519,9 @@ type Querier interface {
 	// One row of a machine with whether its facts vouch for it (as ListPortalBackupsOfMachine reads them)
 	// and whether it is of the machine's current tenure.
 	GetPortalBackupForDelete(ctx context.Context, arg GetPortalBackupForDeleteParams) (GetPortalBackupForDeleteRow, error)
-	// The storage customer backups go to on the cluster; no row: none chosen.
+	// The storage staff chose for customer backups on the cluster, even one that left it; no row: none
+	// chosen. A run reads this one, so it waits for a storage that went missing (target_space, which
+	// a node back within six hours still runs) instead of moving on; the tab reads GetLivePortalBackupTarget.
 	GetPortalBackupTarget(ctx context.Context, clusterID uuid.UUID) (string, error)
 	// What the listing needs of one active record. No row for a detached one.
 	GetPortalMachineBackupScope(ctx context.Context, machineID uuid.UUID) (GetPortalMachineBackupScopeRow, error)

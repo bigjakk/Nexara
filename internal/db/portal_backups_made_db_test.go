@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -55,6 +56,9 @@ func TestPortalBackupsMade(t *testing.T) {
 	exec(`INSERT INTO clusters (id, name, api_url, token_id, token_secret_encrypted)
 	      VALUES ($1, 'portal-backups-test', 'https://invalid.local', 'tok', 'enc')`, cluster)
 	exec(`INSERT INTO portal_backup_storages (cluster_id, storage, portal_target) VALUES ($1, 'store01', true)`, cluster)
+	node := uuid.MustParse("18500000-0000-4000-8000-0000000000d1")
+	exec(`INSERT INTO nodes (id, cluster_id, name) VALUES ($1, $2, 'pve-01')`, node, cluster)
+	exec(`INSERT INTO storage_pools (cluster_id, node_id, storage, content) VALUES ($1, $2, 'store01', 'iso,backup')`, cluster, node)
 	for id, vmid := range map[uuid.UUID]int{machineA: 100, machineB: 101} {
 		exec(`INSERT INTO portal_machines (id, cluster_id, vmid, guest_type, pve_uid, guest_first_seen, owner_id)
 		      VALUES ($1, $2, $3, 'qemu', $4, now() - interval '30 days', $5)`, id, cluster, vmid, uid, owner)
@@ -136,6 +140,27 @@ func TestPortalBackupsMade(t *testing.T) {
 			t.Errorf("two open backups of one machine: %v, want a unique violation", err)
 		}
 		exec(`DELETE FROM portal_backups WHERE cluster_id = $1`, cluster)
+	})
+
+	// The Backups tab offers the target only while it is still a backup storage of the cluster.
+	t.Run("the tab's target is the chosen one, while it is a backup storage", func(t *testing.T) {
+		live := func(step, want string) {
+			t.Helper()
+			got, err := q.GetLivePortalBackupTarget(ctx, cluster)
+			if errors.Is(err, pgx.ErrNoRows) {
+				got, err = "", nil
+			}
+			if err != nil || got != want {
+				t.Errorf("%s: %q, %v, want %q", step, got, err, want)
+			}
+		}
+		live("not chosen as the target", "")
+		exec(`UPDATE portal_backup_storages SET portal_target = true WHERE cluster_id = $1 AND storage = 'store01'`, cluster)
+		live("the target", "store01")
+		exec(`UPDATE storage_pools SET content = 'iso' WHERE cluster_id = $1`, cluster)
+		live("a target that no longer holds backups", "")
+		exec(`UPDATE storage_pools SET content = 'iso,backup' WHERE cluster_id = $1`, cluster)
+		exec(`UPDATE portal_backup_storages SET portal_target = false WHERE cluster_id = $1`, cluster)
 	})
 
 	t.Run("the target moves from one storage to another", func(t *testing.T) {
