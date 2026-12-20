@@ -36,7 +36,8 @@ func registerPBSCertificateEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		Description: "Compare the TLS certificate Nexara pins for a PBS server with the one the server serves now, " +
 			"read over a handshake of its own, so it answers when the server's certificate has changed and Nexara's " +
 			"calls are refused: pinned, pinned_fingerprint, live (fingerprint, not_before and not_after in Unix " +
-			"seconds, subject, issuer, whether the system CAs vouch for it) and matches_pin. Requires view:pbs on " +
+			"seconds, subject, issuer, whether the system CAs vouch for it), matches_pin, and secret_needed: whether " +
+			"trusting the live certificate needs the API token secret again. Requires view:pbs on " +
 			"the server's cluster, or the instance-wide view:pbs when it is standalone.",
 		Group:       "PBS Server",
 		Permissions: Permissions{Deferred: pbsHostDeferredReason},
@@ -50,6 +51,9 @@ func registerPBSCertificateEndpoints(reg *Registry, h *handlers.BackupHandler) {
 			"compared, or pin a server that had none once the system CAs no longer vouch for what it serves. " +
 			"Refused with 409 when the server serves another certificate by then, when it has no pin and the " +
 			"system CAs still verify it, or when the pin or the address changed meanwhile. Never done by itself. " +
+			"A server with a stored token secret needs token_secret, the stored one, as an Update that changes the " +
+			"pin does (400 without it or for another), unless the certificate is the one PBS named in its answer to " +
+			"a certificate upload through Nexara within the last hour, from the same pin. " +
 			"Requires manage:pbs on the server's cluster, or the instance-wide manage:pbs when it is standalone.",
 		Group:       "PBS Server",
 		Permissions: Permissions{Deferred: pbsHostDeferredReason},
@@ -65,6 +69,13 @@ func registerPBSCertificateEndpoints(reg *Registry, h *handlers.BackupHandler) {
 				MaxLength:   apischema.Ptr(128),
 				Typetext:    "<SHA256 fingerprint>",
 				Description: "The pin the caller saw in GET pinned-certificate (empty for none). The pin moves only from it; 409 when it has changed.",
+			},
+			"token_secret": {
+				Type:        apischema.String,
+				Optional:    true,
+				MaxLength:   apischema.Ptr(1024),
+				Typetext:    "<secret>",
+				Description: "The API token secret stored for the server, when secret_needed says so. Checked, not stored.",
 			},
 		}),
 		Handler: h.TrustPBSCertificate,

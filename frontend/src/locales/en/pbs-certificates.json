@@ -19,6 +19,8 @@
     "attestedMatches": "PBS reported this fingerprint when the certificate was changed here.",
     "attestedDiffers": "PBS reported {{fingerprint}} when the certificate was changed here, so something else answers at the server's address. Do not trust it.",
     "storages": "Proxmox VE storages that use this server's fingerprint keep the old one and stop working until you update them.",
+    "secret": "API token secret",
+    "secretHint": "Nexara sends the stored secret only to the certificate it was saved for, so trusting another needs it again. A certificate uploaded here within the last hour needs none.",
     "trust": "Trust",
     "trusting": "Trusting...",
     "action": "Trusting the certificate of {{name}}"

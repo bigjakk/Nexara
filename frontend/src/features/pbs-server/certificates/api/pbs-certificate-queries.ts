@@ -22,6 +22,8 @@ export interface PBSPinnedCertificate {
   live: PBSLiveCertificate;
   /** Pinned, and the live certificate is the pin. */
   matches_pin: boolean;
+  /** Trusting the live certificate needs the API token secret again. */
+  secret_needed: boolean;
 }
 
 const pinnedKey = (pbsId: string) =>
@@ -51,14 +53,24 @@ export function useTrustPBSCertificate(pbsId: string) {
   const qc = useQueryClient();
   return useMutation({
     ...errorsHandledLocally,
-    mutationFn: (body: { fingerprint: string; pinned_fingerprint: string }) =>
+    mutationFn: (body: {
+      fingerprint: string;
+      pinned_fingerprint: string;
+      token_secret?: string;
+    }) =>
       apiClient.put<{ fingerprint: string; updated: boolean }>(
         apiPath`/api/v1/pbs-servers/${pbsId}/pinned-certificate`,
         body,
       ),
+    // It carries the token secret: drop it once settled.
+    gcTime: 0,
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: pbsHostKey(pbsId) });
       void qc.invalidateQueries({ queryKey: ["pbs-servers"] });
+    },
+    // A refusal may mean the attestation lapsed: read whether a secret is needed again.
+    onError: () => {
+      void qc.invalidateQueries({ queryKey: pinnedKey(pbsId) });
     },
   });
 }

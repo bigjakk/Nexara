@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -89,6 +90,8 @@ func TestUploadPBSCertificate(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			h := newPBSHarness(t)
+			h.handler.UseConsoleTokens(nil, h.rdb)                       // where the attestation is kept
+			h.dbtx.row.TlsFingerprint = strings.Repeat("BB:", 31) + "BB" // the pin the attestation must name
 			mountPBSCertificateRoutes(t, h)
 			h.answer(http.MethodPost, "/certificates/custom", pbsData(pbsCertificateInfoJSON))
 			body, _ := json.Marshal(map[string]any{
@@ -113,6 +116,9 @@ func TestUploadPBSCertificate(t *testing.T) {
 			var up pbsCertificateUploadResult
 			if err := json.Unmarshal([]byte(answer), &up); err != nil || !strings.HasPrefix(up.AttestedFingerprint, "AA:BB") {
 				t.Fatalf("answer = %s (%v), want PBS's fingerprint as attested_fingerprint", answer, err)
+			}
+			if !h.handler.pbsAttested(context.Background(), h.pbsID, h.dbtx.row.TlsFingerprint, up.AttestedFingerprint) {
+				t.Error("the fingerprint PBS attested was not kept for the Trust step")
 			}
 			form := calls[len(calls)-1].Form
 			if form.Get("certificates") != certPEM || form.Get("key") != tt.key {

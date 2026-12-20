@@ -32,7 +32,8 @@ func (h *BackupHandler) requirePBSCertificateWrite(c fiber.Ctx, pbsID uuid.UUID)
 // pbsCertificateUploadResult is POST …/node/certificates/custom's answer: the
 // certificates PBS answered once its proxy had reloaded, and the fingerprint of
 // the one it serves now, which PBS itself named. The Trust step compares the
-// address's live certificate with it. It is not stored.
+// address's live certificate with it, and the server keeps it for an hour, so a
+// Trust of it needs no token secret (pbsAttestationLife).
 type pbsCertificateUploadResult struct {
 	AttestedFingerprint string                       `json:"attested_fingerprint"`
 	Certificates        []proxmox.PBSCertificateInfo `json:"certificates"`
@@ -88,6 +89,10 @@ func (h *BackupHandler) UploadPBSCertificate(c fiber.Ctx, p *apischema.Params) e
 		}
 	}
 
+	server, err := h.pbsServerRow(c, pbsID) // the pin the upload goes through
+	if err != nil {
+		return err
+	}
 	client, err := h.createPBSClient(c, pbsID)
 	if err != nil {
 		return err
@@ -109,6 +114,7 @@ func (h *BackupHandler) UploadPBSCertificate(c fiber.Ctx, p *apischema.Params) e
 			details["subject"] = auditSafe(info.Subject)
 		}
 	}
+	h.rememberPBSAttestation(c.Context(), pbsID, server.TlsFingerprint, attested)
 	h.auditPBS(c, scope, pbsID, "", "pbs_certificate_uploaded", details)
 	h.eventPub.SystemEvent(c.Context(), events.KindPBSChange, "pbs_certificate_uploaded")
 	return c.JSON(pbsCertificateUploadResult{AttestedFingerprint: attested, Certificates: infos})

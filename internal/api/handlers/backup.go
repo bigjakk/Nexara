@@ -63,6 +63,8 @@ type BackupHandler struct {
 	// (SetTxPool); nil in a test that rotates nothing.
 	pool txOptionsBeginner
 	// consoleJWT signs the PBS shell tokens (UseConsoleTokens); nil answers 503.
+	// consoleRDB is the process's Redis, set with it: the shell refusals' counts and
+	// the certificates PBS attested (pbs_certificates.go); nil keeps neither.
 	consoleJWT *auth.JWTService
 	consoleRDB *redis.Client
 }

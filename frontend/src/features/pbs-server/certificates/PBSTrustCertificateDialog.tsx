@@ -1,6 +1,8 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Dialog,
   DialogContent,
@@ -47,10 +49,12 @@ export function PBSTrustCertificateDialog({
   const trust = useTrustPBSCertificate(pbsId);
   const settle = useSaveOutcome(open);
   const { refetch } = pinned;
+  const [secret, setSecret] = useState("");
 
   // The certificate may have changed again since the page read it.
   useEffect(() => {
     if (open) void refetch();
+    else setSecret("");
   }, [open, refetch]);
 
   // Nothing is judged from a read that is being replaced: the certificate may just have changed.
@@ -62,6 +66,8 @@ export function PBSTrustCertificateDialog({
     attested !== undefined &&
     live !== undefined &&
     normalizeFingerprint(attested) !== normalizeFingerprint(live);
+  // The stored token secret goes only to the certificate it was saved for.
+  const secretNeeded = pinned.data?.secret_needed === true;
 
   const handleTrust = () => {
     if (live === undefined || pinned.data === undefined) return;
@@ -69,6 +75,7 @@ export function PBSTrustCertificateDialog({
       trust.mutateAsync({
         fingerprint: live,
         pinned_fingerprint: pinned.data.pinned_fingerprint,
+        ...(secretNeeded ? { token_secret: secret } : {}),
       }),
       {
         action: t("trust.action", { name: serverName }),
@@ -128,6 +135,23 @@ export function PBSTrustCertificateDialog({
               : t("trust.attestedMatches")}
         </p>
         <p className="text-sm text-muted-foreground">{t("trust.storages")}</p>
+        {secretNeeded && (
+          <div className="space-y-1.5">
+            <Label htmlFor="pbs-trust-secret">{t("trust.secret")}</Label>
+            <Input
+              id="pbs-trust-secret"
+              type="password"
+              autoComplete="off"
+              value={secret}
+              onChange={(e) => {
+                setSecret(e.target.value);
+              }}
+            />
+            <p className="text-xs text-muted-foreground">
+              {t("trust.secretHint")}
+            </p>
+          </div>
+        )}
         {trust.error !== null && (
           <p className="text-sm text-destructive">{trust.error.message}</p>
         )}
@@ -143,7 +167,11 @@ export function PBSTrustCertificateDialog({
           <Button
             onClick={handleTrust}
             disabled={
-              live === undefined || disagrees || caVouches || trust.isPending
+              live === undefined ||
+              disagrees ||
+              caVouches ||
+              trust.isPending ||
+              (secretNeeded && secret === "")
             }
           >
             {trust.isPending ? t("trust.trusting") : t("trust.trust")}

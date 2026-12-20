@@ -24,6 +24,7 @@ function certificate(
     pinned: true,
     pinned_fingerprint: LIVE,
     matches_pin: true,
+    secret_needed: false,
     live: {
       fingerprint: LIVE,
       not_before: now - 100 * DAY,
@@ -88,6 +89,39 @@ describe("PBSCertificateBanner", () => {
       expect(apiClient.put).toHaveBeenCalledWith(
         "/api/v1/pbs-servers/p1/pinned-certificate",
         { fingerprint: served, pinned_fingerprint: LIVE },
+      );
+    });
+  });
+
+  // A pin change needs the stored token secret unless PBS attested the certificate:
+  // the dialog asks for it when the server says so, and sends it.
+  it("asks for the token secret when trusting needs it, and sends it", async () => {
+    const served =
+      "11:22:33:44:55:66:77:88:99:00:11:22:33:44:55:66:77:88:99:00:11:22:33:44:55:66:77:88:99:00:AA:BB";
+    const user = userEvent.setup();
+    mount(
+      certificate({
+        matches_pin: false,
+        secret_needed: true,
+        live: { ...certificate({}).live, fingerprint: served },
+      }),
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Compare and trust" }),
+    );
+    expect(await screen.findByText(served)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Trust" })).toBeDisabled();
+    await user.type(screen.getByLabelText("API token secret"), "s3cret");
+    await user.click(screen.getByRole("button", { name: "Trust" }));
+
+    await waitFor(() => {
+      expect(apiClient.put).toHaveBeenCalledWith(
+        "/api/v1/pbs-servers/p1/pinned-certificate",
+        {
+          fingerprint: served,
+          pinned_fingerprint: LIVE,
+          token_secret: "s3cret",
+        },
       );
     });
   });

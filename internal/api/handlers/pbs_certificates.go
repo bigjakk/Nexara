@@ -2,7 +2,9 @@ package handlers
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
@@ -10,8 +12,10 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
+	"github.com/bigjakk/nexara/internal/crypto"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/proxmox"
+	"github.com/bigjakk/nexara/pkg/redisutil"
 )
 
 // pbsLiveCertificate is the certificate a PBS server's address serves right
@@ -38,6 +42,79 @@ type pbsPinnedCertificate struct {
 	// the pin (compared as hex, whatever the spelling). An unpinned server is
 	// trusted through the system CAs and has nothing to match.
 	MatchesPin bool `json:"matches_pin"`
+	// SecretNeeded is whether trusting the live certificate needs the API token
+	// secret again (TrustPBSCertificate): a server with a stored secret, serving
+	// anything but what PBS attested after an upload through Nexara.
+	SecretNeeded bool `json:"secret_needed"`
+}
+
+// A certificate uploaded through Nexara is the one exception to "a new pin needs the
+// secret": PBS answers the upload, over the connection the pin (or the system CAs)
+// vouched for, with the fingerprint of what it serves from then on. That answer, and
+// the pin it came through, are kept here for pbsAttestationLife, server side only, and
+// a Trust of exactly that fingerprint from that pin needs no secret. An ACME order
+// gives none: PBS answers it with a task and replaces the certificate afterwards.
+const pbsAttestationLife = time.Hour
+
+func pbsAttestationKey(pbsID uuid.UUID) string { return "pbs:attested-certificate:" + pbsID.String() }
+
+func pbsAttestation(pin, fingerprint string) string {
+	return proxmox.NormalizeFingerprint(pin) + "|" + proxmox.NormalizeFingerprint(fingerprint)
+}
+
+// rememberPBSAttestation keeps the fingerprint PBS named in its answer to an upload
+// made through pin. Best effort: without it a Trust asks for the secret.
+func (h *BackupHandler) rememberPBSAttestation(ctx context.Context, pbsID uuid.UUID, pin, fingerprint string) {
+	if h.consoleRDB == nil || fingerprint == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	if _, err := redisutil.BoundedByContext(ctx, func(ctx context.Context) (struct{}, error) {
+		return struct{}{}, h.consoleRDB.Set(ctx, pbsAttestationKey(pbsID), pbsAttestation(pin, fingerprint), pbsAttestationLife).Err()
+	}); err != nil {
+		slog.Warn("pbs certificate: could not keep the fingerprint PBS attested; trusting it will ask for the token secret",
+			"pbs_server_id", pbsID, "error", err)
+	}
+}
+
+// pbsAttested reports whether PBS attested live after an upload through pin. Nothing
+// read, or Redis not answering, is not attested.
+func (h *BackupHandler) pbsAttested(ctx context.Context, pbsID uuid.UUID, pin, live string) bool {
+	if h.consoleRDB == nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	got, err := redisutil.BoundedByContext(ctx, func(ctx context.Context) (string, error) {
+		return h.consoleRDB.Get(ctx, pbsAttestationKey(pbsID)).Result()
+	})
+	return err == nil && subtle.ConstantTimeCompare([]byte(got), []byte(pbsAttestation(pin, live))) == 1
+}
+
+// requirePBSTrustSecret refuses moving a stored token secret to a certificate it was
+// not saved for, unless the caller re-enters it (the Update rule, errCredentialRepinned)
+// or PBS attested the certificate (above). A server holding no secret risks none. It
+// answers what allowed it, for the audit row.
+func (h *BackupHandler) requirePBSTrustSecret(c fiber.Ctx, p *apischema.Params, server db.PbsServer, live string) (string, error) {
+	if server.TokenSecretEncrypted == "" {
+		return "no_secret_stored", nil
+	}
+	if h.pbsAttested(c.Context(), server.ID, server.TlsFingerprint, live) {
+		return "attested_upload", nil
+	}
+	supplied, _ := p.OptString("token_secret")
+	if supplied == "" {
+		return "", errCredentialRepinned("API token secret")
+	}
+	stored, err := crypto.Decrypt(server.TokenSecretEncrypted, h.encryptionKey)
+	if err != nil {
+		return "", fiber.NewError(fiber.StatusInternalServerError, "Failed to read the stored token secret")
+	}
+	if subtle.ConstantTimeCompare([]byte(supplied), []byte(stored)) != 1 {
+		return "", fiber.NewError(fiber.StatusBadRequest, "The API token secret is not the one stored for this server.")
+	}
+	return "token_secret", nil
 }
 
 // pbsTrustedCertificate is PUT …/pinned-certificate's answer.
@@ -108,7 +185,8 @@ func (h *BackupHandler) GetPBSPinnedCertificate(c fiber.Ctx, p *apischema.Params
 			Issuer:      live.Issuer,
 			CAVerified:  live.HostVerified,
 		},
-		MatchesPin: pinned && proxmox.NormalizeFingerprint(server.TlsFingerprint) == proxmox.NormalizeFingerprint(live.Fingerprint),
+		MatchesPin:   pinned && proxmox.NormalizeFingerprint(server.TlsFingerprint) == proxmox.NormalizeFingerprint(live.Fingerprint),
+		SecretNeeded: server.TokenSecretEncrypted != "" && !h.pbsAttested(c.Context(), pbsID, server.TlsFingerprint, live.Fingerprint),
 	})
 }
 
@@ -152,6 +230,10 @@ func (h *BackupHandler) TrustPBSCertificate(c fiber.Ctx, p *apischema.Params) er
 	if proxmox.NormalizeFingerprint(live.Fingerprint) == proxmox.NormalizeFingerprint(server.TlsFingerprint) {
 		return c.JSON(pbsTrustedCertificate{Fingerprint: server.TlsFingerprint, PreviousFingerprint: server.TlsFingerprint})
 	}
+	allowedBy, err := h.requirePBSTrustSecret(c, p, server, live.Fingerprint)
+	if err != nil {
+		return err
+	}
 
 	if _, err := h.queries.UpdatePBSServerTLSFingerprint(c.Context(), db.UpdatePBSServerTLSFingerprintParams{
 		ID:              pbsID,
@@ -168,9 +250,17 @@ func (h *BackupHandler) TrustPBSCertificate(c fiber.Ctx, p *apischema.Params) er
 	if cache := proxmoxCacheFromCtx(c); cache != nil {
 		cache.PublishInvalidation(c.Context(), proxmox.CacheKindPBS, pbsID)
 	}
+	if h.consoleRDB != nil { // the attestation is spent; best effort, it names the old pin anyway
+		ctx, cancel := context.WithTimeout(c.Context(), time.Second)
+		_, _ = redisutil.BoundedByContext(ctx, func(ctx context.Context) (int64, error) {
+			return h.consoleRDB.Del(ctx, pbsAttestationKey(pbsID)).Result()
+		})
+		cancel()
+	}
 	h.auditPBS(c, scope, pbsID, "", "pbs_certificate_trusted", map[string]any{
 		"previous_fingerprint": server.TlsFingerprint,
 		"new_fingerprint":      live.Fingerprint,
+		"authorized_by":        allowedBy,
 	})
 	return c.JSON(pbsTrustedCertificate{
 		Fingerprint:         live.Fingerprint,
