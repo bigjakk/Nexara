@@ -279,7 +279,7 @@ A console needs `console:vm`, `console:container` or `console:node` (`console:pb
 - **Open one** with **VNC console** on a VM's page or **Attach** on a container's, **Console** on a running guest's right-click menu, **Shell** on a node's page or a cluster's **Overview**, or **New console** on the **Console** page in the navigation rail. A guest that is stopped parks the console on **Start VM** (**Start container** for a container) and **Connect anyway**, and connects when the guest powers on. A running VM's page also shows a small view-only preview.
 - **Node shell.** It opens at the host's login prompt, not a root shell: Proxmox logs a shell straight in only for `root@pam` itself, and an API token is never that.
 - **The floating window** holds a tab per console, with **New console** (**+**), minimize, maximize and **Open in new tab**. **Close** ends its sessions; minimize keeps them.
-- **In its own browser tab.** Set **Open consoles in** to **New browser tab** under [Appearance](#appearance), or Ctrl/⌘-click any console button. The tab has **Reconnect** and **Fullscreen**, and a link to a console that Nexara did not open itself asks **Open this console?** first.
+- **In its own browser tab.** Set **Open consoles in** to **New browser tab** under [Appearance](#appearance), or Ctrl/⌘-click any console button. The tab has **Reconnect** and **Fullscreen**, and a link to a console that Nexara did not open itself asks **Open this console?** first. The tab checks its link against the cluster's nodes, so it needs `view:node` there.
 - **The VNC toolbar** has **Power**; **Media** on a VM (**Mount ISO...** and **Eject CD-ROM**, `execute:vm`, which creates `ide2` if the VM has no CD-ROM); **Keys** (Ctrl+Alt+Del, Ctrl+Alt+F1–F12, Alt+Tab, Alt+F4, Print Screen, SysRq); paste, typed on a US layout, which reports any character it cannot type; a PNG screenshot; **Scale** and **Resize**; and on a phone or tablet **Keyboard**, which brings up the device's own keyboard to type into the guest (also on a US layout) and keeps a full-screen console above it.
 - **A console ends with its sign-in.** Within about 5 seconds of the session that opened it ending, the server closes the console and it reads **Session ended**.
 
@@ -3025,6 +3025,8 @@ Failed tasks surface the error message from Proxmox in the UI — failures are n
 Both live on the **Events** page in the navigation rail: the **Audit log** tab, and a **Tasks** tab for anyone holding `view:task`. Reaching the page at all requires `view:audit`, which every built-in role has — including Viewer, so assume audit rows are readable by any signed-in user.
 
 Filter the audit log by cluster, resource type, user, action, source, severity and time range. What you see is scoped to the clusters your roles reach.
+
+An entry names its guest as Nexara knew it: a restore to a new VMID records no name and shows the VMID alone, and a VMID that Proxmox reuses before Nexara has seen its guest go (within seconds, or about five minutes with `RESOURCE_SYNC_INTERVAL` at `0`) keeps that guest's record, so the earlier guest's entries that recorded no name show the new guest's.
 
 ### HA and migration markers
 

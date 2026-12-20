@@ -28,7 +28,10 @@ const RefreshCookieName = "nexara_refresh_token"
 // slash matters: per RFC 6265 §5.1.4, "/api/v1/auth" without a trailing
 // slash would also match a hypothetical neighbour like "/api/v1/auth-debug",
 // so we keep the trailing slash to constrain the cookie to legitimate
-// children only.
+// children only. Unlike the SSO bindings (hostCookiePrefix), it has no
+// __Host- prefix: that needs Path=/, which would send the refresh token with
+// every request, so a cookie of this name tossed in by a sibling subdomain is
+// the risk accepted instead.
 //
 // Exported because it is a security boundary two packages have to agree on:
 // internal/api excludes exactly this subtree from response compression (the
