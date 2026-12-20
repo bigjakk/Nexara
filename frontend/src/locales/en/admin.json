@@ -22,10 +22,15 @@
     "role": "Role",
     "roleViewer": "Viewer",
     "roleNone": "No role (portal only)",
-    "roleHint": "Viewer can read every cluster, guest and user. For a customer, invite them from the guest's Portal tab."
+    "roleHint": "Viewer can read every cluster, guest and user. For a customer, invite them from the guest's Portal tab.",
+    "creatingAction": "Creating user {{email}}",
+    "required": "Email and password are required",
+    "createFailed": "Failed to create user"
   },
   "usersPage": {
     "title": "Users",
+    "ssoLinkReset": "SSO link reset. The account's sessions have ended; it links again at its next sign-in.",
+    "directoryLinkReset": "Directory link reset. The account's sessions have ended; it is bound again at its next sign-in or sync.",
     "summary_one": "{{count}} account, {{active}} active, {{withTotp}} with two-factor authentication.",
     "summary_other": "{{count}} accounts, {{active}} active, {{withTotp}} with two-factor authentication.",
     "createUser": "Create user",
@@ -49,6 +54,30 @@
   "deleteRoleConfirm": "Delete role \"{{name}}\"?",
   "deleteRoleDescription": "Every assignment of this role is removed with it, and the users who held it lose its permissions. This cannot be undone.",
   "deleteRole": "Delete role",
+  "rolesPage": {
+    "createRole": "Create role",
+    "editLabel": "Edit {{name}}",
+    "deleteLabel": "Delete {{name}}",
+    "editTitle": "Edit role: {{name}}"
+  },
+  "roleAssign": {
+    "title": "Manage role assignments",
+    "assign": "Assign",
+    "assigningAction": "Assigning the role",
+    "revokeLabel": "Revoke {{role}} at {{scope}} scope",
+    "revokeConfirm": "Revoke {{role}} at {{scope}} scope?",
+    "revokeDescription": "The permissions this assignment grants are withdrawn from the user's next request, unless another assignment also grants them.",
+    "revokeOwnAccount": "This is your own account. If this role is what lets you manage roles, you will not be able to assign it back — another administrator will have to.",
+    "revoke": "Revoke"
+  },
+  "permissionMatrix": {
+    "allPermissions": "All permissions"
+  },
+  "brandingPage": {
+    "uploadLogo": "Upload logo",
+    "uploadFavicon": "Upload favicon",
+    "useDefault": "Use default"
+  },
   "ldapActiveDirectory": "LDAP / Active Directory",
   "loadingLDAP": "Loading LDAP configuration...",
   "deleteLDAPConfirm": "Delete this LDAP configuration? LDAP users will no longer be able to log in.",
@@ -171,6 +200,8 @@
   "autoProvisionHint": "Automatically create accounts on first SSO login",
   "deleteOIDCConfirm": "Delete this OIDC configuration? SSO users will no longer be able to log in.",
   "oidcPage": {
+    "linksReset_one": "SSO links reset for {{count}} account. Each links again at its next sign-in.",
+    "linksReset_other": "SSO links reset for {{count}} accounts. Each links again at its next sign-in.",
     "summaryNone": "No identity provider is configured, so there is no single sign-on.",
     "summary_one": "{{count}} identity provider configured, {{enabled}} enabled.",
     "summary_other": "{{count}} identity providers configured, {{enabled}} enabled.",

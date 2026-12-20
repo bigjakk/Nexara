@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "@/lib/utils";
 import type { RBACPermission } from "@/types/api";
@@ -19,6 +20,7 @@ export function PermissionMatrix({
   onChange,
   className,
 }: PermissionMatrixProps) {
+  const { t } = useTranslation("admin");
   const { resources, actions, matrix } = useMemo(() => {
     const resourceSet = new Set<string>();
     const actionSet = new Set<string>();
@@ -77,7 +79,7 @@ export function PermissionMatrix({
               <div className="flex items-center gap-2">
                 Resource
                 <Checkbox
-                  aria-label="All permissions"
+                  aria-label={t("permissionMatrix.allPermissions")}
                   checked={selectedSet.size === permissions.length}
                   onCheckedChange={toggleAll}
                 />

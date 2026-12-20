@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from "react";
+import { useTranslation } from "react-i18next";
 import { Upload, Loader2, Server, X } from "lucide-react";
 
 import { BrandingLogo } from "@/components/BrandingLogo";
@@ -27,6 +28,7 @@ import {
 import { AdminNav } from "../components/AdminNav";
 
 export function BrandingPage() {
+  const { t } = useTranslation("admin");
   const brandingQuery = useBranding();
   const upsertSetting = useUpsertSetting();
   const deleteSetting = useDeleteSetting();
@@ -168,7 +170,7 @@ export function BrandingPage() {
                   onClick={handleResetTitle}
                   disabled={deleteSetting.isPending}
                 >
-                  Reset
+                  {t("common:reset")}
                 </Button>
                 <Button
                   onClick={handleTitleSave}
@@ -177,7 +179,7 @@ export function BrandingPage() {
                   {upsertSetting.isPending ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
                   ) : null}
-                  Save
+                  {t("common:save")}
                 </Button>
               </SettingsFooter>
             </SettingsSection>
@@ -217,7 +219,7 @@ export function BrandingPage() {
                   ) : (
                     <Upload className="h-4 w-4" />
                   )}
-                  Upload logo
+                  {t("brandingPage.uploadLogo")}
                 </Button>
                 {branding.logoUrl && (
                   <Button
@@ -225,7 +227,7 @@ export function BrandingPage() {
                     onClick={resetLogo}
                     disabled={deleteSetting.isPending}
                   >
-                    Use default
+                    {t("brandingPage.useDefault")}
                   </Button>
                 )}
               </SettingRow>
@@ -263,7 +265,7 @@ export function BrandingPage() {
                   ) : (
                     <Upload className="h-4 w-4" />
                   )}
-                  Upload favicon
+                  {t("brandingPage.uploadFavicon")}
                 </Button>
                 {branding.faviconUrl && (
                   <Button
@@ -271,7 +273,7 @@ export function BrandingPage() {
                     onClick={resetFavicon}
                     disabled={deleteSetting.isPending}
                   >
-                    Use default
+                    {t("brandingPage.useDefault")}
                   </Button>
                 )}
               </SettingRow>

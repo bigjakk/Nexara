@@ -132,7 +132,7 @@ export function RolesPage() {
           actions={
             <Button onClick={openCreate}>
               <Plus className="h-4 w-4" />
-              Create role
+              {t("rolesPage.createRole")}
             </Button>
           }
         />
@@ -146,7 +146,7 @@ export function RolesPage() {
                 <TableHead>Type</TableHead>
                 {anyRowAction && (
                   <TableHead className="w-32">
-                    <span className="sr-only">Actions</span>
+                    <span className="sr-only">{t("common:actions")}</span>
                   </TableHead>
                 )}
               </TableRow>
@@ -174,17 +174,21 @@ export function RolesPage() {
                       {!role.is_builtin && (
                         <div className="flex items-center justify-end gap-1">
                           <Button
-                            aria-label={`Edit ${role.name}`}
+                            aria-label={t("rolesPage.editLabel", {
+                              name: role.name,
+                            })}
                             variant="ghost"
                             size="sm"
                             onClick={() => {
                               openEdit(role);
                             }}
                           >
-                            Edit
+                            {t("common:edit")}
                           </Button>
                           <Button
-                            aria-label={`Delete ${role.name}`}
+                            aria-label={t("rolesPage.deleteLabel", {
+                              name: role.name,
+                            })}
                             variant="ghost"
                             size="icon"
                             className="h-8 w-8 text-muted-foreground hover:text-destructive"
@@ -230,7 +234,9 @@ export function RolesPage() {
           <DialogContent className="max-h-[90vh] w-fit max-w-[90vw] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>
-                {editRole ? `Edit role: ${editRole.name}` : "Create role"}
+                {editRole
+                  ? t("rolesPage.editTitle", { name: editRole.name })
+                  : t("rolesPage.createRole")}
               </DialogTitle>
             </DialogHeader>
 
@@ -293,7 +299,7 @@ export function RolesPage() {
                   setEditRole(null);
                 }}
               >
-                Cancel
+                {t("common:cancel")}
               </Button>
               <Button
                 onClick={handleSave}
@@ -301,7 +307,7 @@ export function RolesPage() {
                   !formName || createRole.isPending || updateRole.isPending
                 }
               >
-                {editRole ? "Save changes" : "Create role"}
+                {editRole ? t("common:saveChanges") : t("rolesPage.createRole")}
               </Button>
             </DialogFooter>
           </DialogContent>

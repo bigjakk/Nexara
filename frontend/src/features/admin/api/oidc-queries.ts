@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api-client";
+import i18n from "@/lib/i18n";
 import { apiPath } from "@/lib/api-path";
 import type {
   OIDCConfig,
@@ -87,7 +88,7 @@ export function useResetAllSSOLinks() {
       apiClient.delete<{ reset: number }>(apiPath`/api/v1/oidc/links`),
     onSuccess: (result) => {
       toast.success(
-        `SSO links reset for ${String(result.reset)} account${result.reset !== 1 ? "s" : ""}. Each links again at its next sign-in.`,
+        i18n.t("admin:oidcPage.linksReset", { count: result.reset }),
       );
       void qc.invalidateQueries({ queryKey: ["oidc", "configs"] });
       void qc.invalidateQueries({ queryKey: ["admin", "users"] });

@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api-client";
+import i18n from "@/lib/i18n";
 import { apiPath, queryParams } from "@/lib/api-path";
 import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
 import type {
@@ -207,9 +208,7 @@ export function useResetSSOLink() {
     mutationFn: (id: string) =>
       apiClient.delete(apiPath`/api/v1/users/${id}/sso-link`),
     onSuccess: () => {
-      toast.success(
-        "SSO link reset. The account's sessions have ended; it links again at its next sign-in.",
-      );
+      toast.success(i18n.t("admin:usersPage.ssoLinkReset"));
       void qc.invalidateQueries({ queryKey: ["admin", "users"] });
     },
   });
@@ -226,9 +225,7 @@ export function useResetDirectoryLink() {
     mutationFn: (id: string) =>
       apiClient.delete(apiPath`/api/v1/users/${id}/directory-link`),
     onSuccess: () => {
-      toast.success(
-        "Directory link reset. The account's sessions have ended; it is bound again at its next sign-in or sync.",
-      );
+      toast.success(i18n.t("admin:usersPage.directoryLinkReset"));
       void qc.invalidateQueries({ queryKey: ["admin", "users"] });
     },
   });

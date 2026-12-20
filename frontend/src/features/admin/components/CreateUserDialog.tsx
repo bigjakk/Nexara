@@ -46,7 +46,7 @@ export function CreateUserDialog({
     setError("");
 
     if (!email || !password) {
-      setError("Email and password are required");
+      setError(t("createUserDialog.required"));
       return;
     }
 
@@ -74,7 +74,7 @@ export function CreateUserDialog({
       setRbacRole("viewer");
     };
     settle(createUser.mutateAsync(payload), {
-      action: `Creating user ${email}`,
+      action: t("createUserDialog.creatingAction", { email }),
       onSuccess: () => {
         clear();
         onOpenChange(false);
@@ -84,7 +84,9 @@ export function CreateUserDialog({
       },
       onError: (err: unknown) => {
         const msg =
-          err instanceof Error ? err.message : "Failed to create user";
+          err instanceof Error
+            ? err.message
+            : t("createUserDialog.createFailed");
         setError(msg);
       },
     });
@@ -94,7 +96,7 @@ export function CreateUserDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Create user</DialogTitle>
+          <DialogTitle>{t("usersPage.createUser")}</DialogTitle>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
@@ -169,10 +171,12 @@ export function CreateUserDialog({
                 onOpenChange(false);
               }}
             >
-              Cancel
+              {t("common:cancel")}
             </Button>
             <Button type="submit" disabled={createUser.isPending}>
-              {createUser.isPending ? "Creating..." : "Create user"}
+              {createUser.isPending
+                ? t("common:creating")
+                : t("usersPage.createUser")}
             </Button>
           </DialogFooter>
         </form>

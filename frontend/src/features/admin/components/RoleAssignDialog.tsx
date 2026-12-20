@@ -53,6 +53,7 @@ export function RoleAssignDialog({
 
   const [selectedRoleId, setSelectedRoleId] = useState("");
   const { t } = useTranslation("portal-admin");
+  const { t: ta } = useTranslation("admin");
   const settle = useSaveOutcome(open);
   const [confirm, setConfirm] = useState<ConfirmRequired | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -73,7 +74,7 @@ export function RoleAssignDialog({
         ...(acknowledged ? { acknowledge_portal_account: true } : {}),
       }),
       {
-        action: "Assigning the role",
+        action: ta("roleAssign.assigningAction"),
         onSuccess: () => {
           setSelectedRoleId("");
           setConfirm(null);
@@ -96,7 +97,7 @@ export function RoleAssignDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>Manage role assignments</DialogTitle>
+          <DialogTitle>{ta("roleAssign.title")}</DialogTitle>
         </DialogHeader>
 
         <div className="space-y-4">
@@ -126,7 +127,10 @@ export function RoleAssignDialog({
                       )}
                     </div>
                     <Button
-                      aria-label={`Revoke ${ur.role_name} at ${ur.scope_type} scope`}
+                      aria-label={ta("roleAssign.revokeLabel", {
+                        role: ur.role_name,
+                        scope: ur.scope_type,
+                      })}
                       variant="ghost"
                       size="icon"
                       className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
@@ -172,7 +176,7 @@ export function RoleAssignDialog({
                 disabled={!selectedRoleId || assignRole.isPending}
                 size="sm"
               >
-                Assign
+                {ta("roleAssign.assign")}
               </Button>
             </div>
             {error !== null && (
@@ -207,29 +211,28 @@ export function RoleAssignDialog({
               assignmentId: ur.id,
             });
           }}
-          title={(ur) => `Revoke ${ur.role_name} at ${ur.scope_type} scope?`}
+          title={(ur) =>
+            ta("roleAssign.revokeConfirm", {
+              role: ur.role_name,
+              scope: ur.scope_type,
+            })
+          }
           // RevokeUserRole deletes the one user_roles row and calls
           // RBACEngine.InvalidateUser, which drops the cached permission set,
           // so the next request is checked against what is left. The server
           // has no last-administrator guard.
           description={(ur) => (
             <>
-              The permissions this assignment grants are withdrawn from the
-              user&apos;s next request, unless another assignment also grants
-              them.
+              {ta("roleAssign.revokeDescription")}
               {user !== null && ur.user_id === user.id && (
                 <>
                   {" "}
-                  <strong>
-                    This is your own account. If this role is what lets you
-                    manage roles, you will not be able to assign it back —
-                    another administrator will have to.
-                  </strong>
+                  <strong>{ta("roleAssign.revokeOwnAccount")}</strong>
                 </>
               )}
             </>
           )}
-          confirmLabel="Revoke"
+          confirmLabel={ta("roleAssign.revoke")}
         />
       </DialogContent>
     </Dialog>
