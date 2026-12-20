@@ -51,6 +51,10 @@ export function InventoryPage() {
 
   const resourceRows = rows.filter((r) => !r.template);
   const templateRows = rows.filter((r) => r.template);
+  // By the rows shown: deploy:ct alone offers nothing on a list of VM templates.
+  const anyRowAction = templateRows.some((r) =>
+    allowed("deploy", r.type as ResourceKind),
+  );
 
   // What the estate holds, in one sentence. Only a node that is down is
   // worth a clause of its own.
@@ -142,9 +146,11 @@ export function InventoryPage() {
                       <TableHead>VMID</TableHead>
                       <TableHead>{t("cluster", { ns: "audit" })}</TableHead>
                       <TableHead>{t("node")}</TableHead>
-                      <TableHead className="text-right">
-                        <span className="sr-only">{tc("actions")}</span>
-                      </TableHead>
+                      {anyRowAction && (
+                        <TableHead className="text-right">
+                          <span className="sr-only">{tc("actions")}</span>
+                        </TableHead>
+                      )}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -165,26 +171,28 @@ export function InventoryPage() {
                         <TableCell className="py-2 text-muted-foreground">
                           {row.nodeName}
                         </TableCell>
-                        <TableCell className="py-1.5 text-right">
-                          {allowed("deploy", row.type as ResourceKind) && (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="gap-1.5"
-                              onClick={() => {
-                                setDeployTarget({
-                                  clusterId: row.clusterId,
-                                  vmId: row.id,
-                                  kind: row.type as ResourceKind,
-                                  name: row.name,
-                                });
-                              }}
-                            >
-                              <Rocket />
-                              {t("deploy", { ns: "vms" })}
-                            </Button>
-                          )}
-                        </TableCell>
+                        {anyRowAction && (
+                          <TableCell className="py-1.5 text-right">
+                            {allowed("deploy", row.type as ResourceKind) && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="gap-1.5"
+                                onClick={() => {
+                                  setDeployTarget({
+                                    clusterId: row.clusterId,
+                                    vmId: row.id,
+                                    kind: row.type as ResourceKind,
+                                    name: row.name,
+                                  });
+                                }}
+                              >
+                                <Rocket />
+                                {t("deploy", { ns: "vms" })}
+                              </Button>
+                            )}
+                          </TableCell>
+                        )}
                       </TableRow>
                     ))}
                   </TableBody>

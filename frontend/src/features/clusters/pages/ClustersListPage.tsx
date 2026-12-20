@@ -90,6 +90,7 @@ export function ClustersListPage() {
   const { hasPermission } = usePermissions();
   const canEditCluster = hasPermission("manage", "cluster");
   const canDeleteCluster = hasPermission("delete", "cluster");
+  const anyRowAction = canEditCluster || canDeleteCluster;
   const [editCluster, setEditCluster] = useState<ClusterResponse | null>(null);
   const [deleteCluster, setDeleteCluster] = useState<ClusterResponse | null>(
     null,
@@ -173,9 +174,11 @@ export function ClustersListPage() {
                 <TableHead className="hidden sm:table-cell">Guests</TableHead>
                 <TableHead className="hidden md:table-cell">CPU</TableHead>
                 <TableHead className="hidden md:table-cell">Memory</TableHead>
-                <TableHead className="w-20">
-                  <span className="sr-only">Actions</span>
-                </TableHead>
+                {anyRowAction && (
+                  <TableHead className="w-20">
+                    <span className="sr-only">Actions</span>
+                  </TableHead>
+                )}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -261,36 +264,38 @@ export function ClustersListPage() {
                         }
                       />
                     </TableCell>
-                    <TableCell>
-                      <div className="flex justify-end gap-0.5">
-                        {canEditCluster && (
-                          <Button
-                            aria-label={`Edit ${cluster.name}`}
-                            variant="ghost"
-                            size="icon"
-                            className="h-8 w-8 text-muted-foreground hover:text-foreground"
-                            onClick={() => {
-                              setEditCluster(cluster);
-                            }}
-                          >
-                            <Pencil className="h-4 w-4" />
-                          </Button>
-                        )}
-                        {canDeleteCluster && (
-                          <Button
-                            aria-label={`Delete ${cluster.name}`}
-                            variant="ghost"
-                            size="icon"
-                            className="h-8 w-8 text-muted-foreground hover:text-destructive"
-                            onClick={() => {
-                              setDeleteCluster(cluster);
-                            }}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        )}
-                      </div>
-                    </TableCell>
+                    {anyRowAction && (
+                      <TableCell>
+                        <div className="flex justify-end gap-0.5">
+                          {canEditCluster && (
+                            <Button
+                              aria-label={`Edit ${cluster.name}`}
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                              onClick={() => {
+                                setEditCluster(cluster);
+                              }}
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </Button>
+                          )}
+                          {canDeleteCluster && (
+                            <Button
+                              aria-label={`Delete ${cluster.name}`}
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                              onClick={() => {
+                                setDeleteCluster(cluster);
+                              }}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          )}
+                        </div>
+                      </TableCell>
+                    )}
                   </TableRow>
                 );
               })}

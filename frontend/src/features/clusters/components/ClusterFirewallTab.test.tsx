@@ -81,6 +81,10 @@ describe("ClusterFirewallTab — what a role is offered", () => {
         "Edit security group grp01",
         "Delete security group grp01",
       );
+      // A role that may do neither keeps no empty Actions column.
+      expect(
+        screen.queryByRole("columnheader", { name: "Actions" }) !== null,
+      ).toBe(adds || deletes);
 
       expect(seen).toEqual(
         Object.fromEntries(

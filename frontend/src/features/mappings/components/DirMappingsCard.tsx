@@ -249,9 +249,11 @@ export function DirMappingsCard({ clusterId }: { clusterId: string }) {
                   <TableHead>Node</TableHead>
                   <TableHead>Path</TableHead>
                   <TableHead>Status</TableHead>
-                  <TableHead className="w-0">
-                    <span className="sr-only">Actions</span>
-                  </TableHead>
+                  {canEdit && (
+                    <TableHead className="w-0">
+                      <span className="sr-only">Actions</span>
+                    </TableHead>
+                  )}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -408,44 +410,46 @@ function MappingRows({
             </span>
           )}
         </TableCell>
-        <TableCell className="text-right whitespace-nowrap">
-          {actions && (
-            <div className="flex justify-end gap-1">
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={!nodeFree || busy}
-                onClick={() => {
-                  onEdit({ kind: "add-entry", mapping });
-                }}
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Add entry
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={busy}
-                onClick={() => {
-                  onEdit({ kind: "comment", mapping });
-                }}
-              >
-                <Pencil className="h-3.5 w-3.5" />
-                Edit comment
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="text-muted-foreground hover:text-destructive"
-                disabled={busy}
-                onClick={onDelete}
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                {working === "deleting" ? "Deleting…" : "Delete"}
-              </Button>
-            </div>
-          )}
-        </TableCell>
+        {canEdit && (
+          <TableCell className="text-right whitespace-nowrap">
+            {actions && (
+              <div className="flex justify-end gap-1">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={!nodeFree || busy}
+                  onClick={() => {
+                    onEdit({ kind: "add-entry", mapping });
+                  }}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Add entry
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => {
+                    onEdit({ kind: "comment", mapping });
+                  }}
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  Edit comment
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="text-muted-foreground hover:text-destructive"
+                  disabled={busy}
+                  onClick={onDelete}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  {working === "deleting" ? "Deleting…" : "Delete"}
+                </Button>
+              </div>
+            )}
+          </TableCell>
+        )}
       </TableRow>
       {entries.map((e, i) => (
         <TableRow key={`${e.raw}#${String(i)}`}>
@@ -468,37 +472,39 @@ function MappingRows({
               />
             )}
           </TableCell>
-          <TableCell className="text-right whitespace-nowrap">
-            {actions && (
-              <div className="flex justify-end gap-1">
-                {e.node !== "" && (
+          {canEdit && (
+            <TableCell className="text-right whitespace-nowrap">
+              {actions && (
+                <div className="flex justify-end gap-1">
+                  {e.node !== "" && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => {
+                        onEdit({ kind: "edit-entry", mapping, entry: e });
+                      }}
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      Edit entry
+                    </Button>
+                  )}
                   <Button
                     variant="ghost"
                     size="sm"
+                    className="text-muted-foreground hover:text-destructive"
                     disabled={busy}
                     onClick={() => {
-                      onEdit({ kind: "edit-entry", mapping, entry: e });
+                      onRemove(e);
                     }}
                   >
-                    <Pencil className="h-3.5 w-3.5" />
-                    Edit entry
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Remove entry
                   </Button>
-                )}
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="text-muted-foreground hover:text-destructive"
-                  disabled={busy}
-                  onClick={() => {
-                    onRemove(e);
-                  }}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Remove entry
-                </Button>
-              </div>
-            )}
-          </TableCell>
+                </div>
+              )}
+            </TableCell>
+          )}
         </TableRow>
       ))}
     </Fragment>

@@ -140,6 +140,8 @@ describe("InventoryPage", () => {
   it.each([
     [["manage:vm"], true],
     [["view:vm"], false],
+    // A grant on the other kind offers nothing on this VM template.
+    [["manage:container"], false],
   ])(
     "with %j offers Deploy on a template: %s",
     async (permissions, offered) => {
@@ -157,6 +159,10 @@ describe("InventoryPage", () => {
       expect(screen.queryByRole("button", { name: /Deploy/ }) !== null).toBe(
         offered,
       );
+      // With nothing to offer the table keeps no empty Actions column.
+      expect(
+        screen.queryByRole("columnheader", { name: "Actions" }) !== null,
+      ).toBe(offered);
     },
   );
 

@@ -92,6 +92,10 @@ describe("ClustersListPage", () => {
       edit,
       del,
     ]);
+    // A Viewer's table keeps no empty Actions column.
+    expect(
+      screen.queryByRole("columnheader", { name: "Actions" }) !== null,
+    ).toBe(edit || del);
   });
 
   it("renders cluster names in table", () => {

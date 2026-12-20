@@ -163,6 +163,7 @@ function FirewallSecurityGroupsSection({
   canRemove: boolean;
 }) {
   const { t } = useTranslation("networks");
+  const anyRowAction = canManage || canRemove;
   const groupsQuery = useFirewallSecurityGroups(clusterId);
   const createGroup = useCreateFirewallSecurityGroup(clusterId);
   const deleteGroup = useDeleteFirewallSecurityGroup(clusterId);
@@ -262,9 +263,11 @@ function FirewallSecurityGroupsSection({
                 <TableRow>
                   <TableHead>Group</TableHead>
                   <TableHead>Comment</TableHead>
-                  <TableHead className="w-0">
-                    <span className="sr-only">Actions</span>
-                  </TableHead>
+                  {anyRowAction && (
+                    <TableHead className="w-0">
+                      <span className="sr-only">Actions</span>
+                    </TableHead>
+                  )}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -290,38 +293,40 @@ function FirewallSecurityGroupsSection({
                     <TableCell className="text-muted-foreground">
                       {g.comment}
                     </TableCell>
-                    <TableCell className="py-1 text-right">
-                      {canManage && (
-                        <Button
-                          aria-label={t("firewallSetDialogs.editGroupLabel", {
-                            group: g.group,
-                          })}
-                          variant="ghost"
-                          size="icon"
-                          className={ROW_EDIT_CLASS}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setEditing(g);
-                          }}
-                        >
-                          <Pencil className="h-4 w-4" />
-                        </Button>
-                      )}
-                      {canRemove && (
-                        <Button
-                          aria-label={`Delete security group ${g.group}`}
-                          variant="ghost"
-                          size="icon"
-                          className={ROW_DELETE_CLASS}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setPendingDelete(g);
-                          }}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      )}
-                    </TableCell>
+                    {anyRowAction && (
+                      <TableCell className="py-1 text-right">
+                        {canManage && (
+                          <Button
+                            aria-label={t("firewallSetDialogs.editGroupLabel", {
+                              group: g.group,
+                            })}
+                            variant="ghost"
+                            size="icon"
+                            className={ROW_EDIT_CLASS}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setEditing(g);
+                            }}
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </Button>
+                        )}
+                        {canRemove && (
+                          <Button
+                            aria-label={`Delete security group ${g.group}`}
+                            variant="ghost"
+                            size="icon"
+                            className={ROW_DELETE_CLASS}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setPendingDelete(g);
+                            }}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        )}
+                      </TableCell>
+                    )}
                   </TableRow>
                 ))}
               </TableBody>

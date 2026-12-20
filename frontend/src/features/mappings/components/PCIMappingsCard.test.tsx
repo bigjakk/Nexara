@@ -460,6 +460,9 @@ describe("PCIMappingsCard listing", () => {
     expect(
       screen.queryByRole("button", { name: /Remove/ }),
     ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("columnheader", { name: "Actions" }),
+    ).not.toBeInTheDocument();
   });
 
   it("reports a failed listing rather than an empty one", async () => {

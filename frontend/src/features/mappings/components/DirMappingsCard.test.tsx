@@ -53,6 +53,16 @@ afterEach(() => {
   signOutForGood();
 });
 
+// Without manage:cluster no row has an action, so the table keeps no column.
+it("shows a viewer no Actions column", async () => {
+  setPermissions(["view:cluster"]);
+  renderCard(<DirMappingsCard clusterId={CLUSTER} />);
+  await mappingRow("share01");
+  expect(
+    screen.queryByRole("columnheader", { name: "Actions" }),
+  ).not.toBeInTheDocument();
+});
+
 // The writes go out as the server expects them: Add mapping posts the node
 // and path, Add entry puts the WHOLE list with the listing's digest, and
 // Remove entry on the last one deletes the mapping with that digest.

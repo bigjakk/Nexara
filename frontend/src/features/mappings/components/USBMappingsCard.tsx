@@ -320,9 +320,11 @@ export function USBMappingsCard({ clusterId }: { clusterId: string }) {
                     <TableHead>Device</TableHead>
                     <TableHead>Port</TableHead>
                     <TableHead>Status</TableHead>
-                    <TableHead className="w-0">
-                      <span className="sr-only">Actions</span>
-                    </TableHead>
+                    {canEdit && (
+                      <TableHead className="w-0">
+                        <span className="sr-only">Actions</span>
+                      </TableHead>
+                    )}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -520,45 +522,47 @@ function MappingRows({
             </span>
           )}
         </TableCell>
-        <TableCell className="text-right whitespace-nowrap">
-          {actions && (
-            <div className="flex justify-end gap-1">
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={!nodeFree || busy}
-                onClick={onAddNode}
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Add node
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={busy}
-                onClick={onEditDescription}
-              >
-                <Pencil className="h-3.5 w-3.5" />
-                Edit description
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="text-muted-foreground hover:text-destructive"
-                disabled={busy}
-                onClick={onDelete}
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                {working === "deleting" ? "Deleting…" : "Delete"}
-              </Button>
-            </div>
-          )}
-        </TableCell>
+        {canEdit && (
+          <TableCell className="text-right whitespace-nowrap">
+            {actions && (
+              <div className="flex justify-end gap-1">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={!nodeFree || busy}
+                  onClick={onAddNode}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Add node
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={busy}
+                  onClick={onEditDescription}
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  Edit description
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="text-muted-foreground hover:text-destructive"
+                  disabled={busy}
+                  onClick={onDelete}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  {working === "deleting" ? "Deleting…" : "Delete"}
+                </Button>
+              </div>
+            )}
+          </TableCell>
+        )}
       </TableRow>
       {entries.length === 0 && (
         <TableRow>
           <TableCell
-            colSpan={5}
+            colSpan={canEdit ? 5 : 4}
             className="pl-9 text-[12.5px] text-muted-foreground"
           >
             No node entries: no VM can use this mapping anywhere.
@@ -592,37 +596,39 @@ function MappingRows({
               entriesForNode={perNode.get(e.node) ?? 0}
             />
           </TableCell>
-          <TableCell className="text-right whitespace-nowrap">
-            {actions && (
-              <div className="flex justify-end gap-1">
-                {e.node !== "" && (
+          {canEdit && (
+            <TableCell className="text-right whitespace-nowrap">
+              {actions && (
+                <div className="flex justify-end gap-1">
+                  {e.node !== "" && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => {
+                        onReplace(e);
+                      }}
+                    >
+                      <Replace className="h-3.5 w-3.5" />
+                      Replace device
+                    </Button>
+                  )}
                   <Button
                     variant="ghost"
                     size="sm"
+                    className="text-muted-foreground hover:text-destructive"
                     disabled={busy}
                     onClick={() => {
-                      onReplace(e);
+                      onRemove(e);
                     }}
                   >
-                    <Replace className="h-3.5 w-3.5" />
-                    Replace device
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Remove
                   </Button>
-                )}
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="text-muted-foreground hover:text-destructive"
-                  disabled={busy}
-                  onClick={() => {
-                    onRemove(e);
-                  }}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Remove
-                </Button>
-              </div>
-            )}
-          </TableCell>
+                </div>
+              )}
+            </TableCell>
+          )}
         </TableRow>
       ))}
     </Fragment>

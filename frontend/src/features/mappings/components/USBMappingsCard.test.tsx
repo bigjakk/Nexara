@@ -431,6 +431,9 @@ describe("USBMappingsCard listing", () => {
         screen.queryByRole("button", { name: new RegExp(`^${name}$`) }),
       ).not.toBeInTheDocument();
     }
+    expect(
+      screen.queryByRole("columnheader", { name: "Actions" }),
+    ).not.toBeInTheDocument();
   });
 });
 
