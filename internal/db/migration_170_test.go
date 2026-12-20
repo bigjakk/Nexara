@@ -143,6 +143,7 @@ func TestPBSTasks_ScopeFeedAndFailureStats(t *testing.T) {
 		defer cancel()
 		_, _ = pool.Exec(pctx, `DELETE FROM audit_log WHERE resource_type = 'pbs_server' AND resource_id IN ($1, $2)`,
 			m170Server.String(), m170Standalone.String())
+		_, _ = pool.Exec(pctx, `DELETE FROM audit_log WHERE resource_type = 'm170-filler'`)
 		_, _ = pool.Exec(pctx, `DELETE FROM task_history WHERE upid LIKE 'UPID:%:m170s%'`)
 		_, _ = pool.Exec(pctx, `DELETE FROM pbs_servers WHERE id IN ($1, $2)`, m170Server, m170Standalone)
 		_, _ = pool.Exec(pctx, `DELETE FROM clusters WHERE id IN ($1, $2)`, m170Cluster, m170ClusterB)
@@ -255,6 +256,9 @@ func TestPBSTasks_ScopeFeedAndFailureStats(t *testing.T) {
 			VALUES ($1, $2, 'pbs_server', $3, 'verify_triggered', jsonb_build_object('pbs_upid', $4::text))`,
 			cluster, systemUserID, srv.String(), upid(tail))
 	}
+	// 50 newer entries in the attached cluster leave both out of the newest 50: only the feed's PBS arm finds them.
+	exec("newer entries", `INSERT INTO audit_log (cluster_id, user_id, resource_type, resource_id, action)
+		SELECT $1::uuid, $2::uuid, 'm170-filler', 'filler', 'filler' FROM generate_series(1, 50)`, m170Cluster, systemUserID)
 	feed := func(scope []uuid.UUID) map[string]string {
 		t.Helper()
 		rows, err := q.ListRecentAuditLogEnriched(ctx, scope)
