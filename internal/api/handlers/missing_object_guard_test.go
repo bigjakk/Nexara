@@ -20,6 +20,8 @@ var dieStringMappers = map[string]string{
 	"UpdateHARule": "mapHARuleError",
 	// 400 for a rule Proxmox refuses as the caller's to fix (haRuleRefusal).
 	"CreateHARule": "mapHARuleRefusal",
+	// 400 for a volume Proxmox's import cannot read as a guest (importMetadataRefusal).
+	"GetImportMetadata": "mapImportMetadataError",
 	// 409 for a stale resources.cfg or groups.cfg digest (staleDigestPhrases).
 	"UpdateHAResource": "mapHAConfigError",
 	"UpdateHAGroup":    "mapHAConfigError",

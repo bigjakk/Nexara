@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -104,7 +105,7 @@ func (h *VMImportHandler) GetImportMetadata(c fiber.Ctx, p *apischema.Params) er
 	}
 	meta, err := pxClient.GetImportMetadata(c.Context(), node, storage, volume)
 	if err != nil {
-		return mapProxmoxError(err)
+		return mapImportMetadataError(err)
 	}
 	args := meta.FlatCreateArgs()
 	// Report the normalized vCPU topology (fold sockets into cores when the source gives no
@@ -123,6 +124,27 @@ func (h *VMImportHandler) GetImportMetadata(c fiber.Ctx, p *apischema.Params) er
 		Disks:      meta.ParsedDisks(),
 		Warnings:   meta.Warnings,
 	})
+}
+
+// importMetadataRefusal is Proxmox's words for a volume its import cannot read
+// as a guest (pve-storage get_import_metadata takes an OVA or OVF file, or an
+// ESXi guest, and dies for anything else, a bare disk image included).
+var importMetadataRefusal = regexp.MustCompile(`^(invalid format|invalid content type|` +
+	`unable to parse [^']* volume name|failed to parse volname|invalid volume name|` +
+	`storage does not support the importer API|volume '.*' does not look like an importable vm config)`)
+
+// mapImportMetadataError answers Proxmox refusing the volume as a guest
+// (importMetadataRefusal), the caller's choice, as 400 in its words, where
+// mapProxmoxError answers its die 502.
+func mapImportMetadataError(err error) error {
+	mapped := mapProxmoxError(err)
+	var apiErr *proxmox.APIError
+	var fe *fiber.Error
+	if errors.As(err, &apiErr) && errors.As(mapped, &fe) && fe.Code == fiber.StatusBadGateway &&
+		importMetadataRefusal.MatchString(fe.Message) {
+		return fiber.NewError(fiber.StatusBadRequest, fe.Message)
+	}
+	return mapped
 }
 
 // --- URL metadata probe ----------------------------------------------------------------
@@ -512,7 +534,7 @@ func (h *VMImportHandler) StartVMImport(c fiber.Ctx, p *apischema.Params) error 
 
 	meta, err := pxClient.GetImportMetadata(c.Context(), req.Node, req.Storage, req.Volume)
 	if err != nil {
-		return mapProxmoxError(err)
+		return mapImportMetadataError(err)
 	}
 
 	vmid := req.VMID

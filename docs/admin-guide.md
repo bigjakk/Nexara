@@ -1728,8 +1728,8 @@ The bin icon on a source in **Import sources** removes it. An ESXi source, or a 
 
 1. Click **Import VM** on the Imports page or **Create** → **Import VM** in the top bar, right-click a cluster in the inventory tree, or use the Ctrl+K command palette. The wizard's steps are Source, Inspect, Target, Customize and Review
 2. Pick where the guest comes from:
-   - **From import storage** — a VM on a registered ESXi source, or an appliance on import-enabled storage
-   - **Download OVA from URL** — paste a link and click **Check URL** to probe it; optionally override the filename, pick the storage, click **Download to storage** and wait, then choose it under **Source guest / image**
+   - **From import storage** — a VM on a registered ESXi source, or an appliance (an OVA or OVF file) on import-enabled storage. A bare disk image there is not listed: Proxmox imports a guest only from those
+   - **Download OVA from URL** — paste a link and click **Check URL** to probe it; optionally override the filename, pick the storage, click **Download to storage** and wait, then choose it under **Source guest**
    - **Upload OVA** — pick a `.ova` file from your machine and click **Upload to storage**
 3. Review the guest in the customize step — settings are grouped into **OS & System**, **CPU & Memory**, **Network**, and **Identity & options**
 4. Start the import and follow progress in the history table

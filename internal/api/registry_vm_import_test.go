@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -333,6 +334,48 @@ func TestRemovingAGoneImportSourceIsNotFound(t *testing.T) {
 	defer mu.Unlock()
 	if status != http.StatusNotFound || deleted {
 		t.Errorf("answered %d %s, deleted %t; want 404 and nothing deleted", status, body, deleted)
+	}
+}
+
+// Proxmox's import reads an OVA or OVF file or an ESXi guest and dies for
+// anything else, a bare disk image included: the caller's choice, so 400 in
+// its words, not 502. A die that is not the caller's stays 502.
+func TestImportMetadataRefusalAnswersInProxmoxsWords(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		die  string
+		want int
+	}{
+		{"invalid format", http.StatusBadRequest},
+		{"storage 'store01' is not activated", http.StatusBadGateway},
+	} {
+		t.Run(tc.die, func(t *testing.T) {
+			t.Parallel()
+			pve := &backupRunPVE{handle: func(w http.ResponseWriter, r *http.Request) bool {
+				if r.URL.Path != "/api2/json/nodes/pve-01/storage/store01/import-metadata" {
+					return false
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusInternalServerError)
+				_, _ = fmt.Fprintf(w, `{"data":null,"message":"%s\n"}`, tc.die)
+				return true
+			}}
+			app, dbtx := newPVEAppAs(t, pve, grantsOf("view:vm_import"), fiber.MethodPost, clusterScope+"/import-metadata",
+				func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+					return handlers.NewVMImportHandler(q, backupRunEncKey, nil).GetImportMetadata
+				})
+			dbtx.lookups = map[string]any{
+				"GetNodeByClusterAndName": db.Node{ClusterID: uuid.MustParse(testClusterID), Name: "pve-01"},
+				"GetCluster":              db.Cluster{ID: uuid.MustParse(testClusterID)},
+			}
+			req := httptest.NewRequest(http.MethodPost, vmImportRoute(clusterScope+"/import-metadata"),
+				strings.NewReader(`{"node":"pve-01","storage":"store01","volume":"import/linux01.qcow2"}`))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("X-Test-User", "yes")
+			if status, body := sendBody(t, app, req); status != tc.want || !strings.Contains(string(body), tc.die) {
+				t.Errorf("answered %d %s, want %d in Proxmox's words", status, body, tc.want)
+			}
+		})
 	}
 }
 

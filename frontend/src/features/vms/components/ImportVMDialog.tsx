@@ -83,6 +83,13 @@ const fileBasedTypes = new Set(["dir", "nfs", "cifs", "btrfs"]);
 
 const MAX_VMID = 999999999;
 
+// Proxmox's import reads a guest from an OVA or OVF file or an ESXi host
+// (pve-storage get_import_metadata); a bare disk image in the store is not one.
+function isImportableGuest(volid: string, esxi: boolean): boolean {
+  const lower = volid.toLowerCase();
+  return esxi || lower.endsWith(".ova") || lower.endsWith(".ovf");
+}
+
 // NUL separator: it can never appear in storage/node names, so keys can't collide.
 function sourceKeyOf(s: ImportSource): string {
   return `${s.storage}\u0000${s.node}`;
@@ -211,6 +218,14 @@ export function ImportVMDialog({
     sourceStorageName || null,
     sourceNode || null,
   );
+  const guests = useMemo(
+    () =>
+      (sourceContent?.items ?? []).filter((it) =>
+        isImportableGuest(it.volid, sourceIsEsxi),
+      ),
+    [sourceContent, sourceIsEsxi],
+  );
+  const hidesImages = guests.length < (sourceContent?.items.length ?? 0);
 
   const targetNodeOptions = useMemo(() => {
     const online = (nodes ?? []).filter((n) => n.status === "online");
@@ -327,14 +342,14 @@ export function ImportVMDialog({
   // Auto-select the just-downloaded / just-uploaded file once the content list refreshes.
   useEffect(() => {
     if (!pendingSelectFilename) return;
-    const match = (sourceContent?.items ?? []).find(
+    const match = guests.find(
       (it) => volidBasename(it.volid) === pendingSelectFilename,
     );
     if (match) {
       setSelectedVolume(match.volid);
       setPendingSelectFilename(null);
     }
-  }, [pendingSelectFilename, sourceContent]);
+  }, [pendingSelectFilename, guests]);
 
   // Preselect a working storage when the target placement requires one — but only ONCE per
   // target storage, so the user can still clear it afterwards without the effect re-forcing it.
@@ -965,7 +980,7 @@ export function ImportVMDialog({
 
                 {sourceKey && (
                   <div className="space-y-2">
-                    <Label>Source guest / image</Label>
+                    <Label>Source guest</Label>
                     <select
                       className={selectClass}
                       value={selectedVolume}
@@ -975,13 +990,19 @@ export function ImportVMDialog({
                       }}
                     >
                       <option value="">Select a source…</option>
-                      {(sourceContent?.items ?? []).map((item) => (
+                      {guests.map((item) => (
                         <option key={item.volid} value={item.volid}>
                           {volidBasename(item.volid)}
                           {item.size > 0 ? ` (${formatBytes(item.size)})` : ""}
                         </option>
                       ))}
                     </select>
+                    {hidesImages && (
+                      <p className="text-xs text-muted-foreground">
+                        Disk images aren&apos;t listed: Proxmox imports a guest
+                        only from an OVA or OVF file, or from ESXi.
+                      </p>
+                    )}
                   </div>
                 )}
 

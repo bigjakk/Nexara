@@ -93,7 +93,8 @@ func registerVMImportEndpoints(reg *Registry, h *handlers.VMImportHandler) {
 		Path:   clusterScope + "/import-metadata",
 		Description: "Parse an importable OVA, OVF or ESXi guest and return the guest definition the " +
 			"wizard pre-fills from it. POST rather than GET because the source volume id carries slashes " +
-			"and colons.",
+			"and colons. 400, in Proxmox's words, for a volume it cannot read as a guest, such as a bare " +
+			"disk image.",
 		Group:       "VM Import",
 		Permissions: clusterCheck("view", "vm_import"),
 		Parameters: clusterParams(apischema.Properties{
@@ -267,7 +268,8 @@ func registerVMImportEndpoints(reg *Registry, h *handlers.VMImportHandler) {
 		Description: "Start an import. Records the job, dispatches Proxmox's create-with-import-from " +
 			"call against the target node and returns the job; the disk conversion runs as a background " +
 			"task the scheduler reconciles. An import creates a VM, so it requires manage:vm as well as " +
-			"manage:vm_import, as creating a VM does.",
+			"manage:vm_import, as creating a VM does. 400, in Proxmox's words, for a volume it cannot read " +
+			"as a guest, such as a bare disk image.",
 		Group: "VM Import",
 		Permissions: Permissions{AllOf: []Check{
 			{Action: "manage", Resource: "vm_import", Scope: ScopeCluster},
