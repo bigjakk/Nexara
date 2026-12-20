@@ -66,6 +66,7 @@ var auditClusterExempt = map[string]string{
 	"users_delete.go.auditUserDeleted":      "users is install-global; no cluster column (its machine rows carry theirs)",
 	"scheduler.go.RunPendingAccountCleanup": "users is install-global; no cluster column",
 	"password_setup.go.Setup":               "credential change for one user, by the person the link was sent to; install-global",
+	"passwordreset.go.Reset":                "nexara reset-password's credential change for one user, from the server's shell; install-global",
 	"portal_admin.go.UpdateSettings":        "the portal's install-wide settings, gated on global manage:portal",
 	"portal_admin.go.TestMail":              "the portal's install-wide mail check, gated on global manage:portal",
 	"users.go.ResetSSOLink":                 "users is install-global; no cluster column",

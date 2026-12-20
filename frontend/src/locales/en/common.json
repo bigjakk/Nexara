@@ -118,6 +118,7 @@
     "login_failed_unknown_account": "Sign-in failed, unknown account",
     "login_locked": "Sign-in locked",
     "login_lock_released": "Sign-in lock released",
+    "password_reset_cli": "Password reset from the command line",
     "ldap_login": "Signed in with LDAP",
     "oidc_login": "Signed in with SSO",
     "snapshot_create": "Take snapshot",

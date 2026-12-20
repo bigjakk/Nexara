@@ -290,6 +290,50 @@ func (q *Queries) LockUserForDelete(ctx context.Context, id uuid.UUID) (uuid.UUI
 	return id_2, err
 }
 
+const resetLocalPassword = `-- name: ResetLocalPassword :execrows
+UPDATE users
+SET password_hash = $1,
+    is_active     = is_active OR $2::boolean
+WHERE id = $3
+  AND id <> '00000000-0000-0000-0000-000000000001'
+  AND auth_source = 'local'
+  AND password_hash = $4
+  AND is_active = $5::boolean
+  AND (is_active OR $2::boolean)
+`
+
+type ResetLocalPasswordParams struct {
+	PasswordHash string    `json:"-"`
+	Activate     bool      `json:"activate"`
+	ID           uuid.UUID `json:"id"`
+	ExpectedHash string    `json:"-"`
+	WasActive    bool      `json:"was_active"`
+}
+
+// The password `nexara reset-password` sets (internal/passwordreset), and with
+// activate the account's reactivation. Conditional like UpdatePassword: it changes
+// only a local account still as the command read it before asking for the new
+// password (expected_hash, was_active), and an inactive one only with activate.
+// 0 rows: the account changed in between (the owner's own change, another reset, a
+// deactivation, a directory or SSO sign-in adopting a pending account), and the
+// command changes nothing. Never the system actor (000013), which is local and
+// inactive with an empty hash: activate would make it an admin that signs in. It
+// ends no session: the caller runs auth.RevokeAllUserSessionsIn after it, in the
+// same transaction.
+func (q *Queries) ResetLocalPassword(ctx context.Context, arg ResetLocalPasswordParams) (int64, error) {
+	result, err := q.db.Exec(ctx, resetLocalPassword,
+		arg.PasswordHash,
+		arg.Activate,
+		arg.ID,
+		arg.ExpectedHash,
+		arg.WasActive,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const updatePassword = `-- name: UpdatePassword :execrows
 UPDATE users
 SET password_hash = $1

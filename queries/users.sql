@@ -80,6 +80,27 @@ WHERE id = sqlc.arg(id)
 -- lost.
 SELECT password_hash FROM users WHERE id = sqlc.arg(id) FOR SHARE;
 
+-- name: ResetLocalPassword :execrows
+-- The password `nexara reset-password` sets (internal/passwordreset), and with
+-- activate the account's reactivation. Conditional like UpdatePassword: it changes
+-- only a local account still as the command read it before asking for the new
+-- password (expected_hash, was_active), and an inactive one only with activate.
+-- 0 rows: the account changed in between (the owner's own change, another reset, a
+-- deactivation, a directory or SSO sign-in adopting a pending account), and the
+-- command changes nothing. Never the system actor (000013), which is local and
+-- inactive with an empty hash: activate would make it an admin that signs in. It
+-- ends no session: the caller runs auth.RevokeAllUserSessionsIn after it, in the
+-- same transaction.
+UPDATE users
+SET password_hash = sqlc.arg(password_hash),
+    is_active     = is_active OR sqlc.arg(activate)::boolean
+WHERE id = sqlc.arg(id)
+  AND id <> '00000000-0000-0000-0000-000000000001'
+  AND auth_source = 'local'
+  AND password_hash = sqlc.arg(expected_hash)
+  AND is_active = sqlc.arg(was_active)::boolean
+  AND (is_active OR sqlc.arg(activate)::boolean);
+
 -- name: BumpUserAuthEpoch :execrows
 -- Moves the user's auth_epoch to its next value and says how many rows it changed
 -- (0: there is no such user). It is the FIRST statement of every revoke-all —

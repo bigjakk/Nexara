@@ -328,3 +328,40 @@ func TestLoad_SecretFiles(t *testing.T) {
 		})
 	}
 }
+
+// LoadForCommand takes the JWT secret from the secrets file the server wrote, and never
+// writes one: run as root by docker exec, it would leave a file the server cannot read.
+// Not parallel: it sets the process environment.
+func TestLoadForCommand_ReadsTheSecretsFileAndWritesNone(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		stored bool
+	}{{"the server's secrets file", true}, {"no secrets file", false}} {
+		stored := tc.stored
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("DATABASE_URL", "postgres://user:pass@localhost:5432/testdb")
+			t.Setenv("JWT_SECRET", "")
+			t.Setenv("ENCRYPTION_KEY", "")
+			t.Setenv("DATA_DIR", dir)
+			path := filepath.Join(dir, secretsFileName)
+			want := ""
+			if stored {
+				want = "a-stored-jwt-secret-of-sixteen-or-more"
+				if err := os.WriteFile(path, []byte(`{"jwt_secret":"`+want+`"}`), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cfg, err := LoadForCommand()
+			if err != nil {
+				t.Fatalf("LoadForCommand: %v", err)
+			}
+			if cfg.JWTSecret != want {
+				t.Errorf("JWTSecret = %q, want %q", cfg.JWTSecret, want)
+			}
+			if _, err := os.Stat(path); stored == os.IsNotExist(err) {
+				t.Errorf("the secrets file exists: %t, want %t (stat: %v)", !os.IsNotExist(err), stored, err)
+			}
+		})
+	}
+}

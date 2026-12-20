@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"testing"
@@ -117,6 +118,27 @@ func TestLogin_TheReleaseOfALockIsAudited(t *testing.T) {
 	}
 	if released != 1 {
 		t.Errorf("login_lock_released rows = %d, want 1 (audit actions %v)", released, a.store.auditActions())
+	}
+}
+
+// TestClearSignInLockout_LiftsTheLockTheLoginRouteArmed: nexara reset-password's clear,
+// given the server's JWT secret and the account's address, names the very keys the
+// route counted under: the right password is answered 200 again at once.
+func TestClearSignInLockout_LiftsTheLockTheLoginRouteArmed(t *testing.T) {
+	t.Parallel()
+	a := newEpochApp(t, newEpochStore(epochUser(t, epochLoginEmail, 0)), epochOptions{})
+	a.auth.SetPasswordLockoutStore(a.rdb)
+	for range loginLockoutThreshold {
+		a.loginAs(t, epochLoginEmail, false)
+	}
+	if resp, _ := a.loginAs(t, epochLoginEmail, true); resp.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("the right password before the clear = %d, want 429: nothing is locked to clear", resp.StatusCode)
+	}
+	if err := ClearSignInLockout(context.Background(), a.rdb, a.jwt, epochLoginEmail); err != nil {
+		t.Fatalf("ClearSignInLockout: %v", err)
+	}
+	if resp, body := a.loginAs(t, epochLoginEmail, true); resp.StatusCode != http.StatusOK {
+		t.Errorf("the right password after the clear = %d %v, want 200", resp.StatusCode, body)
 	}
 }
 

@@ -24,6 +24,21 @@ func (q *Queries) CountActiveAPIKeysByUser(ctx context.Context, userID uuid.UUID
 	return count, err
 }
 
+const countLiveAPIKeysByUser = `-- name: CountLiveAPIKeysByUser :one
+SELECT count(*) FROM api_keys
+WHERE user_id = $1 AND is_revoked = false AND (expires_at IS NULL OR expires_at > now())
+`
+
+// The user's keys that still sign a request in, by GetAPIKeyByHash's conditions: not
+// revoked and not expired. A deactivated owner's keys count, since reactivating the
+// owner brings them back (`nexara reset-password --activate` says how many).
+func (q *Queries) CountLiveAPIKeysByUser(ctx context.Context, userID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countLiveAPIKeysByUser, userID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createAPIKey = `-- name: CreateAPIKey :one
 INSERT INTO api_keys (user_id, name, key_prefix, key_hash, expires_at)
 VALUES ($1, $2, $3, $4, $5)

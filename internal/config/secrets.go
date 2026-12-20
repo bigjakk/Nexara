@@ -24,6 +24,12 @@ type secrets struct {
 // file in DataDir first; if none exists, it generates new secrets and
 // writes them to disk. Env vars always take precedence.
 func (c *Config) ResolveSecrets(logger *slog.Logger) error {
+	return c.resolveSecrets(logger, true)
+}
+
+// resolveSecrets is ResolveSecrets; without generate it only reads the secrets file,
+// and a secret neither the environment nor the file holds is left empty.
+func (c *Config) resolveSecrets(logger *slog.Logger, generate bool) error {
 	if c.JWTSecret != "" && c.EncryptionKey != "" {
 		// Both provided via env — nothing to do.
 		return nil
@@ -40,10 +46,13 @@ func (c *Config) ResolveSecrets(logger *slog.Logger) error {
 	changed := false
 
 	if c.JWTSecret == "" || c.JWTSecret == "change-this-to-a-secure-random-string" {
-		if stored != nil && stored.JWTSecret != "" {
+		switch {
+		case stored != nil && stored.JWTSecret != "":
 			c.JWTSecret = stored.JWTSecret
 			logger.Info("loaded JWT_SECRET from secrets file")
-		} else {
+		case !generate:
+			c.JWTSecret = ""
+		default:
 			secret, genErr := generateJWTSecret()
 			if genErr != nil {
 				return fmt.Errorf("generate JWT_SECRET: %w", genErr)
@@ -55,10 +64,13 @@ func (c *Config) ResolveSecrets(logger *slog.Logger) error {
 	}
 
 	if c.EncryptionKey == "" || c.EncryptionKey == "change-this-to-a-32-byte-hex-key" {
-		if stored != nil && stored.EncryptionKey != "" {
+		switch {
+		case stored != nil && stored.EncryptionKey != "":
 			c.EncryptionKey = stored.EncryptionKey
 			logger.Info("loaded ENCRYPTION_KEY from secrets file")
-		} else {
+		case !generate:
+			c.EncryptionKey = ""
+		default:
 			key, genErr := generateEncryptionKey()
 			if genErr != nil {
 				return fmt.Errorf("generate ENCRYPTION_KEY: %w", genErr)

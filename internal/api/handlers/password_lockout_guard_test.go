@@ -97,10 +97,11 @@ func TestGuard_OnlyThePasswordRoutesTouchTheLockout(t *testing.T) {
 			"forgetPasswordFailures": {"ChangePassword"},
 			"lockoutStore":           {"admitPasswordAttempt", "handBackAttempt", "forgetPasswordFailures"},
 			// and the second factor's and sign-in's lockouts, which count in the same stores
-			// under keys of their own and are cleared only by a credential that verified.
+			// under keys of their own and are cleared only by a credential that verified, or
+			// by the operator's `nexara reset-password` (ClearSignInLockout), which no request reaches.
 			"reserve": {"admitPasswordAttempt", "admitTOTPAttempt", "admitLoginAttempt"},
 			"release": {"handBackAttempt", "handBackLoginAttempt", "handBackTOTPAttempt"},
-			"clear":   {"forgetPasswordFailures", "forgetTOTPFailures", "forgetLoginFailures"},
+			"clear":   {"forgetPasswordFailures", "forgetTOTPFailures", "forgetLoginFailures", "ClearSignInLockout"},
 		}
 		selectorOnly := map[string]bool{"reserve": true, "release": true, "clear": true}
 		// the store operations are implemented in password_lockout.go, where a method

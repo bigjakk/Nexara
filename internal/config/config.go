@@ -194,6 +194,37 @@ func (c *Config) SlogLevel() slog.Level {
 // file from it (secret_files.go), auto-generates any missing secrets, and validates
 // the result.
 func Load() (*Config, error) {
+	cfg, err := loadEnvironment()
+	if err != nil {
+		return nil, err
+	}
+	if err := cfg.ResolveSecrets(slog.Default()); err != nil {
+		return nil, fmt.Errorf("resolve secrets: %w", err)
+	}
+	if err := cfg.validate(); err != nil {
+		return nil, err
+	}
+	return cfg, nil
+}
+
+// LoadForCommand is Load for a command run beside the server, such as
+// `nexara reset-password`: the same environment, NAME_FILE secrets and secrets file,
+// but it never generates or writes a secret (a secret it made would not be the
+// server's, and as root, docker exec's user, it would leave a file the server cannot
+// read), so one the server has not resolved stays empty. It validates nothing more.
+func LoadForCommand() (*Config, error) {
+	cfg, err := loadEnvironment()
+	if err != nil {
+		return nil, err
+	}
+	if err := cfg.resolveSecrets(slog.New(slog.DiscardHandler), false); err != nil {
+		return nil, fmt.Errorf("resolve secrets: %w", err)
+	}
+	return cfg, nil
+}
+
+// loadEnvironment reads the environment and the secrets that name a file.
+func loadEnvironment() (*Config, error) {
 	var cfg Config
 	if err := envconfig.Process("", &cfg); err != nil {
 		return nil, err
@@ -203,12 +234,6 @@ func Load() (*Config, error) {
 	}
 	if cfg.DatabaseURL == "" {
 		return nil, fmt.Errorf("required key DATABASE_URL missing value (set DATABASE_URL or DATABASE_URL_FILE)")
-	}
-	if err := cfg.ResolveSecrets(slog.Default()); err != nil {
-		return nil, fmt.Errorf("resolve secrets: %w", err)
-	}
-	if err := cfg.validate(); err != nil {
-		return nil, err
 	}
 	return &cfg, nil
 }

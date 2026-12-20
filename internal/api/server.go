@@ -3,10 +3,13 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 
@@ -600,23 +603,33 @@ func (s *Server) wireAuthCompositions() {
 
 // loadSyslogConfig reads syslog forwarding config from settings and configures the forwarder.
 func (s *Server) loadSyslogConfig(fwd *proxsyslog.Forwarder) {
-	setting, err := s.queries.GetSetting(context.Background(), db.GetSettingParams{
+	if err := ConfigureSyslogForwarder(context.Background(), s.queries, fwd); err != nil {
+		slog.Warn("syslog: failed to configure forwarder on startup", "error", err)
+	}
+}
+
+// ConfigureSyslogForwarder points fwd at the forwarding the syslog_forwarding setting
+// holds; with none saved, fwd stays off. The server runs it at startup, and
+// `nexara reset-password` too, so that the command's audit rows reach the collector
+// as the server's do. An error is a setting that could not be read or used, or a
+// collector fwd could not connect to, which it tries again with each record.
+func ConfigureSyslogForwarder(ctx context.Context, q *db.Queries, fwd *proxsyslog.Forwarder) error {
+	setting, err := q.GetSetting(ctx, db.GetSettingParams{
 		Key:   "syslog_forwarding",
 		Scope: "global",
 	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil // no config saved yet — forwarder stays disabled
+	}
 	if err != nil {
-		return // no config saved yet — forwarder stays disabled
+		return fmt.Errorf("read the forwarding setting: %w", err)
 	}
 
 	var cfg proxsyslog.Config
 	if err := json.Unmarshal(setting.Value, &cfg); err != nil {
-		slog.Warn("syslog: invalid config in settings", "error", err)
-		return
+		return fmt.Errorf("invalid config in settings: %w", err)
 	}
-
-	if err := fwd.Configure(cfg); err != nil {
-		slog.Warn("syslog: failed to configure forwarder on startup", "error", err)
-	}
+	return fwd.Configure(cfg)
 }
 
 // Listen starts the HTTP server on the given address.

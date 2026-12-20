@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"log/slog"
@@ -35,26 +36,12 @@ import (
 )
 
 func main() {
-	// Healthcheck CLI mode for Docker HEALTHCHECK.
-	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
-		runHealthcheck()
-		return
-	}
-
-	// Maintenance CLI: full integrity repair including hypertable REINDEX.
-	// Long-running and AccessExclusiveLock-blocking — never invoked from the
-	// normal startup path.
-	if len(os.Args) > 1 && os.Args[1] == "repair-integrity" {
-		runRepairIntegrity()
-		return
-	}
-
-	// Operator recovery CLI for the automatic startup migrations: inspect
-	// state, clear a dirty flag after a failed upgrade, or step the schema
-	// up/down without starting the server. See docs/installation.md
-	// ("Recovering from a failed upgrade").
-	if len(os.Args) > 1 && os.Args[1] == "migrate" {
-		runMigrateCLI(os.Args[2:])
+	// No argument starts the server, as the image runs it; a first argument names a
+	// subcommand, and one that names none is refused rather than starting a second server.
+	if len(os.Args) > 1 {
+		if code := runSubcommand(os.Args[1], os.Args[2:], os.Stdout, os.Stderr); code != 0 {
+			os.Exit(code)
+		}
 		return
 	}
 
@@ -274,6 +261,49 @@ func main() {
 		fwdCancel()
 	}
 	logger.Info("Nexara stopped")
+}
+
+const usage = `Usage: nexara [command]
+
+Without a command, nexara starts the server.
+
+Commands:
+  healthcheck                   Exit 0 when the local server's /healthz answers 200 (the image's HEALTHCHECK).
+  migrate <subcommand>          Inspect or repair the schema migrations; "nexara migrate" lists the subcommands.
+  repair-integrity              The full integrity repair, with the REINDEX that blocks metric writes.
+  reset-password [flags] <email>
+                                Set a new password on a local account; "nexara reset-password -h" for the flags.
+`
+
+// runSubcommand runs the subcommand name with args and returns the exit status: 2, with
+// the usage, for a name that is no subcommand.
+func runSubcommand(name string, args []string, stdout, stderr io.Writer) int {
+	switch name {
+	case "healthcheck":
+		runHealthcheck()
+	case "repair-integrity":
+		// Long-running and AccessExclusiveLock-blocking — never invoked from the
+		// normal startup path.
+		runRepairIntegrity()
+	case "migrate":
+		// Operator recovery for the automatic startup migrations. See
+		// docs/installation.md ("Recovering from a failed upgrade").
+		runMigrateCLI(args)
+	case "reset-password":
+		return runResetPasswordCLI(args, stdout, stderr)
+	case "help", "-h", "--help":
+		printf(stdout, "%s", usage)
+	default:
+		printf(stderr, "nexara: unknown command %q\n\n%s", name, usage)
+		return 2
+	}
+	return 0
+}
+
+// printf writes the command's own output, to the terminal or the pipe it was given:
+// a failed write has nowhere better to be reported.
+func printf(w io.Writer, format string, args ...any) {
+	_, _ = fmt.Fprintf(w, format, args...)
 }
 
 func runHealthcheck() {

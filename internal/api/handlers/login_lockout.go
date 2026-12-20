@@ -16,6 +16,7 @@ import (
 	"golang.org/x/text/cases"
 	"golang.org/x/text/unicode/norm"
 
+	"github.com/bigjakk/nexara/internal/auth"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 )
 
@@ -100,14 +101,29 @@ type loginAttempt struct {
 // spelling an address differently is not a fresh budget. A handler built without a
 // JWT service (only in tests: production builds none without one) digests unkeyed.
 func (h *AuthHandler) loginSubject(identifier string) uuid.UUID {
+	return loginSubjectUnder(h.jwtService, identifier)
+}
+
+func loginSubjectUnder(jwtSvc *auth.JWTService, identifier string) uuid.UUID {
 	folded := cases.Fold().String(norm.NFKC.String(strings.TrimSpace(identifier)))
 	var d [32]byte
-	if h.jwtService != nil {
-		d = h.jwtService.Digest("login lockout", folded)
+	if jwtSvc != nil {
+		d = jwtSvc.Digest("login lockout", folded)
 	} else {
 		d = sha256.Sum256([]byte("login lockout: " + folded))
 	}
 	return uuid.UUID(d[:16])
+}
+
+// ClearSignInLockout forgets the failed password sign-ins counted against address and
+// lifts its lock, as a sign-in that succeeds does (forgetLoginFailures): what
+// `nexara reset-password` does once the account has a new password. jwtSvc must hold
+// the server's JWT_SECRET, which keys the count's subject (loginSubject); under another
+// secret it clears keys the server never reads. A browser's own budget needs nothing:
+// the reset's epoch bump ends its trust (login_device.go).
+func ClearSignInLockout(ctx context.Context, rdb *redis.Client, jwtSvc *auth.JWTService, address string) error {
+	store := redisPasswordLockout{rdb: rdb, policy: loginLockoutPolicy}
+	return store.clear(ctx, loginSubjectUnder(jwtSvc, address))
 }
 
 // loginEntrySubject is the second budget of a directory sign-in, counted on the entry

@@ -39,5 +39,12 @@ UPDATE api_keys SET last_used_at = now(), last_used_ip = $2 WHERE id = $1;
 -- name: CountActiveAPIKeysByUser :one
 SELECT count(*) FROM api_keys WHERE user_id = $1 AND is_revoked = false;
 
+-- name: CountLiveAPIKeysByUser :one
+-- The user's keys that still sign a request in, by GetAPIKeyByHash's conditions: not
+-- revoked and not expired. A deactivated owner's keys count, since reactivating the
+-- owner brings them back (`nexara reset-password --activate` says how many).
+SELECT count(*) FROM api_keys
+WHERE user_id = $1 AND is_revoked = false AND (expires_at IS NULL OR expires_at > now());
+
 -- name: GetAPIKeyByID :one
 SELECT * FROM api_keys WHERE id = $1;

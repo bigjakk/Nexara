@@ -79,7 +79,7 @@ There is no separate web server: the API server serves the static assets itself.
 
 ## The binary
 
-`cmd/nexara/` holds `main.go`, `migrate.go` (the `migrate` subcommand) and `frontend.go` (the `go:embed` of the built SPA). `cmd/nexara/dist/` is the staging directory for the frontend build; Git ignores everything in it except a placeholder `index.html`, so the binary compiles and runs before any frontend build.
+`cmd/nexara/` holds `main.go`, `migrate.go` (the `migrate` subcommand), `reset_password*.go` (the `reset-password` subcommand) and `frontend.go` (the `go:embed` of the built SPA). `cmd/nexara/dist/` is the staging directory for the frontend build; Git ignores everything in it except a placeholder `index.html`, so the binary compiles and runs before any frontend build.
 
 ### Subcommands
 
@@ -90,8 +90,9 @@ There is no separate web server: the API server serves the static assets itself.
 | `nexara healthcheck` | `GET 127.0.0.1:$API_PORT/healthz`, exit 0 or 1. The image's `HEALTHCHECK` runs it. |
 | `nexara repair-integrity` | The full integrity repair, including a `REINDEX` of the `node_metrics` and `vm_metrics` hypertables. It blocks writes to them while it runs, so it is never part of startup. |
 | `nexara migrate status\|up\|down <n>\|force <version>` | Recovery for the automatic migrations ([Schema management](#schema-management)). |
+| `nexara reset-password [--disable-2fa] [--activate] [--revoke-api-keys] <email>` | Sets a local account's password, read from standard input (twice, without echo, on a terminal), in one transaction with the end of its sessions and its audit rows (`internal/passwordreset`), then clears its sign-in lock in Redis. It forwards the rows to syslog after the commit, through a forwarder of its own configured as the server's (`api.ConfigureSyslogForwarder`), and reads the server's settings without generating a secret (`config.LoadForCommand`). |
 
-Any other invocation starts the server.
+With no argument `main()` starts the server, as the image runs it. `help`, `-h` and `--help` print the usage and exit 0; any other first argument prints it and exits 2.
 
 ### Startup
 

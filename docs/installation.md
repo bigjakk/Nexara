@@ -677,7 +677,7 @@ Nothing needs a restart afterwards. The connection is re-made on the next reques
 
 ### Reset admin password
 
-If you lose access to a local account, set a new password in the database. Nexara stores bcrypt hashes, which `pgcrypto` can produce:
+If you lose access to a local account, run `docker exec -it nexara /nexara reset-password admin@example.com`, as [Recovering a forgotten password](admin-guide.md#recovering-a-forgotten-password) describes: it also ends the account's sessions and lifts its sign-in lock, which the SQL below does not. To set a new password in the database by hand instead: Nexara stores bcrypt hashes, which `pgcrypto` can produce:
 
 ```bash
 docker compose exec nexara-db psql -U nexara nexara

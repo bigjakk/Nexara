@@ -561,6 +561,10 @@ type Querier interface {
 	// rules, options, aliases, IP sets and entries (filed under vm/<vmid>, or vm/<vmid>/<name>).
 	CountGuestFirewallChangesSince(ctx context.Context, arg CountGuestFirewallChangesSinceParams) (int64, error)
 	CountGuestToolsInFlightForCluster(ctx context.Context, clusterID uuid.UUID) (int64, error)
+	// The user's keys that still sign a request in, by GetAPIKeyByHash's conditions: not
+	// revoked and not expired. A deactivated owner's keys count, since reactivating the
+	// owner brings them back (`nexara reset-password --activate` says how many).
+	CountLiveAPIKeysByUser(ctx context.Context, userID uuid.UUID) (int64, error)
 	// Back up now's daily cap: the requests of the last day, whatever became of them.
 	CountManualPortalBackupsSince(ctx context.Context, arg CountManualPortalBackupsSinceParams) (int64, error)
 	CountNodeStatusesByCluster(ctx context.Context) ([]CountNodeStatusesByClusterRow, error)
@@ -3767,6 +3771,17 @@ type Querier interface {
 	// this long ago ended without saving. Pending again, as a check that could not
 	// run is (AbandonMigrationJobCheck).
 	ResetLapsedMigrationChecks(ctx context.Context, lapseSecs float64) (int64, error)
+	// The password `nexara reset-password` sets (internal/passwordreset), and with
+	// activate the account's reactivation. Conditional like UpdatePassword: it changes
+	// only a local account still as the command read it before asking for the new
+	// password (expected_hash, was_active), and an inactive one only with activate.
+	// 0 rows: the account changed in between (the owner's own change, another reset, a
+	// deactivation, a directory or SSO sign-in adopting a pending account), and the
+	// command changes nothing. Never the system actor (000013), which is local and
+	// inactive with an empty hash: activate would make it an admin that signs in. It
+	// ends no session: the caller runs auth.RevokeAllUserSessionsIn after it, in the
+	// same transaction.
+	ResetLocalPassword(ctx context.Context, arg ResetLocalPasswordParams) (int64, error)
 	ResolveAlert(ctx context.Context, arg ResolveAlertParams) (int64, error)
 	// Staff resolve a flagged restore: it records who and when, and clears the machine's flag.
 	ResolvePortalRestore(ctx context.Context, arg ResolvePortalRestoreParams) (uuid.UUID, error)
