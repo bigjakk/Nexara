@@ -324,6 +324,57 @@ describe("DashboardPage", () => {
         c.layoutSaved,
       );
     });
+    // v1.18.0 gave the Clusters card 5 rows. A layout or preset saved with it
+    // at the old 4 opens at 5, once: one saved with the version since keeps 4.
+    const oldClusters = {
+      widgetIds: ["cluster-cards"],
+      layouts: [
+        { i: "cluster-cards", x: 0, y: 0, w: 12, h: 4, minW: 6, minH: 3 },
+      ],
+    };
+    /** The Clusters card's height in the layout the last save wrote. */
+    const savedClustersRows = () => {
+      const write = saves()
+        .flat()
+        .filter((w) => w.key === "dashboard.layout")
+        .at(-1);
+      const layout = write?.value as { layouts: { i: string; h: number }[] };
+      return layout.layouts.find((l) => l.i === "cluster-cards")?.h;
+    };
+
+    it.each([
+      { saved: "with no version", version: {}, rows: 5 },
+      { saved: "at version 2", version: { version: 2 }, rows: 4 },
+    ])(
+      "opens a layout saved $saved with the Clusters card at $rows",
+      async ({ version, rows }) => {
+        settings.set("dashboard.layout", {
+          data: { value: { name: "Mine", ...oldClusters, ...version } },
+        });
+        const user = userEvent.setup();
+        renderWithProviders(<DashboardPage />);
+
+        await user.click(
+          screen.getByRole("button", { name: "Add to my layout" }),
+        );
+
+        expect(savedClustersRows()).toBe(rows);
+      },
+    );
+
+    it("opens a preset saved with the Clusters card at 4 at 5", async () => {
+      settings.set("dashboard.presets", {
+        data: { value: [{ name: "Ops", ...oldClusters }] },
+      });
+      const user = userEvent.setup();
+      renderWithProviders(<DashboardPage />);
+
+      await user.click(screen.getByRole("button", { name: "Layout: Mine" }));
+      await user.click(screen.getByText("Ops"));
+
+      expect(savedClustersRows()).toBe(5);
+    });
+
     // A widget removed on purpose and locked away is not announced as new
     // on the next visit.
     it("does not offer a default widget the person removed and locked", async () => {

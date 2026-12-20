@@ -17,7 +17,9 @@ import {
   unpinFittedHeights,
   unplacedDefaultWidgets,
   appendWidgets,
+  upgradeSavedPreset,
   type ClusterInfo,
+  type DashboardPreset,
 } from "./widget-registry";
 
 const testClusters: ClusterInfo[] = [
@@ -405,5 +407,60 @@ describe("appendWidgets", () => {
       y: 5,
       w: 12,
     });
+  });
+});
+
+// What v1.17.2 saved as dashboard.layout for one cluster, its default kept,
+// as that release's buildDefaultPreset built it.
+const V1_17_LAYOUT: DashboardPreset = {
+  name: "Default",
+  widgetIds: [
+    "stats-overview",
+    "cluster-cards",
+    "cpu-chart:c1",
+    "memory-chart:c1",
+    "disk-chart:c1",
+    "network-chart:c1",
+    "live-metrics:c1",
+    "top-consumers",
+  ],
+  layouts: [
+    { i: "stats-overview", x: 0, y: 0, w: 12, h: 4, minW: 6, minH: 3 },
+    { i: "cluster-cards", x: 0, y: 4, w: 12, h: 4, minW: 6, minH: 3 },
+    { i: "cpu-chart:c1", x: 0, y: 8, w: 6, h: 8, minW: 4, minH: 6 },
+    { i: "memory-chart:c1", x: 6, y: 8, w: 6, h: 8, minW: 4, minH: 6 },
+    { i: "disk-chart:c1", x: 0, y: 16, w: 6, h: 8, minW: 4, minH: 6 },
+    { i: "network-chart:c1", x: 6, y: 16, w: 6, h: 8, minW: 4, minH: 6 },
+    { i: "live-metrics:c1", x: 0, y: 24, w: 12, h: 4, minW: 6, minH: 3 },
+    { i: "top-consumers", x: 0, y: 28, w: 12, h: 5, minW: 6, minH: 3 },
+  ],
+};
+
+describe("upgradeSavedPreset", () => {
+  const clustersAt = (h: number, version?: number): DashboardPreset => ({
+    ...V1_17_LAYOUT,
+    layouts: V1_17_LAYOUT.layouts.map((l) =>
+      l.i === "cluster-cards" ? { ...l, h } : l,
+    ),
+    ...(version === undefined ? {} : { version }),
+  });
+
+  it.each([
+    { saved: "the v1.17.2 default", preset: V1_17_LAYOUT, rows: 5 },
+    { saved: "a v1.17 card resized to 3", preset: clustersAt(3), rows: 3 },
+    { saved: "a card at 4 in version 2", preset: clustersAt(4, 2), rows: 4 },
+  ])(
+    "$saved: the Clusters card gets $rows rows, and nothing else changes",
+    ({ preset, rows }) => {
+      const upgraded = upgradeSavedPreset(preset);
+      expect(upgraded.version).toBe(2);
+      expect(upgraded.layouts).toEqual(clustersAt(rows).layouts);
+    },
+  );
+
+  it("grows a stats card saved before its trend strips", () => {
+    const stats = { i: "stats-overview", x: 0, y: 0, w: 12, h: 3, minH: 2 };
+    const upgraded = upgradeSavedPreset({ ...V1_17_LAYOUT, layouts: [stats] });
+    expect(upgraded.layouts).toEqual([{ ...stats, h: 4, minH: 3 }]);
   });
 });

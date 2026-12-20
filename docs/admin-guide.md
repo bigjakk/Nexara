@@ -61,7 +61,7 @@ The dashboard is the landing page. It needs no permission of its own: each widge
 - **Customize.** **Add widget**, drag a widget by its bar, resize it by its corner, remove it with its ✕, or **Reset to default**. **Fleet** is as tall as what is open in it, so only its width changes, by its side. **Lock** saves; leaving the page before that loses the changes. **UPS status** appears only if you add it, and needs a global `view:ups`.
 - **Presets.** In the **Layout** menu, pick a preset (**Default** resets), or **Save current as preset**; a name already in use is overwritten. Picking a preset and **Reset to default** replace the layout at once, without asking.
 
-Layouts and presets are stored per user on the server, so they follow you between browsers. A saved layout does not gain new widgets on its own, such as **Fleet** or the charts of a cluster added later: a **New widgets** panel offers them once, with **Add to my layout** and **Dismiss**, and a reset brings them too.
+Layouts and presets are stored per user on the server, so they follow you between browsers. A saved layout does not gain new widgets on its own, such as **Fleet** or the charts of a cluster added later: a **New widgets** panel offers them once, with **Add to my layout** and **Dismiss**, and a reset brings them too. A layout or preset saved with the **Clusters** card at 4 rows, its height before v1.18.0, opens with it at the new 5, once; a height you give it after that stays.
 
 ---
 

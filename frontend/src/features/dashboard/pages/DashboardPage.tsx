@@ -41,6 +41,7 @@ import {
   getTemplate,
   getWidgetLabel,
   unplacedDefaultWidgets,
+  upgradeSavedPreset,
   type ClusterInfo,
   type DashboardPreset,
 } from "../lib/widget-registry";
@@ -184,6 +185,7 @@ export function DashboardPage() {
         widgetIds?: string[];
         layouts?: LayoutItem[];
         name?: string;
+        version?: unknown;
       };
       if (saved.widgetIds && saved.layouts) {
         // Detect stale layouts from before per-cluster widget IDs were introduced:
@@ -193,20 +195,16 @@ export function DashboardPage() {
           return tmpl?.perCluster === true && !id.includes(":");
         });
         if (!isStale) {
-          // Saved layouts may predate the trend strips added to the stats and
-          // live-metrics cards — grow those widgets once so they don't clip.
-          // Keyed on the old minH so a later deliberate user resize sticks.
-          const layouts = saved.layouts.map((l) =>
-            (l.i === "stats-overview" || l.i.startsWith("live-metrics")) &&
-            (l.minH ?? 0) < 3
-              ? { ...l, h: Math.max(l.h, 4), minH: 3 }
-              : l,
+          setActivePreset(
+            upgradeSavedPreset({
+              name: saved.name ?? "Custom",
+              widgetIds: saved.widgetIds,
+              layouts: saved.layouts,
+              ...(typeof saved.version === "number"
+                ? { version: saved.version }
+                : {}),
+            }),
           );
-          setActivePreset({
-            name: saved.name ?? "Custom",
-            widgetIds: saved.widgetIds,
-            layouts,
-          });
           setSavedWidgetIds(saved.widgetIds);
           setInitializedFromBackend(true);
           return;
@@ -232,9 +230,12 @@ export function DashboardPage() {
   // Effective preset — fallback to computed default
   const effectivePreset = activePreset ?? computedDefaultPreset;
 
+  // Upgraded as the saved layout is; the next write of the list keeps it.
   const savedPresets = useMemo<DashboardPreset[]>(() => {
     if (presetsQuery.data?.value && Array.isArray(presetsQuery.data.value)) {
-      return presetsQuery.data.value as DashboardPreset[];
+      return (presetsQuery.data.value as DashboardPreset[]).map((p) =>
+        Array.isArray(p.layouts) ? upgradeSavedPreset(p) : p,
+      );
     }
     return [];
   }, [presetsQuery.data?.value]);

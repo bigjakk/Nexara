@@ -389,6 +389,43 @@ export interface DashboardPreset {
   name: string;
   widgetIds: string[];
   layouts: LayoutItem[];
+  /** The format it was saved in; absent before PRESET_VERSION. */
+  version?: number;
+}
+
+/** The format of a preset built or upgraded here, saved with its layout. */
+const PRESET_VERSION = 2;
+
+/** The Clusters card's default height in rows until v1.18.0 made it 5. */
+const OLD_CLUSTER_CARDS_ROWS = 4;
+
+/**
+ * A saved preset as the dashboard opens it. The stats and live-metrics cards
+ * saved before their trend strips grow to fit them, keyed on their old minH so
+ * a later resize sticks. A Clusters card saved at its old default height gets
+ * the new one, once: the version this sets goes out with the next save, so a
+ * height chosen after that stays.
+ */
+export function upgradeSavedPreset(preset: DashboardPreset): DashboardPreset {
+  const older = (preset.version ?? 1) < PRESET_VERSION;
+  const clustersRows =
+    getTemplate("cluster-cards")?.defaultLayout.h ?? OLD_CLUSTER_CARDS_ROWS;
+  return {
+    ...preset,
+    version: PRESET_VERSION,
+    layouts: preset.layouts.map((l) => {
+      if (
+        (l.i === "stats-overview" || l.i.startsWith("live-metrics")) &&
+        (l.minH ?? 0) < 3
+      ) {
+        return { ...l, h: Math.max(l.h, 4), minH: 3 };
+      }
+      if (older && l.i === "cluster-cards" && l.h === OLD_CLUSTER_CARDS_ROWS) {
+        return { ...l, h: clustersRows };
+      }
+      return l;
+    }),
+  };
 }
 
 /** Build a default preset for the given clusters */
@@ -398,6 +435,7 @@ export function buildDefaultPreset(clusters: ClusterInfo[]): DashboardPreset {
     name: "Default",
     widgetIds,
     layouts: getDefaultLayout(widgetIds, clusters),
+    version: PRESET_VERSION,
   };
 }
 
