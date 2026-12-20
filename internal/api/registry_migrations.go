@@ -129,7 +129,9 @@ func registerMigrationEndpoints(reg *Registry, h *handlers.MigrationHandler) {
 			"the migration lands, is older (when no node has that address, whose every node is). A " +
 			"cross-cluster job sends each storage the guest's volumes are on that storage_map leaves out as " +
 			"itself, as Proxmox maps an unlisted storage: Proxmox requires the map there. Requires " +
-			"manage:migration on the source cluster, and on the target cluster as well when the two differ.",
+			"manage:migration on the source cluster, and on the target cluster as well when the two differ. A " +
+			"bwlimit_kib above the lowest migration limit the source cluster configures (on the datacenter or a " +
+			"storage) also needs manage:cluster there, unless the job only moves disks.",
 		Group:       "Migrations",
 		Permissions: Permissions{Deferred: migrationBodyReason},
 		NodesCheckedByHandler: map[string]string{
@@ -314,9 +316,11 @@ func createMigrationParams() apischema.Properties {
 			// The column is an int32, so this is its ceiling rather than a
 			// policy: a larger value used to fail JSON binding and come back
 			// as "Invalid request body", naming no field.
-			Maximum:     apischema.Ptr(2147483647.0),
-			Typetext:    "<integer> (KiB/s, 0 for unlimited)",
-			Description: "Cap the transfer's bandwidth in KiB/s. 0 means no limit.",
+			Maximum:  apischema.Ptr(2147483647.0),
+			Typetext: "<integer> (KiB/s)",
+			Description: "Cap the transfer's bandwidth in KiB/s. 0 sends none, so the cluster's limit applies. " +
+				"Moving the guest, a value above the lowest migration limit the source cluster configures (on the " +
+				"datacenter or a storage) needs manage:cluster there.",
 		},
 		"restart_timeout": {
 			Type:     apischema.Integer,

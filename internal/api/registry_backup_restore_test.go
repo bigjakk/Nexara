@@ -977,3 +977,33 @@ func TestRestoreForwardsItsOptionsByProxmoxName(t *testing.T) {
 		})
 	}
 }
+
+// A bwlimit of 0 lifts the cluster's restore limit, which Proxmox reserves for a caller
+// who may change it: without manage:storage the archive restore is refused before any
+// guest is read, stopped or restored.
+func TestRestoreFromABackupArchiveHoldsALiftedBandwidthLimit(t *testing.T) {
+	t.Parallel()
+	pve := &restorePVE{storage: restoreStorages}
+	base := &backupRunPVE{handle: func(w http.ResponseWriter, r *http.Request) bool {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api2/json/cluster/options":
+			_, _ = w.Write([]byte(`{"data":{}}`))
+		case "/api2/json/storage":
+			_, _ = w.Write([]byte(`{"data":[{"storage":"store02","type":"dir","bwlimit":"restore=1000"}]}`))
+		default:
+			return pve.handle(w, r)
+		}
+		return true
+	}}
+	app, dbtx := newBackupAppAs(t, base, grantsOf("manage:backup"), fiber.MethodPost, clusterScope+"/backup-archives/restore",
+		(*handlers.BackupHandler).RestoreBackupArchive)
+	const volid = "store01:backup/vzdump-qemu-101-2026_11_24-01_00_04.vma.zst"
+	dbtx.lookups = map[string]any{"GetPVEBackupArchive": db.GetPVEBackupArchiveRow{ClusterID: uuid.MustParse(testClusterID),
+		Storage: "store01", Volid: volid, GuestType: "qemu", ListingState: "listed", ListingReadNode: "pve-01"}}
+	body := `{"volid":"` + volid + `","backup_type":"vm","target_node":"pve-01","vmid":101,"bwlimit":0}`
+	status, answer := sendAs(t, app, fiber.MethodPost, backupRoute(clusterScope+"/backup-archives/restore"), body)
+	if status != fiber.StatusForbidden || !strings.Contains(string(answer), "manage:storage") || len(pve.requests()) != 0 {
+		t.Errorf("%d %s after %v; want 403 naming manage:storage, and nothing else asked of Proxmox", status, answer, pve.requests())
+	}
+}

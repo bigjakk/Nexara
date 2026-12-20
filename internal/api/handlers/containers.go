@@ -235,6 +235,9 @@ func (h *ContainerHandler) MigrateContainer(c fiber.Ctx, p *apischema.Params) er
 	if err != nil {
 		return err
 	}
+	if err := requireBandwidthOverridePerm(c, pxClient, clusterID, "migration", "cluster", params.BWLimit); err != nil {
+		return err
+	}
 	if skip, _ := p.OptBool("skip_config_check"); skip {
 		// A node of unknown version is refused, as the VM route does: sent to
 		// one that lacks it, the parameter fails the whole request.

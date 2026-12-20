@@ -61,6 +61,8 @@ func TestMigrateRoutes_LocalDisksAndVersionedOptions(t *testing.T) {
 			stub := &pve93Stub{answers: map[string]string{
 				"GET /nodes/pve-01/qemu/101/migrate":             runningWithLocalDisk,
 				"POST /nodes/pve-01/" + tt.kind + "/101/migrate": `{"data":"` + migrateUPID + `"}`,
+				// No bandwidth limit is configured, so any bwlimit lifts none.
+				"GET /cluster/options": `{"data":{}}`, "GET /storage": `{"data":[]}`,
 			}}
 			path, grant, lookup := clusterScope+"/vms/:vm_id/migrate", "execute:vm", "GetVM"
 			bind := func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
@@ -86,6 +88,48 @@ func TestMigrateRoutes_LocalDisksAndVersionedOptions(t *testing.T) {
 				t.Errorf("answered %d %s after sending %v; want %d after %v", status, body, stub.sent(), tt.wantStatus, tt.want)
 			}
 		})
+	}
+}
+
+// Proxmox lets a caller who may not change the configured bandwidth limits only lower
+// them, and Nexara's token usually may: a bwlimit above the cluster's migration limit
+// needs manage:cluster as well, on either migrate route, and is refused before Proxmox
+// is asked to migrate.
+func TestMigrateRoutesHoldABandwidthLimitAboveTheClusters(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		kind, grant string
+		want        int
+	}{
+		{"qemu", "execute:vm", http.StatusForbidden},
+		{"lxc", "execute:container", http.StatusForbidden},
+		{"qemu", "manage:cluster", http.StatusOK},
+	} {
+		stub := &pve93Stub{answers: map[string]string{
+			"GET /nodes/pve-01/qemu/101/migrate":             `{"data":{"running":0}}`,
+			"POST /nodes/pve-01/" + tt.kind + "/101/migrate": `{"data":"` + migrateUPID + `"}`,
+			"GET /cluster/options":                           `{"data":{"bwlimit":"migration=5000"}}`, "GET /storage": `{"data":[]}`,
+		}}
+		path, lookup, handler := clusterScope+"/vms/:vm_id/migrate", "GetVM", func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+			return handlers.NewVMHandler(q, backupRunEncKey, nil).MigrateVM
+		}
+		if tt.kind == "lxc" {
+			path, lookup, handler = containerScope+"/:ct_id/migrate", "GetContainer", func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+				return handlers.NewContainerHandler(q, backupRunEncKey, nil).MigrateContainer
+			}
+		}
+		app, dbtx := newPVEAppAs(t, stub.pve(), grantsOf("execute:vm", "execute:container", tt.grant), fiber.MethodPost, path, handler)
+		cluster, node := uuid.MustParse(testClusterID), uuid.New()
+		dbtx.lookups = map[string]any{
+			lookup:       db.Vm{ID: uuid.MustParse(testVMID), ClusterID: cluster, NodeID: node, Vmid: 101, Type: tt.kind},
+			"GetNode":    db.Node{ID: node, ClusterID: cluster, Name: "pve-01"},
+			"GetCluster": db.Cluster{ID: cluster},
+		}
+		target := strings.NewReplacer(":vm_id", testVMID, ":ct_id", testVMID).Replace(backupRoute(path))
+		status, body := sendAs(t, app, http.MethodPost, target, `{"target":"pve-02","bwlimit":10240}`)
+		if status != tt.want || (len(stub.sent()) != 0) != (tt.want == http.StatusOK) {
+			t.Errorf("%s with %s: %d %s after sending %v; want %d", tt.kind, tt.grant, status, body, stub.sent(), tt.want)
+		}
 	}
 }
 
@@ -274,5 +318,35 @@ func TestMigrationCreate_RefusesATargetTooOldForTheSourcesTunnel(t *testing.T) {
 	if status != http.StatusBadRequest || !strings.Contains(string(resp), "pve-02, the target cluster's node at its API address") ||
 		slices.Contains(dbtx.asked, "CreateMigrationJob") {
 		t.Errorf("answered %d %s after asking %v; want 400 naming pve-02's version, no job", status, resp, dbtx.asked)
+	}
+}
+
+// A migration job's bwlimit_kib above the cluster's migration limit needs manage:cluster,
+// as on the migrate routes: refused before the job is stored.
+func TestMigrationCreate_HoldsABandwidthLimitAboveTheClusters(t *testing.T) {
+	t.Parallel()
+	pve := &backupRunPVE{handle: func(w http.ResponseWriter, r *http.Request) bool {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api2/json/cluster/options":
+			_, _ = w.Write([]byte(`{"data":{"bwlimit":{"default":"5000"}}}`))
+		case "/api2/json/storage":
+			_, _ = w.Write([]byte(`{"data":[]}`))
+		default:
+			return false
+		}
+		return true
+	}}
+	app, dbtx := newPVEAppAs(t, pve, grantsOf("manage:migration"), fiber.MethodPost, migrationScope,
+		func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+			return handlers.NewMigrationHandler(context.Background(), q, backupRunEncKey, nil).Create
+		})
+	dbtx.lookups = map[string]any{"GetNodeByClusterAndName": db.Node{Name: "pve-01"}}
+	body := `{"source_cluster_id":"` + testClusterID + `","target_cluster_id":"` + testClusterID + `",` +
+		`"source_node":"pve-01","target_node":"pve-02","vmid":101,"vm_type":"qemu","migration_type":"intra-cluster",` +
+		`"bwlimit_kib":10240}`
+	status, resp := sendAs(t, app, http.MethodPost, "/api/v1/migrations", body)
+	if status != http.StatusForbidden || !strings.Contains(string(resp), "manage:cluster") || slices.Contains(dbtx.asked, "CreateMigrationJob") {
+		t.Errorf("answered %d %s after asking %v; want 403 naming manage:cluster, no job", status, resp, dbtx.asked)
 	}
 }

@@ -168,9 +168,10 @@ func registerContainerEndpoints(reg *Registry, h *handlers.ContainerHandler) {
 		Handler:     h.CloneToTemplate,
 	})
 	reg.Register(Endpoint{
-		Method:      fiber.MethodPost,
-		Path:        containerScope + "/:ct_id/migrate",
-		Description: "Migrate a container to another node in the same cluster.",
+		Method: fiber.MethodPost,
+		Path:   containerScope + "/:ct_id/migrate",
+		Description: "Migrate a container to another node in the same cluster. A bwlimit of 0, or one above the " +
+			"lowest migration limit the cluster configures (on the datacenter or a storage), also needs manage:cluster.",
 		Group:       "Containers",
 		Permissions: clusterCheck("execute", "container"),
 		Parameters: ctParams(apischema.Properties{

@@ -425,7 +425,9 @@ func migrateBWLimitParam() apischema.Property {
 		Minimum:  apischema.Ptr(0.0),
 		Typetext: "<integer> (KiB/s)",
 		Description: "Override the migration's bandwidth limit, in place of the datacenter's or the storage's " +
-			"migrate limit. 0 asks for none, which Proxmox grants only to a token that may change those limits. " +
+			"migrate limit. 0 asks for none, which Proxmox grants only to a token that may change those limits; " +
+			"0, or a value above the lowest migration limit the cluster configures (on the datacenter or a " +
+			"storage), also needs manage:cluster. " +
 			"An HA-managed guest's migration drops it.",
 	}
 }
@@ -789,7 +791,8 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 		Path:   clusterScope + "/vms/:vm_id/migrate",
 		Description: "Migrate a VM to another node in the same cluster. A running VM's local disks move with it " +
 			"(with-local-disks), as in Proxmox's Migrate window. An HA-managed VM's migration passes on only " +
-			"skip_config_check and with_conntrack_state.",
+			"skip_config_check and with_conntrack_state. A bwlimit of 0, or one above the lowest migration limit " +
+			"the cluster configures (on the datacenter or a storage), also needs manage:cluster.",
 		Group:       "Virtual Machines",
 		Permissions: clusterCheck("execute", "vm"),
 		Parameters: vmParams(apischema.Properties{

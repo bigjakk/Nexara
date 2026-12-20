@@ -1192,7 +1192,9 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 			"Requires manage:backup on the cluster; force also needs delete:vm (delete:container for a ct), " +
 			"start_after_restore execute:vm (execute:container), live_restore execute:vm, and name, memory, cores, " +
 			"sockets and unprivileged manage:vm (manage:container). An archive on a node's local storage restores on " +
-			"that node only. The archive is read on the node that will restore it before any guest is stopped.",
+			"that node only. The archive is read on the node that will restore it before any guest is stopped. " +
+			"A bwlimit of 0, or one above the lowest restore limit the cluster configures (on the datacenter or a " +
+			"storage), also needs manage:storage, except from Proxmox Backup Server, which Proxmox never limits.",
 		Group:       "Backup",
 		Permissions: clusterCheck("manage", "backup"),
 		Parameters:  clusterParams(withParams(backupArchiveRefParams(apischema.SourceAuto), backupArchiveRestoreParams())),
@@ -1508,7 +1510,9 @@ func restoreBackupParams() apischema.Properties {
 		"the archive is read through is one with this namespace: a pbs storage reads its own namespace alone."
 	bwlimit := apischema.StdOption("bwlimit")
 	bwlimit.Description = "I/O limit for the restore in KiB/s; 0 lifts every limit. Omitted, the restore limit of " +
-		"the datacenter or the target storage applies. Proxmox applies none to a restore from Proxmox Backup Server."
+		"the datacenter or the target storage applies. Proxmox applies none to a restore from Proxmox Backup Server. " +
+		"From an archive on another storage, 0 or a value above the lowest restore limit the cluster configures " +
+		"(on the datacenter or a storage) needs manage:storage."
 	// The backup's settings a restore may replace, as Proxmox's Restore window
 	// does: each needs manage on the guest's kind (the operator's decision),
 	// within Proxmox's minimum and the create routes' maximum.

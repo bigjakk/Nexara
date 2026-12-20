@@ -429,6 +429,12 @@ func (h *BackupHandler) RestoreBackupArchive(c fiber.Ctx, p *apischema.Params) e
 	if err != nil {
 		return err
 	}
+	// Proxmox applies no limit to a restore from Proxmox Backup Server.
+	if !strings.HasPrefix(archive.Format, "pbs-") {
+		if err := requireBandwidthOverridePerm(c, client, clusterID, "restore", "storage", optIntPtr(p.OptInt("bwlimit"))); err != nil {
+			return err
+		}
+	}
 	var overwrite restoreOverwrite
 	if p.Bool("force") {
 		if overwrite, err = h.restoreOverwriteOf(c, clusterID, vmid, container); err != nil {
