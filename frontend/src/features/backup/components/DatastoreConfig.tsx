@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Pencil } from "lucide-react";
 import { PropertyList, PropertyRow } from "@/components/page/Panel";
@@ -65,7 +66,7 @@ export function DatastoreConfig({
   if (!config) {
     return (
       <p className="text-sm text-muted-foreground">
-        This datastore&apos;s configuration could not be read.
+        {t("datastoreConfig.readFailed")}
       </p>
     );
   }
@@ -112,66 +113,79 @@ export function DatastoreConfig({
     <>
       <PropertyList>
         {config.path && (
-          <PropertyRow label="Path">
+          <PropertyRow label={t("datastoreConfig.path")}>
             <span className="font-mono text-[12.5px]">{config.path}</span>
           </PropertyRow>
         )}
-        {backend !== "" && <PropertyRow label="Backend">{backend}</PropertyRow>}
-        <PropertyRow label="Garbage collection">
+        {backend !== "" && (
+          <PropertyRow label={t("datastoreConfig.backend")}>
+            {backend}
+          </PropertyRow>
+        )}
+        <PropertyRow label={t("datastoreConfig.gc")}>
           {config["gc-schedule"] || (
-            <span className="text-muted-foreground">Not set</span>
+            <span className="text-muted-foreground">
+              {t("datastoreConfig.notSet")}
+            </span>
           )}
-          {edit("gcSchedule", "Edit the garbage collection schedule")}
+          {edit("gcSchedule", t("datastoreConfig.edit.gcSchedule"))}
         </PropertyRow>
-        <PropertyRow label="Next GC">
+        <PropertyRow label={t("datastoreConfig.nextGC")}>
           {nextGC === undefined ? "—" : <DateTime value={nextGC * 1000} />}
         </PropertyRow>
-        <PropertyRow label="GC removed / pending">
+        <PropertyRow label={t("datastoreConfig.gcRemovedPending")}>
           {gc === undefined || gc.upid === null
             ? "—"
             : `${formatBytes(gc["removed-bytes"])} / ${formatBytes(gc["pending-bytes"])}`}
         </PropertyRow>
-        <PropertyRow label="Deduplication factor">
+        <PropertyRow label={t("datastoreConfig.dedupFactor")}>
           {factor === null ? "—" : factor.toFixed(2)}
         </PropertyRow>
-        <PropertyRow label="Prune">{prune.scheduleLabel}</PropertyRow>
+        <PropertyRow label={t("datastoreConfig.prune")}>
+          {prune.scheduleLabel}
+        </PropertyRow>
         {keeps.length > 0 && (
-          <PropertyRow label="Keeps">
+          <PropertyRow label={t("datastoreConfig.keeps")}>
             {keeps.map((d) => `${d.label} ${String(d.value)}`).join(", ")}
           </PropertyRow>
         )}
         {prune.retentionNote && (
-          <PropertyRow label="Keeps">{prune.retentionNote}</PropertyRow>
+          <PropertyRow label={t("datastoreConfig.keeps")}>
+            {prune.retentionNote}
+          </PropertyRow>
         )}
         {prune.lastRun && (
-          <PropertyRow label="Last prune">
+          <PropertyRow label={t("datastoreConfig.lastPrune")}>
             <DateTime value={prune.lastRun.at * 1000} />
           </PropertyRow>
         )}
         {prune.nextRun != null && (
-          <PropertyRow label="Next prune">
+          <PropertyRow label={t("datastoreConfig.nextPrune")}>
             <DateTime value={prune.nextRun * 1000} />
           </PropertyRow>
         )}
         {prune.failedJob && (
-          <PropertyRow label="Prune job">
+          <PropertyRow label={t("datastoreConfig.pruneJob")}>
             <span className={WARN_TEXT}>
-              {prune.failedJob.id} last ended {prune.failedJob.state}
+              {t("datastoreConfig.pruneJobEnded", {
+                id: prune.failedJob.id,
+                state: prune.failedJob.state,
+              })}
             </span>
           </PropertyRow>
         )}
-        <PropertyRow label="Verify new backups">
-          {config["verify-new"] ? "Yes" : "No"}
-          {edit("verifyNew", "Edit whether new backups are verified")}
+        <PropertyRow label={t("datastoreConfig.verifyNew")}>
+          {config["verify-new"] ? t("common:yes") : t("common:no")}
+          {edit("verifyNew", t("datastoreConfig.edit.verifyNew"))}
         </PropertyRow>
-        <PropertyRow label="Notifications">
-          {notificationSummary(config, version)}
-          {edit("notifications", "Edit the notifications")}
+        <PropertyRow label={t("datastoreConfig.notifications")}>
+          {notificationSummary(config, version, t)}
+          {edit("notifications", t("datastoreConfig.edit.notifications"))}
         </PropertyRow>
         {(maintenance !== null || canManage) && (
-          <PropertyRow label="Maintenance">
+          <PropertyRow label={t("datastoreConfig.maintenance")}>
             {maintenance === null ? (
-              <span className="text-muted-foreground">None</span>
+              <span className="text-muted-foreground">{t("common:none")}</span>
             ) : (
               <span className={WARN_TEXT}>{maintenance}</span>
             )}
@@ -186,32 +200,33 @@ export function DatastoreConfig({
                   })}
                 </span>
               )}
-            {edit("maintenance", "Edit the maintenance mode")}
+            {edit("maintenance", t("datastoreConfig.edit.maintenance"))}
           </PropertyRow>
         )}
-        <PropertyRow label="Tuning">
+        <PropertyRow label={t("datastoreConfig.tuning")}>
           {config.tuning ? (
             <span className="font-mono text-[12.5px]">{config.tuning}</span>
           ) : (
-            "Defaults"
+            t("datastoreConfig.tuningDefaults")
           )}
-          {edit("tuning", "Edit the tuning options")}
+          {edit("tuning", t("datastoreConfig.edit.tuning"))}
         </PropertyRow>
         {/* PBS offers it for a removable datastore only (OptionView.js). */}
         {config["backing-device"] !== undefined &&
           offers(PBS_FEATURES.GC_ON_UNMOUNT, config["gc-on-unmount"]) && (
-            <PropertyRow label="GC on unmount">
-              {config["gc-on-unmount"] ? "Yes" : "No"}
-              {edit("gcOnUnmount", "Edit GC on unmount")}
+            <PropertyRow label={t("datastoreConfig.gcOnUnmount")}>
+              {config["gc-on-unmount"] ? t("common:yes") : t("common:no")}
+              {edit("gcOnUnmount", t("datastoreConfig.edit.gcOnUnmount"))}
             </PropertyRow>
           )}
         {offers(
           PBS_FEATURES.MAX_SNAPSHOT_TIME_SKEW,
           config["max-snapshot-time-skew"],
         ) && (
-          <PropertyRow label="Snapshot time skew">
-            {config["max-snapshot-time-skew"] ?? "Default (1 minute)"}
-            {edit("timeSkew", "Edit the maximum snapshot time skew")}
+          <PropertyRow label={t("datastoreConfig.timeSkew")}>
+            {config["max-snapshot-time-skew"] ??
+              t("datastoreConfig.timeSkewDefault")}
+            {edit("timeSkew", t("datastoreConfig.edit.timeSkew"))}
           </PropertyRow>
         )}
         {/* An S3 datastore's notification limits and when their counters reset. */}
@@ -220,15 +235,17 @@ export function DatastoreConfig({
             PBS_FEATURES.S3_STATISTICS,
             config["notification-thresholds"],
           ) && (
-            <PropertyRow label="Notification thresholds">
+            <PropertyRow label={t("datastoreConfig.thresholds")}>
               {config["notification-thresholds"] ? (
                 <span className="font-mono text-[12.5px]">
                   {config["notification-thresholds"]}
                 </span>
               ) : (
-                <span className="text-muted-foreground">None</span>
+                <span className="text-muted-foreground">
+                  {t("common:none")}
+                </span>
               )}
-              {edit("thresholds", "Edit the notification thresholds")}
+              {edit("thresholds", t("datastoreConfig.edit.thresholds"))}
             </PropertyRow>
           )}
         {isS3 &&
@@ -236,11 +253,13 @@ export function DatastoreConfig({
             PBS_FEATURES.S3_STATISTICS,
             config["counter-reset-schedule"],
           ) && (
-            <PropertyRow label="Threshold reset schedule">
+            <PropertyRow label={t("datastoreConfig.counterReset")}>
               {config["counter-reset-schedule"] || (
-                <span className="text-muted-foreground">None (disabled)</span>
+                <span className="text-muted-foreground">
+                  {t("datastoreConfig.counterResetNone")}
+                </span>
               )}
-              {edit("counterReset", "Edit the threshold reset schedule")}
+              {edit("counterReset", t("datastoreConfig.edit.counterReset"))}
             </PropertyRow>
           )}
       </PropertyList>
@@ -268,8 +287,11 @@ export function DatastoreConfig({
 function notificationSummary(
   config: PBSDatastoreConfig,
   version: string,
+  t: TFunction<"backup">,
 ): ReactNode {
   const mode = config["notification-mode"] ?? unsetNotificationMode(version);
-  if (mode === "notification-system") return "Global settings";
-  return `Sendmail to ${config["notify-user"] ?? "root@pam"}`;
+  if (mode === "notification-system") return t("datastoreConfig.notifyGlobal");
+  return t("datastoreConfig.notifySendmail", {
+    user: config["notify-user"] ?? "root@pam",
+  });
 }
