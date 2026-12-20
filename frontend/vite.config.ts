@@ -1,11 +1,22 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { createRequire } from "node:module";
 import { fileURLToPath, URL } from "node:url";
 import { nexaraDocs } from "./vite-plugin-docs.ts";
 
 // The repository's docs/, which the Documentation page bundles (features/docs).
 // The image's frontend stage copies the two guides to /docs, beside /build.
 const docsDir = fileURLToPath(new URL("../docs", import.meta.url));
+
+// micromark's named-reference decoder ships a DOM build, which calls
+// document.createElement as it loads, and Vite resolves a worker's imports for
+// the browser too. The notes worker has no document: it gets the package's
+// plain build, the one its "worker" export names. Builds only: the dev server
+// serves the worker the page's pre-bundled DOM build, so under `npm run dev` a
+// note past 8192 characters shows as plain text.
+const decodeNamedReference = createRequire(import.meta.url).resolve(
+  "decode-named-character-reference",
+);
 
 export default defineConfig({
   plugins: [react(), nexaraDocs(docsDir)],
@@ -43,6 +54,16 @@ export default defineConfig({
         },
       },
     },
+  },
+  worker: {
+    plugins: () => [
+      {
+        name: "nexara:worker-without-dom",
+        enforce: "pre",
+        resolveId: (id: string) =>
+          id === "decode-named-character-reference" ? decodeNamedReference : null,
+      },
+    ],
   },
   server: {
     port: 3000,

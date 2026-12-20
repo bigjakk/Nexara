@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import type { ReactNode } from "react";
+import type { Root } from "hast";
 import { toJsxRuntime } from "hast-util-to-jsx-runtime";
 import type { Components } from "hast-util-to-jsx-runtime";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
@@ -94,24 +95,26 @@ const COMPONENTS: Partial<Components> = {
   ),
 };
 
-/** The notes as React, from the sanitised tree. Loaded lazily: it holds the parser. */
-export default function MarkdownNotesBody({
-  text,
-  idPrefix,
-}: {
-  text: string;
-  idPrefix: string;
-}) {
+/**
+ * The notes as React, from the sanitised tree: parsed here, or the tree a
+ * worker already parsed (a long note). Loaded lazily: it holds the parser.
+ */
+export default function MarkdownNotesBody(
+  props: { text: string; idPrefix: string } | { hast: Root },
+) {
+  const hast = "hast" in props ? props.hast : null;
+  const text = "hast" in props ? "" : props.text;
+  const idPrefix = "hast" in props ? "" : props.idPrefix;
   const content = useMemo(
     () =>
-      toJsxRuntime(notesToHast(text, idPrefix), {
+      toJsxRuntime(hast ?? notesToHast(text, idPrefix), {
         Fragment,
         jsx,
         jsxs,
         components: COMPONENTS,
         passKeys: true,
       }) as ReactNode,
-    [text, idPrefix],
+    [text, idPrefix, hast],
   );
   return <>{content}</>;
 }
