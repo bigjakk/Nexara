@@ -130,8 +130,73 @@ type backstopTracer struct {
 
 type tracedSQLKey struct{}
 
+// pgx traces a batch's statements, a COPY (the collector's metric writes) and
+// a prepare (a COPY's column lookup) only through a tracer that is also these.
+var (
+	_ pgx.BatchTracer    = (*backstopTracer)(nil)
+	_ pgx.CopyFromTracer = (*backstopTracer)(nil)
+	_ pgx.PrepareTracer  = (*backstopTracer)(nil)
+)
+
 func (*backstopTracer) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
 	return context.WithValue(ctx, tracedSQLKey{}, data.SQL)
+}
+
+// batchLog is one batch's: its first statement, which names an error that only
+// TraceBatchEnd reports (pgx's pipeline mode, a statement new to the
+// connection), and whether one was logged, as pgx can report an error both to
+// TraceBatchQuery and TraceBatchEnd, or to TraceBatchEnd twice.
+type batchLog struct {
+	first  string
+	logged bool
+}
+
+type batchLogKey struct{}
+
+// copyLabelKey carries a COPY's label to the column lookup it may prepare
+// first: an error there is reported to no TraceCopyFromEnd (copy_from.go).
+type copyLabelKey struct{}
+
+func (*backstopTracer) TraceBatchStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceBatchStartData) context.Context {
+	bl := &batchLog{}
+	if data.Batch != nil && len(data.Batch.QueuedQueries) > 0 {
+		bl.first = data.Batch.QueuedQueries[0].SQL
+	}
+	return context.WithValue(ctx, batchLogKey{}, bl)
+}
+
+func (t *backstopTracer) TraceBatchQuery(ctx context.Context, _ *pgx.Conn, data pgx.TraceBatchQueryData) {
+	if bl, ok := ctx.Value(batchLogKey{}).(*batchLog); ok && !bl.logged {
+		bl.logged = t.logBackstop(data.SQL, data.Err)
+	}
+}
+
+func (t *backstopTracer) TraceBatchEnd(ctx context.Context, _ *pgx.Conn, data pgx.TraceBatchEndData) {
+	if bl, ok := ctx.Value(batchLogKey{}).(*batchLog); ok && !bl.logged {
+		bl.logged = t.logBackstop(bl.first, data.Err)
+	}
+}
+
+func (*backstopTracer) TraceCopyFromStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceCopyFromStartData) context.Context {
+	label := "COPY " + data.TableName.Sanitize()
+	return context.WithValue(context.WithValue(ctx, tracedSQLKey{}, label), copyLabelKey{}, label)
+}
+
+func (t *backstopTracer) TraceCopyFromEnd(ctx context.Context, _ *pgx.Conn, data pgx.TraceCopyFromEndData) {
+	sql, _ := ctx.Value(tracedSQLKey{}).(string)
+	t.logBackstop(sql, data.Err)
+}
+
+func (*backstopTracer) TracePrepareStart(ctx context.Context, _ *pgx.Conn, _ pgx.TracePrepareStartData) context.Context {
+	return ctx
+}
+
+// TracePrepareEnd logs a COPY's column lookup only: a query's own prepare
+// reports its error to TraceQueryEnd as well.
+func (t *backstopTracer) TracePrepareEnd(ctx context.Context, _ *pgx.Conn, data pgx.TracePrepareEndData) {
+	if label, ok := ctx.Value(copyLabelKey{}).(string); ok {
+		t.logBackstop(label, data.Err)
+	}
 }
 
 func (*backstopTracer) TraceConnectStart(ctx context.Context, _ pgx.TraceConnectStartData) context.Context {
@@ -153,9 +218,15 @@ func (t *backstopTracer) TraceConnectEnd(_ context.Context, data pgx.TraceConnec
 }
 
 func (t *backstopTracer) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryEndData) {
+	sql, _ := ctx.Value(tracedSQLKey{}).(string)
+	t.logBackstop(sql, data.Err)
+}
+
+// logBackstop logs err, and reports so, when a backstop ended the statement sql.
+func (t *backstopTracer) logBackstop(sql string, err error) bool {
 	var pgErr *pgconn.PgError
-	if data.Err == nil || !errors.As(data.Err, &pgErr) {
-		return
+	if err == nil || !errors.As(err, &pgErr) {
+		return false
 	}
 	var msg string
 	switch pgErr.Code {
@@ -165,10 +236,10 @@ func (t *backstopTracer) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, data pg
 		// Reported by the transaction's next statement, which is the one named.
 		msg = "database: the server ended a transaction left idle past idle_in_transaction_session_timeout"
 	default:
-		return
+		return false
 	}
-	sql, _ := ctx.Value(tracedSQLKey{}).(string)
 	t.logger.Warn(msg, "statement", statementLabel(sql), "error", pgErr.Message)
+	return true
 }
 
 // statementLabel names a statement for a log line: an sqlc query's

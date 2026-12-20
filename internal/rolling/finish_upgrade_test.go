@@ -10,7 +10,6 @@ import (
 	"github.com/google/uuid"
 
 	db "github.com/bigjakk/nexara/internal/db/generated"
-	sshpkg "github.com/bigjakk/nexara/internal/ssh"
 )
 
 // TestFinishUpgrade_RebootsOnlyWhileTheJobRuns: a node whose automated upgrade
@@ -48,7 +47,7 @@ func TestFinishUpgrade_RebootsOnlyWhileTheJobRuns(t *testing.T) {
 				o.shutdownCtx = stopped
 			}
 
-			o.finishUpgrade(context.Background(), job, node, client, sshpkg.Config{})
+			o.finishUpgrade(context.Background(), job, node, client, nodeLogin{})
 
 			if rebooted := slices.Contains(sent(), "POST /api2/json/nodes/pve-01/status"); rebooted != tt.wantReboot {
 				t.Errorf("rebooted = %v, want %v (sent %v, wrote %v)", rebooted, tt.wantReboot, sent(), d.writes)

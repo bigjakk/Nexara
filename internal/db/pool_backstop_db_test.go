@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
@@ -65,5 +67,71 @@ func TestConnectWithRetry_SessionBackstops(t *testing.T) {
 	}
 	if out := logs.String(); strings.Count(out, "lock_timeout") != 1 || !strings.Contains(out, "statement=\"SELECT pg_advisory_lock($1)\"") {
 		t.Errorf("want one log line naming the statement, got:\n%s", out)
+	}
+
+	// A batch's statement and a COPY are named once too, new to the connection
+	// (pgx reports a batch's error only at its end then, a COPY's at its column
+	// lookup) or cached.
+	table := fmt.Sprintf("backstop_probe_%d", time.Now().UnixNano())
+	if _, err := pool.Exec(ctx, "CREATE TABLE "+table+" (x int)"); err != nil {
+		t.Fatalf("create the table: %v", err)
+	}
+	defer func() { _, _ = pool.Exec(context.Background(), "DROP TABLE IF EXISTS "+table) }()
+	worker, err := pool.Acquire(ctx)
+	if err != nil {
+		t.Fatalf("acquire: %v", err)
+	}
+	defer worker.Release()
+	batch := func(queryRow bool) func() error {
+		return func() error {
+			b := &pgx.Batch{}
+			b.Queue("-- name: BackstopProbe :exec\nUPDATE " + table + " SET x = 1")
+			br := worker.SendBatch(ctx, b)
+			var err error
+			if queryRow {
+				var v any
+				if err = br.QueryRow().Scan(&v); errors.Is(err, pgx.ErrNoRows) {
+					err = nil
+				}
+			} else {
+				_, err = br.Exec()
+			}
+			return errors.Join(err, br.Close())
+		}
+	}
+	copyRow := func() error {
+		_, err := worker.CopyFrom(ctx, pgx.Identifier{table}, []string{"x"}, pgx.CopyFromRows([][]any{{1}}))
+		return err
+	}
+	copied := `statement="COPY \"` + table + `\""`
+	for _, tt := range []struct {
+		name  string
+		run   func() error
+		warm  bool // run once unlocked first, so the statement is cached
+		label string
+	}{
+		{"a batch new to the connection", batch(false), false, "statement=BackstopProbe"},
+		{"a cached batch read by QueryRow", batch(true), true, "statement=BackstopProbe"},
+		{"a COPY new to the connection", copyRow, false, copied},
+		{"a cached COPY", copyRow, true, copied},
+	} {
+		if tt.warm {
+			if err := tt.run(); err != nil {
+				t.Fatalf("%s, unlocked: %v", tt.name, err)
+			}
+		}
+		tx, err := holder.Begin(ctx)
+		if err != nil {
+			t.Fatalf("begin: %v", err)
+		}
+		if _, err := tx.Exec(ctx, "LOCK TABLE "+table+" IN ACCESS EXCLUSIVE MODE"); err != nil {
+			t.Fatalf("lock the table: %v", err)
+		}
+		before := logs.Len()
+		runErr := tt.run()
+		_ = tx.Rollback(context.Background())
+		if logged := logs.String()[before:]; runErr == nil || strings.Count(logged, "level=WARN") != 1 || !strings.Contains(logged, tt.label) {
+			t.Errorf("%s: error %v, logged:\n%s\nwant one line naming %s", tt.name, runErr, logged, tt.label)
+		}
 	}
 }

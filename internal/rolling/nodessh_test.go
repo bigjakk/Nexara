@@ -237,6 +237,49 @@ func TestStartNode_ChecksSSHBeforeTheDrain(t *testing.T) {
 	}
 }
 
+// The check before a drain logs in under the back-off every SSH call to a node
+// goes through: once the node refused the login, the next check does not dial.
+func TestStartNode_HoldsBackALoginTheNodeRefused(t *testing.T) {
+	t.Parallel()
+	cluster := uuid.New()
+	answers := sshAnswers{creds: &db.ClusterSshCredential{ClusterID: cluster, Username: "root", Port: 22},
+		address: "192.0.2.11", key: testHostKey(t)}
+	d := &memberDB{t: t, cluster: cluster, members: []string{sshNode}, ssh: &answers}
+	o, client, _ := engineOn(t, d, nil)
+	logins := 0
+	o.sshProbe = func(context.Context, sshpkg.Config) error {
+		logins++
+		return fmt.Errorf("SSH handshake with 192.0.2.11:22: %w", sshpkg.ErrAuthRejected)
+	}
+	job := db.RollingUpdateJob{ID: uuid.New(), ClusterID: cluster, AutoUpgrade: true, DrainGuests: true}
+	for range 2 {
+		o.startNode(context.Background(), client, job,
+			db.RollingUpdateNode{ID: uuid.New(), JobID: job.ID, NodeName: sshNode, Step: "pending"})
+	}
+	if logins != 1 || len(d.failures) != 2 || !strings.Contains(d.failures[1], "not tried again") {
+		t.Errorf("logged in %d times, failures %q; want one login and the second check held back", logins, d.failures)
+	}
+}
+
+// The upgrade logs in under the back-off too: once the node refused the
+// credentials, it is not dialled (a dial to port 1 would fail otherwise).
+func TestRunSSHUpgrade_HoldsBackALoginTheNodeRefused(t *testing.T) {
+	t.Parallel()
+	cluster := uuid.New()
+	d := &memberDB{t: t, cluster: cluster, members: []string{sshNode}}
+	o, client, _ := engineOn(t, d, nil)
+	login := nodeLogin{cfg: &sshpkg.Config{Host: "127.0.0.1", Port: 1, Username: "root"},
+		key: nodeKey{cluster, sshNode}, stamp: credStamp{1}}
+	loginBackoff.remember(login.key, login.stamp)
+	job := db.RollingUpdateJob{ID: uuid.New(), ClusterID: cluster, AutoUpgrade: true}
+	ctx, cancel := context.WithCancel(context.Background())
+	o.runSSHUpgrade(ctx, cancel, job,
+		db.RollingUpdateNode{ID: uuid.New(), JobID: job.ID, NodeName: sshNode, Step: "upgrading"}, client, login)
+	if len(d.failures) != 1 || !strings.Contains(d.failures[0], "not tried again") {
+		t.Errorf("failures %q, want the upgrade held back without a dial", d.failures)
+	}
+}
+
 // advanceUpgrading reads the SSH settings again before it starts the upgrade on
 // a drained node. A lookup that fails waits for the next tick, as sshReady
 // does; a setting the upgrade cannot run with still fails the node.

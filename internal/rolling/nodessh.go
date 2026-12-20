@@ -140,17 +140,35 @@ func runNodeCommand(ctx context.Context, queries *db.Queries, encryptionKey stri
 	if err != nil {
 		return nil, err
 	}
-	key := nodeKey{clusterID, nodeName}
-	if err := backoff.held(key, stamp); err != nil {
-		return nil, err
+	var res *sshpkg.ExecResult
+	err = backoff.through(nodeKey{clusterID, nodeName}, stamp, func() (err error) {
+		res, err = exec(ctx, cfg, command, maxOutput)
+		return err
+	})
+	return res, err
+}
+
+// nodeLogin is how an automated upgrade reaches a node over SSH: the settings
+// resolved once, before its goroutine starts (a lookup that fails waits for the
+// next tick, advanceUpgrading), and their stamp, by which each of its logins
+// goes through the back-off as every SSH call to a node does.
+type nodeLogin struct {
+	// By pointer: fmt cannot reach Config's redacting String through an
+	// unexported field, so a nodeLogin printed with %v would show the password
+	// and key; a pointer prints as an address.
+	cfg   *sshpkg.Config
+	key   nodeKey
+	stamp credStamp
+}
+
+func (l nodeLogin) execute(ctx context.Context, command string) (res *sshpkg.ExecResult, err error) {
+	if l.cfg == nil {
+		return nil, errors.New("no SSH settings were resolved for this node")
 	}
-	res, err := exec(ctx, cfg, command, maxOutput)
-	switch {
-	case errors.Is(err, sshpkg.ErrAuthRejected):
-		backoff.remember(key, stamp)
-	case err == nil:
-		backoff.forget(key)
-	}
+	err = loginBackoff.through(l.key, l.stamp, func() (err error) {
+		res, err = sshpkg.Execute(ctx, *l.cfg, command)
+		return err
+	})
 	return res, err
 }
 
@@ -232,6 +250,23 @@ func (b *rejectionBackoff) remember(key nodeKey, stamp credStamp) {
 		}
 	}
 	b.entries[key] = rejection{stamp: stamp, until: now.Add(loginBackoffWindow)}
+}
+
+// through runs login, a login to the node at key with the credentials stamp
+// names, unless a refusal of them is remembered: a refusal it meets is
+// remembered, and a login that works forgets the one before.
+func (b *rejectionBackoff) through(key nodeKey, stamp credStamp, login func() error) error {
+	if err := b.held(key, stamp); err != nil {
+		return err
+	}
+	err := login()
+	switch {
+	case errors.Is(err, sshpkg.ErrAuthRejected):
+		b.remember(key, stamp)
+	case err == nil:
+		b.forget(key)
+	}
+	return err
 }
 
 func (b *rejectionBackoff) forget(key nodeKey) {

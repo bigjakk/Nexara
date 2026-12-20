@@ -380,11 +380,14 @@ func (o *Orchestrator) requireDialableNode(ctx context.Context, job db.RollingUp
 // leadership lost), fails nothing and leaves the node pending for the next
 // tick, as requireDialableNode does.
 func (o *Orchestrator) sshReady(ctx context.Context, job db.RollingUpdateJob, node db.RollingUpdateNode) bool {
-	cfg, err := NodeSSHConfig(ctx, o.queries, o.encryptionKey, job.ClusterID, node.NodeName)
+	cfg, stamp, err := nodeSSHConfig(ctx, o.queries, o.encryptionKey, job.ClusterID, node.NodeName)
 	if err == nil {
-		probeCtx, cancel := context.WithTimeout(ctx, sshProbeTimeout)
-		err = o.sshProbe(probeCtx, cfg)
-		cancel()
+		// Under the login back-off every SSH call to a node goes through.
+		err = loginBackoff.through(nodeKey{job.ClusterID, node.NodeName}, stamp, func() error {
+			probeCtx, cancel := context.WithTimeout(ctx, sshProbeTimeout)
+			defer cancel()
+			return o.sshProbe(probeCtx, cfg)
+		})
 	}
 	switch {
 	case err == nil:
@@ -1070,7 +1073,7 @@ func (o *Orchestrator) advanceUpgrading(ctx context.Context, client *proxmox.Cli
 	// First time seeing this node in 'upgrading' (or resuming after a
 	// dead SSH goroutine) — kick off the SSH upgrade. An unpinned host key
 	// fails closed; startNode made the same check before the drain.
-	sshCfg, err := NodeSSHConfig(ctx, o.queries, o.encryptionKey, job.ClusterID, node.NodeName)
+	sshCfg, stamp, err := nodeSSHConfig(ctx, o.queries, o.encryptionKey, job.ClusterID, node.NodeName)
 	if errors.Is(err, ErrSSHLookup) {
 		// The database, not the node: try again next tick, as sshReady does.
 		o.logger.Error("rolling update: SSH settings lookup failed, retrying next tick",
@@ -1095,7 +1098,8 @@ func (o *Orchestrator) advanceUpgrading(ctx context.Context, client *proxmox.Cli
 	// timeout gives breathing room for dpkg-lock waits when this is a
 	// re-launch after a prior orchestrator instance was killed mid-upgrade.
 	upgradeCtx, upgradeCancel := context.WithTimeout(o.shutdownCtx, 45*time.Minute)
-	go o.runSSHUpgrade(upgradeCtx, upgradeCancel, job, node, client, sshCfg)
+	login := nodeLogin{cfg: &sshCfg, key: nodeKey{job.ClusterID, node.NodeName}, stamp: stamp}
+	go o.runSSHUpgrade(upgradeCtx, upgradeCancel, job, node, client, login)
 }
 
 // startUpgradeHeartbeat spawns a 30-second-interval goroutine that bumps
@@ -1195,7 +1199,7 @@ exit "$rc"
 	return b.String(), nil
 }
 
-func (o *Orchestrator) runSSHUpgrade(ctx context.Context, cancel context.CancelFunc, job db.RollingUpdateJob, node db.RollingUpdateNode, client *proxmox.Client, sshCfg sshpkg.Config) {
+func (o *Orchestrator) runSSHUpgrade(ctx context.Context, cancel context.CancelFunc, job db.RollingUpdateJob, node db.RollingUpdateNode, client *proxmox.Client, login nodeLogin) {
 	defer cancel()
 
 	// Heartbeat: keep updated_at fresh so advanceUpgrading on another
@@ -1215,7 +1219,7 @@ func (o *Orchestrator) runSSHUpgrade(ctx context.Context, cancel context.CancelF
 		return
 	}
 
-	result, err := sshpkg.Execute(ctx, sshCfg, cmd)
+	result, err := login.execute(ctx, cmd)
 	if err != nil {
 		// A graceful container shutdown (Swarm reschedule, K8s rolling
 		// restart) cancels upgradeCtx mid-SSH and surfaces here as a
@@ -1265,12 +1269,12 @@ func (o *Orchestrator) runSSHUpgrade(ctx context.Context, cancel context.CancelF
 	}
 
 	o.logger.Info("automated upgrade completed", "node", node.NodeName)
-	o.finishUpgrade(ctx, job, node, client, sshCfg)
+	o.finishUpgrade(ctx, job, node, client, login)
 }
 
 // finishUpgrade takes a node whose automated upgrade has just finished on to its
 // reboot, or straight to the health check.
-func (o *Orchestrator) finishUpgrade(ctx context.Context, job db.RollingUpdateJob, node db.RollingUpdateNode, client *proxmox.Client, sshCfg sshpkg.Config) {
+func (o *Orchestrator) finishUpgrade(ctx context.Context, job db.RollingUpdateJob, node db.RollingUpdateNode, client *proxmox.Client, login nodeLogin) {
 	// Only while the job is still running. Another node's failure fails it
 	// and releases what keeps guests off this node (its HA rules, the
 	// rebalancer), and a failed or cancelled job is never ticked again, so a
@@ -1291,7 +1295,7 @@ func (o *Orchestrator) finishUpgrade(ctx context.Context, job db.RollingUpdateJo
 		needsReboot = true
 	}
 	if !needsReboot {
-		rebootCheck, rebootErr := sshpkg.Execute(ctx, sshCfg, rebootCheckCommand)
+		rebootCheck, rebootErr := login.execute(ctx, rebootCheckCommand)
 		var stdout string
 		switch {
 		case rebootErr == nil:

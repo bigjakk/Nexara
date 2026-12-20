@@ -14,7 +14,6 @@ import (
 
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/proxmox"
-	sshpkg "github.com/bigjakk/nexara/internal/ssh"
 )
 
 // TestRollingUpdateFilesTheObjectsItChanges: the update disables HA rules and
@@ -157,7 +156,7 @@ func TestRollingUpdateFilesTheObjectsItChanges(t *testing.T) {
 			_, _ = w.Write([]byte(`{"data":[]}`))
 		})
 		rebootJob := db.RollingUpdateJob{ID: jobID, ClusterID: clusterID, DrainGuests: true, RebootAfterUpdate: true}
-		o.finishUpgrade(ctx, rebootJob, db.RollingUpdateNode{ID: uuid.New(), JobID: jobID, NodeName: "pve-01"}, client, sshpkg.Config{})
+		o.finishUpgrade(ctx, rebootJob, db.RollingUpdateNode{ID: uuid.New(), JobID: jobID, NodeName: "pve-01"}, client, nodeLogin{})
 		got := d.rowsOf("node")
 		if len(got) != 1 || got[0].resourceID != "pve-01" || got[0].action != "reboot" ||
 			got[0].details["by"] != "rolling_update" || got[0].details["job_id"] != jobID.String() {
