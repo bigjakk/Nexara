@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { useLocation } from "react-router-dom";
 import { toast } from "sonner";
 import { renderWithProviders } from "@/test/test-utils";
+import { servePlainHttp } from "@/test/plain-http";
 import { apiClient, ApiClientError } from "@/lib/api-client";
 import { SecurityPage } from "./SecurityPage";
 
@@ -282,5 +283,40 @@ describe("SecurityPage: turning 2FA off", () => {
     await vi.waitFor(() => {
       expect(toast.error).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+// The codes are shown once: Copy must work on a plain-HTTP install too, where
+// navigator.clipboard does not exist.
+describe("SecurityPage: copying recovery codes", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("copies them on a plain-HTTP install", async () => {
+    serve("local", true);
+    // reset, not clear: an earlier test can leave an answer queued.
+    mockedPost.mockReset().mockResolvedValueOnce({
+      recovery_codes: ["AAAA-1111", "BBBB-2222"],
+    });
+    const user = userEvent.setup({ delay: null });
+    renderWithProviders(<SecurityPage />);
+    await user.click(
+      await screen.findByRole("button", { name: "Regenerate recovery codes" }),
+    );
+    await user.type(screen.getByLabelText("Authentication code"), "123456");
+    await user.click(screen.getByRole("button", { name: "Regenerate" }));
+    await screen.findByText("BBBB-2222");
+
+    const http = servePlainHttp();
+    try {
+      await user.click(screen.getByRole("button", { name: "Copy" }));
+      await vi.waitFor(() => {
+        expect(toast.success).toHaveBeenCalledWith("Recovery codes copied.");
+      });
+      expect(http.copied).toEqual(["AAAA-1111\nBBBB-2222"]);
+    } finally {
+      http.restore();
+    }
   });
 });

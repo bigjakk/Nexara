@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import { QRCodeSVG } from "qrcode.react";
+import { toast } from "sonner";
 import { Copy, Download, Loader2, RefreshCw } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -20,6 +21,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { ApiClientError } from "@/lib/api-client";
+import { copyText } from "@/lib/clipboard";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { ActiveSessionsCard } from "../components/ActiveSessionsCard";
 import { useProfile } from "../api/profile-queries";
@@ -251,7 +253,10 @@ export function SecurityPage() {
   };
 
   const copyRecoveryCodes = () => {
-    void navigator.clipboard.writeText(recoveryCodes.join("\n"));
+    void copyText(recoveryCodes.join("\n")).then((ok) => {
+      if (ok) toast.success(t("recoveryCodesCopied"));
+      else toast.error(t("recoveryCodesNotCopied"));
+    });
   };
 
   const downloadRecoveryCodes = () => {

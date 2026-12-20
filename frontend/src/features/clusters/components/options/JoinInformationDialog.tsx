@@ -1,4 +1,6 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { toast } from "sonner";
 import { Check, Copy, Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,6 +15,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { copyText } from "@/lib/clipboard";
 import { joinInformationText, type JoinInformation } from "../../lib/join-info";
 
 /**
@@ -21,8 +24,10 @@ import { joinInformationText, type JoinInformation } from "../../lib/join-info";
  * node's Join Cluster dialog takes.
  */
 export function JoinInformationDialog({ info }: { info: JoinInformation }) {
+  const { t } = useTranslation("clusters");
   const uid = useId();
   const [copied, setCopied] = useState(false);
+  const joinField = useRef<HTMLTextAreaElement>(null);
   const text = joinInformationText(info);
   return (
     <Dialog>
@@ -58,6 +63,7 @@ export function JoinInformationDialog({ info }: { info: JoinInformation }) {
             <Label htmlFor={`${uid}-join`}>Join information</Label>
             <Textarea
               id={`${uid}-join`}
+              ref={joinField}
               value={text}
               readOnly
               rows={6}
@@ -68,11 +74,19 @@ export function JoinInformationDialog({ info }: { info: JoinInformation }) {
         <DialogFooter>
           <Button
             onClick={() => {
-              void navigator.clipboard.writeText(text);
-              setCopied(true);
-              setTimeout(() => {
-                setCopied(false);
-              }, 2000);
+              // From the field itself when the clipboard API is out of reach
+              // (plain HTTP): the dialog traps focus, which a field outside it
+              // would lose.
+              void copyText(text, joinField.current ?? undefined).then((ok) => {
+                if (!ok) {
+                  toast.error(t("joinInformationDialog.copyFailed"));
+                  return;
+                }
+                setCopied(true);
+                setTimeout(() => {
+                  setCopied(false);
+                }, 2000);
+              });
             }}
           >
             {copied ? (

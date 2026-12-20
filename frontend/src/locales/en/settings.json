@@ -77,6 +77,8 @@
   "verifyAndEnable": "Verify and enable",
   "recoveryCodesTitle": "Recovery codes",
   "saveRecoveryCodes": "Save these codes in a safe place. Each code can only be used once to sign in if you lose access to your authenticator app.",
+  "recoveryCodesCopied": "Recovery codes copied.",
+  "recoveryCodesNotCopied": "Could not copy the codes. Select them and copy, or use Download.",
   "disableTwoFactorAuth": "Disable two-factor authentication",
   "disableTFADescription": "Enter your current TOTP code to disable 2FA. This will remove the extra security layer from your account.",
   "regenerateRecoveryCodesTitle": "Regenerate recovery codes",

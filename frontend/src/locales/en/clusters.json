@@ -478,5 +478,8 @@
     "reload": "Reload",
     "save": "Save",
     "apiData": "API data (KEY=VALUE, one per line)"
+  },
+  "joinInformationDialog": {
+    "copyFailed": "Could not copy. Select the text and copy it."
   }
 }
