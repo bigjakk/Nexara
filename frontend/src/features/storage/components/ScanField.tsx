@@ -190,13 +190,13 @@ export function ScanField({
           >
             <Command shouldFilter>
               <CommandInput
-                placeholder={`Search or type a ${noun}...`}
+                placeholder={`Search or type a ${noun}…`}
                 value={search}
                 onValueChange={setSearch}
               />
               <CommandList>
                 <CommandEmpty>
-                  {scan.isFetching ? "Scanning..." : `No ${noun} found`}
+                  {scan.isFetching ? "Scanning…" : `No ${noun} found`}
                 </CommandEmpty>
                 {options.length > 0 && (
                   <CommandGroup heading="Found">
@@ -320,7 +320,7 @@ function ScanStatus({
     return (
       <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
         <Loader2 className="h-3 w-3 animate-spin" />
-        Scanning...
+        Scanning…
       </p>
     );
   }

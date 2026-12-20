@@ -159,7 +159,7 @@ async function createGroupNamed(
   }
   await user.click(within(dialog).getByRole("button", { name: "Create" }));
   expect(
-    await within(dialog).findByRole("button", { name: "Creating..." }),
+    await within(dialog).findByRole("button", { name: "Creating…" }),
   ).toBeDisabled();
   return dialog;
 }
@@ -175,7 +175,7 @@ async function saveGroupComment(
   await user.type(within(dialog).getByLabelText("Comment"), " edited");
   await user.click(within(dialog).getByRole("button", { name: "Save" }));
   expect(
-    await within(dialog).findByRole("button", { name: "Saving..." }),
+    await within(dialog).findByRole("button", { name: "Saving…" }),
   ).toBeDisabled();
   return dialog;
 }
@@ -186,7 +186,7 @@ async function saveRole(user: UserEvent, roleid: string): Promise<HTMLElement> {
   const dialog = await screen.findByRole("dialog", { name: `Edit ${roleid}` });
   await user.click(within(dialog).getByRole("button", { name: "Save" }));
   expect(
-    await within(dialog).findByRole("button", { name: "Saving..." }),
+    await within(dialog).findByRole("button", { name: "Saving…" }),
   ).toBeDisabled();
   return dialog;
 }
@@ -205,7 +205,7 @@ async function createRoleNamed(
   );
   await user.click(within(dialog).getByRole("button", { name: "Save" }));
   expect(
-    await within(dialog).findByRole("button", { name: "Saving..." }),
+    await within(dialog).findByRole("button", { name: "Saving…" }),
   ).toBeDisabled();
   return dialog;
 }
@@ -226,7 +226,7 @@ async function grantToToken(user: UserEvent): Promise<HTMLElement> {
   await user.type(within(dialog).getByLabelText("Token"), TOKEN_SUBJECT);
   await user.click(within(dialog).getByRole("button", { name: "Grant" }));
   expect(
-    await within(dialog).findByRole("button", { name: "Granting..." }),
+    await within(dialog).findByRole("button", { name: "Granting…" }),
   ).toBeDisabled();
   return dialog;
 }
@@ -245,7 +245,7 @@ async function revokeEntry(
   });
   await user.click(within(ask).getByRole("button", { name: "Revoke" }));
   expect(
-    await within(ask).findByRole("button", { name: "Revoking..." }),
+    await within(ask).findByRole("button", { name: "Revoking…" }),
   ).toBeDisabled();
   return ask;
 }
@@ -529,7 +529,7 @@ describe("a role save whose own editor is opened again from the keyboard", () =>
       within(editor).getByRole("checkbox", { name: "VM.PowerMgmt" }),
     );
     await user.click(within(editor).getByRole("button", { name: "Save" }));
-    await within(editor).findByRole("button", { name: "Saving..." });
+    await within(editor).findByRole("button", { name: "Saving…" });
     await tabTo(user, roleEditButton("Operator")());
     await user.keyboard("{Enter}");
     await flushInAct();
@@ -788,7 +788,7 @@ describe.each(DELETES)(
           name: d.title(d.first),
         });
         await user.click(within(ask).getByRole("button", { name: d.confirm }));
-        await within(ask).findByRole("button", { name: "Deleting..." });
+        await within(ask).findByRole("button", { name: "Deleting…" });
         await dismiss(user, ask);
         await user.click(
           screen.getByRole("button", { name: `Delete ${d.second}` }),

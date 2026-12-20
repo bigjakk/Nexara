@@ -223,7 +223,7 @@ function PoolCreateForm({
           }}
           disabled={!ready || createPool.isPending}
         >
-          {createPool.isPending ? "Creating..." : "Create pool"}
+          {createPool.isPending ? "Creating…" : "Create pool"}
         </Button>
       </DialogFooter>
       <ConfirmDeleteDialog

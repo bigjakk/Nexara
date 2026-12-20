@@ -63,9 +63,7 @@ export function ReportSchedulesTable({ onEdit }: ReportSchedulesTableProps) {
       }
     >
       {isLoading ? (
-        <p className="px-[18px] pb-1 text-sm text-muted-foreground">
-          Loading...
-        </p>
+        <p className="px-[18px] pb-1 text-sm text-muted-foreground">Loading…</p>
       ) : error ? (
         <p className="px-[18px] pb-1 text-sm text-destructive">
           Failed to load schedules:{" "}

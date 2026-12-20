@@ -110,7 +110,7 @@ export function PoolDeleteDialog({
             onClick={handleDelete}
             disabled={typed !== poolName || deletePool.isPending}
           >
-            {deletePool.isPending ? "Destroying..." : "Destroy pool"}
+            {deletePool.isPending ? "Destroying…" : "Destroy pool"}
           </Button>
         </DialogFooter>
       </DialogContent>

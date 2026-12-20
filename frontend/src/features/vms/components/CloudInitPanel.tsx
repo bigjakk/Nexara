@@ -414,7 +414,7 @@ function CloudInitForm({
           onChange={(e) => {
             set({ sshkeys: e.target.value });
           }}
-          placeholder="ssh-rsa AAAA... user@host"
+          placeholder="ssh-rsa AAAA… user@host"
           rows={4}
           className="flex w-full rounded-md border border-input bg-transparent px-3 py-2 font-mono text-[12.5px] placeholder:text-muted-foreground focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
         />

@@ -128,7 +128,7 @@ export function SchedulePanel({
         title="Schedules"
         aside={
           isLoading
-            ? "Loading..."
+            ? "Loading…"
             : count === 0
               ? undefined
               : `${String(count)} for this ${guestWord}${paused > 0 ? `, ${String(paused)} disabled` : ""}`
@@ -332,7 +332,7 @@ export function SchedulePanel({
                 createSchedule.isPending || !cronExpr || snapNameError !== null
               }
             >
-              {createSchedule.isPending ? "Creating..." : "Create"}
+              {createSchedule.isPending ? "Creating…" : "Create"}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -362,7 +362,7 @@ describe("an edit refused as Nexara's own credential", () => {
     await typedOverride(EDIT_TITLE);
     await user.click(saveAnyway);
     expect(
-      await within(confirm).findByRole("button", { name: "Working..." }),
+      await within(confirm).findByRole("button", { name: "Working…" }),
     ).toBeDisabled();
 
     forced.resolve({ status: "ok" });
@@ -445,7 +445,7 @@ describe("an edit refused as Nexara's own credential", () => {
     // the refusal comes back the operator ticks the account enabled again and
     // adds an e-mail.
     expect(
-      await within(edit).findByRole("button", { name: "Saving..." }),
+      await within(edit).findByRole("button", { name: "Saving…" }),
     ).toBeDisabled();
     const enabled = within(edit).getByRole("checkbox", {
       name: "Account enabled",
@@ -491,7 +491,7 @@ describe("an edit refused as Nexara's own credential", () => {
     // The button says so once the request is out, which is when the dialog
     // holds; a dismissal before then would close it whatever the guard does.
     expect(
-      await within(confirm).findByRole("button", { name: "Working..." }),
+      await within(confirm).findByRole("button", { name: "Working…" }),
     ).toBeDisabled();
     expect(
       within(confirm).getByRole("button", { name: "Cancel" }),
@@ -702,7 +702,7 @@ describe("a save that settles after its edit dialog is gone", () => {
       const request = holdNextPut();
       const edit = await saveDisabled();
       expect(
-        await within(edit).findByRole("button", { name: "Saving..." }),
+        await within(edit).findByRole("button", { name: "Saving…" }),
       ).toBeDisabled();
       await leave(edit);
       await waitFor(() => {
@@ -720,7 +720,7 @@ describe("a save that settles after its edit dialog is gone", () => {
 
     const request = holdNextPut();
     const edit = await saveDisabled();
-    await within(edit).findByRole("button", { name: "Saving..." });
+    await within(edit).findByRole("button", { name: "Saving…" });
     await user.keyboard("{Escape}");
     await waitFor(() => {
       expect(edit).not.toBeInTheDocument();
@@ -746,7 +746,7 @@ describe("a save that settles after its edit dialog is gone", () => {
 
     const edit = await saveDisabled();
     expect(
-      await within(edit).findByRole("button", { name: "Saving..." }),
+      await within(edit).findByRole("button", { name: "Saving…" }),
     ).toBeDisabled();
     cleanup();
     await waitFor(() => {
@@ -785,7 +785,7 @@ describe("a save that settles after its edit dialog is gone", () => {
       // Nothing on the page can dismiss the override while the forced edit is
       // out, but leaving the page still takes it away.
       expect(
-        await within(confirm).findByRole("button", { name: "Working..." }),
+        await within(confirm).findByRole("button", { name: "Working…" }),
       ).toBeDisabled();
       cleanup();
 
@@ -829,7 +829,7 @@ describe("a save that settles after its edit dialog is gone", () => {
     const qc = renderSectionOnAppClient();
 
     const first = await saveDisabled();
-    await within(first).findByRole("button", { name: "Saving..." });
+    await within(first).findByRole("button", { name: "Saving…" });
     await user.keyboard("{Escape}");
     await waitFor(() => {
       expect(first).not.toBeInTheDocument();
@@ -921,7 +921,7 @@ describe("a save that settles after its session ended", () => {
       renderSectionOnAppClient();
 
       const edit = await saveDisabled();
-      await within(edit).findByRole("button", { name: "Saving..." });
+      await within(edit).findByRole("button", { name: "Saving…" });
       await leave();
       request.reject(denied());
       await waitFor(() => {
@@ -951,7 +951,7 @@ describe("a save that settles after its session ended", () => {
       renderSectionOnAppClient();
 
       const edit = await saveDisabled();
-      await within(edit).findByRole("button", { name: "Saving..." });
+      await within(edit).findByRole("button", { name: "Saving…" });
       await leave();
       end();
       request.reject(denied());
@@ -970,7 +970,7 @@ describe("a save that settles after its session ended", () => {
       renderSectionOnAppClient();
 
       const edit = await saveDisabled();
-      await within(edit).findByRole("button", { name: "Saving..." });
+      await within(edit).findByRole("button", { name: "Saving…" });
       end();
       request.reject(denied());
       await flushInAct();
@@ -1226,7 +1226,7 @@ const HELD = [
     trigger: `Delete ${OWN}`,
     ask: `Delete ${OWN}?`,
     send: "Delete user",
-    sending: "Deleting...",
+    sending: "Deleting…",
     request: mockedDelete,
     other: mockedPut,
     title: DELETE_TITLE,
@@ -1241,7 +1241,7 @@ const HELD = [
     trigger: `Revoke ${TOKEN}`,
     ask: `Revoke ${FULL_TOKEN}?`,
     send: "Revoke token",
-    sending: "Revoking...",
+    sending: "Revoking…",
     request: mockedDelete,
     other: mockedPut,
     title: REVOKE_TITLE,
@@ -1256,7 +1256,7 @@ const HELD = [
     trigger: `Regenerate ${TOKEN}`,
     ask: `Regenerate ${FULL_TOKEN}?`,
     send: "Regenerate",
-    sending: "Regenerating...",
+    sending: "Regenerating…",
     request: mockedPut,
     other: mockedDelete,
     title: REGENERATE_TITLE,
@@ -1366,7 +1366,7 @@ describe("a confirmation held while its request is in flight", () => {
       await user.click(within(override).getByRole("button", { name: confirm }));
       expect(other).not.toHaveBeenCalled();
       expect(
-        await within(override).findByRole("button", { name: "Working..." }),
+        await within(override).findByRole("button", { name: "Working…" }),
       ).toBeDisabled();
       expect(
         within(override).getByRole("button", { name: "Cancel" }),

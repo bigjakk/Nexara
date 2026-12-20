@@ -683,7 +683,7 @@ export function MigrateWizard() {
               {createMutation.isPending || checkMutation.isPending ? (
                 <>
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Running pre-flight checks...
+                  Running pre-flight checks…
                 </>
               ) : (
                 "Run pre-flight checks"
@@ -745,7 +745,7 @@ export function MigrateWizard() {
             ) : (
               <div className="flex items-center gap-2">
                 <Loader2 className="h-4 w-4 animate-spin" />
-                <p className="text-sm">Running checks...</p>
+                <p className="text-sm">Running checks…</p>
               </div>
             )}
           </div>
@@ -764,8 +764,8 @@ export function MigrateWizard() {
                 <UsageBar percent={Math.max(job.progress * 100, 5)} progress />
                 <p className="text-center text-xs text-muted-foreground">
                   {job.status === "pending"
-                    ? "Starting migration..."
-                    : "Migration in progress..."}
+                    ? "Starting migration…"
+                    : "Migration in progress…"}
                 </p>
               </div>
             )}

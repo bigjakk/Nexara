@@ -93,7 +93,7 @@ export function ResizeDiskDialog({
             disabled={!size || resizeMutation.isPending}
             className="w-full"
           >
-            {resizeMutation.isPending ? "Resizing..." : "Resize"}
+            {resizeMutation.isPending ? "Resizing…" : "Resize"}
           </Button>
           {resizeMutation.isError && (
             <p className="text-sm text-destructive">
@@ -260,7 +260,7 @@ export function MoveDiskDialog({
                 setTargetStorage(e.target.value);
               }}
             >
-              <option value="">Select storage...</option>
+              <option value="">Select storage…</option>
               {filteredOptions.map((s) => (
                 <option key={s.storage} value={s.storage}>
                   {s.storage}
@@ -299,7 +299,7 @@ export function MoveDiskDialog({
             }
             className="w-full"
           >
-            {moveMutation.isPending ? "Moving disk..." : "Move disk"}
+            {moveMutation.isPending ? "Moving disk…" : "Move disk"}
           </Button>
           {moveMutation.isError && (
             <p className="text-sm text-destructive">

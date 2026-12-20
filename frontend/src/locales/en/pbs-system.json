@@ -35,7 +35,7 @@
     "longitude": "Longitude",
     "locationInvalid": "A location needs a latitude between -90 and 90 and a longitude between -180 and 180.",
     "save": "Save",
-    "savingButton": "Saving...",
+    "savingButton": "Saving…",
     "saving": "Saving the server's options",
     "saved": "Saved.",
     "changed": "The options changed in Proxmox Backup Server since this opened. Reload and try again."
@@ -126,6 +126,6 @@
     "create": "Create",
     "cancel": "Cancel",
     "save": "Save",
-    "saving": "Saving..."
+    "saving": "Saving…"
   }
 }

@@ -161,7 +161,7 @@ async function createUserNamed(
   await user.selectOptions(within(dialog).getByLabelText("Realm"), realm);
   await user.click(within(dialog).getByRole("button", { name: "Create" }));
   expect(
-    await within(dialog).findByRole("button", { name: "Creating..." }),
+    await within(dialog).findByRole("button", { name: "Creating…" }),
   ).toBeDisabled();
   return dialog;
 }
@@ -208,7 +208,7 @@ async function createNewToken(user: UserEvent): Promise<void> {
   await user.type(within(dialog).getByLabelText("Token ID"), ` ${NEW_TOKEN} `);
   await user.click(within(dialog).getByRole("button", { name: "Create" }));
   expect(
-    await within(dialog).findByRole("button", { name: "Creating..." }),
+    await within(dialog).findByRole("button", { name: "Creating…" }),
   ).toBeDisabled();
 }
 
@@ -320,7 +320,7 @@ async function deleteAlice(user: UserEvent): Promise<HTMLElement> {
   });
   await user.click(within(ask).getByRole("button", { name: "Delete user" }));
   expect(
-    await within(ask).findByRole("button", { name: "Deleting..." }),
+    await within(ask).findByRole("button", { name: "Deleting…" }),
   ).toBeDisabled();
   return ask;
 }
@@ -367,7 +367,7 @@ const CONFIRMATIONS: {
   {
     name: "token revoke",
     request: mockedDelete,
-    send: tokenAction("Revoke", "Revoke token", "Revoking..."),
+    send: tokenAction("Revoke", "Revoke token", "Revoking…"),
     action: `Revoking token ${FULL_TOKEN}`,
     sent: [[TOKEN_URL]],
     late: "nothing",
@@ -375,7 +375,7 @@ const CONFIRMATIONS: {
   {
     name: "token regenerate",
     request: mockedPut,
-    send: tokenAction("Regenerate", "Regenerate", "Regenerating..."),
+    send: tokenAction("Regenerate", "Regenerate", "Regenerating…"),
     action: `Regenerating token ${FULL_TOKEN}`,
     sent: [[TOKEN_URL, { regenerate: true }]],
     late: "notice",
@@ -542,7 +542,7 @@ const EDIT_USER: Replacement = {
     const first = await screen.findByRole("dialog", { name: `Edit ${ALICE}` });
     await user.type(await within(first).findByLabelText("Comment"), " edited");
     await user.click(within(first).getByRole("button", { name: "Save" }));
-    await within(first).findByRole("button", { name: "Saving..." });
+    await within(first).findByRole("button", { name: "Saving…" });
     await tabTo(
       user,
       screen.getByRole("button", { name: `Edit ${BOB}`, hidden: true }),

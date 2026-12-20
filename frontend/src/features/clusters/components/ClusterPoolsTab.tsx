@@ -176,7 +176,7 @@ export function ClusterPoolsTab({ clusterId }: ClusterPoolsTabProps) {
                       />
                     </div>
                     <Button type="submit" disabled={createPool.isPending}>
-                      {createPool.isPending ? "Creating..." : "Create"}
+                      {createPool.isPending ? "Creating…" : "Create"}
                     </Button>
                   </form>
                 </DialogContent>
@@ -350,7 +350,7 @@ export function ClusterPoolsTab({ clusterId }: ClusterPoolsTabProps) {
                 });
               }}
             >
-              {deletePool.isPending ? "Deleting..." : "Delete pool"}
+              {deletePool.isPending ? "Deleting…" : "Delete pool"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -446,7 +446,7 @@ function EditCommentDialog({
             </div>
             <div className="flex gap-2">
               <Button type="submit" disabled={updatePool.isPending}>
-                {updatePool.isPending ? "Saving..." : "Save"}
+                {updatePool.isPending ? "Saving…" : "Save"}
               </Button>
               <Button type="button" variant="outline" onClick={onClose}>
                 Cancel
@@ -535,7 +535,7 @@ function AddVMDialog({
               >
                 {selected.length > 0
                   ? `${String(selected.length)} VM${selected.length > 1 ? "s" : ""} selected`
-                  : "Select VMs..."}
+                  : "Select VMs…"}
                 <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
               </Button>
             </PopoverTrigger>
@@ -544,7 +544,7 @@ function AddVMDialog({
               align="start"
             >
               <Command>
-                <CommandInput placeholder="Search VMs..." />
+                <CommandInput placeholder="Search VMs…" />
                 <CommandList>
                   <CommandEmpty>No VMs available</CommandEmpty>
                   <CommandGroup>
@@ -620,7 +620,7 @@ function AddVMDialog({
               disabled={selected.length === 0 || updatePool.isPending}
             >
               {updatePool.isPending
-                ? "Adding..."
+                ? "Adding…"
                 : `Add ${selected.length > 0 ? String(selected.length) : ""} VM${selected.length !== 1 ? "s" : ""}`}
             </Button>
             <Button
@@ -715,7 +715,7 @@ function AddStorageDialog({
               >
                 {selected.length > 0
                   ? `${String(selected.length)} storage${selected.length > 1 ? "s" : ""} selected`
-                  : "Select storage..."}
+                  : "Select storage…"}
                 <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
               </Button>
             </PopoverTrigger>
@@ -724,7 +724,7 @@ function AddStorageDialog({
               align="start"
             >
               <Command>
-                <CommandInput placeholder="Search storage..." />
+                <CommandInput placeholder="Search storage…" />
                 <CommandList>
                   <CommandEmpty>No storage available</CommandEmpty>
                   <CommandGroup>
@@ -782,7 +782,7 @@ function AddStorageDialog({
               disabled={selected.length === 0 || updatePool.isPending}
             >
               {updatePool.isPending
-                ? "Adding..."
+                ? "Adding…"
                 : `Add ${selected.length > 0 ? String(selected.length) : ""} Storage`}
             </Button>
             <Button

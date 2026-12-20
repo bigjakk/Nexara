@@ -68,7 +68,7 @@ function TimezoneField({ value, disabled, onChange }: TimezoneFieldProps) {
       </PopoverTrigger>
       <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
         <Command>
-          <CommandInput placeholder="Search time zones..." />
+          <CommandInput placeholder="Search time zones…" />
           <CommandList>
             <CommandEmpty>No matching time zone</CommandEmpty>
             <CommandGroup>

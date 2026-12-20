@@ -84,7 +84,7 @@ export function TaskLogPanel({
   const download = useDownloadPBSTaskLog();
 
   if (isLoading) {
-    return <p className="py-2 text-xs text-muted-foreground">Loading log...</p>;
+    return <p className="py-2 text-xs text-muted-foreground">Loading log…</p>;
   }
 
   const entries = data?.items ?? [];
@@ -354,7 +354,7 @@ export function PBSTaskTable({
                 className="py-8 text-center text-sm text-muted-foreground"
               >
                 {isLoading
-                  ? "Loading tasks..."
+                  ? "Loading tasks…"
                   : isError
                     ? "Could not read the server's tasks."
                     : `${filtered ? "No matching tasks. " : "No tasks. "}PBS shows only this token's own tasks and its jobs unless it holds Sys.Audit on /system/tasks.`}

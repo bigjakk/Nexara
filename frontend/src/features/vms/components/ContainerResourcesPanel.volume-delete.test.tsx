@@ -383,7 +383,7 @@ describe("ContainerResourcesPanel unused volume deletion", () => {
     // showing whatever it rendered last, "Saving..." included.
     expect(dialog).toBeInTheDocument();
     const confirm = await within(dialog).findByRole("button", {
-      name: "Saving...",
+      name: "Saving…",
     });
     expect(confirm).toBeDisabled();
     // Cancel cannot un-send a request, so it is not offered as if it could.

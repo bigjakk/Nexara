@@ -5,7 +5,7 @@
   "summaryStorageCount_other": "{{count}} storage pools",
   "summaryMigrations_one": "{{count}} migration in flight",
   "summaryMigrations_other": "{{count}} migrations in flight",
-  "loadingTopology": "Loading topology...",
+  "loadingTopology": "Loading topology…",
   "failedLoadTopology": "Failed to load topology: {{error}}",
   "noClustersTopology": "No clusters configured. Add a cluster to see the topology.",
   "showVMs": "Show VMs",

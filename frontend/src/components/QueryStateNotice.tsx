@@ -32,7 +32,7 @@ function RetryButton({ query, className = "" }: RetryButtonProps) {
         query.refetch();
       }}
     >
-      {busy ? "Retrying..." : "Retry"}
+      {busy ? "Retrying…" : "Retry"}
     </Button>
   );
 }
@@ -200,7 +200,7 @@ export function QueryFailureNote({
             query.refetch();
           }}
         >
-          {busy ? "Retrying..." : "Retry"}
+          {busy ? "Retrying…" : "Retry"}
         </button>
       ) : (
         PAUSED_RETRY

@@ -697,7 +697,7 @@ function NodeAndPath({
               onNodeChange(e.target.value);
             }}
           >
-            <option value="">Select a node...</option>
+            <option value="">Select a node…</option>
             {nodes.map((n) => (
               <option key={n} value={n}>
                 {n}

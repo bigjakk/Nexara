@@ -580,7 +580,7 @@ export function RestoreDialog(props: RestoreDialogProps) {
                     setAllowMismatch(false);
                   }}
                 >
-                  <option value="">Select cluster...</option>
+                  <option value="">Select cluster…</option>
                   {clusters.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name}
@@ -604,7 +604,7 @@ export function RestoreDialog(props: RestoreDialogProps) {
                     (overwrite && !!existingVMNode)
                   }
                 >
-                  <option value="">Select node...</option>
+                  <option value="">Select node…</option>
                   {nodes.map((n) => (
                     <option key={n.id} value={n.name}>
                       {n.name} {n.status === "online" ? "" : `(${n.status})`}
@@ -909,7 +909,7 @@ export function RestoreDialog(props: RestoreDialogProps) {
                 {pending ? (
                   <>
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    Restoring...
+                    Restoring…
                   </>
                 ) : (
                   "Restore"

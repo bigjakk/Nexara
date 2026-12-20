@@ -236,7 +236,7 @@ function OSDActionDialogContent({
             disabled={osdAction.isPending || needsOverride}
           >
             {osdAction.isPending && !needsOverride
-              ? "Working..."
+              ? "Working…"
               : critical && !needsOverride
                 ? `${copy.verb} anyway`
                 : copy.verb}
@@ -249,7 +249,7 @@ function OSDActionDialogContent({
               }}
               disabled={osdAction.isPending || !understood}
             >
-              {osdAction.isPending ? "Working..." : `${copy.verb} anyway`}
+              {osdAction.isPending ? "Working…" : `${copy.verb} anyway`}
             </Button>
           )}
         </DialogFooter>

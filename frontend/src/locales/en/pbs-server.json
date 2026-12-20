@@ -22,7 +22,7 @@
     "checkFound": "The check found a problem with this server.",
     "checkSaveAnyway": "You can still save it.",
     "saveAnyway": "Save anyway",
-    "checking": "Checking...",
+    "checking": "Checking…",
     "whatTheTokenNeeds": "What Nexara's token needs",
     "url": "URL",
     "version": "Version",
@@ -156,11 +156,11 @@
   },
   "admin": {
     "task": {
-      "running": "Task running...",
+      "running": "Task running…",
       "done": "Task completed.",
       "failed": "Task failed: {{reason}}"
     },
-    "loading": "Loading...",
+    "loading": "Loading…",
     "updates": {
       "upgradeNote": "Upgrade from PBS's own shell as root@pam: Nexara's token cannot.",
       "notCorrectlyInstalled": "not correctly installed",

@@ -55,7 +55,7 @@ export function CapacityForecastView({
     return (
       <p className="grid h-64 place-items-center text-sm text-muted-foreground">
         {query.isLoading
-          ? "Loading usage..."
+          ? "Loading usage…"
           : query.isError
             ? "Usage could not be loaded, so there is nothing to project."
             : "A forecast needs a few more usage samples than have been recorded."}

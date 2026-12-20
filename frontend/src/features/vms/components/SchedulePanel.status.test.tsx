@@ -169,7 +169,7 @@ describe("SchedulePanel — polling", () => {
     );
     await until(
       "the first read",
-      () => gets() === 1 && screen.queryByText("Loading...") === null,
+      () => gets() === 1 && screen.queryByText("Loading…") === null,
     );
 
     await advanceAndSettle(SCHEDULE_IN_FLIGHT_POLL_MS);

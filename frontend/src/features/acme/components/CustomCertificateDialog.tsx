@@ -144,7 +144,7 @@ export function CustomCertificateDialog({
             onClick={handleUpload}
             disabled={chain.trim() === "" || upload.isPending}
           >
-            {upload.isPending ? "Uploading..." : "Upload certificate"}
+            {upload.isPending ? "Uploading…" : "Upload certificate"}
           </Button>
         </DialogFooter>
       </DialogContent>

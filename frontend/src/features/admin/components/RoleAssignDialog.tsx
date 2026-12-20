@@ -105,7 +105,7 @@ export function RoleAssignDialog({
           <div className="space-y-2">
             <h3 className="text-sm font-medium">Assigned roles</h3>
             {rolesLoading ? (
-              <p className="text-sm text-muted-foreground">Loading...</p>
+              <p className="text-sm text-muted-foreground">Loading…</p>
             ) : userRoles?.length === 0 ? (
               <p className="text-sm text-muted-foreground">No roles assigned</p>
             ) : (
@@ -159,7 +159,7 @@ export function RoleAssignDialog({
                 }}
               >
                 <SelectTrigger className="flex-1">
-                  <SelectValue placeholder="Select a role..." />
+                  <SelectValue placeholder="Select a role…" />
                 </SelectTrigger>
                 <SelectContent>
                   {allRoles?.map((role) => (

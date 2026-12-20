@@ -97,7 +97,7 @@ describe("StatsOverview", () => {
     );
 
     expect(screen.getAllByText("—")).toHaveLength(2);
-    expect(screen.getAllByText("Waiting for data...")).toHaveLength(2);
+    expect(screen.getAllByText("Waiting for data…")).toHaveLength(2);
   });
 
   it("renders datacenter CPU and memory from live metrics", () => {

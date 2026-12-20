@@ -135,7 +135,7 @@ export function FirewallIPSetsPanel({ scope }: { scope: FirewallSetScope }) {
                     onClick={handleCreate}
                     disabled={!name || createSet.isPending}
                   >
-                    {createSet.isPending ? "Creating..." : "Create"}
+                    {createSet.isPending ? "Creating…" : "Create"}
                   </Button>
                 </DialogFooter>
               </DialogContent>

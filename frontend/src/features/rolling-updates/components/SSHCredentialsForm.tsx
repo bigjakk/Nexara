@@ -325,7 +325,7 @@ export function SSHCredentialsForm({ clusterId }: SSHCredentialsFormProps) {
               setTestNode(e.target.value);
             }}
           >
-            <option value="">Select node to test...</option>
+            <option value="">Select node to test…</option>
             {nodes?.map((n) => (
               <option key={n.id} value={n.name}>
                 {n.name}

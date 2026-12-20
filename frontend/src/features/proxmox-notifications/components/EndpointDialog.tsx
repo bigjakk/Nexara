@@ -577,7 +577,7 @@ function MailFields({
         <Input
           id="notify-mailto"
           value={values.mailto}
-          placeholder="user@example.com, ..."
+          placeholder="user@example.com, …"
           onChange={(e) => {
             set({ mailto: e.target.value });
           }}

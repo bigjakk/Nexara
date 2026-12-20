@@ -62,7 +62,7 @@
   "noTemplates": "No firewall templates found.",
   "firewallTemplatesTable": {
     "templates": "Templates",
-    "loading": "Loading...",
+    "loading": "Loading…",
     "reusableRuleSetsSharedBy": "Reusable rule sets, shared by every cluster",
     "noFirewallTemplatesCreateOne": "No firewall templates. Create one to define reusable rule sets.",
     "noFirewallTemplates": "No firewall templates.",
@@ -573,7 +573,7 @@
     "section": "Section",
     "fingerprint": "Fingerprint",
     "fingerprintPlaceholder": "Server certificate SHA-256 fingerprint, required for self-signed certificates",
-    "fingerprintRefused": "Example: AB:CD:EF:...",
+    "fingerprintRefused": "Example: AB:CD:EF:…",
     "ttl": "TTL"
   },
   "sdnState": {
@@ -636,7 +636,7 @@
     "title": "Revert pending SDN changes",
     "description": "This discards every SDN change not yet applied, including changes other people made, and puts the configuration back to what is running. IPAM entries made when objects were created stay. Pending fabrics, route maps and prefix lists are discarded too but not listed here.",
     "confirm": "Revert changes",
-    "loading": "Reading the pending changes...",
+    "loading": "Reading the pending changes…",
     "nothing": "Nothing is pending.",
     "unreadable": "Could not read the pending changes."
   },

@@ -517,7 +517,7 @@ function CreatePluginForm({
             ) : (
               <Select value={api} onValueChange={handleApiChange}>
                 <SelectTrigger>
-                  <SelectValue placeholder="Select DNS provider..." />
+                  <SelectValue placeholder="Select DNS provider…" />
                 </SelectTrigger>
                 <SelectContent className="max-h-[300px]">
                   {dnsSchemas.map((s) => (
@@ -611,7 +611,7 @@ function CreatePluginForm({
           type="submit"
           disabled={!id || (type === "dns" && !api) || createPlugin.isPending}
         >
-          {createPlugin.isPending ? "Creating..." : "Create"}
+          {createPlugin.isPending ? "Creating…" : "Create"}
         </Button>
       </DialogFooter>
     </form>
@@ -1150,7 +1150,7 @@ function CertificatesTab({ clusterId }: { clusterId: string }) {
                 on
                 <Select value={certNode} onValueChange={setSelectedNode}>
                   <SelectTrigger className="h-8 w-[200px] max-w-full text-foreground">
-                    <SelectValue placeholder="Select node..." />
+                    <SelectValue placeholder="Select node…" />
                   </SelectTrigger>
                   <SelectContent>
                     {nodesQuery.data.map((n) => (
@@ -1206,7 +1206,7 @@ function CertificatesTab({ clusterId }: { clusterId: string }) {
                 }
               >
                 <ShieldCheck className="h-4 w-4" />
-                {orderCert.isPending ? "Ordering..." : "Order certificate"}
+                {orderCert.isPending ? "Ordering…" : "Order certificate"}
               </Button>
               <Button
                 size="sm"
@@ -1218,7 +1218,7 @@ function CertificatesTab({ clusterId }: { clusterId: string }) {
                 title="Renew existing certificate (force)"
               >
                 <RefreshCw className="h-4 w-4" />
-                {renewCert.isPending ? "Renewing..." : "Renew"}
+                {renewCert.isPending ? "Renewing…" : "Renew"}
               </Button>
               {canChangeCustomCert && (
                 <>
@@ -1549,7 +1549,7 @@ function CertificatesTab({ clusterId }: { clusterId: string }) {
                 !editDomain || setAcmeConfig.isPending || domainSaveBlocked
               }
             >
-              {setAcmeConfig.isPending ? "Saving..." : "Save"}
+              {setAcmeConfig.isPending ? "Saving…" : "Save"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1587,7 +1587,7 @@ function CertificatesTab({ clusterId }: { clusterId: string }) {
             <Label htmlFor="acme-account">Using account</Label>
             <Select value={chosenAccount} onValueChange={setChosenAccount}>
               <SelectTrigger id="acme-account">
-                <SelectValue placeholder="Select an account..." />
+                <SelectValue placeholder="Select an account…" />
               </SelectTrigger>
               <SelectContent>
                 {(accountsQuery.data ?? []).map((a) => (
@@ -1621,7 +1621,7 @@ function CertificatesTab({ clusterId }: { clusterId: string }) {
                 chosenAccount === nodeACMEAccount(accountDialog?.config)
               }
             >
-              {accountSave.isPending ? "Saving..." : "Use account"}
+              {accountSave.isPending ? "Saving…" : "Use account"}
             </Button>
           </DialogFooter>
         </DialogContent>

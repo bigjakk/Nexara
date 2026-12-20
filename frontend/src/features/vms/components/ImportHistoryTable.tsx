@@ -104,7 +104,7 @@ export function ImportHistoryTable({ clusterId }: ImportHistoryTableProps) {
 
   if (isLoading) {
     return (
-      <Panel title="History" aside="Loading...">
+      <Panel title="History" aside="Loading…">
         <div className="space-y-2">
           {Array.from({ length: 4 }).map((_, i) => (
             <Skeleton key={i} className="h-8 w-full" />

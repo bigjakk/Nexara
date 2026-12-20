@@ -43,7 +43,7 @@
     "edit": "Edit {{type}}: {{name}}",
     "saving": "Saving the metric server {{name}}",
     "saveFailed": "The metric server could not be saved.",
-    "working": "Saving..."
+    "working": "Saving…"
   },
   "removeAria": "Remove {{name}}",
   "removeTitle": "Remove the metric server {{name}}?",

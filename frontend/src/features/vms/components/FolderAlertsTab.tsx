@@ -120,7 +120,7 @@ export function FolderAlertsTab({ clusterId, vmids }: FolderAlertsTabProps) {
                 colSpan={colSpan}
                 className="py-8 text-center text-muted-foreground"
               >
-                Loading...
+                Loading…
               </TableCell>
             </TableRow>
           )}

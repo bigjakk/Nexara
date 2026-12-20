@@ -14,7 +14,7 @@
     "expired": "Expired",
     "comment": "Comment",
     "showPermissions": "Show permissions",
-    "working": "Working...",
+    "working": "Working…",
     "loadFailed": "Could not read this from PBS.",
     "realmSubject": "the realm",
     "onlyOwnUser": "Nexara's token lacks Sys.Audit on /access/users, so PBS lists only its own user.",
@@ -227,7 +227,7 @@
       "entry": "Remove vanished user",
       "properties": "Remove vanished properties from synced users"
     },
-    "checking": "Checking with the directory...",
+    "checking": "Checking with the directory…",
     "sync": "Sync",
     "preview": "Preview",
     "syncTitle": "Sync realm {{realm}}",

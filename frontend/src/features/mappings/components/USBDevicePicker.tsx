@@ -56,7 +56,7 @@ export function USBDevicePicker({
           onChange(e.target.value);
         }}
       >
-        <option value="">Select a device...</option>
+        <option value="">Select a device…</option>
         {candidates.map((d) => (
           <option
             key={`${usbDeviceId(d)}-${String(d.busnum)}-${String(d.devnum)}`}
@@ -90,7 +90,7 @@ export function USBDevicePicker({
         onChange(e.target.value);
       }}
     >
-      <option value="">Select a port...</option>
+      <option value="">Select a port…</option>
       {candidates.map((d) => (
         <option key={usbPortPath(d)} value={usbPortPath(d)}>
           {deviceLabel(d, usbDeviceId(d))} ({usbPortPath(d)})

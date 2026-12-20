@@ -95,7 +95,7 @@ export function PoolOptionFields({
           }}
         >
           <SelectTrigger id={id("autoscale")}>
-            <SelectValue placeholder="Select..." />
+            <SelectValue placeholder="Select…" />
           </SelectTrigger>
           <SelectContent>
             {AUTOSCALE_MODES.map((mode) => (
@@ -124,7 +124,7 @@ export function PoolOptionFields({
             }}
           >
             <SelectTrigger id={id("rule")}>
-              <SelectValue placeholder="Select..." />
+              <SelectValue placeholder="Select…" />
             </SelectTrigger>
             <SelectContent>
               {ruleChoices.map((rule) => (

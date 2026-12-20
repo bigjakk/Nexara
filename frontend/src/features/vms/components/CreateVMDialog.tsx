@@ -1138,7 +1138,7 @@ export function CreateVMDialog({
                     disabled={createMutation.isPending || firstIncomplete >= 0}
                     onClick={handleSubmit}
                   >
-                    {createMutation.isPending ? "Creating..." : "Create VM"}
+                    {createMutation.isPending ? "Creating…" : "Create VM"}
                   </Button>
                 )}
               </>
@@ -2285,7 +2285,7 @@ export function CreateVMDialog({
                       setSshkeys(e.target.value);
                     }}
                     className="min-h-[80px] font-mono"
-                    placeholder="ssh-rsa AAAA..."
+                    placeholder="ssh-rsa AAAA…"
                     rows={3}
                   />
                 </Field>

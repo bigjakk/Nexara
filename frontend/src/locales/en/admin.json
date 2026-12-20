@@ -3,7 +3,7 @@
   "local": "Local",
   "ldap": "LDAP",
   "oidc": "OIDC",
-  "loadingUsers": "Loading users...",
+  "loadingUsers": "Loading users…",
   "manageRoles": "Manage roles",
   "reset2FA": "Reset 2FA",
   "deleteUser": "Delete user",
@@ -79,7 +79,7 @@
     "useDefault": "Use default"
   },
   "ldapActiveDirectory": "LDAP / Active Directory",
-  "loadingLDAP": "Loading LDAP configuration...",
+  "loadingLDAP": "Loading LDAP configuration…",
   "deleteLDAPConfirm": "Delete this LDAP configuration? LDAP users will no longer be able to log in.",
   "openLDAP": "OpenLDAP",
   "prefilledOpenLDAP": "Pre-filled for OpenLDAP (uid, mail, cn)",
@@ -186,7 +186,7 @@
     "syncingAction": "Syncing the LDAP configuration \"{{name}}\""
   },
   "oidcSSO": "OIDC / SSO",
-  "loadingOIDC": "Loading OIDC configuration...",
+  "loadingOIDC": "Loading OIDC configuration…",
   "keycloak": "Keycloak",
   "authentik": "Authentik",
   "azureAD": "Azure AD",

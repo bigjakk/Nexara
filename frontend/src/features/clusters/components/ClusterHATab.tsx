@@ -1258,7 +1258,7 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
                         type="submit"
                         disabled={createGroup.isPending || grpNodes.size === 0}
                       >
-                        {createGroup.isPending ? "Creating..." : "Create"}
+                        {createGroup.isPending ? "Creating…" : "Create"}
                       </Button>
                     </form>
                   </DialogContent>
@@ -1691,7 +1691,7 @@ function HAGroupEditFields({
         type="submit"
         disabled={updateGroup.isPending || stale || nodes.size === 0}
       >
-        {updateGroup.isPending ? "Saving..." : "Save"}
+        {updateGroup.isPending ? "Saving…" : "Save"}
       </Button>
     </form>
   );

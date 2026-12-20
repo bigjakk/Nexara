@@ -752,7 +752,7 @@ export function HARuleForm(props: Props) {
       )}
 
       <Button type="submit" disabled={submitDisabled}>
-        {isPending ? "Saving..." : props.mode === "create" ? "Create" : "Save"}
+        {isPending ? "Saving…" : props.mode === "create" ? "Create" : "Save"}
       </Button>
     </form>
   );

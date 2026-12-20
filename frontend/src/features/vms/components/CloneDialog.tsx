@@ -195,7 +195,7 @@ export function CloneDialog({
                 type="submit"
                 disabled={!isValid || cloneMutation.isPending}
               >
-                {cloneMutation.isPending ? "Cloning..." : "Clone"}
+                {cloneMutation.isPending ? "Cloning…" : "Clone"}
               </Button>
             </DialogFooter>
           </form>

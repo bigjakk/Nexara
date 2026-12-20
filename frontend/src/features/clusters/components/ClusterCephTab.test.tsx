@@ -342,7 +342,7 @@ describe("ClusterCephTab", () => {
     // Keeping the card up makes the mid-fetch window reachable, and a refetch
     // started from there is a no-op — so the control must not invite a click
     // it cannot honour. The label carries the in-flight news instead.
-    expect(screen.getByRole("button", { name: "Checking..." })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Checking…" })).toBeDisabled();
   });
 
   it("does not carry a remembered failure onto a different cluster", () => {

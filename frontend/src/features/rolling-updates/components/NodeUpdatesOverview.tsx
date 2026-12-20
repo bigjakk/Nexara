@@ -139,7 +139,7 @@ function NodePackageRow({
           {settledError === null && (packages === undefined || count === 0) && (
             <p className="px-[18px] text-sm text-muted-foreground">
               {isLoading
-                ? "Checking for updates..."
+                ? "Checking for updates…"
                 : unread
                   ? "Nexara has not checked this node for updates yet."
                   : "No packages are pending on this node."}

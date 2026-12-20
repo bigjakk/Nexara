@@ -450,7 +450,7 @@ export function AddClusterDialog({ trigger }: AddClusterDialogProps) {
                 Cancel
               </Button>
               <Button type="submit" disabled={fetchingFingerprint}>
-                {fetchingFingerprint ? "Connecting..." : "Connect"}
+                {fetchingFingerprint ? "Connecting…" : "Connect"}
               </Button>
             </DialogFooter>
           </form>
@@ -700,7 +700,7 @@ export function AddClusterDialog({ trigger }: AddClusterDialogProps) {
                 }
               >
                 {createCluster.isPending ? (
-                  "Adding..."
+                  "Adding…"
                 ) : mode === "bootstrap" ? (
                   <>
                     <Wand2 className="mr-2 h-4 w-4" />

@@ -255,7 +255,7 @@ export function VirtioWinSourceCard() {
               }}
               disabled={updateMirror.isPending || !dirty}
             >
-              {updateMirror.isPending ? "Saving..." : "Save source"}
+              {updateMirror.isPending ? "Saving…" : "Save source"}
             </Button>
             {baseUrl.trim() !== "" && (
               <Button

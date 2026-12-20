@@ -268,7 +268,7 @@ export function NodeTaskHistory({
                 className="py-8 text-center text-sm text-muted-foreground"
               >
                 {isLoading
-                  ? "Loading tasks..."
+                  ? "Loading tasks…"
                   : isError
                     ? "Could not read the node's tasks."
                     : "No tasks. Proxmox shows others' tasks only to a token with Sys.Audit on the node."}

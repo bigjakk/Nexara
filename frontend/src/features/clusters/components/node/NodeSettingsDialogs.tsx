@@ -326,9 +326,9 @@ export function EditFromRead<T>({
   // Why the button is held, which a disabled button does not say of itself. Its
   // title shows on hover, since it is pointer-events-auto when disabled too.
   const held = reading
-    ? `Reading ${subject}...`
+    ? `Reading ${subject}…`
     : saving
-      ? `Saving ${subject}...`
+      ? `Saving ${subject}…`
       : undefined;
 
   return (

@@ -710,7 +710,7 @@ export function CreateCTDialog({
                     onClick={handleSubmit}
                   >
                     {createMutation.isPending
-                      ? "Creating..."
+                      ? "Creating…"
                       : "Create container"}
                   </Button>
                 )}
@@ -1483,7 +1483,7 @@ export function CreateCTDialog({
                         }}
                         rows={3}
                         className="min-h-[80px] font-mono"
-                        placeholder="ssh-ed25519 AAAA... user@host"
+                        placeholder="ssh-ed25519 AAAA… user@host"
                       />
                     </Field>
                   </FieldGrid>

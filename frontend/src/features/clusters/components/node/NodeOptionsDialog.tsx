@@ -429,7 +429,7 @@ export function EditNodeOptionsDialog({
               Cancel
             </Button>
             <Button type="submit" disabled={!canSave}>
-              {pending ? "Saving..." : "Save"}
+              {pending ? "Saving…" : "Save"}
             </Button>
           </div>
         </form>

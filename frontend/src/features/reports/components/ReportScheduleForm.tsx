@@ -289,7 +289,7 @@ export function ReportScheduleForm({
             disabled={!name || !clusterId || isPending}
           >
             {isPending
-              ? "Saving..."
+              ? "Saving…"
               : isEditing
                 ? "Update schedule"
                 : "Create schedule"}

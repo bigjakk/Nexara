@@ -244,7 +244,7 @@ function FirewallSecurityGroupsSection({
                     onClick={handleCreate}
                     disabled={!group || createGroup.isPending}
                   >
-                    {createGroup.isPending ? "Creating..." : "Create"}
+                    {createGroup.isPending ? "Creating…" : "Create"}
                   </Button>
                 </DialogFooter>
               </DialogContent>

@@ -176,7 +176,7 @@ describe("PruneDialog while the groups are unknown", () => {
   // No preset: the first option says Loading while the list is read, and that it
   // failed when it is, never "no backup groups".
   it.each<[string, () => Promise<unknown[]>, string]>([
-    ["loading", () => new Promise(() => undefined), "Loading..."],
+    ["loading", () => new Promise(() => undefined), "Loading…"],
     [
       "failed",
       () => Promise.reject(new Error("down")),

@@ -195,9 +195,7 @@ async function saveFirstDomainHeldThenCancel(user: UserEvent) {
   if (!first) throw new Error("no Edit button");
   await user.click(first);
   await user.click(screen.getByRole("button", { name: "Save" }));
-  expect(
-    await screen.findByRole("button", { name: "Saving..." }),
-  ).toBeDisabled();
+  expect(await screen.findByRole("button", { name: "Saving…" })).toBeDisabled();
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   await waitFor(() => {
     expect(screen.queryByRole("dialog")).toBeNull();

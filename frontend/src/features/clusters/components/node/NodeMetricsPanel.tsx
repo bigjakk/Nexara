@@ -119,7 +119,7 @@ export function NodeMetricsPanel({
         title="Performance"
         aside={
           isLoading
-            ? "Loading..."
+            ? "Loading…"
             : readings.length > 0
               ? readings.join(" · ")
               : undefined

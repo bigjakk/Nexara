@@ -35,7 +35,7 @@
     "handOverBody": "{{email}} gets an email invite and control of this guest through the portal.",
     "confirmIdentityTitle": "Confirm {{guest}} is the same machine?",
     "confirmIdentityBody": "Access returns to {{email}} and the people they added. Handed over as {{stored}}; found now: {{current}}.",
-    "handingOver": "Handing over...",
+    "handingOver": "Handing over…",
     "handOverAnyway": "Hand over anyway",
     "risksTitle": "This container reaches the node",
     "risk": {

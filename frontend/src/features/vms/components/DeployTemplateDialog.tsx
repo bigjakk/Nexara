@@ -211,7 +211,7 @@ export function DeployTemplateDialog({
                   cloneMutation.isPending || isDuplicate || targetRefused
                 }
               >
-                {cloneMutation.isPending ? "Deploying..." : "Deploy"}
+                {cloneMutation.isPending ? "Deploying…" : "Deploy"}
               </Button>
             </DialogFooter>
           </form>

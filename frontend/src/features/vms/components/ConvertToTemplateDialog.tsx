@@ -110,7 +110,7 @@ export function ConvertToTemplateDialog({
                 disabled={!isConfirmed || convertMutation.isPending}
               >
                 {convertMutation.isPending
-                  ? "Converting..."
+                  ? "Converting…"
                   : "Convert to template"}
               </Button>
             </DialogFooter>

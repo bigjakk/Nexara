@@ -209,7 +209,7 @@ describe("a save that settles in the gap after the commit that removed its dialo
     );
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(
-      await screen.findByRole("button", { name: "Saving..." }),
+      await screen.findByRole("button", { name: "Saving…" }),
     ).toBeDisabled();
     const leave = seen.leave;
     if (!leave) throw new Error("the page never handed over its way out");

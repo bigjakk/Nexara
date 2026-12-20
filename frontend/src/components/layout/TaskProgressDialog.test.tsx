@@ -40,8 +40,6 @@ describe("TaskProgressDialog", () => {
         "Reading this task's log needs a permission you do not have.",
       ),
     ).toBeInTheDocument();
-    expect(
-      screen.queryByText("Waiting for task log..."),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText("Waiting for task log…")).not.toBeInTheDocument();
   });
 });

@@ -153,14 +153,14 @@ export function ISCSITargetField({
           >
             <Command shouldFilter>
               <CommandInput
-                placeholder="Search or type an IQN..."
+                placeholder="Search or type an IQN…"
                 value={search}
                 onValueChange={setSearch}
               />
               <CommandList>
                 <CommandEmpty>
                   {scan.isFetching
-                    ? "Scanning portal..."
+                    ? "Scanning portal…"
                     : "No targets discovered"}
                 </CommandEmpty>
                 {targets.length > 0 && (
@@ -264,7 +264,7 @@ function ScanStatus({
     return (
       <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
         <Loader2 className="h-3 w-3 animate-spin" />
-        Scanning portal for targets...
+        Scanning portal for targets…
       </p>
     );
   }
@@ -373,7 +373,7 @@ export function NodeRestrictionField({
           align="start"
         >
           <Command>
-            <CommandInput placeholder="Search nodes..." />
+            <CommandInput placeholder="Search nodes…" />
             <CommandList>
               <CommandEmpty>No nodes found</CommandEmpty>
               <CommandGroup>
@@ -640,7 +640,7 @@ function NameSelect({
       disabled={loading}
     >
       <SelectTrigger id={id}>
-        <SelectValue placeholder={loading ? "Loading..." : "Select..."} />
+        <SelectValue placeholder={loading ? "Loading…" : "Select…"} />
       </SelectTrigger>
       <SelectContent>
         {choices.map((name) => (

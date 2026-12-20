@@ -500,7 +500,7 @@ describe("USBMappingsCard edits", () => {
     const dialog = await openAddNode(user, "usbdev02");
     // Nodes that already have an entry are not offered.
     expect(optionsOf(within(dialog).getByLabelText("Node"))).toEqual([
-      "Select a node...",
+      "Select a node…",
       "pve-02",
       "pve-03",
       "pve-04",
@@ -622,7 +622,7 @@ describe("USBMappingsCard edits", () => {
     // Each port is offered with the device on it, and the port itself.
     await waitFor(() => {
       expect(optionsOf(within(dialog).getByLabelText("Port"))).toEqual([
-        "Select a port...",
+        "Select a port…",
         "Example Receiver (1-7)",
         "Example Key (1-8)",
       ]);
@@ -732,7 +732,7 @@ describe("USBMappingsCard edits", () => {
     ).toBeInTheDocument();
     // pve-04 has an entry now, so it is no longer offered.
     expect(optionsOf(within(dialog).getByLabelText("Node"))).toEqual([
-      "Select a node...",
+      "Select a node…",
       "pve-02",
       "pve-03",
     ]);

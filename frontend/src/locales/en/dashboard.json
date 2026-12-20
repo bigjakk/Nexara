@@ -96,7 +96,7 @@
   "10s": "10s",
   "30s": "30s",
   "60s": "60s",
-  "waitingForData": "Waiting for data...",
+  "waitingForData": "Waiting for data…",
   "addCluster": "Add cluster",
   "addProxmoxCluster": "Add Proxmox cluster",
   "connectProxmoxCluster": "Connect a Proxmox VE cluster by providing its API URL and an API token.",

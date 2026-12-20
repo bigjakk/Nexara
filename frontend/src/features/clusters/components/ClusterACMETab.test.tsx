@@ -538,9 +538,7 @@ async function saveHeld(user: UserEvent, index = 0) {
   const held = heldOnce(putMock);
   await openEdit(user, index);
   await pressSave(user);
-  expect(
-    await screen.findByRole("button", { name: "Saving..." }),
-  ).toBeDisabled();
+  expect(await screen.findByRole("button", { name: "Saving…" })).toBeDisabled();
   return held;
 }
 

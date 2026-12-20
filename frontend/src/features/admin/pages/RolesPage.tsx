@@ -108,7 +108,7 @@ export function RolesPage() {
       <div>
         <AdminNav />
         <div className="flex h-64 items-center justify-center text-muted-foreground">
-          Loading roles...
+          Loading roles…
         </div>
       </div>
     );

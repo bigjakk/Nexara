@@ -70,7 +70,7 @@ export function VMGuestToolsCard({ clusterId, vmid }: VMGuestToolsCardProps) {
       <Panel title="Guest tools">
         <p className="text-sm text-muted-foreground">
           {isLoading
-            ? "Checking..."
+            ? "Checking…"
             : "No guest tools information for this guest yet."}
         </p>
       </Panel>

@@ -62,7 +62,7 @@ describe("i18n configuration", () => {
   });
 
   it("translates common keys correctly", () => {
-    expect(i18n.t("common:loading")).toBe("Loading...");
+    expect(i18n.t("common:loading")).toBe("Loading…");
     expect(i18n.t("common:save")).toBe("Save");
     expect(i18n.t("common:cancel")).toBe("Cancel");
     expect(i18n.t("common:delete")).toBe("Delete");
@@ -94,7 +94,7 @@ describe("i18n configuration", () => {
   it("falls back to English for missing translations", () => {
     // Try a key that only exists in English
     const result = i18n.t("common:loading");
-    expect(result).toBe("Loading...");
+    expect(result).toBe("Loading…");
   });
 
   it("supportedLanguages includes English", () => {

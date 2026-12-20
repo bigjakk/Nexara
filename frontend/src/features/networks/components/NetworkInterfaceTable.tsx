@@ -58,7 +58,7 @@ export function NetworkInterfaceTable({
 
   if (isLoading) {
     return (
-      <Panel title="Interfaces" aside="Loading...">
+      <Panel title="Interfaces" aside="Loading…">
         <Skeleton className="h-24 w-full" />
       </Panel>
     );

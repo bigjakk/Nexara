@@ -234,7 +234,7 @@ export function ProfilePage() {
                 {updateProfile.isPending ? (
                   <>
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    Saving...
+                    Saving…
                   </>
                 ) : (
                   "Save changes"
@@ -383,7 +383,7 @@ export function ProfilePage() {
               {changePassword.isPending ? (
                 <>
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Changing...
+                  Changing…
                 </>
               ) : (
                 "Change password"

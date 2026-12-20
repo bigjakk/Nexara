@@ -106,7 +106,7 @@ function SeriesChart({
       </div>
       {data.length === 0 ? (
         <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
-          Waiting for data...
+          Waiting for data…
         </div>
       ) : (
         <div className="min-h-0 flex-1">
@@ -240,7 +240,7 @@ export function CephMetricsChart({ clusterId, status }: CephMetricsChartProps) {
     <Panel
       flush
       title="Performance"
-      aside={metricsQuery.isLoading ? "Loading..." : undefined}
+      aside={metricsQuery.isLoading ? "Loading…" : undefined}
       actions={
         <Segmented
           aria-label="Time range"

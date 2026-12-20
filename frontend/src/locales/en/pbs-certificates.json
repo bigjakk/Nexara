@@ -22,7 +22,7 @@
     "secret": "API token secret",
     "secretHint": "Nexara sends the stored secret only to the certificate it was saved for, so trusting another needs it again. A certificate uploaded here within the last hour needs none.",
     "trust": "Trust",
-    "trusting": "Trusting...",
+    "trusting": "Trusting…",
     "action": "Trusting the certificate of {{name}}"
   },
   "tab": {
@@ -55,7 +55,7 @@
     "force": "Replace the existing certificate files",
     "confirmMismatch": "The key does not match the certificate. Upload it anyway; PBS's proxy may not start.",
     "upload": "Upload",
-    "uploading": "Uploading...",
+    "uploading": "Uploading…",
     "action": "Uploading the certificate of {{name}}"
   },
   "subtabs": {
@@ -85,7 +85,7 @@
     "registerTask": "Register ACME account {{name}}",
     "acceptTos": "I accept the terms of service:",
     "registerButton": "Register",
-    "registering": "Registering...",
+    "registering": "Registering…",
     "viewTitle": "ACME account {{name}}"
   },
   "plugins": {
@@ -111,7 +111,7 @@
     "replaces": "Entering API data replaces all of the plugin's data; leave it empty to keep it.",
     "disable": "Disable the plugin",
     "saveAction": "Saving the ACME plugin {{name}}",
-    "saving": "Saving..."
+    "saving": "Saving…"
   },
   "domains": {
     "title": "ACME domains",
@@ -139,7 +139,7 @@
     "dnsPlugin": "DNS ({{id}})",
     "saveAction": "Saving the ACME domain {{name}}",
     "accountAction": "Changing the ACME account",
-    "saving": "Saving...",
+    "saving": "Saving…",
     "removeAction": "Removing the ACME domain {{name}}"
   }
 }

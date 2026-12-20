@@ -1195,7 +1195,7 @@ function ConfigStep({
           {isCreating ? (
             <>
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              Creating jobs and running checks...
+              Creating jobs and running checks…
             </>
           ) : (
             "Run pre-flight checks"

@@ -375,7 +375,7 @@ describe("NodeDetailPage options and notes cards", () => {
       screen.getByRole("dialog", { name: "Edit options - pve-01" }),
     ).toBeInTheDocument();
     expect(
-      within(dialog).getByRole("button", { name: "Saving..." }),
+      within(dialog).getByRole("button", { name: "Saving…" }),
     ).toBeDisabled();
 
     gate.resolve(undefined);

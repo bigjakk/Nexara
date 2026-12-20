@@ -924,9 +924,7 @@ describe("SyslogConfigCard", () => {
       expect(
         screen.getByText("Could not load the syslog forwarding settings."),
       ).toBeInTheDocument();
-      expect(
-        screen.getByRole("button", { name: "Retrying..." }),
-      ).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Retrying…" })).toBeDisabled();
     });
   });
 });

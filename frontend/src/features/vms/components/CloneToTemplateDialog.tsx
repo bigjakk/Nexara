@@ -206,7 +206,7 @@ export function CloneToTemplateDialog({
                 disabled={!isValid || cloneToTemplateMutation.isPending}
               >
                 {cloneToTemplateMutation.isPending
-                  ? "Cloning..."
+                  ? "Cloning…"
                   : "Clone to template"}
               </Button>
             </DialogFooter>

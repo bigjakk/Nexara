@@ -22,7 +22,7 @@
   "noResourcesDescription": "Your clusters reported no VMs, containers, or templates. Create one in Proxmox and it will appear here.",
   "noTemplatesTitle": "No templates",
   "noTemplates": "Convert a VM or container to a template in Proxmox and it will appear here.",
-  "searchPlaceholder": "Search VMs, containers, nodes...",
+  "searchPlaceholder": "Search VMs, containers, nodes…",
   "columnToggle": "Columns",
   "node": "Node"
 }

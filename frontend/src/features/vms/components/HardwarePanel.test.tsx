@@ -152,7 +152,7 @@ async function stageOneOfEachKind() {
   await user.click(screen.getByRole("button", { name: "Add disk" }));
   const addDiskForm = screen.getByText("New hard disk").parentElement;
   if (!addDiskForm) throw new Error("Add Disk form not found");
-  fill(within(addDiskForm).getByDisplayValue("Select..."), "store01");
+  fill(within(addDiskForm).getByDisplayValue("Select…"), "store01");
   await user.click(within(addDiskForm).getByRole("button", { name: "Add" }));
   await user.click(screen.getByRole("button", { name: /add device/i }));
   await user.click(
@@ -235,7 +235,7 @@ describe("HardwarePanel add disk", () => {
     await user.click(screen.getByRole("button", { name: "Add disk" }));
     const form = screen.getByText("New hard disk").parentElement;
     if (!form) throw new Error("Add Disk form not found");
-    fill(within(form).getByDisplayValue("Select..."), "store03");
+    fill(within(form).getByDisplayValue("Select…"), "store03");
 
     expect(within(form).getByDisplayValue(/^The store's own/)).toBeDisabled();
   });
@@ -247,7 +247,7 @@ describe("HardwarePanel add disk", () => {
     await user.click(screen.getByRole("button", { name: "Add disk" }));
     const form = screen.getByText("New hard disk").parentElement;
     if (!form) throw new Error("Add Disk form not found");
-    fill(within(form).getByDisplayValue("Select..."), "store01");
+    fill(within(form).getByDisplayValue("Select…"), "store01");
     await user.click(within(form).getByRole("checkbox", { name: "IO thread" }));
     fill(within(form).getByDisplayValue("SCSI"), "ide");
     await user.click(within(form).getByRole("button", { name: "Add" }));
@@ -348,7 +348,7 @@ describe("HardwarePanel unused disk removal", () => {
       within(dialog).getByRole("button", { name: "Delete disk" }),
     );
     const confirm = await within(dialog).findByRole("button", {
-      name: "Deleting...",
+      name: "Deleting…",
     });
     expect(confirm).toBeDisabled();
     // Cancel cannot un-send a request, so it is not offered as if it could.
@@ -1925,7 +1925,7 @@ describe("HardwarePanel Proxmox defaults on save", () => {
       await user.click(screen.getByRole("button", { name: "Add disk" }));
       const form = screen.getByText("New hard disk").parentElement;
       if (!form) throw new Error("Add Disk form not found");
-      if (i === 0) fill(within(form).getByDisplayValue("Select..."), "store01");
+      if (i === 0) fill(within(form).getByDisplayValue("Select…"), "store01");
       await user.click(within(form).getByRole("button", { name: "Add" }));
     }
     await user.click(screen.getByRole("button", { name: /add device/i }));
@@ -1956,7 +1956,7 @@ describe("HardwarePanel Proxmox defaults on save", () => {
     await user.click(screen.getByRole("button", { name: "Add disk" }));
     const form = screen.getByText("New hard disk").parentElement;
     if (!form) throw new Error("Add Disk form not found");
-    fill(within(form).getByDisplayValue("Select..."), "store01");
+    fill(within(form).getByDisplayValue("Select…"), "store01");
     await user.click(within(form).getByRole("button", { name: "Add" }));
     expect(screen.getByText("scsi2")).toBeInTheDocument();
   });

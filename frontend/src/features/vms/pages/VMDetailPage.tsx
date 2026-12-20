@@ -921,7 +921,7 @@ function GuestAgentSection({
       actions={
         <span className="flex items-center gap-[7px] text-sm text-muted-foreground">
           {isLoading ? (
-            "Checking..."
+            "Checking…"
           ) : data?.running ? (
             <>
               <span
@@ -940,7 +940,7 @@ function GuestAgentSection({
       {isLoading || !data?.running ? (
         <p className="text-sm text-muted-foreground">
           {isLoading
-            ? "Asking the guest agent..."
+            ? "Asking the guest agent…"
             : "The QEMU guest agent is not answering, so there is nothing to read from inside the guest."}
         </p>
       ) : (
@@ -1060,7 +1060,7 @@ function VMMetricsPanel({
       <Panel
         flush
         title="Performance"
-        aside={isLoading ? "Loading..." : undefined}
+        aside={isLoading ? "Loading…" : undefined}
         actions={
           <TimeRangeSelector value={timeRange} onChange={setTimeRange} />
         }

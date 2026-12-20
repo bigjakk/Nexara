@@ -34,7 +34,7 @@ export function ClusterBackupTab({
       title="Backup schedules"
       aside={
         jobsQuery.isLoading
-          ? "Loading..."
+          ? "Loading…"
           : jobs.length > 0
             ? `${String(jobs.length)} ${jobs.length === 1 ? "job" : "jobs"}`
             : undefined

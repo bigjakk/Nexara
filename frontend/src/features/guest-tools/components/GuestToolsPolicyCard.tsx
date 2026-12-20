@@ -226,7 +226,7 @@ export function GuestToolsPolicyCard({ clusterId }: GuestToolsPolicyCardProps) {
             onClick={handleSave}
             disabled={readOnly || updateConfig.isPending}
           >
-            {updateConfig.isPending ? "Saving..." : "Save"}
+            {updateConfig.isPending ? "Saving…" : "Save"}
           </Button>
           {saveStatus === "saved" && (
             <span className="text-sm text-muted-foreground">Saved</span>

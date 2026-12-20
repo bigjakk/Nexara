@@ -101,7 +101,7 @@ async function sendRename(user: UserEvent): Promise<HTMLElement> {
   const first = await screen.findByRole("dialog", { name: "Edit cluster" });
   await user.type(within(first).getByLabelText("Name"), "x");
   await user.click(within(first).getByRole("button", { name: "Save" }));
-  await within(first).findByRole("button", { name: "Saving..." });
+  await within(first).findByRole("button", { name: "Saving…" });
   return first;
 }
 

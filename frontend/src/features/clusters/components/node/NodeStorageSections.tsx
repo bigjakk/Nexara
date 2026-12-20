@@ -756,7 +756,7 @@ function SingleDiskFields({
             onDeviceChange(e.target.value);
           }}
         >
-          <option value="">Select a disk...</option>
+          <option value="">Select a disk…</option>
           {unusedDisks.map((d) => (
             <option key={d.dev_path} value={d.dev_path}>
               {diskLabel(d)}

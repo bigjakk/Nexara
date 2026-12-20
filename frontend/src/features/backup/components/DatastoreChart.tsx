@@ -199,7 +199,7 @@ export function DatastoreUsageView({
     return (
       <p className="grid h-64 place-items-center text-sm text-muted-foreground">
         {isLoading
-          ? "Loading usage..."
+          ? "Loading usage…"
           : isError
             ? "Usage could not be loaded."
             : "No usage has been recorded in this window yet."}

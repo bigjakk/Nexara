@@ -118,7 +118,7 @@ async function sendDeleteOfFirst(user: UserEvent): Promise<HTMLElement> {
     within(first).getByRole("button", { name: "Delete cluster" }),
   );
   expect(
-    await within(first).findByRole("button", { name: "Deleting..." }),
+    await within(first).findByRole("button", { name: "Deleting…" }),
   ).toBeDisabled();
   return first;
 }

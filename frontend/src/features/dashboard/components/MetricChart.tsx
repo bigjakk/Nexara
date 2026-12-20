@@ -132,9 +132,7 @@ export function MetricChart({
       <Frame bare={bare}>
         <ChartHeader title={title} color={color} bare={bare} />
         <CardContent className="flex flex-1 items-center justify-center">
-          <div className="text-sm text-muted-foreground">
-            Waiting for data...
-          </div>
+          <div className="text-sm text-muted-foreground">Waiting for data…</div>
         </CardContent>
       </Frame>
     );

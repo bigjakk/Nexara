@@ -314,7 +314,7 @@ export function DatastoreIOView({
     return (
       <p className="grid h-48 place-items-center text-sm text-muted-foreground">
         {isLoading
-          ? "Loading I/O..."
+          ? "Loading I/O…"
           : isError
             ? "I/O could not be loaded from the server."
             : "The server reported no I/O for this window."}

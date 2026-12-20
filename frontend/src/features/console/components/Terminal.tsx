@@ -333,7 +333,7 @@ export function Terminal({ tab, visible }: TerminalProps) {
           retryCountRef.current++;
           updateTabStatus(tabId, "reconnecting");
           term.writeln(
-            `\r\n[Connection lost \u2014 reconnecting in ${String(delay / 1000)}s...]`,
+            `\r\n[Connection lost \u2014 reconnecting in ${String(delay / 1000)}s…]`,
           );
           retryTimer = setTimeout(() => {
             void resolveAndReconnect(tabId);

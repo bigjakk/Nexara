@@ -913,7 +913,7 @@ describe("the digest a save carries", () => {
 
     expect(screen.getByRole("dialog", { name: DIALOG })).toBeInTheDocument();
     expect(
-      within(dialog).getByRole("button", { name: "Saving..." }),
+      within(dialog).getByRole("button", { name: "Saving…" }),
     ).toBeDisabled();
     expect(screen.queryByText("31 seconds")).toBeNull();
 
@@ -1289,7 +1289,7 @@ describe("a save that settles after its dialog is gone", () => {
     fill(field(dialog, DELAY), "31");
     await save(user, dialog);
     expect(
-      await within(dialog).findByRole("button", { name: "Saving..." }),
+      await within(dialog).findByRole("button", { name: "Saving…" }),
     ).toBeDisabled();
     return { held, dialog };
   }

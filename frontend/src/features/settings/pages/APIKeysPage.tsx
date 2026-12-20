@@ -301,7 +301,7 @@ export function APIKeysPage() {
                     </TableCell>
                     <TableCell>
                       <code className="whitespace-nowrap rounded-[5px] bg-foreground/[0.07] px-1.5 py-0.5 font-mono text-xs">
-                        {apiKey.key_prefix}...
+                        {apiKey.key_prefix}…
                       </code>
                     </TableCell>
                     <TableCell className="whitespace-nowrap text-muted-foreground">
@@ -414,7 +414,7 @@ export function APIKeysPage() {
               {createMutation.isPending ? (
                 <>
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Creating...
+                  Creating…
                 </>
               ) : (
                 "Create key"
@@ -536,7 +536,7 @@ export function APIKeysPage() {
               {revokeMutation.isPending ? (
                 <>
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Revoking...
+                  Revoking…
                 </>
               ) : (
                 "Revoke key"

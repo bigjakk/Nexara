@@ -1227,7 +1227,7 @@ export function MigrateJobDialog({
                 {createMutation.isPending || checkMutation.isPending ? (
                   <>
                     <Loader2 className="animate-spin" />
-                    Running pre-flight checks...
+                    Running pre-flight checks…
                   </>
                 ) : (
                   "Run pre-flight checks"
@@ -1295,7 +1295,7 @@ export function MigrateJobDialog({
             ) : (
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Loader2 className="h-4 w-4 animate-spin" />
-                Running checks...
+                Running checks…
               </div>
             )}
           </div>
@@ -1378,17 +1378,17 @@ function MigrationProgress({
     job.migration_mode === "storage" || job.migration_mode === "both";
 
   function progressLabel(): string {
-    if (job.status === "pending") return "Starting migration...";
+    if (job.status === "pending") return "Starting migration…";
     if (job.migration_mode === "storage") {
-      return `Moving disks to ${job.target_storage}... (${String(Math.round(job.progress * 100))}%)`;
+      return `Moving disks to ${job.target_storage}… (${String(Math.round(job.progress * 100))}%)`;
     }
     if (job.migration_mode === "both") {
       if (job.progress < 0.5) {
-        return "Phase 1: Live migration in progress...";
+        return "Phase 1: Live migration in progress…";
       }
-      return `Phase 2: Moving disks to ${job.target_storage}... (${String(Math.round(job.progress * 100))}%)`;
+      return `Phase 2: Moving disks to ${job.target_storage}… (${String(Math.round(job.progress * 100))}%)`;
     }
-    return "Migration in progress...";
+    return "Migration in progress…";
   }
 
   return (

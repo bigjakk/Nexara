@@ -138,7 +138,7 @@ function PoolEditForm({
           disabled={unchanged || invalid || update.isPending}
           title={unchanged ? "No changes to save" : undefined}
         >
-          {update.isPending ? "Saving..." : "Save"}
+          {update.isPending ? "Saving…" : "Save"}
         </Button>
       </DialogFooter>
     </>

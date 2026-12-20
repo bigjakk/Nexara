@@ -151,7 +151,7 @@ export function DestroyDialog({
                 variant="destructive"
                 disabled={!isConfirmed || destroyMutation.isPending}
               >
-                {destroyMutation.isPending ? "Destroying..." : "Destroy"}
+                {destroyMutation.isPending ? "Destroying…" : "Destroy"}
               </Button>
             </DialogFooter>
           </form>

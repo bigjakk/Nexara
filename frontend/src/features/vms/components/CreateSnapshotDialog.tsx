@@ -288,7 +288,7 @@ export function CreateSnapshotDialog({
                 type="submit"
                 disabled={!canSubmit || createMutation.isPending}
               >
-                {createMutation.isPending ? "Creating..." : "Create snapshot"}
+                {createMutation.isPending ? "Creating…" : "Create snapshot"}
               </Button>
             </DialogFooter>
           </form>

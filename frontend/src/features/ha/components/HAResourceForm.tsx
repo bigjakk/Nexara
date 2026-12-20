@@ -529,7 +529,7 @@ export function HAResourceForm(props: Props) {
         type="submit"
         disabled={isPending || stale || (props.mode === "create" && !sid)}
       >
-        {isPending ? "Saving..." : props.mode === "create" ? "Create" : "Save"}
+        {isPending ? "Saving…" : props.mode === "create" ? "Create" : "Save"}
       </Button>
     </form>
   );

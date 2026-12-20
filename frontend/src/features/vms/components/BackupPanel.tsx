@@ -397,7 +397,7 @@ export function BackupPanel({
                 onClick={handleDelete}
                 disabled={deleteMutation.isPending}
               >
-                {deleteMutation.isPending ? "Deleting..." : "Delete"}
+                {deleteMutation.isPending ? "Deleting…" : "Delete"}
               </Button>
             </DialogFooter>
           </DialogContent>

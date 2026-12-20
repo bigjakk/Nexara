@@ -149,7 +149,7 @@ function SyslogReader({
             <Input
               aria-label="Filter by service"
               className="h-8 w-44"
-              placeholder="Filter by service..."
+              placeholder="Filter by service…"
               value={serviceFilter}
               onChange={(e) => {
                 setServiceFilter(e.target.value);

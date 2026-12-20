@@ -468,7 +468,7 @@ export function NodePowerActions({
                         setTargetNode(e.target.value);
                       }}
                     >
-                      <option value="">Select a target node...</option>
+                      <option value="">Select a target node…</option>
                       {otherNodes.map((n) => (
                         <option key={n} value={n}>
                           {n}

@@ -242,7 +242,7 @@ describe("a save that settles in the gap after the commit that removed its tab",
     await user.click(await screen.findByRole("button", { name: "Edit" }));
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(
-      await screen.findByRole("button", { name: "Saving..." }),
+      await screen.findByRole("button", { name: "Saving…" }),
     ).toBeDisabled();
     const leave = seen.leave;
     if (!leave) throw new Error("the page never handed over its way out");

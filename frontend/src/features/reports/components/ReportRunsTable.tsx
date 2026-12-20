@@ -118,9 +118,7 @@ export function ReportRunsTable() {
         <p className="px-[18px] pb-3 text-sm text-destructive">{deleteError}</p>
       )}
       {isLoading ? (
-        <p className="px-[18px] pb-1 text-sm text-muted-foreground">
-          Loading...
-        </p>
+        <p className="px-[18px] pb-1 text-sm text-muted-foreground">Loading…</p>
       ) : error ? (
         <p className="px-[18px] pb-1 text-sm text-destructive">
           Failed to load report history:{" "}

@@ -362,7 +362,7 @@ const USB: Flavor = {
   },
   mapped: {
     options: [
-      "Select a mapping...",
+      "Select a mapping…",
       "usbdev01 — Example Radio",
       "usbdev02 (warning)",
       "usbdev03",
@@ -402,7 +402,7 @@ const PCI: Flavor = {
   reuse: { pick: "0000:02:00.0", id: "pcidev01", staged: "mapping=pcidev01" },
   mapped: {
     options: [
-      "Select a mapping...",
+      "Select a mapping…",
       "pcidev01 — Example NIC",
       "pcidev02 (warning)",
       "pcidev03 (error)",
@@ -652,7 +652,7 @@ describe("AddUSBDialog", () => {
     const { user, onAdd, dialog } = await start(USB);
 
     expect(optionsOf(device(dialog))).toEqual([
-      "Select a device...",
+      "Select a device…",
       "Example Serial Adapter (1234:5678)",
       "Example Radio (abcd:ef01)",
     ]);

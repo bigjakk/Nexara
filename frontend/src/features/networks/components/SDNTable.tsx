@@ -290,7 +290,7 @@ function VNetSubnetsRow({
                 )}
               </div>
               {isLoading ? (
-                <p className="text-sm text-muted-foreground">Loading...</p>
+                <p className="text-sm text-muted-foreground">Loading…</p>
               ) : !subnets || subnets.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
                   No subnets configured.
@@ -440,7 +440,7 @@ function ControllersTab({
   const deleteController = useDeleteSDNController(clusterId);
 
   if (isLoading) {
-    return <Note>Loading...</Note>;
+    return <Note>Loading…</Note>;
   }
 
   return (
@@ -526,7 +526,7 @@ function IPAMTab({
   const deleteIPAM = useDeleteSDNIPAM(clusterId);
 
   if (isLoading) {
-    return <Note>Loading...</Note>;
+    return <Note>Loading…</Note>;
   }
 
   return (
@@ -596,7 +596,7 @@ function DNSTab({
   const deleteDNS = useDeleteSDNDNS(clusterId);
 
   if (isLoading) {
-    return <Note>Loading...</Note>;
+    return <Note>Loading…</Note>;
   }
 
   return (
@@ -723,7 +723,7 @@ export function SDNTable({ clusterId }: SDNTableProps) {
 
   if (zonesLoading || vnetsLoading) {
     return (
-      <Panel title="SDN" aside="Loading...">
+      <Panel title="SDN" aside="Loading…">
         <Skeleton className="h-24 w-full" />
       </Panel>
     );

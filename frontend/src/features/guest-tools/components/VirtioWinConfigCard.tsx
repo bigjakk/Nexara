@@ -376,7 +376,7 @@ export function VirtioWinConfigCard({ clusterId }: VirtioWinConfigCardProps) {
             onClick={handleSave}
             disabled={readOnly || updateConfig.isPending}
           >
-            {updateConfig.isPending ? "Saving..." : "Save"}
+            {updateConfig.isPending ? "Saving…" : "Save"}
           </Button>
           <Button
             variant="outline"
@@ -390,7 +390,7 @@ export function VirtioWinConfigCard({ clusterId }: VirtioWinConfigCardProps) {
             <RefreshCw
               className={`mr-2 h-4 w-4 ${checkNow.isPending ? "animate-spin" : ""}`}
             />
-            {checkNow.isPending ? "Checking..." : "Check now"}
+            {checkNow.isPending ? "Checking…" : "Check now"}
           </Button>
           <Button
             variant="outline"
@@ -398,7 +398,7 @@ export function VirtioWinConfigCard({ clusterId }: VirtioWinConfigCardProps) {
             disabled={readOnly || download.isPending || storage === ""}
           >
             <Download className="mr-2 h-4 w-4" />
-            {download.isPending ? "Starting..." : "Download now"}
+            {download.isPending ? "Starting…" : "Download now"}
           </Button>
           {saveStatus === "saved" && (
             <span className="text-sm text-muted-foreground">Saved</span>

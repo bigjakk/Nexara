@@ -171,7 +171,7 @@ export function PBSDatastoreField({
             onChange(e.target.value);
           }}
           placeholder={
-            datastoresQuery.isLoading ? "Loading datastores..." : "main"
+            datastoresQuery.isLoading ? "Loading datastores…" : "main"
           }
         />
         {datastoresQuery.isError && (

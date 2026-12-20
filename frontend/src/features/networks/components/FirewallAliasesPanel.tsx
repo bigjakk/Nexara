@@ -134,7 +134,7 @@ export function FirewallAliasesPanel({ scope }: { scope: FirewallSetScope }) {
                   onClick={handleCreate}
                   disabled={!name || !cidr || createAlias.isPending}
                 >
-                  {createAlias.isPending ? "Creating..." : "Create"}
+                  {createAlias.isPending ? "Creating…" : "Create"}
                 </Button>
               </DialogFooter>
             </DialogContent>

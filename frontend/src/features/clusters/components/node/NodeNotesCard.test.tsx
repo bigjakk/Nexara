@@ -680,7 +680,7 @@ describe("a save that fails after its dialog was dismissed", () => {
     const dialog = await openDialog(user);
     fill(notesField(dialog), "new notes");
     await user.click(saveButton(dialog));
-    await within(dialog).findByRole("button", { name: "Saving..." });
+    await within(dialog).findByRole("button", { name: "Saving…" });
     await user.keyboard("{Escape}");
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).toBeNull();

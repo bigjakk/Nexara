@@ -317,7 +317,7 @@ export function ClusterStoresPanel({
       title={title}
       aside={
         isLoading
-          ? "Loading..."
+          ? "Loading…"
           : showTotals && totals.stores > 0
             ? [
                 `${String(totals.stores)} ${totals.stores === 1 ? "store" : "stores"}`,

@@ -1049,7 +1049,7 @@ function EditMappingDialog({
                     clearError();
                   }}
                 >
-                  <option value="">Select a node...</option>
+                  <option value="">Select a node…</option>
                   {clusterNodes.map((n) => (
                     <option key={n} value={n}>
                       {n}

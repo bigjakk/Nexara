@@ -93,7 +93,7 @@ function CephNotice({
           disabled={busy}
           onClick={onRetry}
         >
-          {busy ? "Checking..." : "Retry"}
+          {busy ? "Checking…" : "Retry"}
         </Button>
       )}
     </div>

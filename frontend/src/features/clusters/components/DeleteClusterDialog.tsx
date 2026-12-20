@@ -158,7 +158,7 @@ export function DeleteClusterDialog({
             disabled={confirmName !== cluster.name || deleteMutation.isPending}
             onClick={handleDelete}
           >
-            {deleteMutation.isPending ? "Deleting..." : "Delete cluster"}
+            {deleteMutation.isPending ? "Deleting…" : "Delete cluster"}
           </Button>
         </DialogFooter>
       </DialogContent>

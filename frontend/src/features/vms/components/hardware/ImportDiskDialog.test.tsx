@@ -152,7 +152,7 @@ describe("Import hard disk", () => {
       () => Promise.reject(new Error("storage listing refused")),
       "storage listing refused",
     ],
-    ["is pending", () => new Promise<never>(() => undefined), "Loading..."],
+    ["is pending", () => new Promise<never>(() => undefined), "Loading…"],
   ])("says so when the storage listing %s", async (_n, answer, text) => {
     mockedList.mockImplementation(answer);
     renderWithProviders(

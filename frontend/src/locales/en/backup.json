@@ -499,7 +499,7 @@
     "keepStatus": "keep",
     "removeStatus": "remove",
     "preview": "Preview",
-    "pruning": "Pruning...",
+    "pruning": "Pruning…",
     "removeSnapshots_one": "Remove {{count}} snapshot",
     "removeSnapshots_other": "Remove {{count}} snapshots",
     "removeNeedsDelete": "Removing snapshots needs the delete:backup permission."
@@ -509,13 +509,13 @@
     "description": "The snapshot's whole note, every line.",
     "note": "Note",
     "unreadable": "Proxmox Backup Server did not return this snapshot's note.",
-    "saving": "Saving...",
+    "saving": "Saving…",
     "savingAction": "Saving the note of {{group}}",
     "groupTitle": "Note for group {{group}}",
     "groupDescription": "The group's whole note, every line.",
     "groupUnreadable": "Proxmox Backup Server did not return this group's note."
   },
-  "starting": "Starting...",
+  "starting": "Starting…",
   "deleteSnapshotDialog": {
     "title": "Delete snapshot",
     "description": "Are you sure you want to delete <strong>{{type}}/{{id}}</strong> from the root namespace of {{datastore}}? This action cannot be undone.",
@@ -531,7 +531,7 @@
     "explanation": "PBS adds backups to a group only for its owner, or for the owner's user when the owner is an API token. A storage that signs in as anyone else fails with “backup owner check failed”. Give the group to the user or token the storage uses.",
     "newOwner": "New owner",
     "changeOwner": "Change owner",
-    "changing": "Changing...",
+    "changing": "Changing…",
     "changingAction": "Changing the owner of {{group}}"
   },
   "pbsContent": {
@@ -551,7 +551,7 @@
     "files": "Files",
     "fileName": "File",
     "fileSize": "Size",
-    "filesLoading": "Reading the files from PBS...",
+    "filesLoading": "Reading the files from PBS…",
     "filesFailed": "Could not read this snapshot's files from PBS.",
     "filesGone": "PBS no longer lists this snapshot.",
     "encryptionKey": "Encryption key: {{key}}"
@@ -691,8 +691,8 @@
     "excludedGuests": "Excluded guests",
     "includedGuests": "Included guests",
     "selectPool": "Select a pool",
-    "selectGuestsToSkip": "Select guests to skip...",
-    "selectGuests": "Select guests...",
+    "selectGuestsToSkip": "Select guests to skip…",
+    "selectGuests": "Select guests…",
     "mode": "Mode",
     "modes": {
       "snapshot": "Snapshot",
@@ -705,7 +705,7 @@
     "guestPicker": {
       "selected_one": "{{count}} guest selected",
       "selected_other": "{{count}} guests selected",
-      "search": "Search by VMID or name...",
+      "search": "Search by VMID or name…",
       "none": "No guests found",
       "remove": "Remove {{vmid}}"
     },
@@ -779,7 +779,7 @@
     "date": "Date",
     "time": "Time",
     "notSimulated": "No simulation done",
-    "simulating": "Simulating...",
+    "simulating": "Simulating…",
     "failed": "Proxmox could not simulate it: {{error}}",
     "done": "Done"
   },
@@ -794,7 +794,7 @@
     "reason": "Reason",
     "include": "Included",
     "exclude": "Excluded",
-    "loading": "Reading the job...",
+    "loading": "Reading the job…",
     "failed": "Proxmox could not read the job: {{error}}",
     "none": "The job covers no guest.",
     "noMatch": "Nothing matches.",
@@ -903,11 +903,11 @@
   "pveArchiveNotesUnreadable": "Proxmox VE did not return this archive's note.",
   "pveArchiveNotesSaving": "Saving the note of {{file}}",
   "pveRefresh": "Refresh",
-  "pveRefreshing": "Refreshing...",
+  "pveRefreshing": "Refreshing…",
   "pveRefreshHint": "List this cluster's backup storages now",
   "pveRefreshStillListing": "Still listing the backup storages. The list updates when that finishes.",
   "restoreAction": "Restoring {{backup}} to {{node}}",
-  "selectCluster": "Select cluster...",
+  "selectCluster": "Select cluster…",
   "serverDialog": {
     "serverName": "Server name",
     "addServer": "Add server",
@@ -945,7 +945,7 @@
     "none": "None",
     "selfSignedDescription": "The server at <url>{{url}}</url> uses a self-signed certificate. Verify this fingerprint matches your PBS host before accepting.",
     "fetchCertificateFailed": "Failed to fetch TLS certificate",
-    "adding": "Adding...",
+    "adding": "Adding…",
     "addFailed": "Failed to add PBS server",
     "updateFailed": "Failed to update PBS server",
     "addingAction": "Adding PBS server {{name}}",

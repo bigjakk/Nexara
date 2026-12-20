@@ -61,7 +61,7 @@ describe("MetricChart", () => {
       />,
     );
 
-    expect(screen.getByText("Waiting for data...")).toBeInTheDocument();
+    expect(screen.getByText("Waiting for data…")).toBeInTheDocument();
   });
 
   it("renders chart title for different metrics", () => {

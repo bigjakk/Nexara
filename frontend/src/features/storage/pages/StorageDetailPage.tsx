@@ -558,7 +558,7 @@ export function StorageDetailPage() {
               title="Guests"
               aside={
                 contentQuery.isLoading
-                  ? "Loading..."
+                  ? "Loading…"
                   : `${String(guestCount)} with ${guestItems.length === 1 ? "a volume" : "volumes"} on this store`
               }
             >

@@ -526,7 +526,7 @@ describe.each(KINDS)("the %s Edit button", (_, kind) => {
 
       const edit = await editButton(kind);
       expect(edit).toBeDisabled();
-      expect(edit).toHaveAttribute("title", `Saving ${kind.toastSubject}...`);
+      expect(edit).toHaveAttribute("title", `Saving ${kind.toastSubject}…`);
       const before = reads(kind.url);
       await user.click(edit);
       await flush();
@@ -832,7 +832,7 @@ describe("the Edit button's read of the node", () => {
     await user.click(await screen.findByRole("button", { name: "Retry" }));
 
     expect(
-      await screen.findByRole("button", { name: "Retrying..." }),
+      await screen.findByRole("button", { name: "Retrying…" }),
     ).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
     held.resolve(kind.stored);
@@ -874,7 +874,7 @@ describe("the Edit button's read of the node", () => {
     // A disabled button that does not say why looks broken. The title shows on
     // hover only if the disabled button takes pointer events, which jsdom, with
     // no layout, can only be asked about by the class.
-    expect(edit).toHaveAttribute("title", `Reading ${kind.toastSubject}...`);
+    expect(edit).toHaveAttribute("title", `Reading ${kind.toastSubject}…`);
     expect(edit).toHaveClass("disabled:pointer-events-auto");
     expect(screen.queryByRole("dialog")).toBeNull();
     await user.click(edit);

@@ -134,7 +134,7 @@ async function saveRename(user: UserEvent): Promise<HTMLElement> {
   await user.type(within(dialog).getByLabelText("Name"), " renamed");
   await user.click(within(dialog).getByRole("button", { name: "Save" }));
   expect(
-    await within(dialog).findByRole("button", { name: "Saving..." }),
+    await within(dialog).findByRole("button", { name: "Saving…" }),
   ).toBeDisabled();
   return dialog;
 }

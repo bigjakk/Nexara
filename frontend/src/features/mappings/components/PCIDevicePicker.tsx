@@ -55,7 +55,7 @@ export function PCIDevicePicker({
             onPicked?.();
           }}
         >
-          <option value="">Select a device...</option>
+          <option value="">Select a device…</option>
           {Array.from(grouped.entries())
             .sort(([a], [b]) => a - b)
             .map(([group, devs]) => (

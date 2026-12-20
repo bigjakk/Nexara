@@ -477,7 +477,7 @@ function CreateJobForm({
         ) : (
           <Select value={selectedGuest} onValueChange={setSelectedGuest}>
             <SelectTrigger>
-              <SelectValue placeholder="Select a VM or CT..." />
+              <SelectValue placeholder="Select a VM or CT…" />
             </SelectTrigger>
             <SelectContent>
               {(vmsQuery.data ?? []).map((vm) => (
@@ -494,7 +494,7 @@ function CreateJobForm({
         <Label>Target node</Label>
         <Select value={target} onValueChange={setTarget}>
           <SelectTrigger>
-            <SelectValue placeholder="Select target node..." />
+            <SelectValue placeholder="Select target node…" />
           </SelectTrigger>
           <SelectContent>
             {targets.map((node) => (
@@ -579,7 +579,7 @@ function CreateJobForm({
           createJob.isPending
         }
       >
-        {createJob.isPending ? "Creating..." : "Create"}
+        {createJob.isPending ? "Creating…" : "Create"}
       </Button>
     </form>
   );
@@ -876,7 +876,7 @@ function EditJobForm({
 
       <div className="flex gap-2">
         <Button type="submit" disabled={unchanged || pending || stale}>
-          {pending ? "Saving..." : "Save"}
+          {pending ? "Saving…" : "Save"}
         </Button>
         <Button type="button" variant="outline" onClick={onCancel}>
           Cancel

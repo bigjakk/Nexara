@@ -454,7 +454,7 @@ export function CreateRollingUpdateWizard({
               <div className="flex flex-col items-center gap-2 py-8">
                 <Loader2 className="h-6 w-6 animate-spin" />
                 <p className="text-sm text-muted-foreground">
-                  Checking HA constraints...
+                  Checking HA constraints…
                 </p>
               </div>
             ) : preflight.isError ? (
