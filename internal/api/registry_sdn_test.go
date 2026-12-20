@@ -922,3 +922,25 @@ func TestSDNIPMappingRoutesValidateAddresses(t *testing.T) {
 		t.Error("the IP mapping routes declare lock-token, which Proxmox's Ips.pm does not know")
 	}
 }
+
+// A route re-sent with its prefix not first is the route the zone holds: the
+// audit names only what changed.
+func TestSDNZoneRouteResentInAnotherOrderIsNoChange(t *testing.T) {
+	t.Parallel()
+	pve := &accessUpdatePVE{}
+	pve.reply("GET /api2/json/cluster/sdn/zones/zone01", `{"data":{"zone":"zone01","type":"simple","mtu":1500,`+
+		`"route":["prefix=198.51.100.0/24,via=192.0.2.1","prefix=0.0.0.0/0,iface=eth0"]}}`)
+	store := newClusterStore(t, pve.serve(t), "", "")
+	h := handlers.NewNetworkHandler(db.New(store), accessUpdateEncKey, nil)
+	app := mountReal(t, stubAuth(grantsOf("manage:network", "view:network")),
+		realRoute{fiber.MethodPut, sdnScope + "/zones/:zone", h.UpdateSDNZone})
+	req := jsonRequest(fiber.MethodPut, strings.ReplaceAll(sdnScope, ":cluster_id", testClusterID)+"/zones/zone01",
+		`{"mtu":1400,"route":["via=192.0.2.1,prefix=198.51.100.0/24","iface=eth0,prefix=0.0.0.0/0"]}`)
+	req.Header.Set("X-Test-User", "yes")
+	if status, body := sendBody(t, app, req); status != http.StatusOK {
+		t.Fatalf("answered %d %s", status, body)
+	}
+	if row := oneAccessAuditRow(t, store.auditRows()); !strings.Contains(row.details, `"fields":["mtu"]`) {
+		t.Errorf("audit details %s, want the MTU alone changed", row.details)
+	}
+}

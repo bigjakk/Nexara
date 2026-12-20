@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/bigjakk/nexara/internal/crypto"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/proxmox"
 )
@@ -46,6 +47,23 @@ func TestFinishedPoolDestroyResyncsStorageRows(t *testing.T) {
 	}
 	if !storageChangingTask("cephdestroyfs") {
 		t.Error("a CephFS destroy can remove storages too")
+	}
+	// The resync reads the task's cluster alone, once.
+	secret, err := crypto.Encrypt("secret-token-value", testEncryptionKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mq.clusters = []db.Cluster{{ID: cluster, ApiUrl: "https://192.0.2.10:8006", TokenSecretEncrypted: secret},
+		{ID: uuid.New(), ApiUrl: "https://192.0.2.11:8006", TokenSecretEncrypted: secret}}
+	var asked []string
+	s.clientFactory = func(apiURL, _, _, _ string) (ProxmoxClient, error) {
+		asked = append(asked, apiURL)
+		return &storageListClient{listed: []proxmox.StoragePool{{Storage: "store01"}, {Storage: "store02"}}}, nil
+	}
+	s.SyncPendingStorageRows(context.Background())
+	s.SyncPendingStorageRows(context.Background())
+	if len(asked) != 1 || asked[0] != "https://192.0.2.10:8006" {
+		t.Errorf("resynced through %v, want the pool's own cluster once", asked)
 	}
 	s.resyncStorageRows(context.Background(), &storageListClient{listed: []proxmox.StoragePool{{Storage: "store02"}}}, cluster)
 	if len(mq.deletedStoragePools) != 1 || mq.deletedStoragePools[0] != gone {

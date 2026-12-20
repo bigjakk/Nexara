@@ -12,7 +12,31 @@ import (
 
 // A destroyed Ceph pool can take its storages with it (remove_storages), which
 // the stale prune only notices after staleInventoryGrace. When the task ends, the
-// loop in cmd/nexara runs SyncAllStorageRows through this trigger instead.
+// loop in cmd/nexara runs SyncPendingStorageRows through this trigger instead,
+// for the task's own cluster.
+
+// storageResyncQueue is the clusters whose finished tasks asked for a resync.
+type storageResyncQueue struct {
+	mu      sync.Mutex
+	pending map[uuid.UUID]bool
+}
+
+func (q *storageResyncQueue) add(clusterID uuid.UUID) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.pending == nil {
+		q.pending = map[uuid.UUID]bool{}
+	}
+	q.pending[clusterID] = true
+}
+
+func (q *storageResyncQueue) take() map[uuid.UUID]bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	pending := q.pending
+	q.pending = nil
+	return pending
+}
 
 // SetStorageTrigger attaches the trigger the storage loop selects on. Call it
 // before the collector's loops start.
@@ -26,10 +50,15 @@ func storageChangingTask(workerType string) bool {
 	return workerType == "cephdestroypool" || workerType == "cephdestroyfs"
 }
 
-// SyncAllStorageRows drops, on every active cluster, the storage rows a node no
-// longer lists. It reads only the storage lists, and a node that does not answer
-// keeps its rows for the stale prune.
-func (s *Syncer) SyncAllStorageRows(ctx context.Context) {
+// SyncPendingStorageRows drops, on each active cluster a finished task asked for
+// (noteFinishedTask), the storage rows a node no longer lists. It reads only the
+// storage lists, and a node that does not answer keeps its rows for the stale
+// prune.
+func (s *Syncer) SyncPendingStorageRows(ctx context.Context) {
+	pending := s.storageResync.take()
+	if len(pending) == 0 {
+		return
+	}
 	clusters, err := s.queries.ListActiveClusters(ctx)
 	if err != nil {
 		s.logger.Warn("storage resync: failed to list active clusters", "error", err)
@@ -37,6 +66,9 @@ func (s *Syncer) SyncAllStorageRows(ctx context.Context) {
 	}
 	var wg sync.WaitGroup
 	for _, cluster := range clusters {
+		if !pending[cluster.ID] {
+			continue
+		}
 		wg.Add(1)
 		go func(cluster db.Cluster) {
 			defer wg.Done()

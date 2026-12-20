@@ -272,6 +272,10 @@ func TestClassifyClusterObjectChanges(t *testing.T) {
 		// A pool.
 		{name: "a pool resized, updated", rtype: "ceph_pool", change: "changed", fields: []string{"size"},
 			audits: []classifyAudit{{at: 10.3, rtype: "ceph_pool", action: "update", taskID: "{oid}"}}, want: explained, wantBy: 0},
+		// Its CRUSH rule and targets, which the Edit pool dialog sets too.
+		{name: "a pool's CRUSH rule and target, updated", rtype: "ceph_pool", change: "changed",
+			fields: []string{"crush_rule", "target_size", "target_size_ratio"},
+			audits: []classifyAudit{{at: 10.3, rtype: "ceph_pool", action: "update", taskID: "{oid}"}}, want: explained, wantBy: 0},
 		{name: "a pool resized, the update's task was another pool's", rtype: "ceph_pool", change: "changed", fields: []string{"size"},
 			audits: []classifyAudit{{at: 10.3, rtype: "ceph_pool", action: "update", taskID: "pool-elsewhere"}}, want: shown, wantBy: -1},
 		{name: "a pool resized, only created", rtype: "ceph_pool", change: "changed", fields: []string{"size"},

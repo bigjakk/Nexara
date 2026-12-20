@@ -306,12 +306,15 @@ type storedOSD struct {
 }
 
 type storedPool struct {
-	ID        int    `json:"id"`
-	Size      int    `json:"size"`
-	MinSize   int    `json:"min_size"`
-	PGNum     int    `json:"pg_num"`
-	PGNumMin  int    `json:"pg_num_min"`
-	Autoscale string `json:"autoscale"`
+	ID              int      `json:"id"`
+	Size            int      `json:"size"`
+	MinSize         int      `json:"min_size"`
+	PGNum           int      `json:"pg_num"`
+	PGNumMin        int      `json:"pg_num_min"`
+	Autoscale       string   `json:"autoscale"`
+	CrushRule       *string  `json:"crush_rule,omitempty"`
+	TargetSize      *int64   `json:"target_size,omitempty"`
+	TargetSizeRatio *float64 `json:"target_size_ratio,omitempty"`
 }
 
 type storedReading struct {
@@ -338,7 +341,8 @@ func (st *cephSeen) poolReading() *storedReading {
 	r := &storedReading{Version: storedReadingVersion, Pools: make(map[string]storedPool, len(st.pools.last)),
 		Frozen: st.frozenOf("ceph_pool")}
 	for name, p := range st.pools.last {
-		r.Pools[name] = storedPool{ID: p.PoolID, Size: p.Size, MinSize: p.MinSize, PGNum: p.PGNum, PGNumMin: p.PGNumMin, Autoscale: p.PGAutoscale}
+		r.Pools[name] = storedPool{ID: p.PoolID, Size: p.Size, MinSize: p.MinSize, PGNum: p.PGNum, PGNumMin: p.PGNumMin, Autoscale: p.PGAutoscale,
+			CrushRule: p.CrushRule, TargetSize: p.TargetSize, TargetSizeRatio: p.TargetSizeRatio}
 	}
 	return r
 }
@@ -415,7 +419,8 @@ func (s *Syncer) loadReading(ctx context.Context, clusterID uuid.UUID, kind stri
 			last := make(map[string]cephPoolMetricSnapshot, len(stored.Pools))
 			for name, p := range stored.Pools {
 				last[name] = cephPoolMetricSnapshot{ClusterID: clusterID, PoolID: p.ID, PoolName: name, Size: p.Size, MinSize: p.MinSize,
-					PGNum: p.PGNum, PGNumMin: p.PGNumMin, PGAutoscale: p.Autoscale}
+					PGNum: p.PGNum, PGNumMin: p.PGNumMin, PGAutoscale: p.Autoscale,
+					CrushRule: p.CrushRule, TargetSize: p.TargetSize, TargetSizeRatio: p.TargetSizeRatio}
 			}
 			st.pools.last, st.pools.at = last, row.LastReadAt
 		}
@@ -526,6 +531,12 @@ func freezePools(base, prev map[string]cephPoolMetricSnapshot, frozen map[string
 				cur.PGNumMin = old.PGNumMin
 			case "pg_num":
 				cur.PGNum = old.PGNum
+			case "crush_rule":
+				cur.CrushRule = old.CrushRule
+			case "target_size":
+				cur.TargetSize = old.TargetSize
+			case "target_size_ratio":
+				cur.TargetSizeRatio = old.TargetSizeRatio
 			}
 		}
 		base[name] = cur
@@ -661,6 +672,15 @@ func diffCephPools(prev, cur map[string]cephPoolMetricSnapshot) []objectChange {
 			}
 			if old.PGNumMin != p.PGNumMin {
 				changed["pg_num_min"] = map[string]any{"from": old.PGNumMin, "to": p.PGNumMin}
+			}
+			if old.CrushRule != nil && p.CrushRule != nil && *old.CrushRule != *p.CrushRule {
+				changed["crush_rule"] = map[string]any{"from": *old.CrushRule, "to": *p.CrushRule}
+			}
+			if old.TargetSize != nil && p.TargetSize != nil && *old.TargetSize != *p.TargetSize {
+				changed["target_size"] = map[string]any{"from": *old.TargetSize, "to": *p.TargetSize}
+			}
+			if old.TargetSizeRatio != nil && p.TargetSizeRatio != nil && *old.TargetSizeRatio != *p.TargetSizeRatio {
+				changed["target_size_ratio"] = map[string]any{"from": *old.TargetSizeRatio, "to": *p.TargetSizeRatio}
 			}
 			// pg_num is the autoscaler's to change while it is on, and moves without
 			// anyone editing it (Proxmox reports no target for it, only the live count

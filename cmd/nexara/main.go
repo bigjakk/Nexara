@@ -617,7 +617,7 @@ func runCollector(ctx context.Context, cfg *config.Config, application *app.App,
 			for {
 				select {
 				case <-storageTrigger.C():
-					syncer.SyncAllStorageRows(ctx)
+					syncer.SyncPendingStorageRows(ctx)
 				case <-ctx.Done():
 					return
 				}

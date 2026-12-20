@@ -241,8 +241,9 @@ var observedChangeRules = slices.Concat(
 		{Kind: "vm", Change: "changed", AuditType: "vm", MatchKey: "details:new_id", ActionRe: `^clone$`},
 		{Kind: "vm", Change: "changed", MatchKey: "vmid",
 			WorkerRe: anyOf("qmmove", "resize", "qmigrate"), FieldRe: qemuDiskFields},
-		// A reassigned disk in the boot order is taken out of the source's boot.
-		{Kind: "vm", Change: "changed", MatchKey: "vmid", WorkerRe: `^qmmove$`, FieldRe: `^boot$`},
+		// A reassigned disk in the boot order is taken out of the source's boot;
+		// Nexara's plain disk move changes no boot order.
+		{Kind: "vm", Change: "changed", MatchKey: "vmid", WorkerRe: `^qmmove$`, ExceptRe: `^disk_move$`, FieldRe: `^boot$`},
 		// A disk reassigned to this VM: Nexara's row is filed under the source and names this one.
 		{Kind: "vm", Change: "changed", AuditType: "vm", MatchKey: "details:target_vmid",
 			WorkerRe: `^qmmove$`, FieldRe: qemuDiskFields},
@@ -521,6 +522,14 @@ var observedChangeRules = slices.Concat(
 	},
 	ruleSetRules("firewall_security_group_rule", "firewall_security_group_rule", "^rules$",
 		"rule_created", "rule_updated", "rule_deleted"),
+	// A new group's rule set is added, not changed: by the group's create when
+	// seen empty, or by its first rule.
+	[]explainRule{
+		{Kind: "firewall_security_group_rule", Change: "added", AuditType: "firewall_security_group",
+			MatchKey: "id", ActionRe: `^created$`},
+		{Kind: "firewall_security_group_rule", Change: "added", AuditType: "firewall_security_group_rule",
+			MatchKey: "id", ActionRe: `^rule_created$`},
+	},
 
 	// Access. A user's own row explains the fields it says it set (enable,
 	// expire, groups_changed: accessUserUpdateDetails) and the ones it never

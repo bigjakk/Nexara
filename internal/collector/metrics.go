@@ -115,20 +115,26 @@ type cephOSDMetricSnapshot struct {
 
 // cephPoolMetricSnapshot holds per-pool metrics.
 type cephPoolMetricSnapshot struct {
-	ClusterID    uuid.UUID
-	PoolID       int
-	PoolName     string
-	Size         int
-	MinSize      int
-	PGNum        int
-	PGNumMin     int
-	PGAutoscale  string
-	BytesUsed    int64
-	PercentUsed  float64
-	ReadOpsSec   int64
-	WriteOpsSec  int64
-	ReadBytesSec int64
-	WritBytesSec int64
+	ClusterID   uuid.UUID
+	PoolID      int
+	PoolName    string
+	Size        int
+	MinSize     int
+	PGNum       int
+	PGNumMin    int
+	PGAutoscale string
+	// The CRUSH rule (its name, its id where it has none) and the autoscaler's
+	// targets; nil in a reading stored before Nexara kept them, which compares
+	// with nothing.
+	CrushRule       *string
+	TargetSize      *int64
+	TargetSizeRatio *float64
+	BytesUsed       int64
+	PercentUsed     float64
+	ReadOpsSec      int64
+	WriteOpsSec     int64
+	ReadBytesSec    int64
+	WritBytesSec    int64
 }
 
 // pbsDatastoreMetricSnapshot holds metric data from a PBS datastore.

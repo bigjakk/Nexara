@@ -398,7 +398,8 @@ type Syncer struct {
 	// and the process's archive inventory (nil runs no pass)
 	backupArchiveSyncInFlight atomic.Bool
 	backupArchiveTrigger      *InventoryTrigger
-	storageTrigger            *InventoryTrigger // an early storage-row resync when a Ceph pool destroy ends (nil fires none)
+	storageTrigger            *InventoryTrigger  // an early storage-row resync when a Ceph pool destroy ends (nil fires none)
+	storageResync             storageResyncQueue // the clusters that resync is for
 	backupArchives            *backuparchive.Inventory
 	disk                      diskCarry               // VMs' last reported disk counters
 	resourceStatus            sync.Map                // cluster ID → map[int32]string: each guest's status at the last fast tick
@@ -1601,6 +1602,21 @@ func (s *Syncer) syncCeph(ctx context.Context, client ProxmoxClient, clusterID u
 				BytesUsed:   p.BytesUsed,
 				PercentUsed: p.PercentUsed,
 			})
+			snap := &result.CephPools[len(result.CephPools)-1]
+			rule := p.CrushRuleName
+			if rule == "" {
+				rule = strconv.Itoa(int(p.CrushRule))
+			}
+			snap.CrushRule = &rule
+			// lspools fills the targets from the autoscaler's status, a mgr call it
+			// may lose (a failover): only a reading that has it compares them.
+			if p.PGNumFinal != nil {
+				var targetSize int64
+				if p.TargetSize != nil {
+					targetSize = int64(*p.TargetSize)
+				}
+				snap.TargetSize, snap.TargetSizeRatio = &targetSize, &p.TargetSizeRatio.Value
+			}
 		}
 		s.observeCephPools(ctx, clusterID, result.CephPools)
 	}

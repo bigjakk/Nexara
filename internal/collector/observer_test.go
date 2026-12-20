@@ -2196,6 +2196,28 @@ func TestEveryOnlineNodeListed(t *testing.T) {
 	}
 }
 
+// A new security group's rule set appearing is explained by the group's create
+// (seen empty) or its first rule; and Nexara's plain disk move changes no boot order.
+func TestObservedNewGroupRuleSetIsExplained(t *testing.T) {
+	t.Parallel()
+	for audit, action := range map[string]string{
+		"firewall_security_group": "created", "firewall_security_group_rule": "rule_created",
+	} {
+		if !slices.ContainsFunc(observedChangeRules, func(r explainRule) bool {
+			return r.Kind == "firewall_security_group_rule" && r.Change == "added" && r.MatchKey == "id" &&
+				r.AuditType == audit && regexp.MustCompile(r.ActionRe).MatchString(action)
+		}) {
+			t.Errorf("no rule lets a %s %s row explain a group's rule set appearing", audit, action)
+		}
+	}
+	if slices.ContainsFunc(observedChangeRules, func(r explainRule) bool {
+		return r.Kind == "vm" && r.FieldRe == `^boot$` && regexp.MustCompile(r.WorkerRe).MatchString("qmmove") &&
+			(r.ExceptRe == "" || !regexp.MustCompile(r.ExceptRe).MatchString("disk_move"))
+	}) {
+		t.Error("a plain disk_move explains a boot order change")
+	}
+}
+
 // A notification target's or matcher's own writes explain what the observer then
 // sees: an edit its changed fields, and a delete both the removal and a built-in
 // one's Reset, which proxmox-notify answers by restoring the default (a change).

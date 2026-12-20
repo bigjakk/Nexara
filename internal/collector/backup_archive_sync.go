@@ -4,6 +4,8 @@ import (
 	"context"
 	"sync"
 
+	"github.com/google/uuid"
+
 	"github.com/bigjakk/nexara/internal/backuparchive"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 )
@@ -24,9 +26,10 @@ func backupStorageTask(workerType string) bool {
 }
 
 // noteFinishedTask asks for an early archive pass when a task that can change
-// a backup storage has finished. The type is read from the UPID: task_type
-// can hold a Nexara label instead (the scheduler's).
-func (s *Syncer) noteFinishedTask(upid string) {
+// a backup storage has finished, and a storage resync of its cluster when one
+// can have removed storages. The type is read from the UPID: task_type can hold
+// a Nexara label instead (the scheduler's).
+func (s *Syncer) noteFinishedTask(clusterID uuid.UUID, upid string) {
 	workerType, _, ok := upidTypeAndID(upid)
 	if !ok {
 		return
@@ -35,6 +38,7 @@ func (s *Syncer) noteFinishedTask(upid string) {
 		s.backupArchiveTrigger.TriggerInventory()
 	}
 	if storageChangingTask(workerType) {
+		s.storageResync.add(clusterID)
 		s.storageTrigger.TriggerInventory()
 	}
 }

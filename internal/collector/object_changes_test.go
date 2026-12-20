@@ -28,6 +28,12 @@ func TestDiffCephObjects(t *testing.T) {
 	pool := func(id int, name string, size, minSize, pgNum int, used int64) cephPoolMetricSnapshot {
 		return cephPoolMetricSnapshot{PoolID: id, PoolName: name, Size: size, MinSize: minSize, PGNum: pgNum, BytesUsed: used}
 	}
+	// placed is a pool with its CRUSH rule and size target, as a live reading has them.
+	placed := func(p cephPoolMetricSnapshot, rule string, target int64) cephPoolMetricSnapshot {
+		ratio := 0.0
+		p.CrushRule, p.TargetSize, p.TargetSizeRatio = &rule, &target, &ratio
+		return p
+	}
 	autoscale := func(p cephPoolMetricSnapshot, mode string, pgNumMin int) cephPoolMetricSnapshot {
 		p.PGAutoscale, p.PGNumMin = mode, pgNumMin
 		return p
@@ -126,6 +132,17 @@ func TestDiffCephObjects(t *testing.T) {
 			prev: map[string]cephPoolMetricSnapshot{"pool01": autoscale(pool(1, "pool01", 3, 2, 32, 0), "off", 0)},
 			cur:  map[string]cephPoolMetricSnapshot{"pool01": autoscale(pool(1, "pool01", 3, 2, 64, 0), "on", 32)},
 			want: []want{{"pool01", "changed", "", `{"pg_autoscale_mode":{"from":"off","to":"on"},"pg_num_min":{"from":0,"to":32}}`, "pg_autoscale_mode,pg_num_min"}},
+		},
+		"its CRUSH rule and target changed outside Nexara": {
+			prev: map[string]cephPoolMetricSnapshot{"pool01": placed(pool(1, "pool01", 3, 2, 32, 0), "replicated_rule", 0)},
+			cur:  map[string]cephPoolMetricSnapshot{"pool01": placed(pool(1, "pool01", 3, 2, 32, 0), "rule02", 1099511627776)},
+			want: []want{{"pool01", "changed", "", `{"crush_rule":{"from":"replicated_rule","to":"rule02"},` +
+				`"target_size":{"from":0,"to":1099511627776}}`, "crush_rule,target_size"}},
+		},
+		// A reading stored before Nexara kept them compares with nothing.
+		"a reading with no CRUSH rule kept": {
+			prev: map[string]cephPoolMetricSnapshot{"pool01": pool(1, "pool01", 3, 2, 32, 0)},
+			cur:  map[string]cephPoolMetricSnapshot{"pool01": placed(pool(1, "pool01", 3, 2, 32, 0), "rule02", 0)},
 		},
 		"one is gone": {
 			prev: map[string]cephPoolMetricSnapshot{"pool01": pool(1, "pool01", 3, 2, 32, 0), "pool02": pool(2, "pool02", 3, 2, 32, 0)},
@@ -241,6 +258,21 @@ func TestSyncCephRecordsWhatChanged(t *testing.T) {
 
 	client.osds = cephTree()
 	expect("the OSD back up, against the last good reading", pass(), "ceph_osd/1 changed pve-01")
+
+	// The targets come with the autoscaler's status (pg_num_final): a reading
+	// without it, as after a mgr failover, records no target gone.
+	final := proxmox.FlexInt(32)
+	targeted := func(ratio float64) []proxmox.CephPool {
+		p := cephPools(2)
+		p[0].PGNumFinal, p[0].TargetSizeRatio = &final, proxmox.OptFloat{Value: ratio, Set: true}
+		return p
+	}
+	client.pools = targeted(0.2)
+	expect("the targets first read", pass())
+	client.pools = targeted(0.3)
+	expect("a target changed", pass(), "ceph_pool/pool01 changed ")
+	client.pools = cephPools(2)
+	expect("a reading without the autoscaler's status", pass())
 }
 
 // An OSD that went out is recorded with whether the cluster had noout when it did, at

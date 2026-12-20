@@ -375,7 +375,7 @@ func (s *Syncer) ingestTask(ctx context.Context, cluster db.Cluster, nodeName st
 	announcePortal()
 	// A backup, prune or volume delete finished when first listed asks for the archive pass here.
 	if task.EndTime > 0 {
-		s.noteFinishedTask(task.UPID)
+		s.noteFinishedTask(cluster.ID, task.UPID)
 	}
 	// Audited already, by Nexara or an earlier ingest: the row was owed, the
 	// entry is not.

@@ -488,6 +488,26 @@ func zoneRoutes(sent string, _ map[string]string) (json.RawMessage, bool) {
 	return b, true
 }
 
+// RoutesPrefixFirst is each route with its prefix first, the rest in the order
+// sent: what zoneRoutes can split again once the routes are joined with commas.
+func RoutesPrefixFirst(routes []string) []string {
+	if routes == nil {
+		return nil // not sent stays not sent
+	}
+	out := make([]string, 0, len(routes))
+	for _, route := range routes {
+		segs := strings.Split(route, ",")
+		for i, seg := range segs {
+			if strings.HasPrefix(seg, "prefix=") {
+				segs = append([]string{seg}, append(segs[:i:i], segs[i+1:]...)...)
+				break
+			}
+		}
+		out = append(out, strings.Join(segs, ","))
+	}
+	return out
+}
+
 // canonicalRoute puts a route's keys in the order Proxmox prints them (sorted,
 // prefix first as the format's default), so a re-sent route reads as it was.
 func canonicalRoute(route string) string {

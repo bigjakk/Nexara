@@ -169,6 +169,40 @@ func TestSendKeyRoute(t *testing.T) {
 	}
 }
 
+// The monitor's sendkey is a keystroke, audited once a minute as the sendkey
+// route's is; failures take a minute of their own, so the keystroke that works
+// after one is recorded too.
+func TestMonitorSendKeyThatFailedTakesNoMinute(t *testing.T) {
+	t.Parallel()
+	pve := &accessUpdatePVE{}
+	pve.replyEach(monitorPath, `{"data":"ERROR: VM 101 not running\n"}`, `{"data":""}`,
+		`{"data":"ERROR: VM 101 not running\n"}`)
+	store := newClusterStore(t, pve.serve(t), "", "")
+	nodeID, guestID := uuid.New(), uuid.New()
+	d := blockJobsDB{
+		accessUpdateDB: store,
+		vm:             db.Vm{ID: guestID, ClusterID: store.cluster.ID, NodeID: nodeID, Vmid: 101, Type: "qemu"},
+		node:           db.Node{ID: nodeID, ClusterID: store.cluster.ID, Name: "pve-01"},
+	}
+	path := clusterScope + "/vms/:vm_id/monitor"
+	e := declaredEndpoint(t, fiber.MethodPost, path)
+	e.Handler = handlers.NewVMHandler(db.New(d), accessUpdateEncKey, nil).RunMonitorCommand
+	app := newRegistryApp(t, stubAuth(map[string]bool{"console:vm": true, "manage:cluster": true, "manage:vm": true,
+		"execute:vm": true, "delete:vm": true}), e)
+	target := strings.NewReplacer(":cluster_id", testClusterID, ":vm_id", guestID.String()).Replace(path)
+	started := time.Now().Unix() / 60
+	for range 3 {
+		req := httptest.NewRequest(http.MethodPost, target, strings.NewReader(`{"command":"sendkey ctrl-alt-delete"}`))
+		req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
+		req.Header.Set("X-Test-User", "yes")
+		sendBody(t, app, req)
+	}
+	// A second failure in the minute writes none: rows cannot count keys.
+	if rows := store.auditRows(); time.Now().Unix()/60 == started && len(rows) != 2 {
+		t.Errorf("wrote %d audit rows %v, want the failed keystroke's and the next one's", len(rows), rows)
+	}
+}
+
 // Both routes carry the limiter, one bucket per user: 30 monitor and 30 key calls spend
 // alice's 60, her 61st is 429 on either route, and bob behind the same address is unaffected.
 func TestMonitorAndSendKeyShareAPerUserLimiter(t *testing.T) {

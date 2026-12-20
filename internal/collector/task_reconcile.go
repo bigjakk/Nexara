@@ -203,7 +203,7 @@ func (s *Syncer) finalizeTaskAt(ctx context.Context, cluster db.Cluster, upid, s
 		s.eventPub.ClusterEvent(ctx, cluster.ID.String(), events.KindTaskUpdate, "task", upid, status)
 	}
 	if n > 0 {
-		s.noteFinishedTask(upid)
+		s.noteFinishedTask(cluster.ID, upid)
 	}
 }
 

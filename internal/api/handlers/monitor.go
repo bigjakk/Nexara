@@ -100,7 +100,8 @@ func (h *VMHandler) RunMonitorCommand(c fiber.Ctx, p *apischema.Params) error {
 		classLabel = "modify"
 	}
 	// The monitor's own sendkey is the sendkey route's keystroke: one row a minute.
-	if name != "sendkey" || h.keyAuditAdmitted(c.Context(), c, vm.ID) {
+	// A failed one takes a minute of its own, so the next that works is recorded too.
+	if name != "sendkey" || h.keyAuditAdmitted(c.Context(), c, vm.ID, runErr != nil) {
 		audit(classLabel, outcome, true)
 	}
 	if runErr != nil {
@@ -154,13 +155,16 @@ func (h *VMHandler) SetSendKeyGate(store setNXer) { h.keyGate = store }
 // user to this guest, for both ways a key is sent (the sendkey route and the
 // monitor's sendkey command): only that one is audited, since a row per key would
 // tell a reader of the audit log how long what was typed is.
-func (h *VMHandler) keyAuditAdmitted(ctx context.Context, c fiber.Ctx, vmID uuid.UUID) bool {
+func (h *VMHandler) keyAuditAdmitted(ctx context.Context, c fiber.Ctx, vmID uuid.UUID, failed bool) bool {
 	uid, ok := c.Locals("user_id").(uuid.UUID)
 	if !ok {
 		return false
 	}
 	now := time.Now()
 	key := uid.String() + "/" + vmID.String()
+	if failed {
+		key += "/error"
+	}
 	if h.keyGate != nil {
 		ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 		defer cancel()
@@ -188,7 +192,7 @@ func (h *VMHandler) SendVMKey(c fiber.Ctx, p *apischema.Params) error {
 	if err := px.SendKey(c.Context(), node.Name, int(vm.Vmid), key); err != nil {
 		return mapProxmoxError(err)
 	}
-	if h.keyAuditAdmitted(c.Context(), c, vm.ID) {
+	if h.keyAuditAdmitted(c.Context(), c, vm.ID, false) {
 		AuditLog(c, h.queries, h.eventPub, ClusterUUID(cluster.ID), "vm", vm.ID.String(), "sendkey", json.RawMessage(`{}`))
 	}
 	return c.JSON(fiber.Map{"status": "ok"})

@@ -282,7 +282,10 @@ func (h *NetworkHandler) UpdateSDNZone(c fiber.Ctx, p *apischema.Params) error {
 		return sdnUpdateError(err)
 	}
 
-	details, _ := json.Marshal(auditFields(map[string]any{"zone": zone}, auditSentOf(req), before, pvefield.SDNZone))
+	// Routes are audited joined with commas, split again where each prefix begins.
+	sent := req
+	sent.Route = pvefield.RoutesPrefixFirst(req.Route)
+	details, _ := json.Marshal(auditFields(map[string]any{"zone": zone}, auditSentOf(sent), before, pvefield.SDNZone))
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "sdn_zone", zone, "sdn_zone_updated", details)
 
 	return c.JSON(fiber.Map{"status": "ok"})
