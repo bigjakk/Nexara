@@ -254,8 +254,8 @@ func registerPBSContentEndpoints(reg *Registry, h *handlers.BackupHandler) {
 				Description: "The days after which a snapshot's verification is redone. Omitted, never.",
 			},
 			"max_depth":      pbsMaxDepthParam,
-			"read_threads":   threads("Threads reading chunks (PBS 4.0.20). Omitted, the datastore's tuning."),
-			"verify_threads": threads("Threads verifying chunks (PBS 4.0.20). Omitted, the datastore's tuning."),
+			"read_threads":   threads("Threads reading chunks (PBS 4.0.22). Omitted, the datastore's tuning."),
+			"verify_threads": threads("Threads verifying chunks (PBS 4.0.22). Omitted, the datastore's tuning."),
 		})),
 		Handler: h.VerifyDatastore,
 	})

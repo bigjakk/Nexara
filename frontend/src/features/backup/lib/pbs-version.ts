@@ -40,9 +40,9 @@ export const PBS_FEATURES = {
   /**
    * The same two on a one-off verify (POST /admin/datastore/{store}/verify).
    * The changelog dates them for jobs only, so this is the first version whose
-   * source shows them there (src/api2/admin/datastore.rs verify).
+   * API schema was seen with them there (a PBS 4.0.22 server's apidoc).
    */
-  VERIFY_THREADS: "4.2.14",
+  VERIFY_THREADS: "4.0.22",
   /** The tuning keys default-verification-readers and -workers. */
   VERIFY_DEFAULTS: "4.0.22",
   /** A sync job's worker-threads ("fix #4182"). */

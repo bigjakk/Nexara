@@ -15,6 +15,7 @@ it.each([
   ["4.0.20", PBS_FEATURES.VERIFY_JOB_THREADS, true],
   ["4.0.19", PBS_FEATURES.VERIFY_JOB_THREADS, false],
   ["4.1.6", PBS_FEATURES.VERIFY_JOB_THREADS, true],
+  ["4.0.22", PBS_FEATURES.VERIFY_THREADS, true],
   ["2.1.6", PBS_FEATURES.NAMESPACES, false],
   ["", PBS_FEATURES.MOVE, true],
 ])("pbsOffers(%j, %j) is %s", (version, floor, want) => {
