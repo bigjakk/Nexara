@@ -38,7 +38,10 @@ func RunPreFlightChecks(
 	if migrationType == TypeIntraCluster {
 		report.addCheck(checkTargetNodeOnline(ctx, sourceClient, targetNode))
 		if vmType == VMTypeLXC && (migrationMode == ModeStorage || migrationMode == ModeBoth) {
-			report.addCheck(checkContainerVolumes(ctx, sourceClient, sourceNode, vmid, migrationMode, storageMap, targetStorage))
+			report.addCheck(checkContainerVolumes(ctx, sourceClient, sourceNode, targetNode, vmid, migrationMode, storageMap, targetStorage))
+		}
+		if vmType == VMTypeQEMU && migrationMode == ModeBoth {
+			report.addCheck(checkStoppedVMDisks(ctx, sourceClient, sourceNode, targetNode, vmid, storageMap, targetStorage))
 		}
 		return report, nil
 	}
@@ -206,7 +209,7 @@ func checkTargetNodeOnline(ctx context.Context, client *proxmox.Client, node str
 // transfer format (ZFS only with ZFS), and only outside HA, whose migration
 // takes no target storage. A volume left over would fail the job after the
 // container has moved, and a copy Proxmox cannot make after it was shut down.
-func checkContainerVolumes(ctx context.Context, client *proxmox.Client, node string, vmid int, mode string, perDisk StorageMapping, targetStorage string) CheckResult {
+func checkContainerVolumes(ctx context.Context, client *proxmox.Client, node, targetNode string, vmid int, mode string, perDisk StorageMapping, targetStorage string) CheckResult {
 	result := func(severity CheckSeverity, msg string) CheckResult {
 		return CheckResult{Name: "container_volumes", Severity: severity, Message: msg}
 	}
@@ -214,7 +217,7 @@ func checkContainerVolumes(ctx context.Context, client *proxmox.Client, node str
 	if err != nil {
 		return result(SeverityWarn, fmt.Sprintf("Could not read the container's state: %v", err))
 	}
-	if state.Status != "running" {
+	if state.Status != "running" && mode != ModeBoth {
 		return result(SeverityPass, "The container is stopped, so its volumes can move.")
 	}
 	if mode == ModeStorage {
@@ -227,6 +230,18 @@ func checkContainerVolumes(ctx context.Context, client *proxmox.Client, node str
 	moves := resolveDiskTargets(disks, perDisk, targetStorage)
 	if len(moves) == 0 {
 		return result(SeverityPass, "No volume changes storage.")
+	}
+	if state.Status != "running" {
+		left, err := offlineZFSCrossings(ctx, client, targetNode, moves)
+		if err != nil {
+			return result(SeverityWarn, fmt.Sprintf("Could not read the target node's storages: %v", err))
+		}
+		if len(left) > 0 {
+			return result(SeverityFail, fmt.Sprintf("The migration cannot take %s: the target node lacks its storage, "+
+				"and a migration copies no volume between ZFS and another storage type. Move the volume first.",
+				strings.Join(left, ", ")))
+		}
+		return result(SeverityPass, "The container is stopped, so its volumes can move.")
 	}
 	if state.HAManaged {
 		return result(SeverityFail, "HA manages the container, and its migration then takes no target storage. Stop it first.")
@@ -255,6 +270,63 @@ func checkContainerVolumes(ctx context.Context, client *proxmox.Client, node str
 			"to ZFS. Stop it first.", strings.Join(left, ", ")))
 	}
 	return result(SeverityPass, "Its volumes move with its restart migration.")
+}
+
+// checkStoppedVMDisks refuses what a stopped VM's guest-and-disks migration
+// cannot carry (offlineZFSCrossings). A running or paused VM migrates live, and
+// its mirror crosses types.
+func checkStoppedVMDisks(ctx context.Context, client *proxmox.Client, node, targetNode string, vmid int, perDisk StorageMapping, targetStorage string) CheckResult {
+	result := func(severity CheckSeverity, msg string) CheckResult {
+		return CheckResult{Name: "local_disks", Severity: severity, Message: msg}
+	}
+	state, err := client.GetGuestState(ctx, node, false, vmid)
+	if err != nil {
+		return result(SeverityWarn, fmt.Sprintf("Could not read the VM's state: %v", err))
+	}
+	if state.Status != "stopped" {
+		return result(SeverityPass, "Its disks move with its live migration.")
+	}
+	disks, err := discoverDisks(ctx, client, node, vmid, VMTypeQEMU)
+	if err != nil {
+		return result(SeverityWarn, fmt.Sprintf("Could not read the VM's disks: %v", err))
+	}
+	moves := resolveDiskTargets(disks, perDisk, targetStorage)
+	if len(moves) == 0 {
+		return result(SeverityPass, "No disk changes storage.")
+	}
+	left, err := offlineZFSCrossings(ctx, client, targetNode, moves)
+	if err != nil {
+		return result(SeverityWarn, fmt.Sprintf("Could not read the target node's storages: %v", err))
+	}
+	if len(left) > 0 {
+		return result(SeverityFail, fmt.Sprintf("The offline migration cannot take %s: the target node lacks its "+
+			"storage, and a migration copies a disk between ZFS and another storage type only while the VM runs. "+
+			"Start the VM to migrate it live, or move the disk first.", strings.Join(left, ", ")))
+	}
+	return result(SeverityPass, "Its disks move with the migration.")
+}
+
+// offlineZFSCrossings names the disks an offline migration carries, those on a
+// storage the target node lacks (bothModeStorage), between ZFS and another
+// storage type: ZFS exports and imports only zfs streams, so storage_migrate
+// finds no transfer format either way.
+func offlineZFSCrossings(ctx context.Context, client *proxmox.Client, targetNode string, moves []diskMove) ([]string, error) {
+	pools, err := client.GetStoragePools(ctx, targetNode)
+	if err != nil {
+		return nil, err
+	}
+	onTarget, zfs := map[string]bool{}, map[string]bool{}
+	for _, p := range pools {
+		onTarget[p.Storage], zfs[p.Storage] = p.Active == 1, p.Type == "zfspool"
+	}
+	var left []string
+	for _, m := range moves {
+		if !onTarget[m.Source] && zfs[m.Source] != zfs[m.Target] {
+			left = append(left, m.Disk)
+		}
+	}
+	slices.Sort(left)
+	return left, nil
 }
 
 // checkNotHAResource fails a guest its cluster has as an HA resource, in any

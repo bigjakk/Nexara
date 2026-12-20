@@ -1,6 +1,7 @@
 package migration
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"net/http/httptest"
@@ -231,47 +232,90 @@ func TestPreFlightChecksAContainersVolumes(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			routes := map[string]string{
-				"/api2/json/nodes": `{"data":[{"node":"pve-01","status":"online"},{"node":"pve-02","status":"online"}]}`,
+			c := intraClusterCheck(t, map[string]string{
 				"/api2/json/nodes/pve-01/lxc/101/status/current": `{"data":{"status":"` + tt.status +
 					`","ha":{"managed":` + tt.ha + `}}}`,
 				"/api2/json/nodes/pve-01/lxc/101/config": `{"data":{"rootfs":"store01:subvol-101-disk-0,size=8G",` +
 					`"mp0":"store05:vm-101-disk-1,mp=/srv,size=8G"}}`,
 				"/api2/json/nodes/pve-01/storage": `{"data":[{"storage":"store01","type":"` + tt.rootfsType +
 					`","shared":0},{"storage":"store02","type":"lvmthin","shared":0},{"storage":"store05","shared":1}]}`,
+			}, VMTypeLXC, tt.mode, tt.perDisk, "container_volumes")
+			other := map[string]string{"mp0": "rootfs", "rootfs": "mp0"}[tt.names]
+			if c.Severity != tt.want || !strings.Contains(c.Message, tt.names) ||
+				(other != "" && strings.Contains(c.Message, other)) {
+				t.Errorf("container_volumes = %v %q, want %v naming %q", c.Severity, c.Message, tt.want, tt.names)
 			}
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				body, ok := routes[r.URL.Path]
-				if !ok {
-					http.NotFound(w, r)
-					return
-				}
-				_, _ = w.Write([]byte(body))
-			}))
-			t.Cleanup(srv.Close)
-			client, err := proxmox.NewClient(proxmox.ClientConfig{BaseURL: srv.URL, TokenID: "user@pam!test", TokenSecret: "x"})
-			if err != nil {
-				t.Fatalf("NewClient: %v", err)
-			}
-
-			report, err := RunPreFlightChecks(context.Background(), client, client, "pve-01", "pve-02", 101,
-				VMTypeLXC, TypeIntraCluster, tt.mode, tt.perDisk, nil, 0, "store02")
-			if err != nil {
-				t.Fatalf("RunPreFlightChecks: %v", err)
-			}
-			for _, c := range report.Checks {
-				if c.Name == "container_volumes" {
-					other := map[string]string{"mp0": "rootfs", "rootfs": "mp0"}[tt.names]
-					if c.Severity != tt.want || !strings.Contains(c.Message, tt.names) ||
-						(other != "" && strings.Contains(c.Message, other)) {
-						t.Errorf("container_volumes = %v %q, want %v naming %q", c.Severity, c.Message, tt.want, tt.names)
-					}
-					return
-				}
-			}
-			t.Fatal("no container_volumes check in the report")
 		})
 	}
+}
+
+// A stopped guest's disk on a storage the target node lacks goes with the
+// offline migration, which copies none between ZFS and another storage type:
+// refused up front, naming it. A paused VM migrates live, and its mirror crosses.
+func TestPreFlightChecksAStoppedGuestsDisks(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, vmType, status string
+		storeType, onTarget  string // store01's type; whether the target node has it
+		want                 CheckSeverity
+	}{
+		{"a stopped VM's ZFS disk the target node lacks", VMTypeQEMU, `"stopped"`, "zfspool", "0", SeverityFail},
+		{"a stopped VM's ZFS disk on a storage the target node has", VMTypeQEMU, `"stopped"`, "zfspool", "1", SeverityPass},
+		{"a stopped VM's LVM disk the target node lacks", VMTypeQEMU, `"stopped"`, "lvmthin", "0", SeverityPass},
+		{"a paused VM", VMTypeQEMU, `"running","qmpstatus":"paused"`, "zfspool", "0", SeverityPass},
+		{"a stopped container's ZFS volume the target node lacks", VMTypeLXC, `"stopped"`, "zfspool", "0", SeverityFail},
+		{"a stopped container's ZFS volume on a storage the target node has", VMTypeLXC, `"stopped"`, "zfspool", "1", SeverityPass},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			disk, check := "scsi0", "local_disks"
+			if tt.vmType == VMTypeLXC {
+				disk, check = "rootfs", "container_volumes"
+			}
+			guest := "/api2/json/nodes/pve-01/" + tt.vmType + "/101/"
+			c := intraClusterCheck(t, map[string]string{
+				guest + "status/current": `{"data":{"status":` + tt.status + `}}`,
+				guest + "config":         `{"data":{"` + disk + `":"store01:vm-101-disk-0,size=8G"}}`,
+				"/api2/json/nodes/pve-02/storage": `{"data":[{"storage":"store01","type":"` + tt.storeType +
+					`","active":` + tt.onTarget + `},{"storage":"store02","type":"lvmthin","active":1}]}`,
+			}, tt.vmType, ModeBoth, nil, check)
+			if c.Severity != tt.want || (tt.want == SeverityFail && !strings.Contains(c.Message, disk)) {
+				t.Errorf("%s = %v %q, want %v", check, c.Severity, c.Message, tt.want)
+			}
+		})
+	}
+}
+
+// intraClusterCheck runs the pre-flight of guest 101 moving from pve-01 to
+// pve-02, target storage store02, against a Proxmox that answers routes, and
+// returns its check named name.
+func intraClusterCheck(t *testing.T, routes map[string]string, vmType, mode string, perDisk StorageMapping, name string) CheckResult {
+	t.Helper()
+	nodes := `{"data":[{"node":"pve-01","status":"online"},{"node":"pve-02","status":"online"}]}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if body, ok := routes[r.URL.Path]; ok || r.URL.Path == "/api2/json/nodes" {
+			_, _ = w.Write([]byte(cmp.Or(body, nodes)))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	client, err := proxmox.NewClient(proxmox.ClientConfig{BaseURL: srv.URL, TokenID: "user@pam!test", TokenSecret: "x"})
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	report, err := RunPreFlightChecks(context.Background(), client, client, "pve-01", "pve-02", 101,
+		vmType, TypeIntraCluster, mode, perDisk, nil, 0, "store02")
+	if err != nil {
+		t.Fatalf("RunPreFlightChecks: %v", err)
+	}
+	for _, c := range report.Checks {
+		if c.Name == name {
+			return c
+		}
+	}
+	t.Fatalf("no %s check in the report", name)
+	return CheckResult{}
 }
 
 // Proxmox refuses to migrate an HA resource to another cluster, in any state
