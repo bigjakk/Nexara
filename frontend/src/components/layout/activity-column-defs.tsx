@@ -116,10 +116,14 @@ export const ACTIVITY_COLUMN_DEFS: ColumnDef<
     cell: (row) => (
       <div className="flex items-center gap-x-2 overflow-hidden">
         {/* A task filed through the API is the filing's entry, task_recorded,
-            whose actor is who filed it. */}
+            whose actor is who filed it: "Filed by" until whoever ran the task
+            takes its row over, and then that one's source (a filing whose
+            task row is gone stays filed). */}
         <PVESourceBadge
           source={
-            row.entry.action === "task_recorded" ? "filed" : row.entry.source
+            row.entry.action === "task_recorded"
+              ? row.entry.recorded_task_source || "filed"
+              : row.entry.source
           }
           filedBy={row.actorLabel}
         />

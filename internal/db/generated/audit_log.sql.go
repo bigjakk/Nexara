@@ -586,7 +586,8 @@ SELECT
   COALESCE(NULLIF(a.details->>'resource_name', ''), NULLIF(v.name, ''), NULLIF(gv.name, ''), '')::text AS resource_name,
   COALESCE(th.status, pt.status, ar.status, '') AS task_status,
   COALESCE(th.exit_status, pt.exit_status, ar.exit_status, '') AS task_exit_status,
-  COALESCE(th.progress, pt.progress) AS task_progress
+  COALESCE(th.progress, pt.progress) AS task_progress,
+  COALESCE(ft.source, fa.source, '')::text AS recorded_task_source
 FROM feed
 JOIN audit_log a ON a.id = feed.id
 LEFT JOIN users u ON u.id = a.user_id
@@ -601,28 +602,33 @@ LEFT JOIN task_history th ON th.upid = (a.details->>'upid') AND th.cluster_id = 
 LEFT JOIN task_history pt ON pt.upid = (a.details->>'pbs_upid')
   AND a.resource_type = 'pbs_server' AND pt.pbs_server_id::text = a.resource_id
 LEFT JOIN task_history_archive ar ON ar.upid = (a.details->>'upid') AND ar.cluster_id = a.cluster_id
+LEFT JOIN task_history ft ON a.action = 'task_recorded'
+  AND ft.upid = (a.details->>'recorded_upid') AND ft.cluster_id = a.cluster_id
+LEFT JOIN task_history_archive fa ON a.action = 'task_recorded'
+  AND fa.upid = (a.details->>'recorded_upid') AND fa.cluster_id = a.cluster_id
 ORDER BY a.created_at DESC
 `
 
 type ListRecentAuditLogEnrichedRow struct {
-	ID              uuid.UUID       `json:"id"`
-	ClusterID       pgtype.UUID     `json:"cluster_id"`
-	UserID          pgtype.UUID     `json:"user_id"`
-	ResourceType    string          `json:"resource_type"`
-	ResourceID      string          `json:"resource_id"`
-	Action          string          `json:"action"`
-	Details         json.RawMessage `json:"details"`
-	CreatedAt       time.Time       `json:"created_at"`
-	Source          string          `json:"source"`
-	UserEmail       pgtype.Text     `json:"user_email"`
-	UserDisplayName pgtype.Text     `json:"user_display_name"`
-	ClusterName     string          `json:"cluster_name"`
-	ClusterRemoved  bool            `json:"cluster_removed"`
-	ResourceVmid    int32           `json:"resource_vmid"`
-	ResourceName    string          `json:"resource_name"`
-	TaskStatus      string          `json:"task_status"`
-	TaskExitStatus  string          `json:"task_exit_status"`
-	TaskProgress    pgtype.Float8   `json:"task_progress"`
+	ID                 uuid.UUID       `json:"id"`
+	ClusterID          pgtype.UUID     `json:"cluster_id"`
+	UserID             pgtype.UUID     `json:"user_id"`
+	ResourceType       string          `json:"resource_type"`
+	ResourceID         string          `json:"resource_id"`
+	Action             string          `json:"action"`
+	Details            json.RawMessage `json:"details"`
+	CreatedAt          time.Time       `json:"created_at"`
+	Source             string          `json:"source"`
+	UserEmail          pgtype.Text     `json:"user_email"`
+	UserDisplayName    pgtype.Text     `json:"user_display_name"`
+	ClusterName        string          `json:"cluster_name"`
+	ClusterRemoved     bool            `json:"cluster_removed"`
+	ResourceVmid       int32           `json:"resource_vmid"`
+	ResourceName       string          `json:"resource_name"`
+	TaskStatus         string          `json:"task_status"`
+	TaskExitStatus     string          `json:"task_exit_status"`
+	TaskProgress       pgtype.Float8   `json:"task_progress"`
+	RecordedTaskSource string          `json:"recorded_task_source"`
 }
 
 // ListRecentAuditLogEnriched backs the dashboard activity feed. It takes the
@@ -662,6 +668,10 @@ type ListRecentAuditLogEnrichedRow struct {
 // A task row the retention sweep archived still says how the task ended
 // (ListAuditTaskOutcomes reads it the same way): without it, an old entry has
 // no outcome at all.
+// A filed task's entry (task_recorded) names its task as recorded_upid, not upid, so as not
+// to count as the task itself. Its row's source says whether whoever ran the task has taken
+// the row over from the filing ('filed' until then). One row at most, so this adds none.
+// Or the row the retention sweep archived, which keeps its source.
 func (q *Queries) ListRecentAuditLogEnriched(ctx context.Context, accessibleClusterIds []uuid.UUID) ([]ListRecentAuditLogEnrichedRow, error) {
 	rows, err := q.db.Query(ctx, listRecentAuditLogEnriched, accessibleClusterIds)
 	if err != nil {
@@ -690,6 +700,7 @@ func (q *Queries) ListRecentAuditLogEnriched(ctx context.Context, accessibleClus
 			&i.TaskStatus,
 			&i.TaskExitStatus,
 			&i.TaskProgress,
+			&i.RecordedTaskSource,
 		); err != nil {
 			return nil, err
 		}

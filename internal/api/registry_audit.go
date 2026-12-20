@@ -221,7 +221,9 @@ func registerAuditEndpoints(reg *Registry, h *handlers.AuditHandler) {
 			"for tasks still running or finished in the last hour, leaving out routine ones (a background " +
 			"job's run nobody needs to hear of, such as a scheduled LDAP sync that changed nothing or a " +
 			"package-list refresh that has not failed), enriched with the " +
-			"server-authoritative status of any task they dispatched. Scoped in SQL rather than trimmed " +
+			"server-authoritative status of any task they dispatched. An entry filing a task (task_recorded) " +
+			"carries recorded_task_source, the task's own row's source: filed until whoever ran the task takes " +
+			"the row over (proxmox or nexara), absent when the row is gone. Scoped in SQL rather than trimmed " +
 			"afterwards, so a cluster-scoped caller gets their newest 50 rather than whatever survives of " +
 			"the instance's.",
 		Group: "Audit Log",

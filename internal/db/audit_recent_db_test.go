@@ -217,4 +217,40 @@ func TestRecentFeed_KeepsLongTasks(t *testing.T) {
 	}) {
 		t.Error("showing the failed refresh showed other routine entries too")
 	}
+
+	// A filing names its task as recorded_upid: the feed reads that row's source,
+	// which the collector took over here, so the entry stops reading "Filed by";
+	// and the archive's, once the retention sweep has moved the row there.
+	for _, filed := range []struct{ key, table string }{
+		{"filed-live", "task_history"},
+		{"filed-archived", "task_history_archive"},
+	} {
+		upid := "UPID:recent-feed-test:" + filed.key
+		if _, err := pool.Exec(ctx,
+			`INSERT INTO `+filed.table+` (cluster_id, user_id, upid, vmid, status, started_at, finished_at, source)
+			 VALUES ($1, $2, $3, 101, 'completed', $4, $4, 'proxmox')`,
+			feedTestClusterA, feedTestUser, upid, now); err != nil {
+			t.Fatalf("seed %s task: %v", filed.key, err)
+		}
+		if _, err := pool.Exec(ctx,
+			`INSERT INTO audit_log (cluster_id, user_id, resource_type, resource_id, action, details)
+			 VALUES ($1, $2, $3, $4, 'task_recorded', $5)`,
+			feedTestClusterA, feedTestUser, feedTestResourceType, filed.key, `{"recorded_upid":"`+upid+`"}`); err != nil {
+			t.Fatalf("seed %s entry: %v", filed.key, err)
+		}
+	}
+	if rows, err = queries.ListRecentAuditLogEnriched(ctx, nil); err != nil {
+		t.Fatalf("ListRecentAuditLogEnriched: %v", err)
+	}
+	for _, key := range []string{"filed-live", "filed-archived"} {
+		i := slices.IndexFunc(rows, func(r gen.ListRecentAuditLogEnrichedRow) bool {
+			return r.ResourceType == feedTestResourceType && r.ResourceID == key
+		})
+		if i < 0 {
+			t.Fatalf("the filing %s is not in the feed", key)
+		}
+		if got := rows[i].RecordedTaskSource; got != "proxmox" {
+			t.Errorf("%s: recorded_task_source = %q, want proxmox, the source of the row that took the filing over", key, got)
+		}
+	}
 }

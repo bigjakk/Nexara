@@ -165,7 +165,8 @@ SELECT
   COALESCE(NULLIF(a.details->>'resource_name', ''), NULLIF(v.name, ''), NULLIF(gv.name, ''), '')::text AS resource_name,
   COALESCE(th.status, pt.status, ar.status, '') AS task_status,
   COALESCE(th.exit_status, pt.exit_status, ar.exit_status, '') AS task_exit_status,
-  COALESCE(th.progress, pt.progress) AS task_progress
+  COALESCE(th.progress, pt.progress) AS task_progress,
+  COALESCE(ft.source, fa.source, '')::text AS recorded_task_source
 FROM feed
 JOIN audit_log a ON a.id = feed.id
 LEFT JOIN users u ON u.id = a.user_id
@@ -193,6 +194,14 @@ LEFT JOIN task_history pt ON pt.upid = (a.details->>'pbs_upid')
 -- (ListAuditTaskOutcomes reads it the same way): without it, an old entry has
 -- no outcome at all.
 LEFT JOIN task_history_archive ar ON ar.upid = (a.details->>'upid') AND ar.cluster_id = a.cluster_id
+-- A filed task's entry (task_recorded) names its task as recorded_upid, not upid, so as not
+-- to count as the task itself. Its row's source says whether whoever ran the task has taken
+-- the row over from the filing ('filed' until then). One row at most, so this adds none.
+LEFT JOIN task_history ft ON a.action = 'task_recorded'
+  AND ft.upid = (a.details->>'recorded_upid') AND ft.cluster_id = a.cluster_id
+-- Or the row the retention sweep archived, which keeps its source.
+LEFT JOIN task_history_archive fa ON a.action = 'task_recorded'
+  AND fa.upid = (a.details->>'recorded_upid') AND fa.cluster_id = a.cluster_id
 ORDER BY a.created_at DESC;
 
 -- ListAuditLogAdvanced backs the audit log page and the CSV/JSON/syslog export:

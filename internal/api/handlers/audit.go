@@ -76,6 +76,9 @@ type auditLogResponse struct {
 	TaskStatus     *string  `json:"task_status,omitempty"`
 	TaskExitStatus *string  `json:"task_exit_status,omitempty"`
 	TaskProgress   *float64 `json:"task_progress,omitempty"`
+	// RecordedTaskSource, on the feed only, is a filing's (task_recorded) task's
+	// source: "filed" until whoever ran the task takes the row over.
+	RecordedTaskSource string `json:"recorded_task_source,omitempty"`
 }
 
 // reservedSettingVisibility resolves, once per request, which reserved setting
@@ -510,6 +513,8 @@ func toRecentAuditResponse(a db.ListRecentAuditLogEnrichedRow, visible map[strin
 		ClusterRemoved:  a.ClusterRemoved,
 		ResourceVMID:    a.ResourceVmid,
 		ResourceName:    a.ResourceName,
+
+		RecordedTaskSource: a.RecordedTaskSource,
 	}
 	resp.ResourceName, resp.ResourceVMID = auditGuestIdentity(a.ResourceType, a.ResourceID, a.ResourceName, a.ResourceVmid, visible)
 	if a.UserID.Valid {

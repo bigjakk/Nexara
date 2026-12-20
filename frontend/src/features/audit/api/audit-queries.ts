@@ -28,6 +28,10 @@ export interface AuditLogEntry {
   task_status?: string;
   task_exit_status?: string;
   task_progress?: number;
+  // The feed's filing (task_recorded) entries: the filed task's own row's
+  // source, "filed" until whoever ran the task takes the row over. Absent when
+  // the row is gone.
+  recorded_task_source?: string;
 }
 
 export function useRecentActivity() {

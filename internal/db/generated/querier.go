@@ -2978,6 +2978,10 @@ type Querier interface {
 	// A task row the retention sweep archived still says how the task ended
 	// (ListAuditTaskOutcomes reads it the same way): without it, an old entry has
 	// no outcome at all.
+	// A filed task's entry (task_recorded) names its task as recorded_upid, not upid, so as not
+	// to count as the task itself. Its row's source says whether whoever ran the task has taken
+	// the row over from the filing ('filed' until then). One row at most, so this adds none.
+	// Or the row the retention sweep archived, which keeps its source.
 	ListRecentAuditLogEnriched(ctx context.Context, accessibleClusterIds []uuid.UUID) ([]ListRecentAuditLogEnrichedRow, error)
 	// Failed tasks in the last 24h, grouped by type so we surface a count, not spam.
 	ListRecentFailedTasksByType(ctx context.Context) ([]ListRecentFailedTasksByTypeRow, error)

@@ -56,18 +56,29 @@ describe("TaskLogPanel", () => {
 
   // A task filed through the API is marked with who filed it, as a task
   // observed on Proxmox is marked PVE.
-  it("marks a filed task with who filed it", async () => {
+  // "Filed by" only until whoever ran the task takes its row over.
+  it.each([
+    ["still filed", "filed", "Filed by Alice"],
+    ["whose task row is gone", undefined, "Filed by Alice"],
+    ["taken over by the collector", "proxmox", "PVE"],
+    ["taken over by Nexara", "nexara", null],
+  ])("marks a filed task %s", async (_case, recorded, badge) => {
     vi.mocked(apiClient.list).mockResolvedValue([
       {
         ...removedClusterEntry,
         action: "task_recorded",
         details: "{}",
         user_display_name: "Alice",
+        ...(recorded === undefined ? {} : { recorded_task_source: recorded }),
       },
     ]);
     renderWithProviders(<TaskLogPanel />);
 
-    expect(await screen.findByText("Filed by Alice")).toBeInTheDocument();
+    await screen.findByText("Task recorded");
+    expect(screen.queryByText("Filed by Alice") !== null).toBe(
+      badge === "Filed by Alice",
+    );
+    expect(screen.queryByText("PVE") !== null).toBe(badge === "PVE");
   });
 
   // A PBS task's entry sits under the server and names its task pbs_upid: it
