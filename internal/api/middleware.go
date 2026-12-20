@@ -273,11 +273,11 @@ func (s *Server) setupMiddleware() {
 	// on the cookie does not help: an attacker sends a fresh random one each time.
 	// TestLogout_HasNoPerAddressLimit holds it so.
 	//
-	// Also outside this set, and with no per-address cap since the general limiter
-	// skips /api/v1/auth/: setup-status and sso-status (one boolean from an indexed
-	// read), oidc/token-exchange (a 5-second single-use GETDEL key), and, worth
-	// revisiting, totp/setup/verify (its own 5-attempt Redis budget). console-token is
-	// outside it too, with a cap of its own below.
+	// Also outside this set: setup-status, sso-status and oidc/token-exchange, the
+	// anonymous probes capped in a bucket of their own below (authProbePaths), and,
+	// with no per-address cap since the general limiter skips /api/v1/auth/,
+	// totp/setup/verify (its own 5-attempt Redis budget). console-token is outside
+	// it too, with a cap of its own below.
 	//
 	// ONE bucket serves every path in the set, on purpose: login, change-password
 	// and the 2FA setup are three oracles for the same password, so an address gets
@@ -347,6 +347,21 @@ func (s *Server) setupMiddleware() {
 		},
 		Next: func(c fiber.Ctx) bool {
 			return !isConsoleTokenMint(limiterPath(c))
+		},
+	}))
+
+	// Auth-probe limiter — 60/min/IP, one bucket for the anonymous reads under
+	// /api/v1/auth/ that no limiter above covers (authProbePaths). The general
+	// limiter skips the auth subtree, so without it a loop of them was capped by
+	// nothing; the login page asks two of them once per load.
+	s.app.Use(limiter.New(limiter.Config{
+		Max:        60,
+		Expiration: 1 * time.Minute,
+		KeyGenerator: func(c fiber.Ctx) string {
+			return c.IP() + ":auth-probe"
+		},
+		Next: func(c fiber.Ctx) bool {
+			return !authProbePaths[limiterPath(c)]
 		},
 	}))
 
@@ -1145,6 +1160,24 @@ func (s *Server) backupArchiveRefreshLimiter() fiber.Handler {
 	})
 }
 
+// backupConfigReadLimiter caps the two reads of the configuration a backup holds
+// (a PBS snapshot's identity and an archive's config) at 20 a minute per user, the
+// two together. Each runs vzdump extractconfig in pvedaemon, which has three
+// workers and takes over a second a read, so a loop of either at view:backup
+// could keep every worker busy.
+func (s *Server) backupConfigReadLimiter() fiber.Handler {
+	return limiter.New(limiter.Config{
+		Max:        20,
+		Expiration: 1 * time.Minute,
+		KeyGenerator: func(c fiber.Ctx) string {
+			if uid, ok := c.Locals("user_id").(uuid.UUID); ok {
+				return "user:" + uid.String() + ":backup-config-read"
+			}
+			return c.IP() + ":backup-config-read"
+		},
+	})
+}
+
 // veeamControlLimiter caps the Veeam job-control endpoints at 30/min/IP.
 //
 // A SEPARATE instance from veeamConnectLimiter, not a shared one, and that is
@@ -1261,6 +1294,16 @@ var (
 		"/api/v1/auth/oidc/callback":                  true,
 		"/api/v1/auth/password-setup":                 true,
 		"/api/v1/auth/password-setup/check":           true,
+	}
+
+	// authProbePaths are the anonymous reads capped at 60 a minute per IP, in one
+	// bucket: whether the install has a user and whether SSO is on (one boolean
+	// each from an indexed read), and the OIDC code exchange (a 5-second
+	// single-use key).
+	authProbePaths = map[string]bool{
+		"/api/v1/auth/setup-status":        true,
+		"/api/v1/auth/sso-status":          true,
+		"/api/v1/auth/oidc/token-exchange": true,
 	}
 )
 

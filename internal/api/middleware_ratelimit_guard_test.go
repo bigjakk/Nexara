@@ -16,10 +16,13 @@ import (
 // limiter simply stops matching. This makes the agreement a build failure both ways: every limited path
 // must name a mounted route, and the paths a limiter is written for must not lose their cap.
 
-// rateLimitedPaths is every path the three limiters select on, flattened.
+// rateLimitedPaths is every path the auth limiters select on, flattened.
 func rateLimitedPaths() []string {
-	out := make([]string, 0, len(authLimitedPaths)+3)
+	out := make([]string, 0, len(authLimitedPaths)+len(authProbePaths)+3)
 	for path := range authLimitedPaths {
+		out = append(out, path)
+	}
+	for path := range authProbePaths {
 		out = append(out, path)
 	}
 	out = append(out, refreshLimitedPath, wsTokenLimitedPath, consoleTokenLimitedPath)

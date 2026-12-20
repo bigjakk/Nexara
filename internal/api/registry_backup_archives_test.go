@@ -427,3 +427,28 @@ func TestBackupArchiveRefreshListsTheCluster(t *testing.T) {
 		})
 	}
 }
+
+// Both reads of a backup's configuration run extractconfig in pvedaemon, so they share
+// one bucket per user: 20 alternating calls spend alice's, her 21st is 429 on either
+// route, and bob behind the same address is unaffected.
+func TestBackupConfigReadsShareAPerUserLimiter(t *testing.T) {
+	t.Parallel()
+	identity := declaredEndpoint(t, fiber.MethodGet, clusterScope+"/pbs-snapshots/identity").RateLimiter
+	config := declaredEndpoint(t, fiber.MethodGet, clusterScope+"/backup-archives/config").RateLimiter
+	if identity == nil || config == nil {
+		t.Fatal("a route carries no limiter")
+	}
+	get := usageProbe(t, []string{"alice", "bob"}, map[string]fiber.Handler{"/identity": identity, "/config": config})
+	for i := range 20 {
+		path := []string{"/identity", "/config"}[i%2]
+		if status := get(path, "alice"); status != fiber.StatusOK {
+			t.Fatalf("call %d on %s = %d, want 200", i+1, path, status)
+		}
+	}
+	if a, b := get("/identity", "alice"), get("/config", "alice"); a != fiber.StatusTooManyRequests || b != fiber.StatusTooManyRequests {
+		t.Errorf("alice's 21st calls = %d and %d, want 429 on both routes", a, b)
+	}
+	if status := get("/config", "bob"); status != fiber.StatusOK {
+		t.Errorf("bob's first call = %d, want 200", status)
+	}
+}

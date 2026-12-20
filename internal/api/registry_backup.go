@@ -269,8 +269,9 @@ func snapshotRefParams(source apischema.Source) apischema.Properties {
 // The tally in registry_backup_test.go states that out loud.
 //
 // refreshLimiter is the archive Refresh's own per-user bucket (each one lists
-// every backup storage of the cluster); nil in tests not about it.
-func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLimiter fiber.Handler) {
+// every backup storage of the cluster), and configReadLimiter the one bucket of
+// the two extractconfig reads; nil in tests not about them.
+func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLimiter, configReadLimiter fiber.Handler) {
 	// ── PBS datastores ────────────────────────────────────────────────
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
@@ -1097,9 +1098,11 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 			"and datastore on target_node, as a restore there reads it; answered as {\"uid\": \"...\"}, null when " +
 			"it has none. Requires view:backup on the cluster, view on the backup's guest kind (vm or container), " +
 			"and view:backup on the PBS server, which answers 404 to a caller who may not view it. A read Proxmox " +
-			"fails answers 502 without Proxmox's own text.",
+			"fails answers 502 without Proxmox's own text. A user may read 20 backup configurations a minute, " +
+			"with GET /backup-archives/config.",
 		Group:       "Backup",
 		Permissions: clusterCheck("view", "backup"),
+		RateLimiter: configReadLimiter,
 		Parameters:  clusterParams(snapshotIdentityParams()),
 		Handler:     h.GetClusterSnapshotIdentity,
 	})
@@ -1255,9 +1258,11 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 			"answered as {\"config\": \"...\"}. Requires view:backup on the cluster, and view on the backup's " +
 			"guest kind (vm or container; both for a backup of no known kind). A cloud-init password reads as " +
 			"**********, and so does a container's environment (its env, lxc.environment, .runtime and .hooks " +
-			"lines) without manage:container.",
+			"lines) without manage:container. A user may read 20 backup configurations a minute, with " +
+			"GET /pbs-snapshots/identity.",
 		Group:       "Backup",
 		Permissions: clusterCheck("view", "backup"),
+		RateLimiter: configReadLimiter,
 		Parameters:  clusterParams(backupArchiveRefParams(apischema.SourceAuto)),
 		Handler:     h.GetBackupArchiveConfig,
 	})

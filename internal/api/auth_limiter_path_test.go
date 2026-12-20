@@ -107,6 +107,35 @@ func TestLogout_HasNoPerAddressLimit(t *testing.T) {
 	}
 }
 
+// The anonymous auth probes share one cap of 60 a minute per address, which the
+// general limiter (it skips /api/v1/auth/) never gave them: 61 calls across the three,
+// one spelled in upper case, and only the last is refused.
+func TestAuthProbesShareOneCap(t *testing.T) {
+	t.Parallel()
+	s := newTestServer(t)
+	got := make([]int, 0, 61)
+	for i := range 61 {
+		method, target := http.MethodGet, []string{"/api/v1/auth/setup-status", "/api/v1/auth/sso-status"}[i%2]
+		switch i {
+		case 59:
+			target = "/API/v1/auth/SSO-status"
+		case 60:
+			method, target = http.MethodPost, "/api/v1/auth/oidc/token-exchange"
+		}
+		req := httptest.NewRequest(method, "/", nil)
+		req.URL = &url.URL{Opaque: target}
+		resp, err := s.app.Test(req)
+		if err != nil {
+			t.Fatalf("Test: %v", err)
+		}
+		got = append(got, resp.StatusCode)
+		_ = resp.Body.Close()
+	}
+	if got[59] == fiber.StatusTooManyRequests || got[60] != fiber.StatusTooManyRequests {
+		t.Errorf("the 60th and 61st probes answered %d and %d; want the 61st alone refused 429", got[59], got[60])
+	}
+}
+
 // The console-token mint is capped at 60 a minute per address, and the router's
 // other spellings of its path spend the same budget: 61 mints, the last two in
 // upper case and escaped, and only the last is refused.

@@ -491,6 +491,9 @@ func newPVEAppAs(t *testing.T, pve *backupRunPVE, grants map[string]bool, method
 	dbtx, auth := newPVEStack(t, pve, grants)
 	e := declaredEndpoint(t, method, path)
 	e.Handler = bind(db.New(dbtx))
+	// The declared route limiter is one instance for the whole test binary
+	// (sharedEndpoints), and a test here is about its handler.
+	e.RateLimiter = nil
 	return newRegistryApp(t, auth, e), dbtx
 }
 
