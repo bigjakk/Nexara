@@ -522,7 +522,8 @@ func registerPasswordSetupEndpoints(reg *Registry, h *handlers.PasswordSetupHand
 		Description: "Read the address a password-reset link is for, without spending the link, so the page can " +
 			"show it. 410 link_expired for a link that is unknown, already used, expired or replaced by a newer " +
 			"one alike; for one whose account's credentials changed since it was sent (a password change or reset, " +
-			"a sign-out of all devices, a deactivation, a change of its second factor); and for one whose account " +
+			"a sign-out of all devices, a deactivation, an administrator's reset of its second factor); and for one " +
+			"whose account " +
 			"is no longer a portal customer account (it holds a role, is deactivated, or is no longer an owner or a " +
 			"person on a machine that is not detached).",
 		Group:       "Authentication",

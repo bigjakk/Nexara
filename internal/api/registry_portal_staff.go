@@ -124,6 +124,15 @@ func registerPortalStaffEndpoints(reg *Registry, h *handlers.PortalStaffHandler)
 	route(fiber.MethodPost, "/users/:user_id/resend", "Send a fresh set-password link to a person who has not set a "+
 		"password yet (the earlier link stops working). Answers mail sent or failed. 409 not_invited when the "+
 		"account has a password already, invites_not_set_up when mail is not set up."+machineView, h.Resend, userParam)
+	route(fiber.MethodPost, "/users/:user_id/password-reset", "Email the owner or a person of a handed-over machine a "+
+		"password-reset link: it works once, for 24 hours, while the account stays a portal customer account and its "+
+		"credentials do not change, and a newer link replaces it; the current password keeps working until it is used, "+
+		"and using it ends every session of the account. Answers mail sent or failed (the link was made; send another). "+
+		"404 when the guest is not handed over or the account is not its owner or one of its people; 409 no_password_yet "+
+		"when the person has not set a password yet (Resend instead), not_customer_account when the account holds a role, "+
+		"signs in through a directory or single sign-on, or is deactivated, invites_not_set_up when mail is not set up; "+
+		"429 too_many_reset_links after 5 links to the account in an hour, its own requests included."+
+		machineView, h.SendPasswordReset, userParam)
 
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,

@@ -46,6 +46,7 @@ type portalStaffReader interface {
 // queries (so Invite shares it) plus the record's own.
 type portalStaffTx interface {
 	portal.InviteTx
+	portal.ResetTx
 	portalStaffRead
 	LockActivePortalMachineByGuest(ctx context.Context, arg db.LockActivePortalMachineByGuestParams) (db.PortalMachine, error)
 	InsertPortalMachine(ctx context.Context, arg db.InsertPortalMachineParams) error
@@ -64,7 +65,7 @@ type portalStaffTx interface {
 
 // PortalStaffHandler is the staff side of one handed-over machine: hand it over, change
 // its owner and limits, suspend, resume, re-anchor, add or remove a person, resend an invite,
-// detach; and the install-wide list of machines. Every change is one transaction with its
+// send a password-reset link, detach; and the install-wide list of machines. Every change is one transaction with its
 // audit row, and the handover is one with the invite it sends.
 type PortalStaffHandler struct {
 	q      portalStaffReader
@@ -468,6 +469,13 @@ func staffError(c fiber.Ctx, err error) error {
 		return portalFail(c, fiber.StatusConflict, "identity_changed", "The guest on this VMID is not the one you reviewed. Reload and compare again.", nil)
 	case errors.Is(err, errStaffNotInvited):
 		return portalFail(c, fiber.StatusConflict, "not_invited", "This person has already set a password.", nil)
+	case errors.Is(err, portal.ErrResetPending):
+		return portalFail(c, fiber.StatusConflict, "no_password_yet", "This person has not set a password yet: resend the invite instead.", nil)
+	case errors.Is(err, portal.ErrResetRateLimited):
+		return portalFail(c, fiber.StatusTooManyRequests, "too_many_reset_links", "This person was sent enough password reset links in the last hour. Try again later.", nil)
+	case errors.Is(err, portal.ErrResetNotCustomer):
+		return portalFail(c, fiber.StatusConflict, "not_customer_account", "This account's password is not reset from the portal: "+
+			"it holds a role, signs in through a directory or single sign-on, or is deactivated.", nil)
 	case errors.Is(err, errStaffIsOwner):
 		return portalFail(c, fiber.StatusConflict, "is_owner", "This person owns the machine: change the owner instead.", nil)
 	case errors.Is(err, errStaffAlreadyOn):
@@ -1111,6 +1119,15 @@ func (h *PortalStaffHandler) Put(c fiber.Ctx, p *apischema.Params) error {
 func (h *PortalStaffHandler) change(c fiber.Ctx, p *apischema.Params,
 	pre func(c fiber.Ctx, sc *staffCall, rec *db.PortalMachine) error,
 	act func(ctx context.Context, tx portalStaffTx, sc *staffCall, rec db.PortalMachine) error) error {
+	return h.changeThen(c, p, pre, act, func() error { return c.SendStatus(fiber.StatusNoContent) })
+}
+
+// changeThen is change with its own answer, written once the change has committed and its audit
+// rows are written.
+func (h *PortalStaffHandler) changeThen(c fiber.Ctx, p *apischema.Params,
+	pre func(c fiber.Ctx, sc *staffCall, rec *db.PortalMachine) error,
+	act func(ctx context.Context, tx portalStaffTx, sc *staffCall, rec db.PortalMachine) error,
+	answer func() error) error {
 	sc, err := h.newCall(c, p)
 	if err != nil {
 		return err
@@ -1154,7 +1171,7 @@ func (h *PortalStaffHandler) change(c fiber.Ctx, p *apischema.Params,
 		return staffError(c, err)
 	}
 	h.flush(c, sc)
-	return c.SendStatus(fiber.StatusNoContent)
+	return answer()
 }
 
 // Suspend handles POST …/portal/suspend.
@@ -1475,6 +1492,58 @@ func (h *PortalStaffHandler) Resend(c fiber.Ctx, p *apischema.Params) error {
 	}
 	h.flush(c, sc)
 	return c.JSON(fiber.Map{"mail": string(res.Mail)})
+}
+
+// SendPasswordReset handles POST …/portal/users/:user_id/password-reset: a password-reset link for the
+// owner or a person of the machine, issued in the transaction of `change` and mailed once it has
+// committed. Only a customer account gets one (portal.IssueReset): an account that holds a role or
+// signs in through a directory or single sign-on is refused, so nobody takes over a staff account
+// through the portal.
+func (h *PortalStaffHandler) SendPasswordReset(c fiber.Ctx, p *apischema.Params) error {
+	userID, err := parseParamUUID(p.String("user_id"))
+	if err != nil {
+		return err
+	}
+	pre := func(c fiber.Ctx, _ *staffCall, rec *db.PortalMachine) error {
+		if rec == nil {
+			return nil // the transaction answers: nothing is handed over
+		}
+		if h.mailer == nil {
+			return portal.ErrInvitesNotSetUp
+		}
+		settings, err := portal.LoadSettings(c.Context(), h.q)
+		if err != nil {
+			return err
+		}
+		ready, err := portal.CheckReady(c.Context(), h.q, settings)
+		if err != nil {
+			return err
+		}
+		if !ready.Invites() {
+			return portal.ErrInvitesNotSetUp
+		}
+		return nil
+	}
+	var link portal.ResetLink
+	return h.changeThen(c, p, pre, func(ctx context.Context, tx portalStaffTx, sc *staffCall, rec db.PortalMachine) error {
+		if !rec.OwnerID.Valid || uuid.UUID(rec.OwnerID.Bytes) != userID {
+			members, err := tx.ListPortalMachineMembersForStaff(ctx, rec.ID)
+			if err != nil {
+				return fmt.Errorf("read people: %w", err)
+			}
+			if !containsMember(members, userID) {
+				return errStaffNoPerson
+			}
+		}
+		var err error
+		if link, err = portal.IssueReset(ctx, tx, userID, pgtype.UUID{Bytes: sc.caller, Valid: true}, time.Now()); err != nil {
+			return err
+		}
+		sc.owe(rec.ID, "portal_password_reset_sent", map[string]any{"user_id": userID.String()})
+		return nil
+	}, func() error {
+		return c.JSON(fiber.Map{"mail": string(portal.MailReset(c.Context(), h.q, h.mailer, link))})
+	})
 }
 
 func containsMember(members []db.ListPortalMachineMembersForStaffRow, id uuid.UUID) bool {

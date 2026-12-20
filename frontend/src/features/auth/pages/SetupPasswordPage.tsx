@@ -32,7 +32,8 @@ function passwordProblem(password: string): string | null {
 }
 
 /**
- * The link an invite email carries: `/setup#token=...`. The token is a secret,
+ * The link an invite email carries, `/setup#token=...`, or a password-reset
+ * email, `/reset#token=...`. The token is a secret,
  * so it lives only in this component's memory: it is read from the fragment
  * (which no request carries), taken off the router's location and the address
  * bar at once, and sent in a request body. It never enters a query string, the
@@ -43,8 +44,27 @@ function tokenIn(hash: string): string | null {
   return token !== null && token !== "" ? token : null;
 }
 
-export function SetupPasswordPage() {
+/** The two links' routes: an invite's sets a first password, a reset's a new one. */
+const ROUTES = {
+  setup: {
+    check: apiPath`/api/v1/auth/password-setup/check`,
+    set: apiPath`/api/v1/auth/password-setup`,
+  },
+  reset: {
+    check: apiPath`/api/v1/auth/password-reset/check`,
+    set: apiPath`/api/v1/auth/password-reset`,
+  },
+};
+
+export function SetupPasswordPage({
+  kind = "setup",
+}: {
+  kind?: "setup" | "reset";
+}) {
   const { t } = useTranslation("portal-setup");
+  // The few texts a reset says otherwise.
+  const say = (key: "title" | "description" | "submit" | "expired" | "done") =>
+    kind === "reset" ? `reset.${key}` : key;
   const location = useLocation();
   const navigate = useNavigate();
   // A ref, not state: it survives the effect running twice in development, and
@@ -72,10 +92,9 @@ export function SetupPasswordPage() {
     }
     let cancelled = false;
     apiClient
-      .postPublic<{ email: string }>(
-        apiPath`/api/v1/auth/password-setup/check`,
-        { token: token.current },
-      )
+      .postPublic<{ email: string }>(ROUTES[kind].check, {
+        token: token.current,
+      })
       .then((r) => {
         if (!cancelled) setPhase({ name: "form", email: r.email });
       })
@@ -104,7 +123,7 @@ export function SetupPasswordPage() {
     setSubmitting(true);
     setError(null);
     apiClient
-      .postPublic(apiPath`/api/v1/auth/password-setup`, {
+      .postPublic(ROUTES[kind].set, {
         token: token.current,
         password,
       })
@@ -157,7 +176,7 @@ export function SetupPasswordPage() {
 
   if (phase.name === "expired") {
     return (
-      <AuthShell title={t("expiredTitle")} description={t("expired")}>
+      <AuthShell title={t("expiredTitle")} description={t(say("expired"))}>
         <Button asChild className="w-full" variant="outline">
           <Link to="/login">{t("signIn")}</Link>
         </Button>
@@ -167,7 +186,7 @@ export function SetupPasswordPage() {
 
   if (phase.name === "done") {
     return (
-      <AuthShell title={t("doneTitle")} description={t("done")}>
+      <AuthShell title={t("doneTitle")} description={t(say("done"))}>
         <Button asChild className="w-full">
           <Link to="/login">{t("signIn")}</Link>
         </Button>
@@ -177,8 +196,8 @@ export function SetupPasswordPage() {
 
   return (
     <AuthShell
-      title={t("title")}
-      description={t("description", { email: phase.email })}
+      title={t(say("title"))}
+      description={t(say("description"), { email: phase.email })}
     >
       <form onSubmit={submit} className="space-y-4">
         {/* Lets a password manager file the new password under the address. */}
@@ -239,7 +258,7 @@ export function SetupPasswordPage() {
         </div>
         <Button type="submit" className="w-full" disabled={!canSubmit}>
           {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-          {t("submit")}
+          {t(say("submit"))}
         </Button>
       </form>
     </AuthShell>

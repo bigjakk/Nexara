@@ -152,6 +152,28 @@ const htmlInvite = `<!DOCTYPE html>
 </body></html>
 `
 
+const textReset = `A password reset was asked for your {{.Provider}} account.
+
+Set a new password:
+{{.SetupText}}
+
+The link works once and expires on {{.Expires}}. Until it is used, your current password keeps working.
+
+If you did not ask for this, you can ignore this email.
+
+{{.Provider}}
+`
+
+const htmlReset = `<!DOCTYPE html>
+<html><head><meta charset="UTF-8"></head>
+<body style="font-family:Arial,sans-serif;color:#18181b">
+<p>A password reset was asked for your {{.Provider}} account.</p>
+<p><a href="{{.SetupURL}}">Set a new password</a></p>
+<p>The link works once and expires on {{.Expires}}. Until it is used, your current password keeps working.</p>
+<p style="color:#71717a;font-size:12px">If you did not ask for this, you can ignore this email.<br>{{.Provider}}</p>
+</body></html>
+`
+
 const textTest = `This is a test email from {{.Provider}}.
 
 If you can read it, the portal can send invites.
@@ -170,6 +192,8 @@ var (
 	tmplInviteHTML = htmltemplate.Must(htmltemplate.New("invite-html").Parse(htmlInvite))
 	tmplTestText   = template.Must(template.New("test-text").Parse(textTest))
 	tmplTestHTML   = htmltemplate.Must(htmltemplate.New("test-html").Parse(htmlTest))
+	tmplResetText  = template.Must(template.New("reset-text").Parse(textReset))
+	tmplResetHTML  = htmltemplate.Must(htmltemplate.New("reset-html").Parse(htmlReset))
 )
 
 // RenderInvite renders the fixed invite text: the provider, the machine, who
@@ -198,6 +222,17 @@ func RenderInvite(d InviteMail) (Message, error) {
 		subject = fmt.Sprintf("Set up your access to %s", v.Machine)
 	}
 	return render(subject, tmplInviteText, tmplInviteHTML, v)
+}
+
+// RenderReset renders the fixed password-reset text: the provider, the link and when it stops
+// working (a day at most, so the hour is given).
+func RenderReset(provider, resetURL string, expires time.Time) (Message, error) {
+	if provider = clean(provider, 80); provider == "" {
+		provider = defaultProviderName
+	}
+	v := mailView{Provider: provider, SetupURL: resetURL, SetupText: resetURL,
+		Expires: expires.UTC().Format("2 January 2006 15:04") + " (UTC)"}
+	return render("Reset your password", tmplResetText, tmplResetHTML, v)
 }
 
 // RenderTest renders the test email.

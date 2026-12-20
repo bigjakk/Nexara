@@ -86,6 +86,27 @@ describe("SetupPasswordPage", () => {
     );
   });
 
+  // The reset link's page is this one with its own routes and words.
+  it("sets a new password through a reset link", async () => {
+    const RESET = "/api/v1/auth/password-reset";
+    const api = stubApi(
+      {},
+      { [`POST ${RESET}/check`]: { email: "alice@example.com" } },
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<SetupPasswordPage kind="reset" />, {
+      router: { initialEntries: [`/reset#token=${TOKEN}`] },
+    });
+    expect(
+      await screen.findByText(/signs you out everywhere/),
+    ).toBeInTheDocument();
+    await fill(user, GOOD);
+    await user.click(screen.getByRole("button", { name: "Set new password" }));
+    expect(await screen.findByText(/Your password is changed/)).toBeVisible();
+    expect(bodiesOf("POST", RESET)).toEqual([{ token: TOKEN, password: GOOD }]);
+    expect(api.writes()).toEqual([`POST ${RESET}/check`, `POST ${RESET}`]);
+  });
+
   // The server's policy, mirrored: each password breaks exactly one rule.
   it.each([
     ["Ab1!", "Use at least 8 characters."],

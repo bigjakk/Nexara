@@ -577,6 +577,9 @@ type Querier interface {
 	CountOpenPortalBackupsOfMachine(ctx context.Context, machineID uuid.UUID) (int64, error)
 	// As HasOpenPortalRestore: a 'checking' claim a crashed request left behind (10 minutes) is not open.
 	CountOpenPortalRestoresOfMachine(ctx context.Context, machineID uuid.UUID) (int64, error)
+	// The reset links issued for the account since the cut-off, replaced or used ones
+	// included: the cap on reset mails to one account, read under the account's lock.
+	CountPasswordResetLinksSince(ctx context.Context, arg CountPasswordResetLinksSinceParams) (int64, error)
 	// The invite mails the accounts an address names were sent since the cut-off, from the
 	// portal_invite rows each invite and resend writes (details.invitee_id), whoever sent them and on
 	// whatever machine: the per-address cap. The address matches ignoring case for any script (a cap may over-match, unlike the account rule); no row

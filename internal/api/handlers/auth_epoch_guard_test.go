@@ -252,6 +252,10 @@ func TestGuard_TheSessionsEpochIsAlwaysTheOneTheCheckRead(t *testing.T) {
 			// A reset link carries the epoch it was issued at; the password is set only while the
 			// account still has it (password_reset.go). It issues no session.
 			"internal/api/handlers/password_reset.go:Reset": {"spent"},
+			// It is stored with the link as the issuing transaction read it, the account locked; and the
+			// in-memory world of the portal's tests answers that column.
+			"internal/portal/reset.go:IssueReset":                               {"acct"},
+			"internal/portal/portaltest/inviteworld.go:GetPasswordResetAccount": {"u"},
 		}
 		got := map[string][]string{}
 		for where, who := range readers {

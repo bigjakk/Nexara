@@ -154,6 +154,25 @@ func (q *Queries) CheckPasswordResetToken(ctx context.Context, tokenHash string)
 	return email, err
 }
 
+const countPasswordResetLinksSince = `-- name: CountPasswordResetLinksSince :one
+SELECT count(*) FROM account_setup_tokens
+WHERE user_id = $1::uuid AND purpose = 'reset' AND created_at > $2::timestamptz
+`
+
+type CountPasswordResetLinksSinceParams struct {
+	UserID uuid.UUID `json:"user_id"`
+	Since  time.Time `json:"since"`
+}
+
+// The reset links issued for the account since the cut-off, replaced or used ones
+// included: the cap on reset mails to one account, read under the account's lock.
+func (q *Queries) CountPasswordResetLinksSince(ctx context.Context, arg CountPasswordResetLinksSinceParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countPasswordResetLinksSince, arg.UserID, arg.Since)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countPortalAddressInvitesSince = `-- name: CountPortalAddressInvitesSince :one
 SELECT count(*) FROM audit_log a
 WHERE a.action = 'portal_invite' AND a.created_at > $1::timestamptz

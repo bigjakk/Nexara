@@ -29,6 +29,7 @@ import {
   useGuestPortalAction,
   useRemovePortalPerson,
   useResendPortalInvite,
+  useSendPortalPasswordReset,
   useUpdateGuestPortal,
   type ExpectedIdentity,
 } from "../api/portal-admin-queries";
@@ -508,7 +509,26 @@ function HandedOver({
   const detach = useDetachGuestPortal(clusterId, vmid);
   const removePerson = useRemovePortalPerson(clusterId, vmid);
   const resend = useResendPortalInvite(clusterId, vmid);
+  const sendReset = useSendPortalPasswordReset(clusterId, vmid);
   const settle = useSaveOutcome();
+  // An active account's action: a password reset link, its outcome in the notice.
+  const resetButton = (person: PortalPerson) =>
+    person.status === "active" && (
+      <MailButton
+        kind="reset"
+        person={person}
+        pending={sendReset.isPending}
+        onClick={() => {
+          sendReset.mutate(person.user_id, {
+            onSuccess: (r) => {
+              onNotice(
+                t(r.mail === "sent" ? "mail.resetSent" : "mail.resetFailed"),
+              );
+            },
+          });
+        }}
+      />
+    );
 
   const [limit, setLimit] = useState(String(machine?.snapshot_limit ?? 0));
   const [peopleText, setPeopleText] = useState(
@@ -691,11 +711,13 @@ function HandedOver({
           <PersonRow
             person={owner}
             actions={
-              owner.status === "invited" && (
-                <ResendButton
+              resetButton(owner) ||
+              (owner.status === "invited" && (
+                <MailButton
+                  kind="resend"
                   person={owner}
                   pending={resend.isPending}
-                  onResend={() => {
+                  onClick={() => {
                     resend.mutate(owner.user_id, {
                       onSuccess: (r) => {
                         onNotice(
@@ -709,7 +731,7 @@ function HandedOver({
                     });
                   }}
                 />
-              )
+              ))
             }
           />
         </div>
@@ -757,11 +779,13 @@ function HandedOver({
                 summary={permissionSummary(tPortal, p.permissions, kind)}
                 actions={
                   <>
+                    {resetButton(p)}
                     {p.status === "invited" && (
-                      <ResendButton
+                      <MailButton
+                        kind="resend"
                         person={p}
                         pending={resend.isPending}
-                        onResend={() => {
+                        onClick={() => {
                           resend.mutate(p.user_id, {
                             onSuccess: (r) => {
                               onNotice(
@@ -1026,25 +1050,29 @@ function IdentityCompare({
   );
 }
 
-function ResendButton({
+/** Resend an invited person's invite, or send an active one a password reset link. */
+function MailButton({
+  kind,
   person,
   pending,
-  onResend,
+  onClick,
 }: {
+  kind: "resend" | "reset";
   person: PortalPerson;
   pending: boolean;
-  onResend: () => void;
+  onClick: () => void;
 }) {
   const { t } = useTranslation("portal-admin");
+  const label = kind === "resend" ? "guest.resend" : "guest.sendReset";
   return (
     <Button
       variant="outline"
       size="sm"
       disabled={pending}
-      aria-label={t("guest.resendFor", { email: person.email })}
-      onClick={onResend}
+      aria-label={t(`${label}For`, { email: person.email })}
+      onClick={onClick}
     >
-      {t("guest.resend")}
+      {t(label)}
     </Button>
   );
 }

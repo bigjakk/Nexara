@@ -356,6 +356,11 @@ func TestPasswordResetQueries(t *testing.T) {
 		t.Errorf("a reset link spent as a set-password link: %v", err)
 	}
 
+	// The cap counts the account's reset links of the hour, spent ones included, and no invite.
+	if n, err := q.CountPasswordResetLinksSince(ctx, gen.CountPasswordResetLinksSinceParams{UserID: ids["owner"], Since: time.Now().Add(-time.Hour)}); err != nil || n != 2 {
+		t.Errorf("owner's reset links this hour = %d (%v), want 2", n, err)
+	}
+
 	// A new link replaces the account's reset links, not its invite link.
 	link(ids["owner"], "reset-owner-2", "reset", soon)
 	if err := q.SupersedePasswordResetTokens(ctx, ids["owner"]); err != nil {

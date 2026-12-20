@@ -15,7 +15,9 @@
     "failed": "Added; the email could not be sent: use Resend.",
     "skipped": "Added; mail is not set up, so no email was sent.",
     "resent": "Invite sent again.",
-    "resendFailed": "The email could not be sent. Try again later."
+    "resendFailed": "The email could not be sent. Try again later.",
+    "resetSent": "Password reset link sent.",
+    "resetFailed": "The link was made but the email could not be sent. Try again later."
   },
   "notSetUp": "The portal address and a mail channel must be set before a new person can be invited.",
   "tooManyInvites": "Too many invites in the last hour. Try again later.",
@@ -69,6 +71,8 @@
     "cancel": "Cancel",
     "resend": "Resend invite",
     "resendFor": "Resend invite to {{email}}",
+    "sendReset": "Send a password reset link",
+    "sendResetFor": "Send a password reset link to {{email}}",
     "remove": "Remove",
     "removeFor": "Remove {{email}}",
     "removeTitle": "Remove {{email}}?",

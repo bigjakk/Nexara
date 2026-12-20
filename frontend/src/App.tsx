@@ -236,6 +236,11 @@ export const routes: RouteObject[] = [
     errorElement: routeError,
   },
   {
+    path: "/reset",
+    element: <SetupPasswordPage kind="reset" />,
+    errorElement: routeError,
+  },
+  {
     path: "/register",
     element: <RegisterPage />,
     errorElement: routeError,

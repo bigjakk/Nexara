@@ -306,6 +306,7 @@ func staffApp(t *testing.T, w *staffWorld, perms ...auth.ScopedPermission) *fibe
 	app.Post(base+"/users", withRequestParams(t, add, gp, h.AddPerson))
 	app.Delete(base+"/users/:user_id", withRequestParams(t, with(guest, user), up, h.RemovePerson))
 	app.Post(base+"/users/:user_id/resend", withRequestParams(t, with(guest, user), up, h.Resend))
+	app.Post(base+"/users/:user_id/password-reset", withRequestParams(t, with(guest, user), up, h.SendPasswordReset))
 	app.Get("/portal-admin/machines", withRequestParams(t, apischema.Properties{}, nil, h.Machines))
 	return app
 }
@@ -545,6 +546,7 @@ func TestPortalStaffActions(t *testing.T) {
 		wantError            string
 		wantField            string // the field a 422's details name
 		wantAudit            string
+		wantMail             string // the answer's mail
 		check                func(t *testing.T, w *staffWorld)
 	}{
 		{name: "suspend", method: "POST", suffix: "/suspend", want: 204, wantAudit: "portal_suspend", check: func(t *testing.T, w *staffWorld) {
@@ -661,6 +663,65 @@ func TestPortalStaffActions(t *testing.T) {
 				t.Errorf("tokens %d, mail %v, members %d; want one fresh link to bob and no change of people", len(w.Tokens), w.sentTo(), len(w.Members))
 			}
 		}},
+		{name: "send the owner a password reset", method: "POST", prep: func(w *staffWorld) string {
+			w.Users[0].AuthEpoch = 7 // the owner's: the link is good only at it
+			return "/users/" + w.Owner.String() + "/password-reset"
+		}, want: 200, wantAudit: "portal_password_reset_sent", wantMail: "sent", check: func(t *testing.T, w *staffWorld) {
+			if len(w.ResetTokens) != 1 || len(w.Sent) != 1 || !slices.Equal(w.ResetSuperseded, []uuid.UUID{w.Owner}) {
+				t.Fatalf("links %d, mails %d, superseded %v; want one link replacing the owner's earlier ones, mailed", len(w.ResetTokens), len(w.Sent), w.ResetSuperseded)
+			}
+			link := w.ResetTokens[0]
+			_, token, _ := strings.Cut(w.Sent[0].Msg.Text, portaltest.HostURL+"/reset#token=")
+			token, _, _ = strings.Cut(token, "\n")
+			if w.Sent[0].To != "owner@example.com" || token == "" || auth.HashToken(token) != link.TokenHash ||
+				!strings.Contains(w.Sent[0].Msg.HTML, `href="`+portaltest.HostURL+"/reset#token="+token+`"`) ||
+				link.UserID != w.Owner || link.CreatedBy.Bytes != w.caller || time.Until(link.ExpiresAt) > 24*time.Hour || link.AuthEpoch != 7 {
+				t.Errorf("mail to %s, link %+v: want the owner mailed the stored link's token, made by the caller, for a day, at its epoch", w.Sent[0].To, link)
+			}
+			if d := w.rows[0].details; !strings.Contains(d, `"user_id":"`+w.Owner.String()+`"`) || strings.Contains(d, token) {
+				t.Errorf("audit details %s: want the account's id and never the link", d)
+			}
+		}},
+		{name: "send a person a password reset whose mail fails", method: "POST", prep: func(w *staffWorld) string {
+			id := w.AddUser("bob@example.com", false)
+			w.Members[id] = []string{"control.start"}
+			w.SendErr = errors.New("smtp down")
+			return "/users/" + id.String() + "/password-reset"
+		}, want: 200, wantAudit: "portal_password_reset_sent", wantMail: "failed"},
+		{name: "send a password reset to an account that holds a role", method: "POST", prep: func(w *staffWorld) string {
+			id := w.AddUser("bob@example.com", false)
+			w.Members[id] = []string{"control.start"}
+			w.Staff = map[uuid.UUID]bool{id: true}
+			return "/users/" + id.String() + "/password-reset"
+		}, want: 409, wantError: "not_customer_account", check: func(t *testing.T, w *staffWorld) {
+			if len(w.ResetTokens) != 0 || len(w.Sent) != 0 {
+				t.Error("a staff account was sent a reset link")
+			}
+		}},
+		{name: "send a password reset to a person with no password yet", method: "POST", prep: func(w *staffWorld) string {
+			id := w.AddUser("bob@example.com", true)
+			w.Members[id] = []string{"control.start"}
+			return "/users/" + id.String() + "/password-reset"
+		}, want: 409, wantError: "no_password_yet"},
+		{name: "send a password reset past the hourly cap", method: "POST", prep: func(w *staffWorld) string {
+			w.ResetLinksThisHour = portal.MaxResetLinksPerHour
+			return "/users/" + w.Owner.String() + "/password-reset"
+		}, want: 429, wantError: "too_many_reset_links", check: func(t *testing.T, w *staffWorld) {
+			if len(w.ResetTokens) != 0 || len(w.Sent) != 0 {
+				t.Error("a link went out past the cap")
+			}
+		}},
+		{name: "send a password reset to a stranger", method: "POST", prep: func(w *staffWorld) string {
+			return "/users/" + w.AddUser("eve@example.com", false).String() + "/password-reset"
+		}, want: 404},
+		{name: "send a password reset with no mail set up", method: "POST", prep: func(w *staffWorld) string {
+			w.Channel = nil
+			return "/users/" + w.Owner.String() + "/password-reset"
+		}, want: 409, wantError: "invites_not_set_up", check: func(t *testing.T, w *staffWorld) {
+			if len(w.ResetTokens) != 0 {
+				t.Error("a link was made that no mail can carry")
+			}
+		}},
 		{name: "resend to a person who has a password", method: "POST", prep: func(w *staffWorld) string {
 			id := w.AddUser("bob@example.com", false)
 			w.Members[id] = []string{"control.start"}
@@ -683,8 +744,8 @@ func TestPortalStaffActions(t *testing.T) {
 			// View on containers too: the confirm rows act on a container's record.
 			app := staffApp(t, w, append(staffGrants(""), viewContainers)...)
 			status, out := staffDo(t, app, w, tc.method, suffix, tc.body)
-			if status != tc.want || (tc.wantError != "" && out["error"] != tc.wantError) {
-				t.Fatalf("status = %d %v, want %d %s", status, out, tc.want, tc.wantError)
+			if status != tc.want || (tc.wantError != "" && out["error"] != tc.wantError) || (tc.wantMail != "" && out["mail"] != tc.wantMail) {
+				t.Fatalf("status = %d %v, want %d %s%s", status, out, tc.want, tc.wantError, tc.wantMail)
 			}
 			if details, _ := out["details"].(map[string]any); tc.wantField != "" && details[tc.wantField] == nil {
 				t.Errorf("details = %v, want one for %s", out["details"], tc.wantField)
@@ -713,6 +774,7 @@ func TestPortalStaffActions(t *testing.T) {
 	for _, a := range []struct{ method, suffix, body string }{
 		{"POST", "/suspend", ""}, {"POST", "/resume", ""}, {"DELETE", "", ""},
 		{"DELETE", "/users/" + uuid.NewString(), ""}, {"POST", "/users/" + uuid.NewString() + "/resend", ""},
+		{"POST", "/users/" + uuid.NewString() + "/password-reset", ""},
 		{"POST", "/users", `{"email":"bob@example.com","permissions":[],"expected_owner_id":"$OWNER"}`},
 	} {
 		w := newStaffWorld()
@@ -739,6 +801,7 @@ func TestPortalStaffActionsNeedViewOnTheMachinesKind(t *testing.T) {
 	for _, a := range []struct{ name, method, suffix string }{
 		{"suspend", "POST", "/suspend"}, {"resume", "POST", "/resume"}, {"detach", "DELETE", ""},
 		{"remove a person", "DELETE", "/users/%s"}, {"resend", "POST", "/users/%s/resend"},
+		{"send a password reset", "POST", "/users/%s/password-reset"},
 	} {
 		for _, viewsContainers := range []bool{false, true} {
 			w := newStaffWorld()
@@ -746,7 +809,7 @@ func TestPortalStaffActionsNeedViewOnTheMachinesKind(t *testing.T) {
 			vm := w.vms[staffVmid]
 			vm.Type, w.machine.GuestType = "lxc", "lxc"
 			w.vms[staffVmid] = vm
-			person := w.AddUser("bob@example.com", true)
+			person := w.AddUser("bob@example.com", a.name != "send a password reset") // a reset needs a password set
 			w.Members[person] = []string{"control.start"}
 			grants := staffGrants("")
 			if viewsContainers {

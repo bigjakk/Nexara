@@ -374,6 +374,30 @@ describe("GuestPortalTab - handed over", () => {
     expect(api.writes()).toEqual([`POST ${PORTAL}/users/u-owner/resend`]);
   });
 
+  it("offers an active account a password reset link and sends it", async () => {
+    const api = stubApi(
+      { [PORTAL]: handedOver() },
+      { [`POST ${PORTAL}/users/u-bob/password-reset`]: { mail: "sent" } },
+    );
+    const user = userEvent.setup();
+    renderTab();
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Send a password reset link to bob@example.com",
+      }),
+    );
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Password reset link sent.",
+    );
+    expect(api.writes()).toEqual([`POST ${PORTAL}/users/u-bob/password-reset`]);
+    // An invited account has no password to reset: Resend is its link.
+    expect(
+      screen.queryByRole("button", {
+        name: "Send a password reset link to alice@example.com",
+      }),
+    ).not.toBeInTheDocument();
+  });
+
   // A state that holds access back says so; review also offers the confirm.
   it.each([
     [{ state: "unavailable" as const }, "not reachable through the portal"],

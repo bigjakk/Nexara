@@ -215,6 +215,15 @@ export function useResendPortalInvite(clusterId: string, vmid: number) {
   });
 }
 
+export function useSendPortalPasswordReset(clusterId: string, vmid: number) {
+  return useMutation({
+    mutationFn: (userId: string) =>
+      apiClient.post<{ mail: "sent" | "failed" }>(
+        apiPath`/api/v1/clusters/${clusterId}/guests/${vmid}/portal/users/${userId}/password-reset`,
+      ),
+  });
+}
+
 // -- The Admin Portal page --
 
 export function usePortalSettings() {

@@ -30,17 +30,24 @@ const (
 // service's database and mail server, for the invite's own tests and for the staff routes that
 // run it inside their transaction. Test support only.
 type InviteWorld struct {
-	Settings       map[string]json.RawMessage
-	Channel        *db.NotificationChannel
-	Users          []db.User
-	Pending        map[uuid.UUID]bool
-	Owner          uuid.UUID
-	Members        map[uuid.UUID][]string
-	Tokens         []db.InsertAccountSetupTokenParams
-	Superseded     []uuid.UUID
-	Audits         []db.InsertAuditLogParams
-	Invites        int64 // audit rows the inviter already has this hour
-	MachineInvites int64 // audit rows the machine already has this hour
+	Settings    map[string]json.RawMessage
+	Channel     *db.NotificationChannel
+	Users       []db.User
+	Pending     map[uuid.UUID]bool
+	Owner       uuid.UUID
+	Members     map[uuid.UUID][]string
+	Tokens      []db.InsertAccountSetupTokenParams
+	Superseded  []uuid.UUID
+	ResetTokens []db.InsertPasswordResetTokenParams
+	// ResetSuperseded are the accounts whose reset links a new one replaced, in order.
+	ResetSuperseded []uuid.UUID
+	// Staff are the accounts that hold a role: no customer accounts, as GetPasswordResetAccount says.
+	Staff map[uuid.UUID]bool
+	// ResetLinksThisHour are the reset links the accounts were sent in the last hour, before this test's.
+	ResetLinksThisHour int64
+	Audits             []db.InsertAuditLogParams
+	Invites            int64 // audit rows the inviter already has this hour
+	MachineInvites     int64 // audit rows the machine already has this hour
 	// Rows older than an hour but inside the day (the hourly ones count in the day too).
 	InvitesDay, MachineInvitesDay int64
 	AddressInvites                int64 // invite mails the address was sent in the last day, from any machine
@@ -222,6 +229,29 @@ func (w *InviteWorld) SupersedePendingSetupTokens(_ context.Context, id uuid.UUI
 }
 func (w *InviteWorld) InsertAccountSetupToken(_ context.Context, a db.InsertAccountSetupTokenParams) error {
 	w.Tokens = append(w.Tokens, a)
+	return nil
+}
+
+// GetPasswordResetAccount answers as the query does, for the world's one machine: a customer is a
+// local, active account holding no role that owns the machine or is a person on it.
+func (w *InviteWorld) GetPasswordResetAccount(ctx context.Context, id uuid.UUID) (db.GetPasswordResetAccountRow, error) {
+	u, err := w.GetUserByID(ctx, id)
+	if err != nil {
+		return db.GetPasswordResetAccountRow{}, err
+	}
+	_, member := w.Members[id]
+	return db.GetPasswordResetAccountRow{ID: id, Email: u.Email, AuthEpoch: u.AuthEpoch, Pending: u.PasswordHash == "",
+		Customer: u.AuthSource == "local" && u.IsActive && !w.Staff[id] && (member || id == w.Owner)}, nil
+}
+func (w *InviteWorld) CountPasswordResetLinksSince(context.Context, db.CountPasswordResetLinksSinceParams) (int64, error) {
+	return w.ResetLinksThisHour + int64(len(w.ResetTokens)), nil
+}
+func (w *InviteWorld) SupersedePasswordResetTokens(_ context.Context, id uuid.UUID) error {
+	w.ResetSuperseded = append(w.ResetSuperseded, id)
+	return nil
+}
+func (w *InviteWorld) InsertPasswordResetToken(_ context.Context, a db.InsertPasswordResetTokenParams) error {
+	w.ResetTokens = append(w.ResetTokens, a)
 	return nil
 }
 func (w *InviteWorld) SetPortalMachineOwner(_ context.Context, a db.SetPortalMachineOwnerParams) (int64, error) {

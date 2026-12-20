@@ -1020,7 +1020,7 @@ The page also lists **Handed-over guests**: guest, cluster, owner, status, peopl
 
 ### Handing a Machine Over
 
-Open a guest and choose its **Portal** tab. Handing over, adding a person, changing the owner and confirming a machine's identity need `manage:portal` on the cluster and also view, execute, console, manage and delete on that kind of guest there: nobody hands over what they could not do themselves. Suspend, Resume, Detach, Remove and Resend invite need `manage:portal` and view on that kind of guest, so nobody acts on a machine they cannot see.
+Open a guest and choose its **Portal** tab. Handing over, adding a person, changing the owner and confirming a machine's identity need `manage:portal` on the cluster and also view, execute, console, manage and delete on that kind of guest there: nobody hands over what they could not do themselves. Suspend, Resume, Detach, Remove, Resend invite and Send a password reset link need `manage:portal` and view on that kind of guest, so nobody acts on a machine they cannot see.
 
 1. Enter the **Owner's email** and the limits, and click **Hand over**.
 2. An address Nexara has not seen gets a new account and an email with a set-password link. An address that already has an account is added to the machine and notified. A template cannot be handed over: its **Portal** tab shows only while a handover is still on it, so you can detach it.
@@ -1032,7 +1032,7 @@ On the same tab:
 - **Limits** — **Snapshots allowed** (0 to 100), **Restores a day** (0 to 10; 0 turns restores off for this machine), **Backups kept** (0 to 20; 0 turns customer-made backups off for this machine, and the customer's schedule is shown beside it), **People allowed** (0 to 20; 0 means the owner alone) and **Allow memory snapshots**.
 - **Suspend** and **Resume** — a suspended machine can still be looked at by its people, but nobody can change anything or open a console until you resume it. People can still be removed, and can still leave.
 - **Change owner** — the new owner is invited, and every person the old owner added loses access. The old owner's activity and usage stay out of the new owner's sight (see [Activity](#activity-and-what-a-new-owner-sees)).
-- **People** — each person with a status, **Invited** until they set a password, then **Active**, and what they may do. **Add person** adds someone with the permissions you tick and emails them as an owner's invite does; they count toward **People allowed**, so raise it first when the guest is full. **Remove** takes a person away at once and closes any console they have open; the owner is changed rather than removed. Deleting a person's account takes them off every machine the same way. **Resend invite** sends a fresh link and the earlier one stops working. A set-password link works only while its person is on a machine that is not detached, as owner or person: a removal, an owner change or a detach that takes their last place ends it, and a person still on another machine keeps theirs.
+- **People** — each person with a status, **Invited** until they set a password, then **Active**, and what they may do. **Add person** adds someone with the permissions you tick and emails them as an owner's invite does; they count toward **People allowed**, so raise it first when the guest is full. **Remove** takes a person away at once and closes any console they have open; the owner is changed rather than removed. Deleting a person's account takes them off every machine the same way. **Resend invite** sends a fresh link and the earlier one stops working. **Send a password reset link** emails an **Active** owner or person a link to choose a new password (see [A Customer's Own Password](#a-customers-own-password)). A set-password link works only while its person is on a machine that is not detached, as owner or person: a removal, an owner change or a detach that takes their last place ends it, and a person still on another machine keeps theirs.
 - **Detach** — every person's access ends. The record and its history stay, and you can hand the guest over again. Deleting the owner's account detaches all of its machines the same way, after you confirm the list.
 
 The **Users** page marks accounts that own or belong to a portal machine with a **Portal** badge. Giving such an account its first role asks you to confirm, because the role also opens the admin side to a customer.
@@ -1056,7 +1056,9 @@ A handover names the guest by its cluster and VMID, and Nexara also remembers th
 
 - **Leave this machine** — a person who was added can leave; the owner cannot.
 
-While a restore runs, the overview says *Restoring the backup from …* and power, console, snapshots and the password reset are refused. The other tabs are described below; **Settings** is the password reset.
+A customer who has forgotten their password asks you for a reset link (see [A Customer's Own Password](#a-customers-own-password)): the email's link opens a page where they choose a new one, and then they sign in with it.
+
+While a restore runs, the overview says *Restoring the backup from …* and power, console, snapshots and the guest password reset are refused. The other tabs are described below; **Settings** is the guest password reset.
 
 A suspended, unavailable or under-review machine says so in a banner, and the controls are disabled.
 
@@ -1191,6 +1193,12 @@ The console opens through a single-use token that expires after 60 seconds and n
 It leaves out everything else the audit log holds about the guest: migrations, configuration, disks, HA, node and task names, and which staff member acted.
 
 Usage and activity start at the beginning of the **current owner's tenure**. A new owner sees nothing of what happened under the previous one, nor of a previous guest that held the VMID, and snapshots from before it can be neither rolled back nor deleted.
+
+### A Customer's Own Password
+
+A customer who forgets the password they sign in with can ask you for a link to choose a new one: on the machine's **Portal** tab, **Send a password reset link** beside an **Active** owner or person emails it. The link works once, for 24 hours, and a newer one replaces it. Their current password keeps working until the link is used, and using it signs them out everywhere. The link also stops working when the account's credentials change meanwhile (a new password, a sign-out of all devices, a deactivation, an administrator's reset of its second factor) or when it is no longer a customer account. An account is sent at most 5 links an hour.
+
+It is only for customer accounts: a local account that holds no role and is an owner or a person on a machine that is not detached. An account that holds a role, or signs in through a directory or single sign-on, is refused, so nobody takes over a staff account through the portal. An **Invited** person has no password yet: **Resend invite** is their link. The email needs the portal address and the mail channel, as invites do. The audit log records `portal_password_reset_sent` (who sent it, for which account) and `password_reset` when the link is used, with the address it was used from.
 
 ### Password Reset
 

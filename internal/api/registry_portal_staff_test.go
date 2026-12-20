@@ -1,7 +1,7 @@
 package api
 
 // portalStaffRouteCount is how many endpoints registerPortalStaffEndpoints declares.
-const portalStaffRouteCount = 10
+const portalStaffRouteCount = 11
 
 // The guest routes are cluster Checks and need no entry; the list spans the install.
 var portalStaffRoutesOutsideTheClusterCheckShape = map[string]string{

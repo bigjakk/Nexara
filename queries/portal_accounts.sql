@@ -137,6 +137,12 @@ FROM users u
 WHERE u.id = $1
 FOR NO KEY UPDATE OF u;
 
+-- name: CountPasswordResetLinksSince :one
+-- The reset links issued for the account since the cut-off, replaced or used ones
+-- included: the cap on reset mails to one account, read under the account's lock.
+SELECT count(*) FROM account_setup_tokens
+WHERE user_id = sqlc.arg(user_id)::uuid AND purpose = 'reset' AND created_at > sqlc.arg(since)::timestamptz;
+
 -- name: SupersedePasswordResetTokens :exec
 -- Spends every unused reset link of the account: a new one replaces them.
 UPDATE account_setup_tokens SET used_at = now()
