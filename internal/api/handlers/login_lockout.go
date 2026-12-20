@@ -48,7 +48,9 @@ import (
 //
 // Its price is the one every per-account lockout has: anyone who knows an address
 // can keep that account from signing in with a password, ten guesses every quarter
-// of an hour. The lock and its release are audited for an account that exists.
+// of an hour, except from a browser that has signed in with it before, which keeps
+// a budget of its own (login_device.go). The lock and its release are audited for an
+// account that exists.
 const (
 	loginLockoutThreshold = 10
 	loginLockoutWindow    = 15 * time.Minute
@@ -86,6 +88,8 @@ type loginAttempt struct {
 	// enforced for this attempt, and nothing about it is recorded there.
 	counted bool
 	res     lockoutReservation
+	// device is set when subject is a trusted browser's own budget (login_device.go).
+	device bool
 }
 
 // loginSubject is what the lockout counts an identifier under: a keyed digest of it
@@ -198,8 +202,8 @@ func (h *AuthHandler) recordLoginLock(c fiber.Ctx, a loginAttempt, account *db.U
 			"ip", c.IP(), "failed_attempts", a.res.attempts, "lockout_seconds", lockSeconds)
 		return
 	}
-	slog.Warn("sign-in: the account is locked out of signing in with a password after repeated failed sign-ins",
-		"user_id", account.ID, "ip", c.IP(), "failed_attempts", a.res.attempts, "lockout_seconds", lockSeconds)
+	slog.Warn("sign-in: signing in to the account with a password is locked after repeated failed sign-ins",
+		"user_id", account.ID, "ip", c.IP(), "trusted_browser_only", a.device, "failed_attempts", a.res.attempts, "lockout_seconds", lockSeconds)
 	if h.rdb != nil {
 		ctx, cancel := context.WithTimeout(c.Context(), loginLockoutWait)
 		_, err := boundedByContext(ctx, func(ctx context.Context) (struct{}, error) {
@@ -210,11 +214,15 @@ func (h *AuthHandler) recordLoginLock(c fiber.Ctx, a loginAttempt, account *db.U
 			slog.Warn("sign-in: could not keep the record of a lock; its release will not be audited", "user_id", account.ID, "error", err)
 		}
 	}
-	details, _ := json.Marshal(map[string]any{
+	fields := map[string]any{
 		"ip":              c.IP(),
 		"failed_attempts": a.res.attempts,
 		"lockout_seconds": lockSeconds,
-	})
+	}
+	if a.device {
+		fields["budget"] = "device" // one trusted browser's own count, not everyone's
+	}
+	details, _ := json.Marshal(fields)
 	h.withFollowUp(c, func() {
 		AuditLogAs(c, h.queries, h.eventPub, account.ID, pgtype.UUID{}, "auth", account.ID.String(), "login_locked", details)
 	})

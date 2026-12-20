@@ -101,7 +101,7 @@ All configuration is via environment variables.
 | `DATABASE_URL` | No | auto | Full PostgreSQL connection URL, `postgres://user:password@host:5432/dbname?sslmode=disable` (the keyword/value form `host=… password=…` is refused at startup). Accepts `pool_max_conns` (default `10`), `pool_max_conn_idle_time` (default `5m`) and the `lock_timeout` (default `2min`) and `idle_in_transaction_session_timeout` (default `1min`) backstops as query keys; see [Production Deployment](admin-guide.md#security--deployment-settings) |
 | `REDIS_URL` | No | `redis://nexara-redis:6379/0` | Redis connection string |
 | `API_PORT` | No | `8080` | API server listen port |
-| `JWT_SECRET` | No | auto-generated | Secret for signing JWT tokens (min 16 chars) |
+| `JWT_SECRET` | No | auto-generated | Secret for signing JWT tokens (min 16 chars). Changing it also forgets which browsers have signed in, which keep their own count of failed sign-ins, until each signs in again |
 | `ENCRYPTION_KEY` | No | auto-generated | 32-byte hex key for AES-256-GCM encryption of secrets at rest |
 | `METRICS_COLLECT_INTERVAL` | No | `30s` (Docker deployments set `10s`) | How often metrics are collected from Proxmox VE. PBS servers are synced on a loop of their own at the same interval, but no more often than every `30s`, so a slow PBS server never delays the Proxmox VE samples |
 | `RESOURCE_SYNC_INTERVAL` | No | `5s` | How often the fast inventory loop runs — one `GET /cluster/resources` per cluster per tick, so guest add/remove/move, status flips, renames and node status converge in seconds. Floored at `2s`; `0` disables the fast loop and leaves all freshness to `METRICS_COLLECT_INTERVAL` |

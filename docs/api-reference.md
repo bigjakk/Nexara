@@ -690,7 +690,17 @@ failed sign-ins with one email address within 15 minutes, from any addresses, lo
 signing in with it for 15 minutes. Every attempt while it lasts, the right password
 included, is answered `429` with the JSON error envelope and a `Retry-After` header
 in seconds, the same whether or not the address names an account. A successful
-sign-in clears the count. When Redis cannot be reached the guard is not enforced.
+sign-in clears the count it was counted in. A browser that signed in with the
+address before counts in a budget of its own instead: every successful password
+sign-in sets the `nexara_device` cookie (HttpOnly, SameSite=Strict, path
+`/api/v1/auth/`, 90 days, the newest three addresses), and an attempt that carries
+an entry sealed for the address it types, while the account keeps the auth epoch
+it was sealed under, is counted, and locked, for that browser alone, a directory
+entry's count included (its lock is audited with `"budget": "device"`). A password
+change, sign-out everywhere or a deactivation moves the epoch and so ends every
+entry, and rotating `JWT_SECRET` forgets them all. The directory password a
+two-factor setup asks for is counted the same way. When Redis cannot be reached
+the guard is not enforced.
 A directory (LDAP) entry has a second count of its own, whatever name found it (a
 uid, a mail address, a `sAMAccountName`, a UPN): ten failed binds of one entry lock
 it the same way, with the same `429`, and a failure after the search found the entry

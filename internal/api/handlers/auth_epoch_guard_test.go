@@ -245,6 +245,10 @@ func TestGuard_TheSessionsEpochIsAlwaysTheOneTheCheckRead(t *testing.T) {
 			"internal/api/handlers/auth.go:Register":      {"user"},
 			"internal/api/handlers/oidc.go:storeExchange": {"user"},
 			"internal/api/handlers/totp.go:VerifyLogin":   {"pending", "pending", "pending", "user"},
+			// The device cookie seals the epoch the sign-in's check read, and trusts an entry
+			// only while its account still has it (login_device.go); neither issues a session.
+			"internal/api/handlers/login_device.go:rememberLoginDevice": {"account"},
+			"internal/api/handlers/login_device.go:trustedLoginDevice":  {"owner"},
 		}
 		got := map[string][]string{}
 		for where, who := range readers {

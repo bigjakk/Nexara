@@ -853,11 +853,20 @@ func (h *AuthHandler) Login(c fiber.Ctx, p *apischema.Params) error {
 
 	// Counted before anything else is looked at: a locked identifier is answered 429
 	// whether or not it names an account (login_lockout.go). Every failure below goes
-	// through refuseSignIn, every success clears the count.
-	attempt, err := h.admitLoginAttempt(c, h.loginSubject(email))
+	// through refuseSignIn, every success clears the count. A browser that has signed
+	// in with this identifier before is counted in its own budget instead, and every
+	// success seals the identifier into its cookie (login_device.go).
+	subject := h.loginSubject(email)
+	device := h.trustedLoginDevice(c, subject, nil)
+	budget := subject
+	if device != "" {
+		budget = h.loginDeviceSubject(device, "")
+	}
+	attempt, err := h.admitLoginAttempt(c, budget)
 	if err != nil {
 		return err
 	}
+	attempt.device = device != ""
 
 	user, err := h.queries.GetUserByEmail(c.Context(), email)
 	if err != nil {
@@ -868,10 +877,11 @@ func (h *AuthHandler) Login(c fiber.Ctx, p *apischema.Params) error {
 		// the LDAP path handles JIT-provisioning of new directory users.
 		// Otherwise fall through to a dummy bcrypt so timing matches the
 		// "real user, bad password" path.
-		var dir directorySignIn
+		dir := directorySignIn{device: device}
 		if ldapUser, ok := h.tryLDAPLogin(c, email, password, &dir); ok {
 			h.forgetLoginFailures(c, attempt)
 			h.forgetLoginFailures(c, dir.entry)
+			h.rememberLoginDevice(c, subject, ldapUser)
 			return h.issueOrTOTP(c, ldapUser, ldapUser.AuthEpoch, "ldap_login", nil, "", dir.pending)
 		}
 		if dir.locked != nil {
@@ -890,10 +900,11 @@ func (h *AuthHandler) Login(c fiber.Ctx, p *apischema.Params) error {
 
 	switch user.AuthSource {
 	case "ldap":
-		var dir directorySignIn
+		dir := directorySignIn{device: device}
 		if ldapUser, ok := h.tryLDAPLogin(c, email, password, &dir); ok {
 			h.forgetLoginFailures(c, attempt)
 			h.forgetLoginFailures(c, dir.entry)
+			h.rememberLoginDevice(c, subject, ldapUser)
 			return h.issueOrTOTP(c, ldapUser, ldapUser.AuthEpoch, "ldap_login", nil, "", dir.pending)
 		}
 		if dir.locked != nil {
@@ -940,6 +951,7 @@ func (h *AuthHandler) Login(c fiber.Ctx, p *apischema.Params) error {
 		return h.refuseSignIn(c, attempt, &user, "wrong_password")
 	}
 	h.forgetLoginFailures(c, attempt)
+	h.rememberLoginDevice(c, subject, user)
 
 	// user is the row read BEFORE the password was compared, in one statement with
 	// the hash that was compared, so user.AuthEpoch is the generation of exactly the
@@ -1011,7 +1023,12 @@ func (h *AuthHandler) tryLDAPLogin(c fiber.Ctx, email, password string, out *dir
 		return db.User{}, false
 	}
 
-	out.entry, out.locked = h.admitLoginAttempt(c, h.loginEntrySubject(ldapUser.DN))
+	entry := h.loginEntrySubject(ldapUser.DN)
+	if out.device != "" {
+		entry = h.loginDeviceSubject(out.device, ldapUser.DN)
+	}
+	out.entry, out.locked = h.admitLoginAttempt(c, entry)
+	out.entry.device = out.device != ""
 	if out.locked != nil {
 		return db.User{}, false
 	}
@@ -1036,7 +1053,10 @@ func (h *AuthHandler) tryLDAPLogin(c fiber.Ctx, email, password string, out *dir
 // the entry itself (locked or inactivated by its policy). mismatch: the password was
 // right, but the entry's address names an account bound to another entry (account).
 // pending: what an account with a second factor writes once its code has passed.
+// device: the trusted device the sign-in came from, whose own budget stands in for the
+// entry's (login_device.go); "" for none.
 type directorySignIn struct {
+	device      string
 	entry       loginAttempt
 	locked      error
 	account     *db.User
@@ -1167,9 +1187,16 @@ func (h *AuthHandler) ProveDirectoryPassword(c fiber.Ctx, userID uuid.UUID, pass
 	// An attempt admitted here and then not checked (the next budget is locked, or
 	// could not be counted) is handed back, so it cannot leave a lock armed that no
 	// password tripped and no audit row records.
+	// A browser that has signed in with the name counts in its own budgets, as at sign-in.
+	subjects := []uuid.UUID{h.loginSubject(name), h.loginEntrySubject(entry.DN)}
+	device := h.trustedLoginDevice(c, subjects[0], &user)
+	if device != "" {
+		subjects = []uuid.UUID{h.loginDeviceSubject(device, ""), h.loginDeviceSubject(device, entry.DN)}
+	}
 	attempts := make([]loginAttempt, 0, 2)
-	for _, subject := range []uuid.UUID{h.loginSubject(name), h.loginEntrySubject(entry.DN)} {
+	for _, subject := range subjects {
 		a, locked := h.admitLoginAttempt(c, subject)
+		a.device = device != ""
 		if locked == nil && !a.counted {
 			locked = fiber.NewError(fiber.StatusServiceUnavailable, totpSetupUnavailableMessage)
 		}
