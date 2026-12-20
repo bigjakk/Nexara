@@ -107,12 +107,14 @@ func TestPBSJobConfigChanges(t *testing.T) {
 	// Each change below is left unexplained by one comparison alone, on a row
 	// otherwise its explanation: the verify job s-01 by the job type, s-02 by
 	// the job id, s-04 by the action (a run), s-05 by the fields its row
-	// lists, s-07 by the direction. s-01 and s-06 are the writes' own.
+	// lists, s-08 by its row's fields_unverified, s-07 by the direction. s-01,
+	// s-06 and s-09 (a removal) are the writes' own.
 	for _, c := range []struct {
 		job, change string
 		fields      []string
 	}{{"s-02", "changed", []string{"comment"}}, {"s-04", "changed", []string{"owner"}},
-		{"s-05", "changed", []string{"comment", "owner"}}, {"s-06", "added", []string{}}, {"s-07", "added", []string{}}} {
+		{"s-05", "changed", []string{"comment", "owner"}}, {"s-06", "added", []string{}}, {"s-07", "added", []string{}},
+		{"s-08", "changed", []string{"comment"}}, {"s-09", "removed", []string{}}} {
 		exec("change", `INSERT INTO cluster_object_changes (resource_type, resource_id, change, fields, detail,
 				observed_by, last_seen_at)
 			VALUES ('pbs_server', $1, $2, $3, jsonb_build_object('job', $4::text, 'job_type', 'sync',
@@ -137,6 +139,8 @@ func TestPBSJobConfigChanges(t *testing.T) {
 	row("sync_job_updated", `{"job_id":"s-05","job_type":"sync","fields":["comment"]}`, 65)
 	created := row("sync_job_created", `{"job_id":"s-06","job_type":"sync"}`, 65)
 	row("sync_job_updated", `{"job_id":"s-07","job_type":"sync"}`, 65)
+	row("sync_job_updated", `{"job_id":"s-08","job_type":"sync","fields":["comment"],"fields_unverified":true}`, 65)
+	deleted := row("sync_job_deleted", `{"job_id":"s-09","job_type":"sync"}`, 65)
 	rules, err := os.ReadFile("../collector/testdata/observed_global_rules.json")
 	if err != nil {
 		t.Fatal(err)
@@ -166,6 +170,7 @@ func TestPBSJobConfigChanges(t *testing.T) {
 		"sync/s-01/changed": "true " + edit + " true", "verify/s-01/changed": "false  true",
 		"sync/s-02/changed": "false  true", "sync/s-04/changed": "false  true", "sync/s-05/changed": "false  true",
 		"sync/s-06/added": "true " + created + " true", "sync/s-07/added": "false  true",
+		"sync/s-08/changed": "false  true", "sync/s-09/removed": "true " + deleted + " true",
 	}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("verdicts (explained, by, every field named):\n got %v\nwant %v", got, want)
