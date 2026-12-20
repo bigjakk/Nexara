@@ -103,3 +103,55 @@ func (h *PortalConsoleHandler) MintToken(c fiber.Ctx, _ *apischema.Params) error
 		WSPath:    "/ws/vnc?portal_machine_id=" + a.MachineID.String(),
 	})
 }
+
+// MintSocketToken handles POST /api/v1/portal/ws-token: a 60-second token whose only
+// use is opening /ws/portal, held to this session while the socket is open. The
+// socket's channels name the caller's own id and are authorized when subscribed
+// (internal/ws/portal_socket.go), so the token itself grants nothing. Not audited:
+// every reconnect mints one, as with the hub token.
+func (h *PortalConsoleHandler) MintSocketToken(c fiber.Ctx, _ *apischema.Params) error {
+	userID, ok := c.Locals("user_id").(uuid.UUID)
+	if !ok {
+		return fiber.NewError(fiber.StatusUnauthorized, "Authentication required")
+	}
+	if err := portalSessionOnly(c); err != nil {
+		return err
+	}
+	if h.jwt == nil {
+		return fiber.NewError(fiber.StatusServiceUnavailable, "Socket tokens are not available")
+	}
+	loader, ok := c.Locals(LocalsPortalLoader).(PortalLoader)
+	if !ok || loader == nil {
+		slog.Error("portal socket: no loader in the request", "path", c.Path())
+		return fiber.NewError(fiber.StatusInternalServerError, "Portal not configured")
+	}
+	on, err := loader.Enabled(c.Context())
+	if err != nil {
+		slog.Error("portal socket: reading the portal switch failed", "error", err)
+		return fiber.NewError(fiber.StatusServiceUnavailable, "Portal check failed")
+	}
+	if !on {
+		return portalNotFound()
+	}
+	user, err := h.queries.GetUserByID(c.Context(), userID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return fiber.NewError(fiber.StatusUnauthorized, "User not found")
+	}
+	if err != nil {
+		slog.Error("portal socket: reading the account failed", "error", err)
+		return fiber.NewError(fiber.StatusInternalServerError, "Failed to mint socket token")
+	}
+	if !user.IsActive {
+		return fiber.NewError(fiber.StatusUnauthorized, "Account is disabled")
+	}
+	// What the socket is held to while it is open (internal/ws/console_credential.go).
+	cred, err := LiveCredential(c, h.queries)
+	if err != nil {
+		return err
+	}
+	token, _, err := h.jwt.GeneratePortalSocketToken(user.ID, user.Email, user.Role, cred.SessionID, portalConsoleTokenTTL)
+	if err != nil {
+		return fiber.NewError(fiber.StatusInternalServerError, "Failed to mint socket token")
+	}
+	return c.JSON(wsTokenResponse{Token: token, ExpiresIn: int(portalConsoleTokenTTL.Seconds())})
+}

@@ -66,6 +66,7 @@ var reachableWithNoRole = map[string]string{
 	"GET /api/v1/auth/sessions":                        "self: the caller's own sessions",
 	"DELETE /api/v1/auth/sessions/:id":                 "self: one of the caller's own sessions, ownership checked in the handler",
 	"POST /api/v1/auth/ws-token":                       "self: a hub token; the socket itself grants nothing without a permission",
+	"POST /api/v1/portal/ws-token":                     "self: a portal socket token; every channel names the caller's own id and is checked like its GET",
 	"POST /api/v1/auth/totp/setup":                     "self: the caller's own second factor",
 	"POST /api/v1/auth/totp/setup/verify":              "self: the caller's own second factor",
 	"POST /api/v1/auth/totp/setup/sso-step-up":         "self: the caller's own second factor",

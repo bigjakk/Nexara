@@ -85,6 +85,11 @@ type Client struct {
 	// loadPermissions loads the user's permissions once per re-check
 	// (recheckSubscriptions). Server.handleWS sets it; nil fails the re-check.
 	loadPermissions PermissionLoader
+
+	// portal, set on a /ws/portal socket, decides its channels instead of RBAC: only
+	// the person's own portal rooms exist for it (portal_socket.go). RBAC is never
+	// consulted for such a socket, and its staff channels are not even valid names.
+	portal *portalPolicy
 }
 
 // PermissionLoader loads every permission a user holds, as
@@ -242,6 +247,10 @@ func (c *Client) handleMessage(msg IncomingMessage) {
 		c.trySend(newPongMsg())
 
 	case MsgTypeSubscribe:
+		if c.portal != nil {
+			c.subscribePortal(msg.Channels)
+			return
+		}
 		for _, ch := range msg.Channels {
 			if !ValidateChannel(ch) {
 				c.trySend(newErrorMsg("invalid channel format"))
@@ -277,6 +286,62 @@ func (c *Client) handleMessage(msg IncomingMessage) {
 
 	default:
 		c.trySend(newErrorMsg("unknown message type"))
+	}
+}
+
+// subscribePortal is a portal socket's subscribe. Everything that needs no lookup is
+// decided first: a frame naming more channels than a socket may hold, or one over the
+// socket's frame budget, closes it (1008); a name that is no portal channel is
+// invalid; another person's channel is refused; one already held is left as it is.
+// What remains costs one lookup for the whole frame (portalPolicy.allowed); a lookup
+// that fails refuses nothing, and the page asks again.
+func (c *Client) subscribePortal(channels []string) {
+	if len(channels) > maxPortalSubscriptions || !c.portal.budget.take(time.Now()) {
+		c.closeWith(websocket.ClosePolicyViolation, "too many subscribe requests")
+		return
+	}
+	var ask []string
+	for _, ch := range channels {
+		pc, ok := parsePortalChannel(ch)
+		if !ok {
+			c.trySend(newErrorMsg("invalid channel format"))
+			continue
+		}
+		if pc.user != c.portal.userID {
+			c.trySend(newForbiddenChannelMsg(ch))
+			continue
+		}
+		c.subMu.Lock()
+		_, held := c.subs[ch]
+		c.subMu.Unlock()
+		if !held {
+			ask = append(ask, ch)
+		}
+	}
+	if len(ask) == 0 {
+		return
+	}
+	allowed, err := c.portal.allowed(ask)
+	if err != nil {
+		// Not a refusal: the page keeps the channels unconfirmed and asks again.
+		c.trySend(newErrorMsg("subscribe check failed"))
+		return
+	}
+	for _, ch := range ask {
+		if !allowed[ch] {
+			c.trySend(newForbiddenChannelMsg(ch))
+			continue
+		}
+		c.subMu.Lock()
+		if _, already := c.subs[ch]; !already && len(c.subs) >= maxPortalSubscriptions {
+			c.subMu.Unlock()
+			c.trySend(newErrorMsg("too many subscriptions"))
+			continue
+		}
+		c.subGen++
+		c.subs[ch] = c.subGen
+		c.hub.Subscribe(c, ch)
+		c.subMu.Unlock()
 	}
 }
 
@@ -428,22 +493,9 @@ func (c *Client) recheckSubscriptions(ctx context.Context) (bool, error) {
 	}
 	c.subMu.Unlock()
 
-	var perms *auth.UserPermissions
-	var drop []string
-	for ch := range snapshot {
-		g, ok := grantFor(ch)
-		if ok && perms == nil {
-			if c.loadPermissions == nil {
-				return false, errors.New("no permission loader configured")
-			}
-			var err error
-			if perms, err = c.loadPermissions(ctx, c.userID); err != nil {
-				return false, fmt.Errorf("re-checking subscriptions: %w", err)
-			}
-		}
-		if !ok || !grantHeld(perms, g) {
-			drop = append(drop, ch)
-		}
+	drop, err := c.channelsToDrop(ctx, snapshot)
+	if err != nil {
+		return false, err
 	}
 
 	c.subMu.Lock()
@@ -460,6 +512,37 @@ func (c *Client) recheckSubscriptions(ctx context.Context) (bool, error) {
 			"client", c.id, "user_id", c.userID, "channel", ch)
 	}
 	return true, nil
+}
+
+// channelsToDrop is the channels of snapshot this client may no longer hold: the
+// portal's re-check for a portal socket, else one RBAC permission load for them all.
+// An error drops nothing.
+func (c *Client) channelsToDrop(ctx context.Context, snapshot map[string]uint64) ([]string, error) {
+	if c.portal != nil {
+		held := make([]string, 0, len(snapshot))
+		for ch := range snapshot {
+			held = append(held, ch)
+		}
+		return c.portal.recheck(ctx, held)
+	}
+	var perms *auth.UserPermissions
+	var drop []string
+	for ch := range snapshot {
+		g, ok := grantFor(ch)
+		if ok && perms == nil {
+			if c.loadPermissions == nil {
+				return nil, errors.New("no permission loader configured")
+			}
+			var err error
+			if perms, err = c.loadPermissions(ctx, c.userID); err != nil {
+				return nil, fmt.Errorf("re-checking subscriptions: %w", err)
+			}
+		}
+		if !ok || !grantHeld(perms, g) {
+			drop = append(drop, ch)
+		}
+	}
+	return drop, nil
 }
 
 // grantHeld reports whether perms satisfy g.

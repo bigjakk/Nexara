@@ -143,6 +143,7 @@ func TestClaimsKind_Kinds(t *testing.T) {
 		{"no marker: an interactive session", Claims{}, TokenKindSession},
 		{"a console scope", Claims{ConsoleScope: scope}, TokenKindConsole},
 		{"the hub scope", Claims{WSScope: WSScopeHub}, TokenKindWSHub},
+		{"the portal socket scope", Claims{WSScope: WSScopePortal}, TokenKindWSPortal},
 		{"both markers at once", Claims{ConsoleScope: scope, WSScope: WSScopeHub}, TokenKindUnknown},
 		{"a WS scope this code does not issue", Claims{WSScope: "elsewhere"}, TokenKindUnknown},
 		{"a console scope beside an unknown WS scope", Claims{ConsoleScope: scope, WSScope: "elsewhere"}, TokenKindUnknown},
@@ -184,6 +185,13 @@ func TestClaimsKind_TokensTheServiceIssuesHaveTheKindTheyWereIssuedFor(t *testin
 	if err != nil {
 		t.Fatalf("GenerateWSHubToken: %v", err)
 	}
+	portalSocket, _, err := svc.GeneratePortalSocketToken(user, "alice@example.com", "", uuid.New(), time.Minute)
+	if err != nil {
+		t.Fatalf("GeneratePortalSocketToken: %v", err)
+	}
+	if _, _, err := svc.GeneratePortalSocketToken(user, "alice@example.com", "", uuid.Nil, time.Minute); err == nil {
+		t.Error("GeneratePortalSocketToken minted without a session")
+	}
 
 	for _, tc := range []struct {
 		name, token string
@@ -192,6 +200,7 @@ func TestClaimsKind_TokensTheServiceIssuesHaveTheKindTheyWereIssuedFor(t *testin
 		{"an access token", access, TokenKindSession},
 		{"a console token", console, TokenKindConsole},
 		{"a hub token", hub, TokenKindWSHub},
+		{"a portal socket token", portalSocket, TokenKindWSPortal},
 	} {
 		claims, err := svc.ValidateAccessToken(tc.token)
 		if err != nil {

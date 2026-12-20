@@ -125,7 +125,7 @@ func (h *PortalBackupHandler) List(c fiber.Ctx, _ *apischema.Params) error {
 	}
 	answer := fiber.Map{
 		"backups": []portalBackup{}, "checking_count": 0,
-		"restores_left_today": max(0, a.RestoreLimit-int(today)), "restore": portalRestoreView(a),
+		"restores_left_today": max(0, a.RestoreLimit-int(today)), "restore": portal.RestoreViewOf(a),
 	}
 	set, err := loadPortalBackups(ctx, h.q, a.MachineID, guest)
 	if err != nil {

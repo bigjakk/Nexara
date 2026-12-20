@@ -30,6 +30,8 @@ const (
 	TokenKindConsole
 	// TokenKindWSHub is a WebSocket hub token: the generic /ws upgrade and nothing else.
 	TokenKindWSHub
+	// TokenKindWSPortal is a portal socket token: the /ws/portal upgrade and nothing else.
+	TokenKindWSPortal
 )
 
 // Kind classifies the claims. It is positive about every kind it returns: a session
@@ -46,6 +48,8 @@ func (c *Claims) Kind() TokenKind {
 		return TokenKindConsole
 	case !hasConsole && c.WSScope == WSScopeHub:
 		return TokenKindWSHub
+	case !hasConsole && c.WSScope == WSScopePortal:
+		return TokenKindWSPortal
 	}
 	return TokenKindUnknown
 }

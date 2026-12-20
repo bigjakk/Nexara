@@ -1428,7 +1428,7 @@ func refusedTokenMessage(claims *auth.Claims) string {
 	switch claims.Kind() {
 	case auth.TokenKindConsole:
 		return "Console-scoped token cannot be used for API requests"
-	case auth.TokenKindWSHub:
+	case auth.TokenKindWSHub, auth.TokenKindWSPortal:
 		return "WS-scoped token cannot be used for API requests"
 	default:
 		return "Token cannot be used for API requests"

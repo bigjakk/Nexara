@@ -114,6 +114,7 @@ var selfServiceRoutes = map[string]string{
 	"GET /api/v1/auth/sessions":                        "lists the caller's own sessions; the query is keyed by the authenticated user id",
 	"DELETE /api/v1/auth/sessions/:id":                 "revokes one of the caller's own sessions; ownership is checked in the handler",
 	"POST /api/v1/auth/ws-token":                       "mints a hub token for the caller; per-cluster authorization is enforced at subscribe time in internal/ws",
+	"POST /api/v1/portal/ws-token":                     "mints a portal socket token for the caller; each channel names the caller's own id and is authorized at subscribe time in internal/ws",
 	"POST /api/v1/auth/totp/setup":                     "enrolls the caller's own second factor",
 	"POST /api/v1/auth/totp/setup/verify":              "confirms the caller's own enrollment",
 	"POST /api/v1/auth/totp/setup/sso-step-up":         "confirms the caller's own sign-in before enrolling a second factor",

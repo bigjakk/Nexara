@@ -15,6 +15,15 @@ type RedisSubscriber struct {
 	client *redis.Client
 	hub    *Hub
 	logger *slog.Logger
+	// observe, when set, is told the Redis channel of each message relayed to the hub
+	// (the portal feed's Observe). It must not block.
+	observe func(redisChannel string)
+}
+
+// SetObserver sets the function told each relayed message's Redis channel. Call it
+// before Run.
+func (s *RedisSubscriber) SetObserver(observe func(redisChannel string)) {
+	s.observe = observe
 }
 
 // NewRedisSubscriber creates a new RedisSubscriber.
@@ -94,4 +103,7 @@ func (s *RedisSubscriber) handleMessage(msg *redis.Message) {
 	}
 
 	s.hub.Broadcast(room, json.RawMessage(msg.Payload))
+	if s.observe != nil {
+		s.observe(msg.Channel)
+	}
 }

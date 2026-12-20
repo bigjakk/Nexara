@@ -29,6 +29,7 @@ import (
 	"github.com/bigjakk/nexara/internal/db"
 	"github.com/bigjakk/nexara/internal/debug"
 	"github.com/bigjakk/nexara/internal/migration"
+	"github.com/bigjakk/nexara/internal/portal"
 	"github.com/bigjakk/nexara/internal/portalrestore"
 	"github.com/bigjakk/nexara/internal/scheduler"
 	"github.com/bigjakk/nexara/internal/ws"
@@ -137,6 +138,10 @@ func main() {
 
 	hub := ws.NewHub(logger.With("component", "ws-hub"), cfg.WSMaxConnections)
 	hub.Run()
+	// The portal's live sockets (/ws/portal) get a hub of their own, with a cap of the
+	// same size, so customers never take a staff connection.
+	portalHub := ws.NewPortalHub(logger.With("component", "ws-portal-hub"), cfg.WSMaxConnections)
+	portalHub.Run()
 
 	var consoleHandler *ws.ConsoleHandler
 	var vncHandler *ws.VNCHandler
@@ -174,15 +179,24 @@ func main() {
 		// the gate's audit rows reach syslog and the live stream like any other.
 		EventPub: application.EventPub,
 		Redis:    rdb,
+		// The portal's live socket: its own hub; channels checked against the portal records.
+		PortalHub: portalHub,
 	})
 	if err != nil {
 		log.Fatalf("failed to build the WebSocket server: %v", err)
 	}
 	wsServer.RegisterRoutes(srv.App())
 
+	// The portal feed builds the portal hub's frames on this replica, woken by the
+	// cluster messages the Redis subscriber relays.
+	portalFeed := ws.NewPortalFeed(portalHub, portal.DB{Q: queries}, queries, application.EventPub,
+		logger.With("component", "ws-portal-feed"))
+	go portalFeed.Run(ctx)
+
 	// Redis subscriber for WS fan-out.
 	if rdb != nil {
 		subscriber := ws.NewRedisSubscriber(rdb, hub, logger.With("component", "ws-redis"))
+		subscriber.SetObserver(portalFeed.Observe)
 		go subscriber.Run(ctx)
 	}
 
@@ -243,6 +257,7 @@ func main() {
 	logger.Info("received signal, shutting down", "signal", sig)
 	cancel()
 	hub.Stop()
+	portalHub.Stop()
 	if shutdownErr := srv.Shutdown(); shutdownErr != nil {
 		logger.Error("server shutdown error", "error", shutdownErr)
 	}

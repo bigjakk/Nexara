@@ -471,15 +471,17 @@ func TestPortalHistory(t *testing.T) {
 func TestPortalDetachDetails(t *testing.T) {
 	t.Parallel()
 	user := uuid.New()
-	got := portalDetachDetails(user, &portal.DetachedError{Vmid: 7, Rule: portal.RuleUIDChanged, OldUID: "a", NewUID: "b", OldType: "qemu", NewType: "qemu"})
-	want := map[string]any{"vmid": int32(7), "reason": "guest_changed", "rule": "uid_changed", "old_uid": "a", "new_uid": "b",
-		"old_type": "qemu", "new_type": "qemu", "requested_by": user.String(), "via": "portal"}
-	if len(got) != len(want) {
-		t.Fatalf("details = %v, want %v", got, want)
+	details, err := portal.DetachAuditDetails(user, &portal.DetachedError{Vmid: 7, Rule: portal.RuleUIDChanged, OldUID: "a", NewUID: "b", OldType: "qemu", NewType: "qemu"})
+	if err != nil {
+		t.Fatal(err)
 	}
-	for k, v := range want {
-		if got[k] != v {
-			t.Errorf("details[%s] = %v, want %v", k, got[k], v)
-		}
+	var got map[string]any
+	if err := json.Unmarshal(details, &got); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{"vmid": float64(7), "reason": "guest_changed", "rule": "uid_changed", "old_uid": "a", "new_uid": "b",
+		"old_type": "qemu", "new_type": "qemu", "requested_by": user.String(), "via": "portal"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("details = %v, want %v", got, want)
 	}
 }

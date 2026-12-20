@@ -32,6 +32,8 @@ var (
 //     only for the exact cluster/node/vmid/type tuple in the scope.
 //   - WebSocket hub token: WSScope == "hub". Issued by POST
 //     /api/v1/auth/ws-token. Only valid on the generic /ws hub upgrade.
+//   - Portal socket token: WSScope == "portal". Issued by POST
+//     /api/v1/portal/ws-token. Only valid on the /ws/portal upgrade.
 //
 // Splitting access vs WS-upgrade auth lets us carry the WS token in the
 // URL or `Sec-WebSocket-Protocol` header without exposing the long-lived
@@ -50,7 +52,7 @@ type Claims struct {
 	APIKeyID     uuid.UUID     `json:"akid,omitzero"`
 	ConsoleScope *ConsoleScope `json:"console_scope,omitempty"`
 	// WSScope marks a token whose only valid use is upgrading a WebSocket
-	// connection. Currently the only value is "hub" (the generic /ws hub).
+	// connection: "hub" (the generic /ws hub) or "portal" (/ws/portal).
 	WSScope string `json:"ws_scope,omitempty"`
 }
 
@@ -77,8 +79,13 @@ type ConsoleScope struct {
 	PortalMachineID string `json:"portal_machine_id,omitempty"`
 }
 
-// WSScopeHub is the only value currently accepted in Claims.WSScope.
-const WSScopeHub = "hub"
+// The values Claims.WSScope may hold.
+const (
+	// WSScopeHub is the staff event hub, /ws.
+	WSScopeHub = "hub"
+	// WSScopePortal is the portal socket, /ws/portal.
+	WSScopePortal = "portal"
+)
 
 // ConsoleCredential is the sign-in a console or hub token was minted under — a
 // session or an API key, exactly one — which its socket is held to while it is open.
@@ -228,6 +235,21 @@ func (j *JWTService) GenerateConsoleToken(userID uuid.UUID, email, role string, 
 // socket is open, as a console is. Per-channel authorization happens later in the
 // hub at subscribe time using UserID.
 func (j *JWTService) GenerateWSHubToken(userID uuid.UUID, email, role string, cred ConsoleCredential, ttl time.Duration) (string, time.Time, error) {
+	return j.generateWSToken(WSScopeHub, userID, email, role, cred, ttl)
+}
+
+// GeneratePortalSocketToken creates a short-lived JWT (ttl should be ≤ 60 seconds)
+// whose only valid use is upgrading /ws/portal, held to the sign-in session that
+// minted it while the socket is open. Only a session mints one: an API key
+// credential is refused. Each channel is authorized when it is subscribed.
+func (j *JWTService) GeneratePortalSocketToken(userID uuid.UUID, email, role string, sessionID uuid.UUID, ttl time.Duration) (string, time.Time, error) {
+	if sessionID == uuid.Nil {
+		return "", time.Time{}, errNoCredential
+	}
+	return j.generateWSToken(WSScopePortal, userID, email, role, ConsoleCredential{SessionID: sessionID}, ttl)
+}
+
+func (j *JWTService) generateWSToken(scope string, userID uuid.UUID, email, role string, cred ConsoleCredential, ttl time.Duration) (string, time.Time, error) {
 	if !cred.Valid() {
 		return "", time.Time{}, errNoCredential
 	}
@@ -246,13 +268,13 @@ func (j *JWTService) GenerateWSHubToken(userID uuid.UUID, email, role string, cr
 		Role:      role,
 		SessionID: cred.SessionID,
 		APIKeyID:  cred.APIKeyID,
-		WSScope:   WSScopeHub,
+		WSScope:   scope,
 	}
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 	signed, err := token.SignedString(j.secret)
 	if err != nil {
-		return "", time.Time{}, fmt.Errorf("signing ws hub token: %w", err)
+		return "", time.Time{}, fmt.Errorf("signing ws %s token: %w", scope, err)
 	}
 	return signed, expiresAt, nil
 }

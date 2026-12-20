@@ -140,6 +140,11 @@ var interactiveOnlyRoutes = []struct {
 		why: "type into a customer machine's console",
 	},
 	{
+		method: fiber.MethodPost, path: "/api/v1/portal/ws-token", handler: "PortalConsoleHandler.MintSocketToken",
+		target: "/api/v1/portal/ws-token", body: `{}`,
+		why: "follow a customer's machines live",
+	},
+	{
 		method: fiber.MethodPost, path: "/api/v1/clusters/:cluster_id/vms/:vm_id/monitor", handler: "VMHandler.RunMonitorCommand",
 		target: "/api/v1/clusters/3f2504e0-4f89-11d3-9a0c-0305e82c3301/vms/3f2504e0-4f89-11d3-9a0c-0305e82c3302/monitor",
 		body:   `{"command":"info version"}`,
@@ -368,10 +373,11 @@ func TestGuard_InteractiveOnlyRoutesAreExactlyTheCredentialRoutes(t *testing.T) 
 	for _, r := range interactiveOnlyRoutes {
 		want[r.method+" "+r.path] = r.why
 	}
-	if len(want) != 19 {
-		t.Fatalf("interactiveOnlyRoutes lists %d routes, want the 19 this guard was written for: change-password, the five TOTP "+
+	if len(want) != 20 {
+		t.Fatalf("interactiveOnlyRoutes lists %d routes, want the 20 this guard was written for: change-password, the five TOTP "+
 			"credential routes, logout-all, the revoking of one session, the creation of an API key, and the account's own "+
-			"sessions list, profile, hub token, identity, 2FA status, console token, PBS shell token, a portal machine's console token, and a guest's monitor and key sender", len(want))
+			"sessions list, profile, hub token, identity, 2FA status, console token, PBS shell token, a portal machine's console token, "+
+			"the portal socket token, and a guest's monitor and key sender", len(want))
 	}
 
 	for key, why := range want {

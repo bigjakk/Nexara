@@ -6,6 +6,7 @@ package portaltest
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
@@ -43,8 +44,13 @@ type Machine struct {
 	Restore *db.GetPortalRestoreStateRow
 }
 
-// Directory is a handlers.PortalDirectory over canned machines.
+// Directory is a handlers.PortalDirectory over canned machines. Its reads may run on
+// several goroutines (the portal socket's feeder builds rooms in parallel); a test
+// changes its fields only between them.
 type Directory struct {
+	// mu guards the fields the reads record into.
+	mu sync.Mutex
+
 	On         bool
 	EnabledErr error
 	// AdmitAny makes an id nobody added the caller's own available machine, for a
@@ -100,11 +106,15 @@ func (d *Directory) Load(ctx context.Context, userID, machineID uuid.UUID) (port
 }
 
 func (d *Directory) MarkOpened(_ context.Context, machineID, _ uuid.UUID) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	d.Opened = append(d.Opened, machineID)
 	return d.OpenedErr
 }
 
 func (d *Directory) AuditDetached(_ fiber.Ctx, _ uuid.UUID, e *portal.DetachedError) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	d.Audits = append(d.Audits, e)
 }
 
@@ -122,7 +132,9 @@ func (d *Directory) CountMachines(context.Context, uuid.UUID) (int64, error) {
 
 func (d *Directory) LatestSamples(_ context.Context, guests []portal.GuestWindow, _ time.Time) ([]db.ListPortalVMLatestSamplesRow, error) {
 	var rows []db.ListPortalVMLatestSamplesRow
+	d.mu.Lock()
 	d.Windows = guests
+	d.mu.Unlock()
 	for _, g := range guests {
 		rows = append(rows, d.SampleRows[g.VMID]...)
 	}
@@ -130,7 +142,9 @@ func (d *Directory) LatestSamples(_ context.Context, guests []portal.GuestWindow
 }
 
 func (d *Directory) History(_ context.Context, id uuid.UUID, _, notBefore time.Time) ([]db.GetPortalVMHistoryRow, error) {
+	d.mu.Lock()
 	d.HistoryNotBefore = notBefore
+	d.mu.Unlock()
 	return d.HistoryRows[id], d.UsageErr
 }
 

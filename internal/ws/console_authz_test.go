@@ -45,7 +45,7 @@ func TestAuthMiddleware_ConsolePathScopeEnforcement(t *testing.T) {
 	// bypass stayed invisible: the copy had the same Use-prefix shape as the
 	// real one, and nothing tested the real one.
 	app := fiber.New()
-	server.mountGated(app, passHandler, passHandler, passHandler)
+	server.mountGated(app, passHandler, passHandler, passHandler, passHandler)
 
 	userID := uuid.New()
 
@@ -57,6 +57,10 @@ func TestAuthMiddleware_ConsolePathScopeEnforcement(t *testing.T) {
 	hubToken, _, err := jwtSvc.GenerateWSHubToken(userID, "user@example.com", "admin", auth.ConsoleCredential{SessionID: uuid.New()}, 60*time.Second)
 	if err != nil {
 		t.Fatalf("generate hub token: %v", err)
+	}
+	portalSocketToken, _, err := jwtSvc.GeneratePortalSocketToken(userID, "user@example.com", "", uuid.New(), 60*time.Second)
+	if err != nil {
+		t.Fatalf("generate portal socket token: %v", err)
 	}
 
 	const targetCluster = "550e8400-e29b-41d4-a716-446655440000"
@@ -185,6 +189,22 @@ func TestAuthMiddleware_ConsolePathScopeEnforcement(t *testing.T) {
 			wantStatus:     fiber.StatusOK,
 			wantReach:      true,
 		},
+		// /ws/portal takes only a portal socket token, and only from the subprotocol;
+		// a portal socket token opens nothing else.
+		{name: "portal socket token allowed on /ws/portal", path: "/ws/portal", token: portalSocketToken,
+			useSubprotocol: true, wantStatus: fiber.StatusOK, wantReach: true},
+		{name: "portal socket token in the URL rejected on /ws/portal", path: "/ws/portal", token: portalSocketToken,
+			wantStatus: fiber.StatusUnauthorized},
+		{name: "hub token rejected on /ws/portal", path: "/ws/portal", token: hubToken,
+			useSubprotocol: true, wantStatus: fiber.StatusForbidden},
+		{name: "access token rejected on /ws/portal", path: "/ws/portal", token: accessToken,
+			useSubprotocol: true, wantStatus: fiber.StatusForbidden},
+		{name: "portal console token rejected on /ws/portal", path: "/ws/portal", token: portalVNC,
+			useSubprotocol: true, wantStatus: fiber.StatusForbidden},
+		{name: "portal socket token rejected on /ws", path: "/ws", token: portalSocketToken,
+			useSubprotocol: true, wantStatus: fiber.StatusForbidden},
+		{name: "portal socket token rejected on /ws/vnc", path: "/ws/vnc", token: portalSocketToken,
+			extra: "&portal_machine_id=" + portalMachine + "&type=vm_vnc", wantStatus: fiber.StatusForbidden},
 		{
 			name:       "hub-scoped token rejected on /ws/console",
 			path:       "/ws/console",

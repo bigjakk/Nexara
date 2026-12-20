@@ -19,10 +19,15 @@ type Hub struct {
 	// must not be overtaken by the subscribe it followed (Client.recheckSubscriptions).
 	subscribeCh chan subscribeReq
 	broadcastCh chan broadcastMsg
+	roomsCh     chan chan map[string]uint64
 	stopCh      chan struct{}
 
 	logger         *slog.Logger
 	maxConnections int
+	// forgetEmptyRooms drops a room's last message when its last member leaves, and
+	// caches nothing for a room with no member: a later subscriber is never replayed
+	// a message from before it joined. The portal hub's (NewPortalHub).
+	forgetEmptyRooms bool
 
 	// wg tracks the run goroutine for graceful shutdown.
 	wg sync.WaitGroup
@@ -46,10 +51,33 @@ func NewHub(logger *slog.Logger, maxConnections int) *Hub {
 		unregisterCh:   make(chan *Client, 64),
 		subscribeCh:    make(chan subscribeReq, 64),
 		broadcastCh:    make(chan broadcastMsg, 256),
+		roomsCh:        make(chan chan map[string]uint64),
 		stopCh:         make(chan struct{}),
 		logger:         logger,
 		maxConnections: maxConnections,
 	}
+}
+
+// NewPortalHub creates the hub of the portal's sockets (/ws/portal): a hub of its
+// own, so customers hold none of the staff hub's connections, whose rooms are each one
+// person's (portal_socket.go) and forget their last message once empty.
+func NewPortalHub(logger *slog.Logger, maxConnections int) *Hub {
+	h := NewHub(logger, maxConnections)
+	h.forgetEmptyRooms = true
+	return h
+}
+
+// Rooms returns the rooms that have at least one member, each with the generation it
+// was created in: a room emptied and joined again between two calls comes back with a
+// new one. Asked through the hub's goroutine; nil once the hub has stopped.
+func (h *Hub) Rooms() map[string]uint64 {
+	reply := make(chan map[string]uint64, 1)
+	select {
+	case h.roomsCh <- reply:
+	case <-h.stopCh:
+		return nil
+	}
+	return <-reply
 }
 
 // Run starts the Hub event loop. Call Stop() to shut it down.
@@ -91,6 +119,10 @@ func (h *Hub) Broadcast(room string, payload json.RawMessage) {
 
 // hubState holds all mutable state for the hub event loop.
 type hubState struct {
+	// roomGen is each room's generation (Rooms); gen the last one given.
+	roomGen map[string]uint64
+	gen     uint64
+
 	clients     map[*Client]struct{}
 	rooms       map[string]map[*Client]struct{}
 	clientRooms map[*Client]map[string]struct{}
@@ -103,6 +135,7 @@ func newHubState() *hubState {
 		rooms:       make(map[string]map[*Client]struct{}),
 		clientRooms: make(map[*Client]map[string]struct{}),
 		lastMsg:     make(map[string][]byte),
+		roomGen:     make(map[string]uint64),
 	}
 }
 
@@ -144,6 +177,8 @@ func (h *Hub) run() {
 			// Add to room.
 			if st.rooms[channel] == nil {
 				st.rooms[channel] = make(map[*Client]struct{})
+				st.gen++
+				st.roomGen[channel] = st.gen
 			}
 			st.rooms[channel][c] = struct{}{}
 
@@ -163,11 +198,20 @@ func (h *Hub) run() {
 
 			h.logger.Debug("client subscribed", "client", c.id, "channel", channel)
 
+		case reply := <-h.roomsCh:
+			rooms := make(map[string]uint64, len(st.rooms))
+			for room := range st.rooms {
+				rooms[room] = st.roomGen[room]
+			}
+			reply <- rooms
+
 		case msg := <-h.broadcastCh:
 			data := newDataMsg(msg.room, msg.payload)
-			st.lastMsg[msg.room] = data
-
 			members, ok := st.rooms[msg.room]
+			if !ok && h.forgetEmptyRooms {
+				continue
+			}
+			st.lastMsg[msg.room] = data
 			if !ok {
 				continue
 			}
@@ -183,7 +227,7 @@ func (h *Hub) unsubscribe(st *hubState, c *Client, channel string) {
 	if members, ok := st.rooms[channel]; ok {
 		delete(members, c)
 		if len(members) == 0 {
-			delete(st.rooms, channel)
+			h.dropRoom(st, channel)
 		}
 	}
 	if subs, ok := st.clientRooms[c]; ok {
@@ -218,7 +262,7 @@ func (h *Hub) removeClient(st *hubState, c *Client) {
 			if members, ok := st.rooms[room]; ok {
 				delete(members, c)
 				if len(members) == 0 {
-					delete(st.rooms, room)
+					h.dropRoom(st, room)
 				}
 			}
 		}
@@ -227,4 +271,14 @@ func (h *Hub) removeClient(st *hubState, c *Client) {
 	delete(st.clients, c)
 	c.closeSend()
 	h.logger.Debug("client removed", "client", c.id)
+}
+
+// dropRoom forgets a room whose last member left, and its last message on a hub that
+// forgets empty rooms.
+func (h *Hub) dropRoom(st *hubState, room string) {
+	delete(st.rooms, room)
+	delete(st.roomGen, room)
+	if h.forgetEmptyRooms {
+		delete(st.lastMsg, room)
+	}
 }

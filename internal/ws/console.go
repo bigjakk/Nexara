@@ -403,9 +403,14 @@ type peerConn interface {
 // returns at once. By the time this runs the handler's readers have all
 // returned, so this is the only one.
 func closeBrowserSocket(conn *fiberWs.Conn) {
+	closeBrowserSocketWith(conn, fiberWs.CloseInternalServerErr, "internal error")
+}
+
+// closeBrowserSocketWith is closeBrowserSocket with its own close code and reason.
+func closeBrowserSocketWith(conn *fiberWs.Conn, code int, reason string) {
 	deadline := time.Now().Add(closeDrainTimeout)
 	_ = conn.WriteControl(fiberWs.CloseMessage,
-		fiberWs.FormatCloseMessage(fiberWs.CloseInternalServerErr, "internal error"), deadline)
+		fiberWs.FormatCloseMessage(code, reason), deadline)
 	_ = conn.SetReadDeadline(deadline)
 	for {
 		if _, _, err := conn.ReadMessage(); err != nil {

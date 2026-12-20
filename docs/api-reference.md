@@ -433,7 +433,7 @@ an interactive login session instead. The routes are
 `DELETE /auth/sessions/:id`, `POST /api-keys`, `GET /auth/sessions`,
 `PUT /auth/profile`, `GET /auth/me`, `GET /auth/totp/status`,
 `POST /auth/ws-token`, `POST /auth/console-token`, `POST /pbs-servers/:pbs_id/console-token`,
-`POST /portal/machines/:machine_id/console-token`,
+`POST /portal/machines/:machine_id/console-token`, `POST /portal/ws-token`,
 `POST /clusters/:cluster_id/vms/:vm_id/monitor` and `PUT /clusters/:cluster_id/vms/:vm_id/sendkey`. `GET /api/v1/api-docs` gives
 each of them an `interactive_only` field holding the reason; it is absent for
 every other route.
@@ -683,7 +683,7 @@ The general limiter's exemption is by path prefix, not by coverage: the auth
 paths listed above carry their own budgets, but the remaining `/api/v1/auth/*`
 endpoints (`/auth/me`, `/auth/logout`,
 `/auth/totp/setup/verify`, …) and the `/ws`,
-`/ws/console`, `/ws/vnc` upgrades have no request-rate limit at all.
+`/ws/console`, `/ws/vnc` and `/ws/portal` upgrades have no request-rate limit at all.
 
 `POST /auth/login` has a guard of its own that is not in the table either: ten
 failed sign-ins with one email address within 15 minutes, from any addresses, lock
@@ -3321,6 +3321,7 @@ customer uses it is in the [Administration Guide](admin-guide.md#self-service-po
 | DELETE | `/portal/machines/:machine_id/users/:user_id` | portal user.delete | — | Remove a person: their access and open consoles end. Answers 204, and works while the machine is suspended or unavailable. Same rules as changing a person: 403 not_allowed, 404 person_not_found. An interactive session only: an API key gets 403. |
 | POST | `/portal/machines/:machine_id/users/:user_id/resend` | portal user.create | — | Send an invited person (one who has not opened the machine) the invite again: a new set-password link when they have no password yet (the old one stops working), the access notice otherwise. Answers {mail: sent or failed}. Only for someone whose permissions are within the caller's (403 not_allowed). 409 not_invited, invites_not_ready; 404 person_not_found; 429 too_many_invites. An interactive session only: an API key gets 403. |
 | GET | `/portal/me` | self-service | — | The caller's own portal status: whether the portal is on, whether the account holds any staff permission, and how many machines it owns or was added to (0 while the portal is off). Answers while the portal is off. An interactive session only: an API key gets 403. |
+| POST | `/portal/ws-token` | self-service, interactive session only | — | Mint a 60-second token for the portal's live socket: /ws/portal, with the token as the nexara.token.\<jwt\> subprotocol (never in the URL). The socket's channels are portal:\<user-id\>:machines and portal:\<user-id\>:machine:\<machine-id\>, named with the caller's own id; each is authorized when it is subscribed, as the matching GET is, and its frames are that GET's answer (for the list, its items array). It closes with 3000 when the session ends. 404 while the portal is off. Only an interactive session may mint one. |
 
 <!-- END GENERATED ROUTES: Portal -->
 
@@ -3374,6 +3375,7 @@ data streaming and console access.
 | `/ws` | Metric and event subscription hub |
 | `/ws/console` | Node shell, a text terminal (xterm.js). `vm_serial` and `ct_attach` also upgrade here, but relay a raw VNC stream and ignore resize |
 | `/ws/vnc` | VNC console proxy (noVNC) |
+| `/ws/portal` | The portal's live socket: a customer's machine list and machine pages, pushed |
 
 ### Authentication
 
@@ -3385,6 +3387,7 @@ right before the upgrade:
 |----------|---------|
 | `POST /api/v1/auth/ws-token` | Hub token for `/ws` subscription channels |
 | `POST /api/v1/auth/console-token` | Console token bound to a single `(cluster, node, vmid, type)` tuple for `/ws/console` or `/ws/vnc` |
+| `POST /api/v1/portal/ws-token` | Portal socket token for `/ws/portal`, taken only from `Sec-WebSocket-Protocol` |
 
 Minting a console token requires the dedicated **`console:*`** permission on
 the target cluster, not `view:*`: `console:node` for `node_shell`,

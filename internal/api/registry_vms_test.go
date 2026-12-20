@@ -910,7 +910,7 @@ func TestRegistryDomainCountsAreIndividuallyRight(t *testing.T) {
 	declared["registerPortalStaffEndpoints"] = reg.Len() - before
 
 	before = reg.Len()
-	registerPortalConsoleEndpoints(reg, s.portalConsoleHandler, nil)
+	registerPortalConsoleEndpoints(reg, s.portalConsoleHandler, nil, nil)
 	declared["registerPortalConsoleEndpoints"] = reg.Len() - before
 
 	before = reg.Len()

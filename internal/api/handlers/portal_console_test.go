@@ -112,3 +112,48 @@ func TestPortalConsoleMint(t *testing.T) {
 		})
 	}
 }
+
+// TestPortalSocketMint: the portal socket token is the portal scope, held to the
+// session that minted it, and the portal off answers 404, which the SPA takes as final.
+func TestPortalSocketMint(t *testing.T) {
+	t.Parallel()
+	for _, on := range []bool{true, false} {
+		user := epochUser(t, epochLoginEmail, 0)
+		store := newEpochStore(user)
+		sess := db.Session{ID: uuid.New(), UserID: user.ID, ExpiresAt: time.Now().Add(time.Hour)}
+		store.sessions = append(store.sessions, sess)
+		a := newEpochApp(t, store, epochOptions{})
+		dir := &portaltest.Directory{On: on}
+		h := NewPortalConsoleHandler(a.auth.queries, a.jwt, nil)
+		a.app.Use(func(c fiber.Ctx) error {
+			c.Locals(LocalsPortalLoader, PortalLoader(dir))
+			return c.Next()
+		})
+		a.app.Post("/portal/ws-token", func(c fiber.Ctx) error { return h.MintSocketToken(c, nil) })
+
+		resp := a.send(t, http.MethodPost, "/portal/ws-token", "{}",
+			map[string]string{"X-Test-Acting-User": user.ID.String(), "X-Test-Session": sess.ID.String()}, 5*time.Second)
+		raw, _ := io.ReadAll(resp.Body)
+		if !on {
+			if resp.StatusCode != http.StatusNotFound || strings.Contains(string(raw), "eyJ") {
+				t.Errorf("portal off: %d %s, want 404 and no token", resp.StatusCode, raw)
+			}
+			continue
+		}
+		var body struct {
+			Token     string `json:"token"`
+			ExpiresIn int    `json:"expires_in"`
+		}
+		if resp.StatusCode != http.StatusOK || json.Unmarshal(raw, &body) != nil || body.ExpiresIn != 60 {
+			t.Fatalf("portal on: %d %s, want 200 with a 60 s token", resp.StatusCode, raw)
+		}
+		claims, err := a.jwt.ValidateAccessToken(body.Token)
+		if err != nil {
+			t.Fatalf("the token does not validate: %v", err)
+		}
+		if claims.WSScope != "portal" || claims.ConsoleScope != nil || claims.SessionID != sess.ID || claims.UserID != user.ID {
+			t.Errorf("claims = scope %q console %v session %v user %v, want the portal scope held to %v",
+				claims.WSScope, claims.ConsoleScope, claims.SessionID, claims.UserID, sess.ID)
+		}
+	}
+}

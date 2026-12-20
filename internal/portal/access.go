@@ -47,7 +47,10 @@ type GuestWindow struct {
 
 // Access is what one person may do with one machine right now.
 type Access struct {
-	MachineID   uuid.UUID
+	MachineID uuid.UUID
+	// ClusterID is the record's cluster. Never part of an answer: the portal socket's
+	// feeder uses it to tell which cluster's events touch the machine.
+	ClusterID   uuid.UUID
 	GuestType   string
 	DisplayName string // the name stored at handover (filled in once if blank then), for a machine whose guest is not available
 	IsOwner     bool
@@ -151,6 +154,7 @@ func Load(ctx context.Context, q Querier, userID, machineID uuid.UUID) (Access, 
 
 	a := Access{
 		MachineID:   row.ID,
+		ClusterID:   row.ClusterID,
 		GuestType:   row.GuestType,
 		DisplayName: row.DisplayName,
 		IsOwner:     row.IsOwner,

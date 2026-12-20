@@ -19,6 +19,7 @@ import (
 	"github.com/bigjakk/nexara/internal/audit"
 	"github.com/bigjakk/nexara/internal/auth"
 	db "github.com/bigjakk/nexara/internal/db/generated"
+	"github.com/bigjakk/nexara/internal/portal"
 )
 
 // Server is the WebSocket server backed by Fiber.
@@ -59,6 +60,13 @@ type Server struct {
 	// checkEvery is how often an open hub socket re-checks it; tests shorten it.
 	checkEvery time.Duration
 
+	// portalHub holds the portal's sockets (/ws/portal), apart from the staff hub;
+	// nil leaves the route unmounted. portalSource authorizes their channels, and
+	// portalSockets counts them per person.
+	portalHub     *Hub
+	portalSource  PortalSource
+	portalSockets *socketCount
+
 	pingInterval time.Duration
 	pongTimeout  time.Duration
 }
@@ -97,6 +105,11 @@ type ServerConfig struct {
 	// cluster and reason. Both optional.
 	EventPub audit.Publisher
 	Redis    *redis.Client
+	// PortalHub, when set, mounts /ws/portal: the portal's live socket, on a hub of
+	// its own (NewPortalHub). Its channels are authorized against PortalSource, the
+	// database's portal records (portal.DB over Queries) unless a test sets it.
+	PortalHub    *Hub
+	PortalSource PortalSource
 }
 
 // NewServer creates a new WebSocket server. It fails without a database to hold
@@ -121,9 +134,17 @@ func NewServer(hub *Hub, jwtSvc *auth.JWTService, logger *slog.Logger, pingInter
 		s.queries = opts[0].Queries
 		s.eventPub = opts[0].EventPub
 		s.redis = opts[0].Redis
+		s.portalHub = opts[0].PortalHub
+		s.portalSource = opts[0].PortalSource
 	}
 	if s.queries == nil {
 		return nil, errors.New("ws server: no database configured to hold /ws hub sockets to their sign-in")
+	}
+	if s.portalHub != nil {
+		if s.portalSource == nil {
+			s.portalSource = portal.DB{Q: s.queries}
+		}
+		s.portalSockets = newSocketCount(portalSocketsPerPerson)
 	}
 	// A console asks its console permission when it opens and on every tick after,
 	// with the same checker the hub's subscribe gate uses (console_credential.go,
@@ -197,14 +218,17 @@ func (s *Server) RegisterRoutes(app *fiber.App) {
 // and the unified binary cannot mount them differently.
 func (s *Server) mountRoutes(app *fiber.App) {
 	cfg := wsConfigWithSubprotocol(s.allowedOrigins)
-	var console, vnc fiber.Handler
+	var console, vnc, portalSocket fiber.Handler
 	if s.consoleHandler != nil {
 		console = websocket.New(s.consoleHandler.HandleConsole, cfg)
 	}
 	if s.vncHandler != nil {
 		vnc = websocket.New(s.vncHandler.HandleVNC, cfg)
 	}
-	s.mountGated(app, console, vnc, websocket.New(s.handleWS, cfg))
+	if s.portalHub != nil {
+		portalSocket = websocket.New(s.handlePortalWS, cfg)
+	}
+	s.mountGated(app, console, vnc, websocket.New(s.handleWS, cfg), portalSocket)
 }
 
 // mountGated attaches each route with its gate IN the route's own handler
@@ -223,14 +247,17 @@ func (s *Server) mountRoutes(app *fiber.App) {
 //
 // It takes the terminal handlers as arguments so a test can mount sentinels
 // through this exact function rather than through a copy of its route table —
-// a copy is what hid the bypass. A nil console or VNC handler leaves that
+// a copy is what hid the bypass. A nil console, VNC or portal handler leaves that
 // route unmounted.
-func (s *Server) mountGated(app *fiber.App, console, vnc, hub fiber.Handler) {
+func (s *Server) mountGated(app *fiber.App, console, vnc, hub, portalSocket fiber.Handler) {
 	if console != nil {
 		app.Get("/ws/console", s.consoleAuthMiddleware, console)
 	}
 	if vnc != nil {
 		app.Get("/ws/vnc", s.consoleAuthMiddleware, vnc)
+	}
+	if portalSocket != nil {
+		app.Get("/ws/portal", s.portalAuthMiddleware, portalSocket)
 	}
 	app.Get("/ws", s.hubAuthMiddleware, hub)
 }
@@ -310,12 +337,24 @@ const consoleScopeLocal = "consoleScope"
 // against. Each may appear once; see authenticate.
 var consoleScopeQueryKeys = []string{"cluster_id", "pbs_server_id", "portal_machine_id", "node", "vmid", "type"}
 
+// gatedRoute is the token shape a WebSocket route demands.
+type gatedRoute int
+
+const (
+	routeHub gatedRoute = iota
+	routeConsole
+	routePortal
+)
+
 // consoleAuthMiddleware gates /ws/console and /ws/vnc: a console-scoped token
 // whose scope matches the upgrade.
-func (s *Server) consoleAuthMiddleware(c fiber.Ctx) error { return s.authenticate(c, true) }
+func (s *Server) consoleAuthMiddleware(c fiber.Ctx) error { return s.authenticate(c, routeConsole) }
 
 // hubAuthMiddleware gates the generic /ws hub: a hub-scoped token.
-func (s *Server) hubAuthMiddleware(c fiber.Ctx) error { return s.authenticate(c, false) }
+func (s *Server) hubAuthMiddleware(c fiber.Ctx) error { return s.authenticate(c, routeHub) }
+
+// portalAuthMiddleware gates /ws/portal: a portal-scoped token, minted by a session.
+func (s *Server) portalAuthMiddleware(c fiber.Ctx) error { return s.authenticate(c, routePortal) }
 
 // authenticate validates a short-lived scoped JWT before WebSocket upgrade.
 //
@@ -344,15 +383,16 @@ func (s *Server) hubAuthMiddleware(c fiber.Ctx) error { return s.authenticate(c,
 // HandleVNC still ask the console permission again when the socket opens
 // (stillAllowed) and every 5 seconds while it is open (watchCredential).
 //
-// consoleRoute says which of the two shapes the ROUTE demands. It is decided
-// by where the gate is mounted (mountGated), never by re-reading the path.
-func (s *Server) authenticate(c fiber.Ctx, consoleRoute bool) error {
+// route says which shape the ROUTE demands. It is decided by where the gate is
+// mounted (mountGated), never by re-reading the path. /ws/portal (WSScope ==
+// "portal") takes the token from the subprotocol only: no URL fallback.
+func (s *Server) authenticate(c fiber.Ctx, route gatedRoute) error {
 	if !websocket.IsWebSocketUpgrade(c) {
 		return fiber.ErrUpgradeRequired
 	}
 
 	token := tokenFromSubprotocolHeader(c)
-	if token == "" {
+	if token == "" && route != routePortal {
 		// Legacy URL-token fallback. The frontend always sends via
 		// subprotocol after remediation 2.7, so any hit here is from a
 		// stale browser, mobile, or third-party integration. Log loudly
@@ -391,8 +431,8 @@ func (s *Server) authenticate(c fiber.Ctx, consoleRoute bool) error {
 	// added for the case variants and could not see the slash. See mountGated.
 	path := c.Path()
 
-	switch {
-	case consoleRoute:
+	switch route {
+	case routeConsole:
 		if claims.ConsoleScope == nil {
 			s.logger.Warn("ws auth: scoped token required on console path",
 				"path", path,
@@ -441,6 +481,21 @@ func (s *Server) authenticate(c fiber.Ctx, consoleRoute bool) error {
 		// The sign-in the token was minted under, which the console is held to while
 		// it is open (console_credential.go). The handler refuses a token that names
 		// none, or both.
+		c.Locals(consoleCredentialLocal, consoleCredential{
+			UserID:            claims.UserID,
+			ConsoleCredential: claims.ConsoleCredential(),
+		})
+	case routePortal:
+		// The portal's live socket: a portal-scoped token, minted by a session only.
+		if claims.Kind() != auth.TokenKindWSPortal || claims.SessionID == uuid.Nil || claims.APIKeyID != uuid.Nil {
+			s.logger.Warn("ws auth: portal-scoped session token required on /ws/portal",
+				"path", path,
+				"user_id", claims.UserID,
+			)
+			return c.Status(fiber.StatusForbidden).JSON(fiber.Map{
+				"error": "portal-scoped token required",
+			})
+		}
 		c.Locals(consoleCredentialLocal, consoleCredential{
 			UserID:            claims.UserID,
 			ConsoleCredential: claims.ConsoleCredential(),
@@ -780,23 +835,51 @@ func (s *Server) permissionLoader() PermissionLoader {
 // that has ended, and closed with closeSessionEnded when it ends while open.
 func (s *Server) handleWS(conn *websocket.Conn) {
 	userID, _ := conn.Locals("userID").(uuid.UUID)
-	clientID := fmt.Sprintf("%s-%s", userID, uuid.New().String()[:8])
+	s.serveHubSocket(conn, s.hub, fmt.Sprintf("%s-%s", userID, uuid.New().String()[:8]), userID, nil)
+}
 
+// handlePortalWS handles a /ws/portal connection after upgrade: the portal's hub,
+// the portal's channel rules, and at most portalSocketsPerPerson of the person's
+// sockets on this replica.
+func (s *Server) handlePortalWS(conn *websocket.Conn) {
+	userID, _ := conn.Locals("userID").(uuid.UUID)
+	clientID := fmt.Sprintf("portal-%s-%s", userID, uuid.New().String()[:8])
+	policy := &portalPolicy{userID: userID, src: s.portalSource, logger: s.logger.With("client", clientID)}
+	s.serveHubSocket(conn, s.portalHub, clientID, userID, policy)
+}
+
+// serveHubSocket runs one hub socket until it closes: the credential check at open,
+// the per-person cap of a portal socket, the client's pumps and the 5 s watcher that
+// re-checks its sign-in and its channels.
+func (s *Server) serveHubSocket(conn *websocket.Conn, hub *Hub, clientID string, userID uuid.UUID, policy *portalPolicy) {
 	_, live, credLogger, admitted := admitCredential(conn, s.queries, s.logger.With("client", clientID))
 	if !admitted {
 		closeBrowserSocket(conn)
 		return
 	}
+	if policy != nil {
+		if !s.portalSockets.take(userID) {
+			credLogger.Info("ws portal: refused a socket over the per-person cap", "max", portalSocketsPerPerson)
+			closeBrowserSocketWith(conn, websocket.ClosePolicyViolation, "too many sockets")
+			return
+		}
+		defer s.portalSockets.release(userID)
+	}
 
-	// Pass userID + a permission-check closure into the client so
-	// canSubscribe() can enforce per-cluster view permissions on each
-	// subscribe message (security review H1).
-	client := NewClient(
-		clientID, conn, s.hub, s.logger, s.pingInterval, s.pongTimeout,
-		userID, s.permissionChecker(),
-	)
-	client.loadPermissions = s.permissionLoader()
-	s.hub.Register(client)
+	// The staff hub passes userID and a permission-check closure into the client so
+	// canSubscribe() can enforce per-cluster view permissions on each subscribe
+	// message (security review H1). A portal socket never asks RBAC: its policy
+	// decides instead.
+	var check PermissionChecker
+	if policy == nil {
+		check = s.permissionChecker()
+	}
+	client := NewClient(clientID, conn, hub, s.logger, s.pingInterval, s.pongTimeout, userID, check)
+	if policy == nil {
+		client.loadPermissions = s.permissionLoader()
+	}
+	client.portal = policy
+	hub.Register(client)
 
 	// Send welcome message.
 	client.trySend(newWelcomeMsg())

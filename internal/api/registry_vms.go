@@ -165,7 +165,7 @@ func (s *Server) buildRegistry() *Registry {
 		registerPortalStaffEndpoints(reg, s.portalStaffHandler)
 	}
 	if s.portalConsoleHandler != nil {
-		registerPortalConsoleEndpoints(reg, s.portalConsoleHandler, s.portalConsoleLimiter())
+		registerPortalConsoleEndpoints(reg, s.portalConsoleHandler, s.portalConsoleLimiter(), s.portalUserLimiter("portal-socket"))
 	}
 	if s.portalPeopleHandler != nil {
 		registerPortalPeopleEndpoints(reg, s.portalPeopleHandler)
