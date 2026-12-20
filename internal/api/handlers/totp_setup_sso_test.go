@@ -47,7 +47,7 @@ func (a *epochApp) beginSetupResp(t *testing.T, user db.User, session uuid.UUID,
 
 // erinIdentity is the step-up's identity of erin, as the provider vouches for it.
 func erinIdentity(record string, authTime time.Time) *auth.OIDCUserInfo {
-	return &auth.OIDCUserInfo{Issuer: epochIssuer, Subject: "subject-of-erin", Email: "erin@example.com", AuthTime: authTime, StepUp: record}
+	return &auth.OIDCUserInfo{EmailVerified: true, Issuer: epochIssuer, Subject: "subject-of-erin", Email: "erin@example.com", AuthTime: authTime, StepUp: record}
 }
 
 // stepUpCookieOf is the step-up cookie a response set, as a request's "name=value".
@@ -97,7 +97,7 @@ func TestTOTPSetup_AnSSOAccountProvesAFreshSignInAtItsProvider(t *testing.T) {
 			t.Parallel()
 			a, erin, session := ssoSetupApp(t)
 			record := stepUpRecord(session, erin.ID)
-			info := &auth.OIDCUserInfo{Issuer: epochIssuer, Subject: tc.subject, Email: tc.email, AuthTime: tc.authTime, StepUp: record}
+			info := &auth.OIDCUserInfo{EmailVerified: true, Issuer: epochIssuer, Subject: tc.subject, Email: tc.email, AuthTime: tc.authTime, StepUp: record}
 			if tc.subject == "" { // erin's session predates links: she is unlinked, the provider still names her
 				a.store.mutate(erin.ID, func(u *db.User) { u.OidcIssuer, u.OidcSubject = "", "" })
 				info.Subject = "subject-of-erin"

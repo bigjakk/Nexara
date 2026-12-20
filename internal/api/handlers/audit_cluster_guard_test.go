@@ -93,7 +93,7 @@ var auditClusterExempt = map[string]string{
 	"ldap.go.RunScheduledSync":                     "LDAP sync is install-global",
 	"oidc.go.auditOIDCCallback":                    "OIDC login callback is an auth event; no cluster in scope",
 	"oidc.go.exchangeFailure":                      "a failed SSO sign-in; no cluster in scope",
-	"oidc.go.auditIdentityMismatch":                "a failed SSO sign-in; no cluster in scope",
+	"oidc.go.auditRefusedSignIn":                   "a failed SSO sign-in; no cluster in scope",
 	"oidc.go.auditOIDCIdentityLinked":              "an SSO account bound to its provider identity; no cluster in scope",
 	"auth.go.writeDirectoryIdentity":               "a directory account bound to its entry, or moved to its address; no cluster in scope",
 	"pending_account_adopt.go.adoptPendingAccount": "an invite's pending account taken over by a directory or SSO sign-in; no cluster in scope",

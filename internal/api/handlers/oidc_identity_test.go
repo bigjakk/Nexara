@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -41,11 +42,15 @@ func TestOIDCProvision_FindsTheAccountByItsProviderIdentity(t *testing.T) {
 		failure string
 		// unlinked: signed in to, but left unlinked (a later check can still refuse it).
 		unlinked bool
+		// unverified: the provider did not verify the address.
+		unverified bool
 	}{
 		{name: "the bound account, though the address now names another",
 			users: []db.User{account(epochLoginEmail, "oidc", epochIssuer, epochSubject), account(carol, "oidc", "", "")}, want: 0},
 		{name: "an unlinked SSO account found by address is linked",
 			users: []db.User{account(carol, "oidc", "", "")}, want: 0},
+		{name: "not when the provider did not verify the address, as after a link reset",
+			users: []db.User{account(carol, "oidc", "", "")}, unverified: true, failure: oidcErrProvisioning},
 		{name: "an account bound to another subject is refused",
 			users: []db.User{account(carol, "oidc", epochIssuer, "subject-of-another")}, failure: mismatch},
 		{name: "an account bound under another issuer is refused",
@@ -71,7 +76,8 @@ func TestOIDCProvision_FindsTheAccountByItsProviderIdentity(t *testing.T) {
 				}
 			}
 			a := newEpochApp(t, store, epochOptions{})
-			info := &auth.OIDCUserInfo{Issuer: epochIssuer, Subject: epochSubject, Email: carol, DisplayName: "Renamed By The Provider"}
+			info := &auth.OIDCUserInfo{Issuer: epochIssuer, Subject: epochSubject, Email: carol,
+				DisplayName: "Renamed By The Provider", EmailVerified: !tc.unverified}
 			var user db.User
 			var failure string
 			callProvision(t, a, func(c fiber.Ctx) error {
@@ -88,7 +94,10 @@ func TestOIDCProvision_FindsTheAccountByItsProviderIdentity(t *testing.T) {
 					t.Errorf("codes %v, %d accounts; want none stored, none created", a.redis.Keys(), len(store.users)-len(tc.users))
 				}
 				if tc.failure == mismatch {
-					requireMismatchAudited(t, store, tc.users[0].ID)
+					requireRefusalAudited(t, store, tc.users[0].ID, "identity_mismatch")
+				}
+				if tc.unverified {
+					requireRefusalAudited(t, store, tc.users[0].ID, "email_not_verified")
 				}
 				return
 			}
@@ -153,7 +162,7 @@ func TestFinishOIDCSignIn_RefusesALostRace(t *testing.T) {
 			}
 			store := newEpochStore(users...)
 			a := newEpochApp(t, store, epochOptions{})
-			info := &auth.OIDCUserInfo{Issuer: epochIssuer, Subject: epochSubject, Email: read.Email}
+			info := &auth.OIDCUserInfo{EmailVerified: true, Issuer: epochIssuer, Subject: epochSubject, Email: read.Email}
 			var err error
 			callProvision(t, a, func(c fiber.Ctx) error {
 				_, err = a.oidc.finishOIDCSignIn(c, db.OidcConfig{}, read, info)
@@ -189,13 +198,13 @@ func requireNoLinkWritten(t *testing.T, store *epochStore, before []db.User) {
 
 // requireMismatchAudited: one login_failed row under the account, with a fixed reason
 // and nothing the provider asserted.
-func requireMismatchAudited(t *testing.T, store *epochStore, id uuid.UUID) {
+func requireRefusalAudited(t *testing.T, store *epochStore, id uuid.UUID, reason string) {
 	t.Helper()
 	rows, details := store.auditRowsWritten(), store.auditDetailsWritten()
 	if len(rows) != 1 || rows[0].action != "login_failed" || rows[0].actor != id || rows[0].resourceID != id.String() {
 		t.Fatalf("audit rows %v, want one login_failed under %v", rows, id)
 	}
-	if !strings.Contains(details[0], `"reason":"identity_mismatch"`) || strings.Contains(details[0], epochSubject) ||
+	if !strings.Contains(details[0], `"reason":"`+reason+`"`) || strings.Contains(details[0], epochSubject) ||
 		strings.Contains(details[0], epochIssuer) {
 		t.Errorf("audit details %s: want the fixed reason and no asserted subject or issuer", details[0])
 	}
@@ -226,6 +235,22 @@ func TestIsDuplicateKeyError(t *testing.T) {
 	} {
 		if got := isDuplicateKeyError(tc.err, tc.constraints...); got != tc.want {
 			t.Errorf("%s: isDuplicateKeyError = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+// An unverified address naming an unlinked account answers a step-up as an address naming
+// any account does, not_linked for the account that asked and another_account for any
+// other: no answer of its own tells which addresses have such an account.
+func TestSSOStepUp_AnUnverifiedAddressTellsNoMore(t *testing.T) {
+	t.Parallel()
+	erin := epochUser(t, "erin@example.com", 0)
+	erin.AuthSource = "oidc"
+	a := newEpochApp(t, newEpochStore(erin), epochOptions{})
+	info := &auth.OIDCUserInfo{Issuer: epochIssuer, Subject: "subject-of-erin", Email: erin.Email}
+	for asker, want := range map[uuid.UUID]string{erin.ID: "not_linked", uuid.New(): "another_account"} {
+		if got, err := a.oidc.ssoStepUpIsSameAccount(context.Background(), asker, info); err != nil || got != want {
+			t.Errorf("asked by %v: %q, %v; want %q", asker, got, err, want)
 		}
 	}
 }

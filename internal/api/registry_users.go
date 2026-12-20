@@ -140,7 +140,7 @@ func registerUserEndpoints(reg *Registry, h *handlers.UserHandler) {
 		Path:   userScope + "/:id/sso-link",
 		Description: "Reset a single sign-on account's link to its identity provider: the stored issuer and " +
 			"subject are cleared, so the account's next SSO sign-in links again to whichever identity " +
-			"presents its address, and every session of the account ends at once (an access token " +
+			"presents its address, when the provider says it verified that address (email_verified), and every session of the account ends at once (an access token " +
 			"already issued is refused at its next request, except on the owner's remedies, which admit an " +
 			"ended session). 400 when the account has no link (a local or " +
 			"LDAP account never has one). A caller cannot reset their own (403). The reset and the end of the " +
@@ -174,7 +174,8 @@ func registerUserEndpoints(reg *Registry, h *handlers.UserHandler) {
 		Path:   pathPrefix + "oidc/links",
 		Description: "Reset the provider link of EVERY single sign-on account at once, for after an OIDC " +
 			"configuration's issuer has moved (an account stays bound to the issuer it linked under, so " +
-			"each is refused until reset). Each account's next SSO sign-in links again by address, and every " +
+			"each is refused until reset). Each account's next SSO sign-in links again by address, when the provider " +
+			"says it verified the address (email_verified), and every " +
 			"session of each account ends at once, the caller's own included when they sign in by SSO. " +
 			"Answers {\"reset\": <accounts cleared>}. One transaction, one audit row (oidc_links_reset); an answer that says the " +
 			"reset could not be confirmed may have taken effect, and repeating it is safe.",

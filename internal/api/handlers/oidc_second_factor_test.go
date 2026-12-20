@@ -78,7 +78,7 @@ func TestSSOSignIn_IsFinishedOnlyOnceTheSecondFactorPasses(t *testing.T) {
 			mapping, _ := json.Marshal(map[string]string{"admins": adminRole.String(), "operators": operatorRole.String()})
 			store.oidcConfig = &db.OidcConfig{ID: uuid.New(), Enabled: true, IssuerUrl: epochIssuer, GroupRoleMapping: mapping}
 			a := newEpochApp(t, store, epochOptions{totp: true})
-			token := ssoSecondFactorStart(t, a, &auth.OIDCUserInfo{Issuer: epochIssuer, Subject: epochSubject,
+			token := ssoSecondFactorStart(t, a, &auth.OIDCUserInfo{EmailVerified: true, Issuer: epochIssuer, Subject: epochSubject,
 				Email: user.Email, DisplayName: "Carol From The Provider", Groups: tc.groups})
 
 			untouched := func(when string) {

@@ -80,17 +80,20 @@ type pendingSSOIdentity struct {
 	Email           string   `json:"email"`
 	DisplayName     string   `json:"display_name"`
 	Groups          []string `json:"groups"`
+	// EmailVerified is the provider's word on Email, which a link by address needs
+	// (errOIDCAddressUnverified).
+	EmailVerified bool `json:"email_verified"`
 }
 
 func newPendingSSOIdentity(cfg db.OidcConfig, info *auth.OIDCUserInfo) *pendingSSOIdentity {
 	return &pendingSSOIdentity{ConfigID: cfg.ID.String(), ConfigUpdatedAt: cfg.UpdatedAt.Format(time.RFC3339Nano),
 		Issuer: info.Issuer, Subject: info.Subject,
-		Email: info.Email, DisplayName: info.DisplayName, Groups: info.Groups}
+		Email: info.Email, DisplayName: info.DisplayName, Groups: info.Groups, EmailVerified: info.EmailVerified}
 }
 
 func (p *pendingSSOIdentity) userInfo() *auth.OIDCUserInfo {
 	return &auth.OIDCUserInfo{Issuer: p.Issuer, Subject: p.Subject, Email: p.Email,
-		DisplayName: p.DisplayName, Groups: p.Groups}
+		DisplayName: p.DisplayName, Groups: p.Groups, EmailVerified: p.EmailVerified}
 }
 
 // OIDCHandler handles OIDC/SSO configuration and auth flow endpoints.
@@ -986,6 +989,10 @@ func (h *OIDCHandler) ssoStepUpIsSameAccount(ctx context.Context, userID uuid.UU
 	switch {
 	case errors.Is(err, errOIDCIdentityMismatch):
 		return "another_account", nil
+	case errors.Is(err, errOIDCAddressUnverified) && acct.User.ID == userID:
+		return "not_linked", nil
+	case errors.Is(err, errOIDCAddressUnverified):
+		return "another_account", nil // as any address naming another account: no oracle
 	case err != nil:
 		return "", fmt.Errorf("look up the step-up's account: %w", err)
 	case !acct.Found || acct.User.ID != userID:
@@ -1136,6 +1143,9 @@ func (h *OIDCHandler) provisionAndStoreExchange(c fiber.Ctx, cfg db.OidcConfig, 
 	if errors.Is(err, errOIDCIdentityMismatch) {
 		return db.User{}, "", oidcErrIdentityMismatch
 	}
+	if errors.Is(err, errOIDCAddressUnverified) {
+		return db.User{}, "", oidcErrProvisioning // audited and logged by provisionUser
+	}
 	if err != nil {
 		slog.Error("OIDC user provisioning failed", "email", userInfo.Email, "error", err)
 		return db.User{}, "", oidcErrProvisioning
@@ -1234,6 +1244,12 @@ func (h *OIDCHandler) storeExchange(ctx context.Context, user db.User, binding s
 // bound to another provider identity: another subject, or another issuer.
 var errOIDCIdentityMismatch = errors.New("oidc: the account with this address is bound to another identity")
 
+// errOIDCAddressUnverified refuses to link an SSO account found by address, one with no
+// link stored (never linked, or reset), to a sign-in whose provider did not verify that
+// address: an invite's account is not taken over without it either. The sign-in answers
+// the generic provisioning failure; the reason is in the server's log.
+var errOIDCAddressUnverified = errors.New("oidc: the account with this address has no link, and the provider did not verify the address")
+
 // oidcIdentityMismatchMessage answers that refusal after the second factor (the login
 // page shows the same words for oidcErrIdentityMismatch). It names no subject, no issuer
 // and no address: the person learns what to do, an attacker nothing.
@@ -1258,7 +1274,8 @@ type oidcAccount struct {
 //     now (Found, Bound);
 //   - else the SSO account info's address names (GetUserByEmailAndSource: exact
 //     spelling first, else the one differing only by case), when it has no link stored
-//     (Found, not Bound): a sign-in links it before it signs in (linkOIDCAccount);
+//     and the provider verified the address (Found, not Bound): a sign-in links it
+//     before it signs in (linkOIDCAccount); errOIDCAddressUnverified when it did not;
 //   - else none (not Found, nil error).
 //
 // An address that names an SSO account bound to another identity is
@@ -1291,6 +1308,9 @@ func (h *OIDCHandler) accountForIdentity(ctx context.Context, info *auth.OIDCUse
 	if user.OidcSubject != "" || user.OidcIssuer != "" {
 		return oidcAccount{User: user}, errOIDCIdentityMismatch
 	}
+	if !info.EmailVerified {
+		return oidcAccount{User: user}, errOIDCAddressUnverified
+	}
 	return oidcAccount{User: user, Found: true}, nil
 }
 
@@ -1307,7 +1327,11 @@ func (h *OIDCHandler) accountForIdentity(ctx context.Context, info *auth.OIDCUse
 func (h *OIDCHandler) provisionUser(c fiber.Ctx, cfg db.OidcConfig, userInfo *auth.OIDCUserInfo) (user db.User, finish bool, err error) {
 	acct, err := h.accountForIdentity(c.Context(), userInfo)
 	if errors.Is(err, errOIDCIdentityMismatch) {
-		h.auditIdentityMismatch(c, acct.User)
+		h.auditRefusedSignIn(c, acct.User, "identity_mismatch")
+		return db.User{}, false, err
+	}
+	if errors.Is(err, errOIDCAddressUnverified) {
+		h.auditRefusedSignIn(c, acct.User, "email_not_verified")
 		return db.User{}, false, err
 	}
 	if err != nil {
@@ -1388,12 +1412,12 @@ func (h *OIDCHandler) finishOIDCSignIn(c fiber.Ctx, cfg db.OidcConfig, user db.U
 		}
 		if linked.ID != user.ID {
 			// The identity was bound to another account while this one waited.
-			h.auditIdentityMismatch(c, user)
+			h.auditRefusedSignIn(c, user, "identity_mismatch")
 			return db.User{}, errOIDCIdentityMismatch
 		}
 		user = linked
 	} else if user.OidcIssuer != info.Issuer || user.OidcSubject != info.Subject {
-		h.auditIdentityMismatch(c, user)
+		h.auditRefusedSignIn(c, user, "identity_mismatch")
 		return db.User{}, errOIDCIdentityMismatch
 	}
 
@@ -1454,13 +1478,13 @@ func (h *OIDCHandler) FinishSignInAfterSecondFactor(c fiber.Ctx, userID uuid.UUI
 	acct, err := h.accountForIdentity(c.Context(), info)
 	switch {
 	case errors.Is(err, errOIDCIdentityMismatch):
-		h.auditIdentityMismatch(c, acct.User)
+		h.auditRefusedSignIn(c, acct.User, "identity_mismatch")
 		return db.User{}, fiber.NewError(fiber.StatusForbidden, oidcIdentityMismatchMessage)
 	case err != nil:
 		slog.Error("oidc sign-in after the second factor: could not resolve the identity", "user_id", userID, "error", err)
 		return db.User{}, fiber.NewError(fiber.StatusInternalServerError, oidcCouldNotCompleteMessage)
 	case !acct.Found || acct.User.ID != userID:
-		h.auditIdentityMismatch(c, user)
+		h.auditRefusedSignIn(c, user, "identity_mismatch")
 		return db.User{}, fiber.NewError(fiber.StatusForbidden, oidcIdentityMismatchMessage)
 	}
 	finished, err := h.finishOIDCSignIn(c, cfg, user, info)
@@ -1523,7 +1547,7 @@ func isDuplicateKeyError(err error, constraints ...string) bool {
 func (h *OIDCHandler) boundAccountAfterRace(c fiber.Ctx, info *auth.OIDCUserInfo) (db.User, error) {
 	acct, err := h.accountForIdentity(c.Context(), info)
 	if errors.Is(err, errOIDCIdentityMismatch) {
-		h.auditIdentityMismatch(c, acct.User)
+		h.auditRefusedSignIn(c, acct.User, "identity_mismatch")
 		return db.User{}, err
 	}
 	if err != nil {
@@ -1535,13 +1559,14 @@ func (h *OIDCHandler) boundAccountAfterRace(c fiber.Ctx, info *auth.OIDCUserInfo
 	return acct.User, nil
 }
 
-// auditIdentityMismatch records a sign-in refused for a mismatched identity as a failed
-// sign-in under the account concerned, with that account's own address and a fixed
-// reason: nothing the provider asserted (audit details are readable by every Viewer).
-func (h *OIDCHandler) auditIdentityMismatch(c fiber.Ctx, account db.User) {
-	slog.Warn("oidc callback: refused a sign-in whose identity does not match the account's link", "user_id", account.ID)
+// auditRefusedSignIn records a sign-in refused for the account it names (a mismatched
+// identity, an unverified address) as a failed sign-in under that account, with its own
+// address and a fixed reason: nothing the provider asserted (audit details are readable
+// by every Viewer).
+func (h *OIDCHandler) auditRefusedSignIn(c fiber.Ctx, account db.User, reason string) {
+	slog.Warn("oidc callback: refused a sign-in for the account its address names", "user_id", account.ID, "reason", reason)
 	details, _ := json.Marshal(map[string]string{"email": account.Email, "ip": c.IP(),
-		"method": "oidc", "reason": "identity_mismatch"})
+		"method": "oidc", "reason": reason})
 	AuditLogAs(c, h.queries, h.eventPub, account.ID, pgtype.UUID{}, "auth", account.ID.String(), "login_failed", details)
 }
 
@@ -1633,7 +1658,7 @@ func requireOIDCIssuerChangeAck(linked int64) error {
 	return &confirmRequiredError{
 		Code: confirmOIDCIssuerChange,
 		Message: fmt.Sprintf("%d account(s) are linked to the current issuer. After the change each of them is "+
-			"refused at single sign-on until its link is reset.", linked),
+			"refused at single sign-on until its link is reset, and links again only if the provider verifies its address.", linked),
 		AcknowledgeField: "acknowledge_issuer_change",
 		Fields:           map[string]any{"linked_accounts": linked},
 	}
