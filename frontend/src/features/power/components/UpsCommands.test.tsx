@@ -4,6 +4,7 @@ import { renderWithProviders } from "@/test/test-utils";
 import { setupUser } from "@/test/user";
 import { apiClient } from "@/lib/api-client";
 import { useAuthStore } from "@/stores/auth-store";
+import { grantScopedPermissions } from "@/test/permissions";
 import { nutServer, upsCommandRun, upsDevice, upsFeed } from "../power.fixtures";
 import { UpsCommands } from "./UpsCommands";
 
@@ -14,7 +15,7 @@ describe("UpsCommands", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     // manage:node on some cluster: the server checks the ones the UPS powers.
-    useAuthStore.setState({ globalPermissions: ["view:ups", "execute:ups"], permissions: ["view:ups", "execute:ups", "manage:node"] });
+    grantScopedPermissions({ installWide: ["view:ups", "execute:ups"], onCluster: ["manage:node"] });
     vi.mocked(apiClient.list).mockImplementation((path: unknown) => {
       const p = String(path);
       if (p.includes("nut-servers")) return Promise.resolve([nutServer({ has_password: true, username: "nexara" })]);

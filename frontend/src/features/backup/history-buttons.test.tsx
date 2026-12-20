@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
+import { grantPermissions, grantScopedPermissions } from "@/test/permissions";
 import { renderWithProviders } from "@/test/test-utils";
 import { setupUser } from "@/test/user";
 import { apiClient } from "@/lib/api-client";
@@ -30,22 +31,6 @@ afterEach(() => {
     isAuthenticated: false,
   });
 });
-
-// The grants are held on the whole install unless a test says otherwise.
-function signIn(permissions: string[], globalPermissions = permissions) {
-  useAuthStore.setState({
-    user: {
-      id: "u1",
-      email: "u@example.test",
-      display_name: "U",
-      role: "user",
-    },
-    permissions,
-    globalPermissions,
-    isAuthenticated: true,
-    isInitialized: true,
-  });
-}
 
 const datastoreOverview = (
   <DatastoreOverview
@@ -117,13 +102,13 @@ describe("a list row's History button", () => {
 
   it.each(rows)("of %s opens its History", async (_, element, title, path) => {
     const user = setupUser();
-    signIn([
+    grantPermissions(
       "view:audit",
       "view:task",
       "view:pbs",
       "view:veeam",
       "view:backup",
-    ]);
+    );
     vi.mocked(apiClient.page).mockReset();
     vi.mocked(apiClient.page).mockResolvedValue({ items: [], total: 0 });
     vi.mocked(apiClient.list).mockResolvedValue([]);
@@ -152,7 +137,7 @@ describe("a list row's History button", () => {
   it.each(rows)(
     "of %s is not offered without the object's own view permission",
     (_, element, title) => {
-      signIn(["view:audit", "view:task"]);
+      grantPermissions("view:audit", "view:task");
       renderWithProviders(element);
       expect(
         screen.queryByRole("button", { name: `History of ${title}` }),
@@ -167,10 +152,10 @@ describe("a list row's History button", () => {
   it.each(rows)(
     "of %s is offered to a cluster-scoped holder only if it belongs to a cluster",
     (_, element, title, _path, global) => {
-      signIn(
-        ["view:audit", "view:task", "view:pbs", "view:veeam", "view:backup"],
-        ["view:audit"],
-      );
+      grantScopedPermissions({
+        installWide: ["view:audit"],
+        onCluster: ["view:task", "view:pbs", "view:veeam", "view:backup"],
+      });
       renderWithProviders(element);
       expect(
         screen.queryByRole("button", { name: `History of ${title}` }) !== null,
@@ -180,7 +165,7 @@ describe("a list row's History button", () => {
 
   // A backup server's rows are mostly the backups': view:pbs alone is not enough.
   it("of a datastore is not offered without view:backup", () => {
-    signIn(["view:audit", "view:task", "view:pbs"]);
+    grantPermissions("view:audit", "view:task", "view:pbs");
     renderWithProviders(datastoreOverview);
     expect(
       screen.queryByRole("button", { name: "History of datastore01" }),

@@ -3,8 +3,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { apiClient } from "@/lib/api-client";
 import { renderWithProviders } from "@/test/test-utils";
-import { grantPermissions } from "@/test/permissions";
-import { useAuthStore } from "@/stores/auth-store";
+import { grantPermissions, grantScopedPermissions } from "@/test/permissions";
 import { usePreferencesStore } from "@/stores/preferences-store";
 import { SHOW_MORE_FIRST } from "@/hooks/useShowMore";
 import { formatExactDate } from "@/lib/format";
@@ -121,11 +120,7 @@ describe("BackupPanel", () => {
   // install for a server attached to none; a grant on one cluster showed it on
   // a standalone server's backups, and the delete answered 403.
   it("with delete:backup on one cluster offers Delete backup only where the server is attached", async () => {
-    useAuthStore.setState({
-      user: null,
-      permissions: ["delete:backup"],
-      globalPermissions: [],
-    });
+    grantScopedPermissions({ onCluster: ["delete:backup"] });
     vi.mocked(apiClient.get).mockResolvedValue({
       items: [
         SNAPSHOT,

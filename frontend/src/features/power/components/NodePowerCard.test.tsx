@@ -4,6 +4,7 @@ import { renderWithProviders } from "@/test/test-utils";
 import { setupUser } from "@/test/user";
 import { apiClient } from "@/lib/api-client";
 import { useAuthStore } from "@/stores/auth-store";
+import { grantScopedPermissions } from "@/test/permissions";
 import { nutServer, upsDevice, upsFeed } from "../power.fixtures";
 import type { UpsDevice } from "../types/ups";
 import { NodePowerCard } from "./NodePowerCard";
@@ -27,7 +28,7 @@ const unprotected = upsFeed({ id: "f1", node_name: "pve-03", protection: "not_pr
 describe("NodePowerCard", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    useAuthStore.setState({ globalPermissions: ["view:ups"], permissions: ["view:ups", "manage:node"] });
+    grantScopedPermissions({ installWide: ["view:ups"], onCluster: ["manage:node"] });
   });
 
   // The lines that make the node a secondary of the UPS's server, and the way

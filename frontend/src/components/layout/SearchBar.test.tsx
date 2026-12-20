@@ -5,7 +5,7 @@ import { renderWithProviders } from "@/test/test-utils";
 import { setupUser } from "@/test/user";
 import { apiClient } from "@/lib/api-client";
 import { useAuthStore } from "@/stores/auth-store";
-import { grantPermissions } from "@/test/permissions";
+import { grantPermissions, grantScopedPermissions } from "@/test/permissions";
 import { SearchBar } from "./SearchBar";
 
 vi.mock("@/lib/api-client", async () => (await import("@/test/mocks")).apiClientMock());
@@ -14,7 +14,7 @@ vi.mock("@/lib/api-client", async () => (await import("@/test/mocks")).apiClient
 // server, which opens the UPS's page.
 describe("SearchBar", () => {
   it("finds the Power page and a UPS", async () => {
-    useAuthStore.setState({ globalPermissions: ["view:ups"], permissions: ["view:ups"] });
+    grantPermissions("view:ups");
     vi.mocked(apiClient.list).mockImplementation((path: unknown) =>
       Promise.resolve(
         (String(path).startsWith("/api/v1/search")
@@ -41,7 +41,7 @@ describe("SearchBar", () => {
   // Held on one cluster only, view:ups opens nothing: every UPS route takes it
   // install-wide, so the Power page would be a page of 403s.
   it("leaves the Power page out for a cluster's view:ups", async () => {
-    useAuthStore.setState({ globalPermissions: [], permissions: ["view:ups"] });
+    grantScopedPermissions({ onCluster: ["view:ups"] });
     vi.mocked(apiClient.list).mockResolvedValue([] as never);
     const user = setupUser();
     renderWithProviders(<SearchBar />);
@@ -123,7 +123,7 @@ describe("SearchBar", () => {
   // A running VM whose vCPUs are halted reads as its halted state here too,
   // not as Running (lib/guest-state.ts is the one source).
   it("shows a halted VM's dot as its halted state", async () => {
-    useAuthStore.setState({ globalPermissions: ["view:cluster"], permissions: ["view:cluster"] });
+    grantPermissions("view:cluster");
     vi.mocked(apiClient.list).mockImplementation((path: unknown) =>
       Promise.resolve(
         (String(path).startsWith("/api/v1/search")

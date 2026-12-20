@@ -5,6 +5,7 @@ import { Route, Routes } from "react-router-dom";
 import { renderWithProviders } from "@/test/test-utils";
 import { apiClient } from "@/lib/api-client";
 import { useAuthStore } from "@/stores/auth-store";
+import { grantScopedPermissions } from "@/test/permissions";
 import { nutServer, upsDevice, upsFeed } from "../power.fixtures";
 import { UpsDetailPage } from "./UpsDetailPage";
 
@@ -146,7 +147,7 @@ describe("UpsDetailPage", () => {
   // A global History: offered with view:audit held install-wide, read from the
   // UPS's own route.
   it("offers the UPS's History and reads it from the UPS's route", async () => {
-    useAuthStore.setState({ globalPermissions: ["view:ups", "view:audit"], permissions: ["view:ups", "view:audit", "view:task"] });
+    grantScopedPermissions({ installWide: ["view:ups", "view:audit"], onCluster: ["view:task"] });
     vi.mocked(apiClient.get).mockImplementation((path: unknown) =>
       Promise.resolve(String(path).includes("/metrics") ? { range: "1h", bucket_seconds: 10, points: [] } : upsDevice()),
     );
