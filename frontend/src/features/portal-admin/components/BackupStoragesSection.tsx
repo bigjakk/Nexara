@@ -76,6 +76,10 @@ function ClusterStorages({ cluster }: { cluster: ClusterResponse }) {
   const chosen = rows.filter((r) => r.chosen).map((r) => r.storage);
   const current = ticked ?? chosen;
   const savedTarget = rows.find((r) => r.target)?.storage ?? "";
+  // A storage that left the cluster can stay the target, not become it: the server refuses that.
+  const missing = new Set(
+    rows.filter((r) => r.missing === true).map((r) => r.storage),
+  );
   // A target whose box was unticked goes with it, as the server does.
   const wanted = picked ?? savedTarget;
   const target = current.includes(wanted) ? wanted : "";
@@ -145,7 +149,7 @@ function ClusterStorages({ cluster }: { cluster: ClusterResponse }) {
                   name={`portal-target-${cluster.id}`}
                   className="h-4 w-4 accent-primary"
                   checked={target === s}
-                  disabled={!canSave}
+                  disabled={!canSave || (missing.has(s) && s !== savedTarget)}
                   onChange={() => {
                     setPicked(s);
                   }}

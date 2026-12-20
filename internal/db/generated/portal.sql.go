@@ -73,6 +73,34 @@ func (q *Queries) DetachPortalMachine(ctx context.Context, arg DetachPortalMachi
 	return result.RowsAffected(), nil
 }
 
+const fillBlankPortalMachineNames = `-- name: FillBlankPortalMachineNames :execrows
+UPDATE portal_machines m SET display_name = v.name
+FROM vms v
+WHERE m.cluster_id = $1 AND m.detached_at IS NULL AND m.review_needed_at IS NULL
+  AND m.display_name = '' AND v.cluster_id = m.cluster_id AND v.vmid = m.vmid AND v.type = m.guest_type
+  AND ((m.pve_uid <> '' AND v.uid = m.pve_uid) OR (m.pve_uid = '' AND v.created_at = m.guest_first_seen))
+  AND v.name <> '' AND v.name !~ $2::text
+`
+
+type FillBlankPortalMachineNamesParams struct {
+	ClusterID   uuid.UUID `json:"cluster_id"`
+	DefaultName string    `json:"default_name"`
+}
+
+// The inventory pass: a machine handed over while its guest still had Proxmox's default name
+// (before the first sync had the real one) has no stored name, so its invites say "your
+// machine". It takes the guest's first real name, once: the stored name is what staff compare
+// in a review ("Handed over as"), so it never follows a later rename. Only from the guest
+// portal.Decide finds Available (same kind, and the same uid, or the same age for a record
+// without one), never in review, and never a default name (default_name, portal.DefaultNamePattern).
+func (q *Queries) FillBlankPortalMachineNames(ctx context.Context, arg FillBlankPortalMachineNamesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, fillBlankPortalMachineNames, arg.ClusterID, arg.DefaultName)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getPortalAccess = `-- name: GetPortalAccess :one
 
 SELECT m.id, m.cluster_id, m.vmid, m.guest_type, m.pve_uid, m.guest_first_seen, m.owner_id, m.snapshot_limit, m.memory_snapshots, m.suspended_at, m.review_needed_at, m.detached_at, m.created_by, m.created_at, m.updated_at, m.display_name, m.identity_confirmed_at, m.tenure_started_at, m.people_limit, m.restore_limit, m.restore_attention_at, m.backup_limit, m.backup_schedule, m.backup_weekday, m.backup_hour, m.backup_next_at, COALESCE(m.owner_id = $1::uuid, false)::boolean AS is_owner, mu.permissions AS member_permissions

@@ -197,6 +197,8 @@ type SyncQueries interface {
 	DetachPortalMachineOfDestroyedGuest(ctx context.Context, arg db.DetachPortalMachineOfDestroyedGuestParams) (uuid.UUID, error)
 	MarkPortalMachineRestored(ctx context.Context, arg db.MarkPortalMachineRestoredParams) (uuid.UUID, error)
 	RecordPortalRestoreTaskEnd(ctx context.Context, arg db.RecordPortalRestoreTaskEndParams) (db.RecordPortalRestoreTaskEndRow, error)
+	// A handed-over machine's blank stored name, from its guest's (portal_names.go)
+	FillBlankPortalMachineNames(ctx context.Context, arg db.FillBlankPortalMachineNamesParams) (int64, error)
 	ListRunningPBSTaskHistory(ctx context.Context, arg db.ListRunningPBSTaskHistoryParams) ([]db.TaskHistory, error)
 	InsertExternalPBSTaskHistory(ctx context.Context, arg db.InsertExternalPBSTaskHistoryParams) (int64, error)
 	PreviousPBSJobRunFailed(ctx context.Context, arg db.PreviousPBSJobRunFailedParams) (bool, error)
@@ -930,6 +932,9 @@ func (s *Syncer) SyncCluster(ctx context.Context, cluster db.Cluster) (*ClusterM
 	// GetNodeTasks(since=…) filters by start-time and would never re-list a long
 	// task after it finishes (watermark blind spot).
 	s.reconcileRunningTasks(ctx, client, cluster, askable)
+
+	// After both task passes: a restore they found finished has put its machine in review.
+	s.fillBlankPortalMachineNames(ctx, cluster.ID)
 
 	// Read the logs of the backup jobs that have finished, for which guests
 	// each backed up. Before classifying on purpose: a change a job may have

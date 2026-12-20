@@ -59,7 +59,11 @@ type InviteMail struct {
 	ExpiresAt time.Time // when SetupURL stops working
 }
 
-var proxmoxDefaultName = regexp.MustCompile(`^(VM ?|CT ?)\d+$`)
+// DefaultNamePattern matches Proxmox's default guest names ("VM 100", "CT100"). Go and
+// PostgreSQL read it alike: the inventory pass hands it to RefreshPortalMachineNames.
+const DefaultNamePattern = `^(VM ?|CT ?)[0-9]+$`
+
+var proxmoxDefaultName = regexp.MustCompile(DefaultNamePattern) //nolint:gocritic // [0-9], not \d: PostgreSQL's \d follows the database locale
 
 // GuestDisplayName is a guest's name for a portal user: "" for Proxmox's default
 // name ("VM 100", "CT100"), which would show the VMID.

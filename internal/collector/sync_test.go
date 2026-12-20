@@ -21,6 +21,7 @@ import (
 	"github.com/bigjakk/nexara/internal/crypto"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/events"
+	"github.com/bigjakk/nexara/internal/portal"
 	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
@@ -76,6 +77,7 @@ type mockQueries struct {
 	portalRestore  uuid.UUID // the portal restore row a restore UPID is on; Nil: none
 	portalOutcome  string    // that row's outcome
 	portalEnds     []db.RecordPortalRestoreTaskEndParams
+	portalNames    []db.FillBlankPortalMachineNamesParams
 	showFailed     []db.ShowFailedRoutineTaskParams
 	showFailedErr  error // when set, ShowFailedRoutineTask fails
 	classifyCalls  []db.ClassifyGuestStatusChangesParams
@@ -780,6 +782,11 @@ func (m *mockQueries) MarkPortalMachineRestored(_ context.Context, arg db.MarkPo
 	return m.portalRecord, nil
 }
 
+func (m *mockQueries) FillBlankPortalMachineNames(_ context.Context, arg db.FillBlankPortalMachineNamesParams) (int64, error) {
+	m.portalNames = append(m.portalNames, arg)
+	return 0, nil
+}
+
 func (m *mockQueries) ShowFailedRoutineTask(_ context.Context, arg db.ShowFailedRoutineTaskParams) error {
 	m.showFailed = append(m.showFailed, arg)
 	return m.showFailedErr
@@ -1211,6 +1218,10 @@ func TestSyncCluster_Success(t *testing.T) {
 	if len(mq.classifyObserved) != 1 || mq.classifyObserved[0].ClusterID != cluster.ID || !mq.classifyObserved[0].AllNodesListed {
 		t.Errorf("observed change classification calls = %+v, want one for cluster %s with every node listed",
 			mq.classifyObserved, cluster.ID)
+	}
+	// A handed-over machine with a blank name takes its guest's from this pass, never a Proxmox default.
+	if want := (db.FillBlankPortalMachineNamesParams{ClusterID: cluster.ID, DefaultName: portal.DefaultNamePattern}); !slices.Equal(mq.portalNames, []db.FillBlankPortalMachineNamesParams{want}) {
+		t.Errorf("portal name fills = %+v, want one for cluster %s", mq.portalNames, cluster.ID)
 	}
 }
 

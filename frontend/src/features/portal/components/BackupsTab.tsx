@@ -66,16 +66,20 @@ export function BackupsTab({ machine }: { machine: PortalMachineDetail }) {
   // The server's raw hold covers a retryable failed restore too, which the machine read's flag does not.
   const rawHeld = held || own?.held === true;
   const changesBlocked = readOnlyReason(machine) !== null || open || rawHeld;
+  // The raw hold's own words (the machine read's hold has its line below), first: it holds Delete too.
+  const holdReason = rawHeld && !held ? t("backups.madeHeld") : null;
   const makeReason =
-    own?.running != null
+    holdReason ??
+    (own?.running != null
       ? t("backups.makingSince", {
           time: formatDateTime(own.running.started_at),
         })
       : own !== undefined && own.left_today <= 0
         ? t("backups.noneMadeLeft")
-        : rawHeld && !held
-          ? t("backups.madeHeld")
-          : null;
+        : null);
+  // Why Back up now waits, to those who may make backups; why Delete does, to those who may only delete.
+  const reason =
+    canCreate && ownOn ? makeReason : canDelete ? holdReason : null;
 
   return (
     <div className="space-y-4">
@@ -105,11 +109,13 @@ export function BackupsTab({ machine }: { machine: PortalMachineDetail }) {
           )
         }
       >
-        {ownOn && (
+        {(ownOn || reason !== null) && (
           <p role="status" className="pb-2 text-sm text-muted-foreground">
             {[
-              t("backups.madeHere", { used: own.count, limit: own.limit }),
-              canCreate ? makeReason : null,
+              ownOn
+                ? t("backups.madeHere", { used: own.count, limit: own.limit })
+                : null,
+              reason,
             ]
               .filter((x) => x !== null)
               .join(" · ")}

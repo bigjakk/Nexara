@@ -21,7 +21,8 @@ func registerPortalPowerEndpoints(reg *Registry, h *handlers.PortalPowerHandler,
 		}
 		return out
 	}
-	const refusals = "Refused before Proxmox is asked: 409 machine_busy (a Proxmox lock is held, a power task of the " +
+	const refusals = "Refused before any action is sent (a refusal on the machine's state is first checked against " +
+		"its node, so a request right after another is not refused on a stale state): 409 machine_busy (a Proxmox lock is held, a power task of the " +
 		"machine is still running, or the machine is between states), machine_paused (it is paused: start it, or " +
 		"switch it off), not_supported (a template), machine_suspended or machine_unavailable; 502 power_failed when " +
 		"Proxmox does not take the request. Answers 202 {\"status\": \"requested\"} and nothing else: the state " +

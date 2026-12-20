@@ -38,7 +38,8 @@ func registerPortalBackupEndpoints(reg *Registry, h *handlers.PortalBackupStorag
 		Description: "Set the backup storages offered to the portal: the set becomes exactly the names sent, in one " +
 			"transaction (an empty list offers none). target is the one chosen storage customers' own backups are made on: \"\" for none, else one of the names sent, otherwise 422 invalid_target; left out it stays as it is (and goes if its storage leaves the set); without a target no customer can make a backup on the cluster. A name that is not a backup-capable storage of this cluster " +
 			"answers 422 invalid_storages naming those names, and nothing changes; a chosen storage that is no longer a " +
-			"backup storage of the cluster (missing in the list) can be kept or dropped. A restore overwrites a machine, so " +
+			"backup storage of the cluster (missing in the list) can be kept or dropped, and kept as the target, but not " +
+			"made the target (422 invalid_target). A restore overwrites a machine, so " +
 			"this also needs manage:backup and delete:vm on the cluster. Audited as portal_backup_storages_update with " +
 			"the names added and removed. " + shape,
 		Group: portalStaffGroup,

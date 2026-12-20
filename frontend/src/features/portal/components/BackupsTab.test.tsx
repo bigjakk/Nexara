@@ -420,24 +420,37 @@ describe("customer-made backups", () => {
     expect(screen.queryByText("Schedule")).toBeNull();
   });
 
-  it("holds Back up now and Delete on the server's raw hold, in its own words", async () => {
-    stubApi({
-      [LIST]: backups([backup({ origin: "you" })], {
-        own_backups: ownBackups({ held: true }),
-      }),
-      [SCHEDULE]: saved,
-    });
-    renderWithProviders(<BackupsTab machine={machine} />);
-    expect(
-      await screen.findByRole("button", { name: "Back up now" }),
-    ).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
-    expect(
-      screen.getByText(
-        /Your provider is looking at this machine\. Try again later\./,
-      ),
-    ).toBeInTheDocument();
-  });
+  // Delete waits too, so its reason comes first and reaches a member who may only delete.
+  it.each<[string, string[], number]>([
+    ["every permission", ALL_PERMISSIONS, 3],
+    ["every permission and none left today", ALL_PERMISSIONS, 0],
+    ["only backup.delete", ["backup.read", "backup.delete"], 3],
+  ])(
+    "holds Back up now and Delete on the server's raw hold, in its own words, with %s",
+    async (_n, permissions, left) => {
+      stubApi({
+        [LIST]: backups([backup({ origin: "you" })], {
+          own_backups: ownBackups({ held: true, left_today: left }),
+        }),
+        [SCHEDULE]: saved,
+      });
+      renderWithProviders(<BackupsTab machine={{ ...machine, permissions }} />);
+      expect(
+        await screen.findByRole("button", { name: "Delete" }),
+      ).toBeDisabled();
+      const make = screen.queryByRole("button", { name: "Back up now" });
+      if (permissions.includes("backup.create")) {
+        expect(make).toBeDisabled();
+      } else {
+        expect(make).toBeNull();
+      }
+      expect(
+        screen.getByText(
+          /Your provider is looking at this machine\. Try again later\./,
+        ),
+      ).toBeInTheDocument();
+    },
+  );
 
   it("words needs_provider as the backups' hold, and keeps Save off on a suspended machine", async () => {
     stubApi(

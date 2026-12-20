@@ -106,6 +106,10 @@ func (h *PortalBackupStorageHandler) List(c fiber.Ctx, p *apischema.Params) erro
 	return RespondItems(c, portalBackupStorageItems(rows))
 }
 
+// errPortalBackupTargetMissing refuses a chosen storage that left the cluster as a new target: Back up now
+// would be offered on it, then refused. Kept as the target, it is left alone.
+var errPortalBackupTargetMissing = errors.New("portal: the target is no longer a backup storage of this cluster")
+
 // errPortalBackupStorageUnknown carries the requested names that are not a backup storage of the cluster.
 type errPortalBackupStorageUnknown struct{ names []string }
 
@@ -169,6 +173,11 @@ func (h *PortalBackupStorageHandler) Put(c fiber.Ctx, p *apischema.Params) error
 		if !slices.Contains(want, newTarget) { // a kept target that left the set goes with it
 			newTarget = ""
 		}
+		if newTarget != "" && newTarget != oldTarget && slices.ContainsFunc(choices, func(r db.ListPortalBackupStorageChoicesRow) bool {
+			return r.Storage == newTarget && r.Missing
+		}) {
+			return errPortalBackupTargetMissing
+		}
 		if added, err = tx.InsertPortalBackupStorages(ctx, db.InsertPortalBackupStoragesParams{ClusterID: clusterID, CreatedBy: caller, Storages: want}); err != nil {
 			return fmt.Errorf("add backup storages: %w", err)
 		}
@@ -191,6 +200,10 @@ func (h *PortalBackupStorageHandler) Put(c fiber.Ctx, p *apischema.Params) error
 	if errors.As(err, &unknown) {
 		return portalFail(c, fiber.StatusUnprocessableEntity, "invalid_storages",
 			"Not a backup storage of this cluster: "+strings.Join(unknown.names, ", "), nil)
+	}
+	if errors.Is(err, errPortalBackupTargetMissing) {
+		return portalFail(c, fiber.StatusUnprocessableEntity, "invalid_target",
+			"The target is no longer a backup storage of this cluster: "+target, nil)
 	}
 	if err != nil {
 		return err

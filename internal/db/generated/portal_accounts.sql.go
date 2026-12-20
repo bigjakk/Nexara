@@ -234,7 +234,8 @@ type GetPortalMachineForInviteRow struct {
 
 // The machine an invite is for, locked for the transaction so the people cap
 // cannot be passed by two invites at once. display_name is the name stored at
-// handover (blank for a default Proxmox name); no row for a detached or unknown machine.
+// handover (blank while the guest has only a default Proxmox name: the inventory pass
+// fills it, FillBlankPortalMachineNames); no row for a detached or unknown machine.
 func (q *Queries) GetPortalMachineForInvite(ctx context.Context, machineID uuid.UUID) (GetPortalMachineForInviteRow, error) {
 	row := q.db.QueryRow(ctx, getPortalMachineForInvite, machineID)
 	var i GetPortalMachineForInviteRow

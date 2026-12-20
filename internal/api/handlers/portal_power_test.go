@@ -84,6 +84,8 @@ type fakeGuestBackend struct {
 	pending bool // a shutdown of the guest is running
 	older   bool // the guest's node is known to be older than the overrule option
 	busyErr error
+	live    *proxmox.GuestState // the node's state; nil: the stored row's
+	liveErr error
 
 	ifaces    portalGuestInterfaces
 	ifaceErr  error
@@ -105,6 +107,13 @@ func (f *fakeGuestBackend) PowerInFlight(_ context.Context, _ db.Vm, ignoreShutd
 }
 
 func (f *fakeGuestBackend) CanOverruleShutdown(fiber.Ctx, db.Vm) (bool, error) { return !f.older, nil }
+
+func (f *fakeGuestBackend) LiveState(_ fiber.Ctx, g db.Vm) (proxmox.GuestState, error) {
+	if f.live != nil {
+		return *f.live, f.liveErr
+	}
+	return proxmox.GuestState{Status: g.Status, Lock: g.LockState}, f.liveErr
+}
 
 func (f *fakeGuestBackend) Interfaces(ctx context.Context, _ fiber.Ctx, _ uuid.UUID, _ db.Vm) (portalGuestInterfaces, error) {
 	f.ifaceRead++
@@ -265,6 +274,39 @@ func TestPortalForceOffDuringAShutdown(t *testing.T) {
 			}
 			if tc.status == 202 && (len(b.powers) != 1 || b.powers[0].OverruleShutdown != tc.overrule) {
 				t.Errorf("sent %+v, want overrule_shutdown %v", b.powers, tc.overrule)
+			}
+		})
+	}
+}
+
+// A refusal on the stored state is decided again on the node's, which the row trails by up to a
+// poll: a Stop seconds after a Start still finds "stopped", a backup just ended still holds its lock.
+// A node that can't be read leaves the refusal.
+func TestPortalPowerChecksAStateRefusalOnTheNode(t *testing.T) {
+	t.Parallel()
+	running := proxmox.GuestState{Status: "running"}
+	tests := []struct {
+		name         string
+		status, lock string // the stored row's
+		back         fakeGuestBackend
+		code         int
+		slug         string
+		want         []string
+	}{
+		{"the row trails the node", "stopped", "", fakeGuestBackend{live: &running}, 202, "", []string{"shutdown"}},
+		{"the row still holds a lock", "running", "backup", fakeGuestBackend{live: &running}, 202, "", []string{"shutdown"}},
+		{"the node can't be read", "stopped", "", fakeGuestBackend{live: &running, liveErr: errors.New("pve-01 timed out")}, 409, "already_stopped", nil},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := &portaltest.Directory{On: true}
+			id, m := f.Add()
+			m.VM.Status, m.VM.LockState = tc.status, tc.lock
+			b := tc.back
+			status, raw := portalPost(t, portalPowerApp(t, f, &b), "/portal/machines/"+id.String()+"/power/stop", `{}`)
+			if status != tc.code || !strings.Contains(raw, `"slug":"`+tc.slug+`"`) && tc.slug != "" || !slices.Equal(b.actions, tc.want) {
+				t.Fatalf("= %d %s, sent %v; want %d %q, %v", status, raw, b.actions, tc.code, tc.slug, tc.want)
 			}
 		})
 	}

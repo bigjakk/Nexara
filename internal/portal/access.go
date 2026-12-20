@@ -49,7 +49,7 @@ type GuestWindow struct {
 type Access struct {
 	MachineID   uuid.UUID
 	GuestType   string
-	DisplayName string // the name stored at handover, for a machine whose guest is not available
+	DisplayName string // the name stored at handover (filled in once if blank then), for a machine whose guest is not available
 	IsOwner     bool
 	Permissions []Permission // the member's stored set, normalized
 	Suspended   bool

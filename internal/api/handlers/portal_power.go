@@ -35,6 +35,8 @@ const (
 	portalMaxInterfaces, portalMaxAddresses, portalMaxNameBytes = 32, 32, 64
 	// portalPowerInFlight is how long a power task counts as running when the collector has not closed it.
 	portalPowerInFlight = 5 * time.Minute
+	// portalLiveStateBudget bounds the node read behind a power refusal (portalStateRefusal).
+	portalLiveStateBudget = 5 * time.Second
 )
 
 // portalPowerTaskTypes are the worker types of a guest's power tasks.
@@ -56,6 +58,9 @@ type PortalGuestBackend interface {
 	// CanOverruleShutdown reports whether the guest's node takes a stop that overrules a
 	// running shutdown: it is not known to be older than proxmox.CapNodeStopOverruleShutdown.
 	CanOverruleShutdown(c fiber.Ctx, guest db.Vm) (bool, error)
+	// LiveState reads the guest's status and lock from its node, where the stored row
+	// trails by up to a poll.
+	LiveState(c fiber.Ctx, guest db.Vm) (proxmox.GuestState, error)
 	// Interfaces reads the guest's live interfaces: a VM's from its guest agent
 	// (running false when the agent does not answer), a container's from its own.
 	Interfaces(ctx context.Context, c fiber.Ctx, machineID uuid.UUID, guest db.Vm) (portalGuestInterfaces, error)
@@ -141,6 +146,16 @@ func (b *portalGuestBackend) CanOverruleShutdown(c fiber.Ctx, guest db.Vm) (bool
 		return false, err
 	}
 	return !nodeKnownOlder(node.PveVersion, proxmox.CapNodeStopOverruleShutdown), nil
+}
+
+func (b *portalGuestBackend) LiveState(c fiber.Ctx, guest db.Vm) (proxmox.GuestState, error) {
+	node, _, px, err := b.resolve(c, guest)
+	if err != nil {
+		return proxmox.GuestState{}, err
+	}
+	ctx, cancel := context.WithTimeout(c.Context(), portalLiveStateBudget)
+	defer cancel()
+	return px.GetGuestState(ctx, node.Name, guest.Type == "lxc", int(guest.Vmid))
 }
 
 // portalInterfacesKey is what one read and its kept answer belong to: the machine and the
@@ -247,10 +262,10 @@ const (
 	portalOpRestart = "restart"
 )
 
-// portalPowerPlan decides, from the guest's stored row alone, which Proxmox
-// action a portal request means, or why none is sent. flag is the request's force
-// (stop) or hard (restart). Everything refused here is refused before Proxmox is
-// asked.
+// portalPowerPlan decides, from the guest's row (as stored, or with the node's live
+// status and lock laid over it), which Proxmox action a portal request means, or why
+// none is sent. flag is the request's force (stop) or hard (restart). Everything
+// refused here is refused before any action is sent.
 func portalPowerPlan(g db.Vm, op string, flag bool) (string, error) {
 	if g.Template {
 		return "", portalConflict("not_supported", "This machine cannot be started or stopped")
@@ -296,6 +311,13 @@ func portalPowerPlan(g db.Vm, op string, flag bool) (string, error) {
 		}
 	}
 	return "", portalConflict("machine_busy", "The machine is busy: try again in a minute")
+}
+
+// portalStateRefusal reports whether portalPowerPlan refused on the guest's status or lock,
+// which the stored row may hold stale, rather than on what the guest is (not_supported).
+func portalStateRefusal(err error) bool {
+	var named interface{ ErrorSlug() string }
+	return errors.As(err, &named) && named.ErrorSlug() != "not_supported"
 }
 
 // portalRefusal is the answer the gate gives for an Allow error.
@@ -346,6 +368,17 @@ func (h *PortalPowerHandler) run(c fiber.Ctx, p *apischema.Params, perm portal.P
 		flag, _ = p.OptBool(flagParam)
 	}
 	action, err := portalPowerPlan(guest, op, flag)
+	if err != nil && portalStateRefusal(err) {
+		// The stored row trails the node by up to a poll (a Stop seconds after a Start still
+		// finds "stopped"), so a refusal on the state is decided again on the node's own. A
+		// read that fails leaves the stored row's answer.
+		if live, lerr := h.backend.LiveState(c, guest); lerr == nil {
+			guest.Status, guest.LockState = live.Status, live.Lock
+			action, err = portalPowerPlan(guest, op, flag)
+		} else {
+			slog.Warn("portal power: reading the guest's state failed", "machine_id", a.MachineID, "error", lerr)
+		}
+	}
 	if err != nil {
 		return err
 	}

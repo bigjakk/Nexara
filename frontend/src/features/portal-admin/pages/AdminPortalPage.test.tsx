@@ -332,6 +332,8 @@ describe("AdminPortalPage", () => {
     const user = userEvent.setup();
     renderWithProviders(<AdminPortalPage />);
     await screen.findByRole("checkbox", { name: "store01" });
+    // A storage that left the cluster can't become the target: the server refuses it.
+    expect(screen.getByRole("radio", { name: "store09" })).toBeDisabled();
     expect(screen.queryByText(/may prune your own backups/)).toBeNull();
     await user.click(screen.getByRole("radio", { name: "store01" }));
     expect(screen.getByText(/may prune your own backups/)).toBeInTheDocument();

@@ -1151,6 +1151,13 @@ type Querier interface {
 	// return a row. vmid arrives as an int rather than being cast from the text ref,
 	// which keeps this free of the ordering question ListFavoriteVMs has to fence.
 	FavoriteTargetExists(ctx context.Context, arg FavoriteTargetExistsParams) (bool, error)
+	// The inventory pass: a machine handed over while its guest still had Proxmox's default name
+	// (before the first sync had the real one) has no stored name, so its invites say "your
+	// machine". It takes the guest's first real name, once: the stored name is what staff compare
+	// in a review ("Handed over as"), so it never follows a later rename. Only from the guest
+	// portal.Decide finds Available (same kind, and the same uid, or the same age for a record
+	// without one), never in review, and never a default name (default_name, portal.DefaultNamePattern).
+	FillBlankPortalMachineNames(ctx context.Context, arg FillBlankPortalMachineNamesParams) (int64, error)
 	// The accounts an address names, ignoring case between plain-ASCII addresses
 	// (the rule of EmailTakenIgnoringCase), the exactly spelled one first. The rows
 	// are locked FOR UPDATE: the cleanup job selects its candidates FOR UPDATE SKIP
@@ -1516,7 +1523,8 @@ type Querier interface {
 	GetPortalMachineBackupState(ctx context.Context, machineID uuid.UUID) (GetPortalMachineBackupStateRow, error)
 	// The machine an invite is for, locked for the transaction so the people cap
 	// cannot be passed by two invites at once. display_name is the name stored at
-	// handover (blank for a default Proxmox name); no row for a detached or unknown machine.
+	// handover (blank while the guest has only a default Proxmox name: the inventory pass
+	// fills it, FillBlankPortalMachineNames); no row for a detached or unknown machine.
 	GetPortalMachineForInvite(ctx context.Context, machineID uuid.UUID) (GetPortalMachineForInviteRow, error)
 	// Self-service portal: the people of a machine, as its own people see them.
 	// The owner of an active machine (the owner is not in portal_machine_users).

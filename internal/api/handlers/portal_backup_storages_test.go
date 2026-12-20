@@ -204,23 +204,29 @@ func TestPortalBackupStoragesList(t *testing.T) {
 	}
 }
 
-// A chosen storage that left the cluster is listed as missing; the PUT may keep or drop it, and a new unknown name is refused.
+// A chosen storage that left the cluster is listed as missing; the PUT may keep or drop it, and a new unknown name is
+// refused. It stays the target if it was one, but can't become one: Back up now would be offered on it, then refused.
 func TestPortalBackupStoragesMissing(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name       string
+		target     string // the target before
 		body       string
 		want       int
 		wantChosen []string
+		wantTarget string
 	}{
 		{name: "keeps it", body: `{"storages":["store01","store09"]}`, want: 200, wantChosen: []string{"store01", "store09"}},
 		{name: "drops it", body: `{"storages":["store01"]}`, want: 200, wantChosen: []string{"store01"}},
 		{name: "a new unknown name is refused", body: `{"storages":["store09","store10"]}`, want: 422, wantChosen: []string{"store01", "store09"}},
+		{name: "it can't become the target", body: `{"storages":["store01","store09"],"target":"store09"}`, want: 422, wantChosen: []string{"store01", "store09"}},
+		{name: "it stays the target it was", target: "store09", body: `{"storages":["store01","store09"]}`, want: 200,
+			wantChosen: []string{"store01", "store09"}, wantTarget: "store09"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			w := &backupStorageWorld{capable: []string{"store01"}, chosen: []string{"store01", "store09"}}
+			w := &backupStorageWorld{capable: []string{"store01"}, chosen: []string{"store01", "store09"}, target: tc.target}
 			app := backupStorageApp(t, w)
 			url := "/c/" + uuid.NewString() + "/backup-storages"
 			resp, err := app.Test(httptest.NewRequest("GET", url, nil))
@@ -240,8 +246,8 @@ func TestPortalBackupStoragesMissing(t *testing.T) {
 			}
 			_ = resp.Body.Close()
 			slices.Sort(w.chosen)
-			if resp.StatusCode != tc.want || !slices.Equal(w.chosen, tc.wantChosen) {
-				t.Fatalf("status %d chosen %v, want %d %v", resp.StatusCode, w.chosen, tc.want, tc.wantChosen)
+			if resp.StatusCode != tc.want || !slices.Equal(w.chosen, tc.wantChosen) || w.target != tc.wantTarget {
+				t.Fatalf("status %d chosen %v target %q, want %d %v %q", resp.StatusCode, w.chosen, w.target, tc.want, tc.wantChosen, tc.wantTarget)
 			}
 		})
 	}

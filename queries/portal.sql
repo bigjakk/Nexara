@@ -51,3 +51,17 @@ WHERE id = sqlc.arg(id) AND detached_at IS NULL
 UPDATE portal_machines SET review_needed_at = now()
 WHERE id = sqlc.arg(id) AND review_needed_at IS NULL AND detached_at IS NULL
   AND pve_uid = sqlc.arg(expected_pve_uid) AND guest_first_seen = sqlc.arg(expected_first_seen);
+
+-- name: FillBlankPortalMachineNames :execrows
+-- The inventory pass: a machine handed over while its guest still had Proxmox's default name
+-- (before the first sync had the real one) has no stored name, so its invites say "your
+-- machine". It takes the guest's first real name, once: the stored name is what staff compare
+-- in a review ("Handed over as"), so it never follows a later rename. Only from the guest
+-- portal.Decide finds Available (same kind, and the same uid, or the same age for a record
+-- without one), never in review, and never a default name (default_name, portal.DefaultNamePattern).
+UPDATE portal_machines m SET display_name = v.name
+FROM vms v
+WHERE m.cluster_id = sqlc.arg(cluster_id) AND m.detached_at IS NULL AND m.review_needed_at IS NULL
+  AND m.display_name = '' AND v.cluster_id = m.cluster_id AND v.vmid = m.vmid AND v.type = m.guest_type
+  AND ((m.pve_uid <> '' AND v.uid = m.pve_uid) OR (m.pve_uid = '' AND v.created_at = m.guest_first_seen))
+  AND v.name <> '' AND v.name !~ sqlc.arg(default_name)::text;
