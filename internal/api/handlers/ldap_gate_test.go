@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
+	recoverer "github.com/gofiber/fiber/v3/middleware/recover"
 	"github.com/google/uuid"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
@@ -18,10 +19,10 @@ import (
 // newLDAPTestApp mounts the LDAP routes with a nil queries handle.
 //
 // This asserts the 422 CONTRACT — the status and the error code the admin page
-// keys on. It does not prove the handler stopped: a fall-through panics on the
-// nil handle inside app.Test, and that does not reliably surface as a failure
-// here. TestRequireLDAPTransportAck covers the stopping half deterministically,
-// by asserting the gate returns a non-nil error.
+// keys on. A fall-through panics on the nil handle, which the recover middleware
+// turns into a 500 that fails the assertion rather than the test binary.
+// TestRequireLDAPTransportAck covers the stopping half directly, by asserting
+// the gate returns a non-nil error.
 func newLDAPTestApp(t *testing.T) *fiber.App {
 	t.Helper()
 
@@ -30,6 +31,7 @@ func newLDAPTestApp(t *testing.T) *fiber.App {
 	app := fiber.New(fiber.Config{
 		ErrorHandler: testErrorHandler,
 	})
+	app.Use(recoverer.New())
 	app.Use(func(c fiber.Ctx) error {
 		if role := c.Get("X-Test-Role"); role != "" {
 			c.Locals("role", role)
