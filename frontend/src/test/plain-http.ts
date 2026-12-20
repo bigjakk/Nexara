@@ -1,10 +1,10 @@
-import { vi } from "vitest";
-
 /**
  * The page as a plain-HTTP install serves it: no secure context and no
  * navigator.clipboard (call it after userEvent.setup(), which installs a stub),
- * and a document.execCommand("copy") that records the value of the textarea
- * selected last, as the browser would copy it. restore() undoes all of it.
+ * and a document.execCommand("copy") that records the selection in the focused
+ * field, or in the field copyText appended to <body> when it was given none.
+ * Inside a dialog assert copiedFrom too: a field outside a focus trap would lose
+ * the focus the copy needs, which this does not model. restore() undoes it all.
  */
 export function servePlainHttp(): {
   copied: string[];
@@ -22,23 +22,23 @@ export function servePlainHttp(): {
       else Reflect.deleteProperty(target, key);
     });
   };
-  const selected: HTMLTextAreaElement[] = [];
-  const spy = vi
-    .spyOn(HTMLTextAreaElement.prototype, "select")
-    .mockImplementation(function (this: HTMLTextAreaElement) {
-      selected.push(this);
-    });
-  undo.push(() => {
-    spy.mockRestore();
-  });
+  const withSelection = (el: Element | null) =>
+    (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) &&
+    (el.selectionEnd ?? 0) > (el.selectionStart ?? 0)
+      ? el
+      : undefined;
   const copied: string[] = [];
   const copiedFrom: Element[] = [];
   replace(window, "isSecureContext", false);
   replace(navigator, "clipboard");
   replace(document, "execCommand", (command: string) => {
-    const field = selected.at(-1);
+    const field =
+      withSelection(document.activeElement) ??
+      withSelection(document.body.lastElementChild);
     if (command !== "copy" || field === undefined) return false;
-    copied.push(field.value);
+    copied.push(
+      field.value.slice(field.selectionStart ?? 0, field.selectionEnd ?? 0),
+    );
     copiedFrom.push(field);
     return true;
   });

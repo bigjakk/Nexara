@@ -42,6 +42,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { ApiClientError } from "@/lib/api-client";
+import { copyText } from "@/lib/clipboard";
 import {
   useAPIKeys,
   useCreateAPIKey,
@@ -107,6 +108,8 @@ export function APIKeysPage() {
   const [createdKey, setCreatedKey] = useState("");
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState("");
+  const keyField = useRef<HTMLTextAreaElement>(null);
+  const copyButton = useRef<HTMLButtonElement>(null);
 
   // Revoke confirmation state
   const [revokeDialogOpen, setRevokeDialogOpen] = useState(false);
@@ -141,25 +144,20 @@ export function APIKeysPage() {
 
   const handleCopy = () => {
     setCopyError("");
-    if (!window.isSecureContext) {
-      setCopyError(
-        "Clipboard requires HTTPS. Please select the key above and copy manually (Ctrl+C).",
-      );
-      return;
-    }
-    navigator.clipboard.writeText(createdKey).then(
-      () => {
-        setCopied(true);
-        setTimeout(() => {
-          setCopied(false);
-        }, 2000);
-      },
-      () => {
+    // From the key field itself when the clipboard API is out of reach (plain
+    // HTTP): this dialog traps focus, which a field outside it would lose.
+    void copyText(createdKey, keyField.current ?? undefined).then((ok) => {
+      if (!ok) {
         setCopyError(
           "Copy failed. Please select the key above and copy manually (Ctrl+C).",
         );
-      },
-    );
+        return;
+      }
+      setCopied(true);
+      setTimeout(() => {
+        setCopied(false);
+      }, 2000);
+    });
   };
 
   const handleRevoke = async () => {
@@ -431,7 +429,14 @@ export function APIKeysPage() {
           setRevealDialogOpen(open);
         }}
       >
-        <DialogContent fallbackFocus={focusKeys}>
+        <DialogContent
+          fallbackFocus={focusKeys}
+          onOpenAutoFocus={(e) => {
+            // Copy, not the key: a screen reader would read it aloud.
+            e.preventDefault();
+            copyButton.current?.focus();
+          }}
+        >
           <DialogHeader>
             <DialogTitle>API key created</DialogTitle>
             <DialogDescription>
@@ -446,10 +451,20 @@ export function APIKeysPage() {
               </p>
             </div>
             <div className="flex items-center gap-2">
-              <code className="flex-1 select-all break-all rounded-md bg-foreground/[0.06] px-3 py-2 font-mono text-sm">
-                {createdKey}
-              </code>
+              <textarea
+                ref={keyField}
+                readOnly
+                rows={2}
+                value={createdKey}
+                aria-label="API key"
+                spellCheck={false}
+                className="min-w-0 flex-1 resize-none break-all rounded-md bg-foreground/[0.06] px-3 py-2 font-mono text-sm"
+                onFocus={(e) => {
+                  e.currentTarget.select();
+                }}
+              />
               <Button
+                ref={copyButton}
                 aria-label="Copy API key"
                 variant="outline"
                 size="icon"

@@ -3,6 +3,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/test-utils";
 import { listOf } from "@/test/fetch-stub";
+import { servePlainHttp } from "@/test/plain-http";
 import type { APIKeyResponse } from "@/types/api";
 import { APIKeysPage } from "./APIKeysPage";
 
@@ -149,5 +150,41 @@ describe("APIKeysPage — revoked keys", () => {
     expect(screen.queryByText("deploy02")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Show revoked (1)" }));
     expect(screen.getByText("deploy02")).toBeInTheDocument();
+  });
+});
+
+describe("APIKeysPage — copying a new key", () => {
+  // Shown once: on plain HTTP there is no navigator.clipboard, and the copy
+  // comes from the dialog's own field, inside its focus trap. The dialog opens
+  // on Copy, not the key: a screen reader would read it aloud.
+  it("copies it on a plain-HTTP install", async () => {
+    stubKeys([]);
+    const user = userEvent.setup();
+    renderWithProviders(<APIKeysPage />);
+    await user.click(
+      await screen.findByRole("button", { name: "Create API key" }),
+    );
+    const form = await screen.findByRole("dialog");
+    await user.type(within(form).getByLabelText("Name"), "deploy02");
+    await user.click(within(form).getByRole("button", { name: "Create key" }));
+    const created = await screen.findByRole("dialog", {
+      name: "API key created",
+    });
+    const copy = within(created).getByRole("button", { name: "Copy API key" });
+    await waitFor(() => {
+      expect(copy).toHaveFocus();
+    });
+
+    const http = servePlainHttp();
+    try {
+      await user.click(copy);
+      expect(http.copied).toEqual(["nxra_0000example"]);
+      expect(http.copiedFrom).toEqual([
+        within(created).getByLabelText("API key"),
+      ]);
+      expect(within(created).queryByText(/Copy failed/)).toBeNull();
+    } finally {
+      http.restore();
+    }
   });
 });
