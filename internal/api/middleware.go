@@ -35,8 +35,12 @@ import (
 //     bootstrap lives in frontend/public/theme-init.js for exactly this reason.
 //   - style-src 'unsafe-inline': Tailwind/shadcn (Radix), Recharts, and React
 //     Flow inject inline styles — required, and low-risk for styles.
-//   - connect-src ws: wss': the floating console (xterm) and noVNC open
-//     same-origin WebSockets; ws: covers the dev (http) origin.
+//   - connect-src 'self': every socket the SPA opens (the event hub, the
+//     consoles, noVNC) is on its own host, and CSP3's 'self' covers that host's
+//     ws: and wss: too, so no fetch, XHR or socket reaches another host, even
+//     after an XSS (which can still navigate away).
+//     Safari before 16 lacks that match (WebKit fixed it in 2022) and refuses
+//     the sockets.
 //   - worker-src/img-src blob': noVNC/xterm renderers and canvas-to-blob.
 //
 // Handlers that serve downloadable HTML (reports, settings export) set their
@@ -46,7 +50,7 @@ const contentSecurityPolicy = "default-src 'self'; " +
 	"style-src 'self' 'unsafe-inline'; " +
 	"img-src 'self' data: blob:; " +
 	"font-src 'self'; " +
-	"connect-src 'self' ws: wss:; " +
+	"connect-src 'self'; " +
 	"worker-src 'self' blob:; " +
 	"frame-ancestors 'none'; " +
 	"base-uri 'self'; " +
