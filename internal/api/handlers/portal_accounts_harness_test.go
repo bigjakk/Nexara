@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
 	"time"
 
@@ -146,6 +147,14 @@ func pending(u *db.User) bool { return u.PasswordHash == "" && u.AuthSource == "
 
 func (s *epochStore) portalExec(name string, args []any, remember func(func())) (pgconn.CommandTag, bool, error) {
 	switch name {
+	case "SupersedePendingSetupTokens": // user_id
+		for _, tok := range s.portal.tokens {
+			if tok.user == args[0].(uuid.UUID) && !tok.used {
+				tok.used = true
+				remember(func() { tok.used = false })
+			}
+		}
+		return pgconn.NewCommandTag("UPDATE 1"), true, nil
 	case "SetInvitedAccountPassword": // password_hash, id
 		u, ok := s.users[args[1].(uuid.UUID)]
 		if !ok || !pending(u) || !u.IsActive {
@@ -215,6 +224,21 @@ func (s *epochStore) portalQuery(name string, args []any, remember func(func()))
 
 func (s *epochStore) portalQueryRow(name string, args []any, remember func(func())) (pgx.Row, bool) {
 	switch name {
+	case "AdoptPendingLocalAccount": // auth_source, email: the address's only account, if pending
+		var named []*db.User
+		email := args[1].(string)
+		for _, u := range s.users { // case ignored between ASCII addresses only, as the SQL does
+			if u.Email == email || isASCII(u.Email) && isASCII(email) && strings.EqualFold(u.Email, email) {
+				named = append(named, u)
+			}
+		}
+		if len(named) != 1 || !pending(named[0]) || !named[0].IsActive || named[0].Role == "admin" {
+			return authFakeRow{err: pgx.ErrNoRows}, true
+		}
+		u, before := named[0], *named[0]
+		remember(func() { *u = before })
+		u.AuthSource = args[0].(string)
+		return authFakeRow{value: *u}, true
 	case "GetSetting": // key, scope, scope_id
 		if v, ok := s.portal.settings[args[0].(string)]; ok {
 			return authFakeRow{value: db.Setting{Key: args[0].(string), Value: v, Scope: "global"}}, true
@@ -339,3 +363,12 @@ func (a *epochApp) mountPortalAccounts(t *testing.T, app *fiber.App, rdb *redis.
 }
 
 var errTestSMTP = errors.New("535 authentication failed for mailer@mail.example.com")
+
+func isASCII(s string) bool {
+	for i := range len(s) {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
+}

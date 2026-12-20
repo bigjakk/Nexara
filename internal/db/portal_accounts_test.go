@@ -124,3 +124,63 @@ func TestAccountSetupTokenQueries(t *testing.T) {
 		t.Errorf("cleanup deleted %v; want expired and live gone, kept, setpw and bare (never invited) left", got)
 	}
 }
+
+// AdoptPendingLocalAccount changes only the one account an address names while it is an
+// invite's pending local account, matched in any ASCII case: never one with a password, a
+// deactivated one, the legacy admin, one given a role, another source's, or a case twin.
+// Skipped without NEXARA_TEST_DB_URL.
+func TestAdoptPendingLocalAccount(t *testing.T) {
+	env := setupMigration(t)
+	defer env.Cleanup()
+	migrateUp(t, env.Migrate)
+	ctx, pool, q := env.Ctx, env.Pool, gen.New(env.Pool)
+
+	seeds := map[string][]any{ // email, password_hash, role, auth_source, is_active
+		"pending":  {"adopt-pending@example.com", "", "user", "local", true},
+		"password": {"adopt-password@example.com", "set", "user", "local", true},
+		"inactive": {"adopt-inactive@example.com", "", "user", "local", false},
+		"admin":    {"adopt-admin@example.com", "", "admin", "local", true},
+		"ldap":     {"adopt-ldap@example.com", "", "user", "ldap", true},
+		"twin":     {"adopt-twin@example.com", "", "user", "local", true},
+		"Twin":     {"ADOPT-TWIN@example.com", "", "user", "local", true},
+		"role":     {"adopt-role@example.com", "", "user", "local", true},
+		"kelvin":   {"adopt-kelvin@example.com", "", "user", "local", true},
+	}
+	ids := map[string]uuid.UUID{}
+	for n := range seeds {
+		ids[n] = uuid.New()
+	}
+	purge := func() {
+		pctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		for _, id := range ids {
+			_, _ = pool.Exec(pctx, `DELETE FROM users WHERE id = $1`, id)
+		}
+	}
+	purge()
+	defer purge()
+	for n, s := range seeds {
+		if _, err := pool.Exec(ctx, `INSERT INTO users (id, email, password_hash, role, auth_source, is_active)
+		    VALUES ($1, $2, $3, $4, $5, $6)`, append([]any{ids[n]}, s...)...); err != nil {
+			t.Fatalf("seed %s: %v", n, err)
+		}
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO user_roles (user_id, role_id) SELECT $1, id FROM roles LIMIT 1`, ids["role"]); err != nil {
+		t.Fatalf("seed the role: %v", err)
+	}
+	for _, tc := range []struct{ email, adopted string }{
+		{"ADOPT-PENDING@Example.com", "pending"},
+		{"adopt-password@example.com", ""},
+		{"adopt-inactive@example.com", ""},
+		{"adopt-admin@example.com", ""},
+		{"adopt-ldap@example.com", ""},
+		{"adopt-twin@example.com", ""},
+		{"adopt-role@example.com", ""},
+		{"adopt-\u212Aelvin@example.com", ""}, // the Kelvin sign: case is ignored between ASCII addresses only
+	} {
+		u, err := q.AdoptPendingLocalAccount(ctx, gen.AdoptPendingLocalAccountParams{AuthSource: "oidc", Email: tc.email})
+		if tc.adopted == "" && !errors.Is(err, pgx.ErrNoRows) || tc.adopted != "" && (err != nil || u.ID != ids[tc.adopted] || u.AuthSource != "oidc") {
+			t.Errorf("adopting %s: %v (%v %s), want %q adopted", tc.email, err, u.ID, u.AuthSource, tc.adopted)
+		}
+	}
+}

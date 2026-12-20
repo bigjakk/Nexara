@@ -128,8 +128,8 @@ func TestExchangeAndVerify_RefusesAnIDTokenWhoseEmailIsNotVerified(t *testing.T)
 			}
 		case errors.As(err, &unverified) == verified || verified && info == nil:
 			t.Errorf("email_verified %v: info %+v, err %v; want a refusal only when false", verified, info, err)
-		case verified && (info.Issuer != srv.URL || info.Subject != "alice"):
-			t.Errorf("issuer %q, subject %q; want %q, alice", info.Issuer, info.Subject, srv.URL)
+		case verified && (info.Issuer != srv.URL || info.Subject != "alice" || !info.EmailVerified):
+			t.Errorf("issuer %q, subject %q, email verified %t; want %q, alice, true", info.Issuer, info.Subject, info.EmailVerified, srv.URL)
 		}
 	}
 }
@@ -223,6 +223,27 @@ func TestStepUp_TheURLAsksForAFreshSignInAndTheStateSaysItIsAStepUp(t *testing.T
 		}
 		if err != nil || info.StepUp != tc.stepUp || !info.AuthTime.Equal(wantTime) {
 			t.Errorf("%s: info %+v, err %v; want step-up %q, auth_time %v", tc.name, info, err, tc.stepUp, wantTime)
+		}
+	}
+}
+
+// An address counts as verified only when email_verified says true of the email claim's
+// address: never when the claim is missing, or the address came from another claim.
+func TestEmailVerified(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		claims map[string]interface{}
+		claim  string
+		want   bool
+	}{
+		{"true", map[string]interface{}{"email_verified": true}, "email", true},
+		{"the string true", map[string]interface{}{"email_verified": "True"}, "email", true},
+		{"missing", map[string]interface{}{}, "email", false},
+		{"true, of another claim's address", map[string]interface{}{"email_verified": true}, "upn", false},
+	} {
+		if got := emailVerified(tc.claims, tc.claim); got != tc.want {
+			t.Errorf("%s: verified %t, want %t", tc.name, got, tc.want)
 		}
 	}
 }

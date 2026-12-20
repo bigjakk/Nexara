@@ -548,7 +548,7 @@ Each user has an auth source:
 - **ldap** — authenticated against LDAP/Active Directory
 - **oidc** — authenticated via OIDC/SSO provider
 
-LDAP and OIDC users are provisioned automatically (JIT) on first login. **Create user** always makes a local account, so a single-sign-on account cannot be created ahead of its first sign-in: turn on **Auto-provision users** in the OIDC configuration before people first sign in, or an identity with no account is refused. An existing local account with the same address is never taken over.
+LDAP and OIDC users are provisioned automatically (JIT) on first login. **Create user** always makes a local account, so a single-sign-on account cannot be created ahead of its first sign-in: turn on **Auto-provision users** in the OIDC configuration before people first sign in, or an identity with no account is refused. An existing local account with the same address is never taken over, with one exception: an account a portal invite created that has not set its password yet, and that holds no role, becomes the directory or SSO account at that first sign-in (for SSO, only when the provider marks the address verified), keeping its portal machines; its set-password link stops working, and the audit log records `pending_account_adopted` under it.
 
 The local sign-in form cannot be turned off, whatever providers are configured. Keep at least one local Admin account with [two-factor authentication](#two-factor-authentication-totp) on, to sign in when the directory or the provider is down or misconfigured.
 
@@ -832,10 +832,10 @@ Changing the **Server URL** of a saved configuration requires entering the **Bin
 2. Nexara looks the address up locally first, ignoring case (an exact spelling wins; two accounts that differ only by case are kept apart, each signing in with its own spelling). A directory user is not provisioned when another account has their address in another case:
    - **no local user** — and LDAP is enabled: the credentials go to LDAP, and a successful bind provisions the account (JIT)
    - **local user with `auth_source=ldap`** — the credentials go to LDAP
-   - **local user with `auth_source=local`** — the password is checked against the stored hash and LDAP is never contacted, so a local account shadows a directory account with the same address
+   - **local user with `auth_source=local`** — the password is checked against the stored hash and LDAP is never contacted, so a local account shadows a directory account with the same address. A portal invite's account that has not set its password yet counts as no local user
 
    The password is only ever sent to the directory on the first two paths — a local account's password never leaves Nexara.
-3. If no local account existed, one is JIT-provisioned with `auth_source=ldap`
+3. If no local account existed, one is JIT-provisioned with `auth_source=ldap`; a portal invite's account that has not set its password yet, and holds no role, becomes this directory account instead
 4. LDAP group memberships are mapped to Nexara roles
 5. Every login and sync **replaces** the user's roles: all of them are removed, hand-assigned and cluster-scoped ones included, and only the mapped global roles or the default role are added back. When the group search fails (a timeout, a size limit, no read access to the groups), nothing is replaced: the sign-in keeps the roles the user has, and the sync counts the user as skipped
 
@@ -892,7 +892,7 @@ Changing the **Issuer URL** of a saved configuration requires entering the **Cli
 2. Browser redirects to the identity provider with PKCE challenge
 3. After authentication, the provider redirects back with an authorization code
 4. Nexara exchanges the code for tokens, verifies the ID token (signature, nonce, audience). An ID token whose `email_verified` claim is false (the boolean, the number `0`, or the string `"false"`, `"0"` or `"no"`) is refused, for a new account and an existing one alike: the sign-in page asks the user to verify the address with their provider, and the audit log records `login_failed` with reason `email_not_verified` under the account, or, when no SSO account has that address, `login_failed_unknown_account` with no address, at most one a minute per client address, as for password sign-ins. A token without the claim is accepted
-5. Nexara finds the account by who the person is at the provider, not by the address alone (see **Which account a sign-in reaches** below). With **Auto-provision users** on, an identity with no account gets a new one (JIT provisioning) with `auth_source=oidc`. A local or LDAP account with the same email is not taken over: the sign-in fails with *User provisioning failed*
+5. Nexara finds the account by who the person is at the provider, not by the address alone (see **Which account a sign-in reaches** below). With **Auto-provision users** on, an identity with no account gets a new one (JIT provisioning) with `auth_source=oidc`. A local or LDAP account with the same email is not taken over: the sign-in fails with *User provisioning failed*. The exception is a portal invite's account that has not set its password yet and holds no role, which becomes this SSO account, with **Auto-provision users** on, when the ID token's `email_verified` is true and the address comes from the `email` claim
 6. Group claims are mapped to Nexara roles, and as with LDAP this replaces the user's roles at every sign-in
 
 A refused sign-in is shown on the sign-in page in Nexara's own words, chosen from a fixed set of reasons. When the provider itself refuses or cancels it, the page says only that the provider did not complete the sign-in; the provider's `error` and `error_description` are in Nexara's log (`oidc callback: the identity provider came back without a code`).
@@ -908,7 +908,7 @@ An SSO account is bound to one identity at the provider: the ID token's issuer (
 
 For an account with two-factor authentication, bound or not, the sign-in's audit entry (`oidc_login` and `oidc_callback`) appears only once the code has passed and the session exists; a sign-in that stops at the code prompt leaves none.
 
-The unverified-address and allowed-domain refusals above happen before any of this, so neither can link an account. A local or LDAP account is never linked.
+The unverified-address and allowed-domain refusals above happen before any of this, so neither can link an account. A local or LDAP account is never linked, except a portal invite's account that has not set its password yet and holds no role, which a new identity with its address takes over when **Auto-provision users** is on and the ID token's `email_verified` is true of the `email` claim's address.
 
 **After the upgrade that added links**, every existing SSO account has no link and links itself at its next sign-in, by its address, as sign-in worked before. Until then the account is exactly as exposed as before the upgrade: whoever first signs in with an identity that presents its address takes the link. Where your provider lets users set an unverified address (Microsoft Entra ID, for one, sends no `email_verified`), sign in once with each SSO account you rely on, or check the **Not linked yet** marks on **Admin > Users**.
 
@@ -1189,7 +1189,7 @@ Usage and activity start at the beginning of the **current owner's tenure**. A n
 ### Known Limits
 
 - A member refused at the address cap while their own and the machine's budgets are unused learns that the address had 3 or more invite mails in 24 hours from elsewhere; 3 invites from any customer block non-staff invites of that address for a day.
-- Inviting the address of an LDAP or OIDC user who has never signed in creates a local pending account for it, which blocks that person's first directory or SSO sign-in until you resolve it. Invite such people after they have signed in once.
+- A directory user takes over an invite's account of their address at their first sign-in, trusting the directory's mail attribute as account creation does: in a directory where people may change their own address, someone could take a place they were not invited to.
 - Portal routes take interactive sign-in sessions only: an [API key](#api-keys) is refused, and a portal customer has no live event stream.
 - Portal customers hold no staff permission, so the admin side answers them with *forbidden* or empty lists.
 - A privileged container, a host bind mount, a passed-through device or raw LXC settings give the customer a path to the node: hand such a container over only to someone you trust as you trust staff.

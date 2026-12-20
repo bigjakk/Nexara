@@ -26,6 +26,15 @@ type Querier interface {
 	// An existing member keeps what they hold: an invite never edits a person.
 	AddPortalMachineMember(ctx context.Context, arg AddPortalMachineMemberParams) (int64, error)
 	AddRolePermission(ctx context.Context, arg AddRolePermissionParams) error
+	// The one account an address names (the rule of EmailTakenIgnoringCase), when it is
+	// an invite's local account still waiting for its password, becomes the directory or
+	// SSO account (auth_source) of the first sign-in with that address. Every condition
+	// is checked on the row it changes: a password set meanwhile, a deactivation, the
+	// legacy admin role, a role an administrator gave it, the system account or a second
+	// account with the address leave everything as it is (no row). The link of its
+	// identity is written afterwards by the sign-in, as for any unbound account of that
+	// source.
+	AdoptPendingLocalAccount(ctx context.Context, arg AdoptPendingLocalAccountParams) (User, error)
 	// Once: only a record that has no uid yet takes one, and only if it still
 	// holds the guest_first_seen that Decide compared.
 	AdoptPortalMachineUID(ctx context.Context, arg AdoptPortalMachineUIDParams) (int64, error)

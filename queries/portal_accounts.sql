@@ -140,3 +140,27 @@ RETURNING u.id;
 -- acknowledgement. Only real user_roles rows count: the legacy users.role column
 -- grants nothing by itself.
 SELECT count(*) FROM user_roles WHERE user_id = $1;
+
+-- name: AdoptPendingLocalAccount :one
+-- The one account an address names (the rule of EmailTakenIgnoringCase), when it is
+-- an invite's local account still waiting for its password, becomes the directory or
+-- SSO account (auth_source) of the first sign-in with that address. Every condition
+-- is checked on the row it changes: a password set meanwhile, a deactivation, the
+-- legacy admin role, a role an administrator gave it, the system account or a second
+-- account with the address leave everything as it is (no row). The link of its
+-- identity is written afterwards by the sign-in, as for any unbound account of that
+-- source.
+UPDATE users SET auth_source = sqlc.arg(auth_source)::text
+WHERE (email = sqlc.arg(email)::text
+       OR (octet_length(sqlc.arg(email)::text) = char_length(sqlc.arg(email)::text)
+           AND octet_length(email) = char_length(email)
+           AND lower(email) = lower(sqlc.arg(email)::text)))
+  AND auth_source = 'local' AND password_hash = '' AND is_active AND role <> 'admin'
+  AND id <> '00000000-0000-0000-0000-000000000001'
+  AND NOT EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = users.id)
+  AND (SELECT count(*) FROM users y
+       WHERE y.email = sqlc.arg(email)::text
+          OR (octet_length(sqlc.arg(email)::text) = char_length(sqlc.arg(email)::text)
+              AND octet_length(y.email) = char_length(y.email)
+              AND lower(y.email) = lower(sqlc.arg(email)::text))) = 1
+RETURNING *;

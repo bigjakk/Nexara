@@ -95,6 +95,9 @@ type OIDCUserInfo struct {
 	// StepUp is what GenerateStepUpURL stored with the state: not empty only for the
 	// callback of a step-up, which must never be taken for a sign-in.
 	StepUp string
+	// EmailVerified is whether the provider vouched for Email (emailVerified): what
+	// taking over an account that already exists needs, where a new one does not.
+	EmailVerified bool
 }
 
 // OIDCProvider wraps the go-oidc provider with oauth2 config and Redis for state.
@@ -338,7 +341,27 @@ func (p *OIDCProvider) ExchangeAndVerify(ctx context.Context, code, state string
 		Issuer:      idToken.Issuer,
 		AuthTime:    authTimeClaim(claims),
 		StepUp:      stepUp,
+		// The claim speaks of the "email" claim's address only.
+		EmailVerified: emailVerified(claims, p.cfg.EmailClaim),
 	}, nil
+}
+
+// emailVerified reports whether the provider said, in email_verified, that it verified
+// the address the email claim carries: the JSON boolean true, or the string "true" some
+// providers send, and the address taken from the "email" claim, the one email_verified
+// is about. A missing claim vouches for nothing.
+func emailVerified(claims map[string]interface{}, emailClaim string) bool {
+	if emailClaim != "email" {
+		return false
+	}
+	switch v := claims["email_verified"].(type) {
+	case bool:
+		return v
+	case string:
+		return strings.EqualFold(strings.TrimSpace(v), "true")
+	default:
+		return false
+	}
 }
 
 // authTimeClaim is the ID token's auth_time (a JSON number of Unix seconds), or the

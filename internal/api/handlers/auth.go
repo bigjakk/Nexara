@@ -207,7 +207,8 @@ type txBeginner interface {
 
 // AuthHandler handles authentication endpoints.
 type AuthHandler struct {
-	// dummyBcrypt replaces auth.RunDummyBcrypt on the pending-account path; a test seam.
+	// dummyBcrypt replaces auth.RunDummyBcrypt on the unknown-address path, which a
+	// pending account takes too; a test seam.
 	dummyBcrypt func(string)
 
 	pool           txBeginner
@@ -869,6 +870,13 @@ func (h *AuthHandler) Login(c fiber.Ctx, p *apischema.Params) error {
 	attempt.device = device != ""
 
 	user, err := h.queries.GetUserByEmail(c.Context(), email)
+	// An invited account that has not set its password yet (an empty hash) is taken
+	// as an address that names no account: no password can sign in to it, and a
+	// directory user with the address takes it over (adoptPendingAccount), so the
+	// directory is asked as for an unknown address, the same answer and time.
+	if err == nil && user.AuthSource == "local" && user.PasswordHash == "" {
+		err = pgx.ErrNoRows
+	}
 	if err != nil {
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusInternalServerError, "Failed to look up user")
@@ -890,7 +898,11 @@ func (h *AuthHandler) Login(c fiber.Ctx, p *apischema.Params) error {
 		if err := h.directorySignInNotChecked(c, attempt, &dir); err != nil {
 			return err
 		}
-		auth.RunDummyBcrypt(password)
+		if h.dummyBcrypt != nil {
+			h.dummyBcrypt(password)
+		} else {
+			auth.RunDummyBcrypt(password)
+		}
 		if dir.account != nil {
 			// A name the directory answers to other than the account's address.
 			return h.refuseSignIn(c, attempt, dir.account, "directory_rejected", dir.entry)
@@ -926,22 +938,7 @@ func (h *AuthHandler) Login(c fiber.Ctx, p *apischema.Params) error {
 		return h.refuseSignIn(c, attempt, &user, "sso_only_account")
 	}
 
-	// auth_source == "local" from here.
-	//
-	// An invited account that has not set its password yet (an empty hash) is refused
-	// as an address that names no account: the same dummy bcrypt, the same 401 and the
-	// same recorded reason, so a pending invite does not show in the answer or in the
-	// bcrypt time (CheckPassword would fail at once on the empty hash). It is not full
-	// parity: with LDAP enabled an unknown address also costs a directory round trip,
-	// which every local account (this one included) skips; that is pre-existing.
-	if user.PasswordHash == "" {
-		if h.dummyBcrypt != nil {
-			h.dummyBcrypt(password)
-		} else {
-			auth.RunDummyBcrypt(password)
-		}
-		return h.refuseSignIn(c, attempt, nil, "unknown_account")
-	}
+	// auth_source == "local", with a password, from here.
 	if !user.IsActive {
 		auth.RunDummyBcrypt(password)
 		return h.refuseSignIn(c, attempt, &user, "account_disabled")
@@ -1392,8 +1389,9 @@ func (h *AuthHandler) provisionLDAPUser(c fiber.Ctx, ldapCfg db.LdapConfig, ldap
 // the address in some case: a new account must not differ from an existing one only by
 // case. That is refused like the duplicate key, by the same second lookup, which finds
 // the account a concurrent sign-in of this user created (and refuses one bound to
-// another entry, errLDAPEntryMismatch) and nothing else. acct says how the account
-// answers to the entry.
+// another entry, errLDAPEntryMismatch) and nothing else, unless the address is an
+// invite's pending account, which the entry takes over (adoptPendingAccount). acct
+// says how the account answers to the entry.
 func (h *AuthHandler) createLDAPUser(c fiber.Ctx, cfgID uuid.UUID, ldapUser *auth.LDAPUser, email string) (db.User, ldapAccount, error) {
 	userEmail := ldapUser.Email
 	if userEmail == "" {
@@ -1405,6 +1403,15 @@ func (h *AuthHandler) createLDAPUser(c fiber.Ctx, cfgID uuid.UUID, ldapUser *aut
 		return db.User{}, ldapAccount{}, err
 	}
 	if taken {
+		// An invite's account nobody has taken up yet becomes this entry's.
+		adopted, ok, adoptErr := adoptPendingAccount(c, h.queries, h.eventPub, userEmail, "ldap")
+		if adoptErr != nil {
+			slog.Warn("ldap login: failed to adopt the pending account", "error", adoptErr)
+			return db.User{}, ldapAccount{}, adoptErr
+		}
+		if ok {
+			return adopted, ldapAccount{User: adopted, Found: true}, nil
+		}
 		err = errEmailTakenInAnotherCase
 	} else {
 		displayName := ldapUser.DisplayName

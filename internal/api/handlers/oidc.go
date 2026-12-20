@@ -1292,7 +1292,9 @@ func (h *OIDCHandler) accountForIdentity(ctx context.Context, info *auth.OIDCUse
 // after the provider can still refuse — one with a second factor, or a deactivated one
 // — which is left exactly as it is, unlinked, with its roles and name untouched. A
 // sign-in whose address names an account bound to another identity is refused
-// (errOIDCIdentityMismatch) and audited as a failed sign-in under that account.
+// (errOIDCIdentityMismatch) and audited as a failed sign-in under that account. With
+// auto-provisioning on, an invite's pending account of the address is taken over
+// instead (adoptPendingAccount), when the provider verified the address.
 func (h *OIDCHandler) provisionUser(c fiber.Ctx, cfg db.OidcConfig, userInfo *auth.OIDCUserInfo) (user db.User, finish bool, err error) {
 	acct, err := h.accountForIdentity(c.Context(), userInfo)
 	if errors.Is(err, errOIDCIdentityMismatch) {
@@ -1321,6 +1323,17 @@ func (h *OIDCHandler) provisionUser(c fiber.Ctx, cfg db.OidcConfig, userInfo *au
 	taken, err := h.queries.EmailTakenIgnoringCase(c.Context(), userInfo.Email)
 	if err != nil {
 		return db.User{}, false, fmt.Errorf("check the address: %w", err)
+	}
+	if taken && userInfo.EmailVerified {
+		// An invite's account nobody has taken up yet becomes this sign-in's, when the
+		// provider vouches for the address: taking over an account needs that.
+		adopted, ok, adoptErr := adoptPendingAccount(c, h.queries, h.eventPub, userInfo.Email, "oidc")
+		if adoptErr != nil {
+			return db.User{}, false, adoptErr
+		}
+		if ok {
+			return adopted, adopted.IsActive && !adopted.TotpSecret.Valid, nil
+		}
 	}
 	if taken {
 		err = errEmailTakenInAnotherCase
