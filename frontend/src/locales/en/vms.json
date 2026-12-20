@@ -57,6 +57,8 @@
     "unsupportedHere": "unsupported here",
     "notSupportedOnNodeNameAvailable": "Not supported on {{nodeName}}. Available on: {{supportedOn}}",
     "unsupportedOnAnyNode": "unsupported on any node",
+    "unsupportedOnSomeNodes": "not on every node",
+    "supportedOnlyOn": "Supported only on: {{supportedOn}}",
     "noNodeInThisCluster": "No node in this cluster reports supporting {{name}}.",
     "nameCPUFlag": "{{name}} CPU flag",
     "default": "Default",
@@ -648,7 +650,8 @@
     "readMaxBurstOps": "Read max burst (ops)",
     "writeMaxBurstOps": "Write max burst (ops)",
     "limitRequires": "{{key}} needs {{other}}, or Proxmox refuses the disk.",
-    "limitBesideTotal": "Proxmox refuses {{key}} beside the disk's total limit, {{other}}."
+    "limitBesideTotal": "Proxmox refuses {{key}} beside the disk's total limit, {{other}}.",
+    "limitBesideLegacy": "Proxmox refuses {{key}} beside the older {{other}}: clear one."
   },
   "addDeviceMenu": {
     "mdevType": "MDev type",

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildDriveOptions,
   driveLimitProblem,
+  driveLimitProblemText,
   newDriveOptions,
   parseDriveOptions,
   type DriveOptions,
@@ -110,7 +111,31 @@ describe("driveLimitProblem", () => {
       "store01:32,mbps_rd=20,mbps_rd_max=100,mbps_wr_max=0",
       null,
     ],
+    // parse_drive makes a legacy bps*=0 its mbps* key as "0.000", which is set.
+    [
+      "a legacy bps=0 beside a read limit",
+      "store01:32,bps=0,mbps_rd=20",
+      { field: "mbps_rd", kind: "beside", key: "mbps_rd", other: "mbps" },
+    ],
+    [
+      "a burst on a legacy bps_rd=0",
+      "store01:32,bps_rd=0,mbps_rd_max=100",
+      null,
+    ],
+    [
+      "a legacy bps_rd beside its mbps_rd",
+      "store01:32,bps_rd=0,mbps_rd=20",
+      { field: "mbps_rd", kind: "legacy", key: "mbps_rd", other: "bps_rd" },
+    ],
   ])("%s", (_name, drive, want) => {
     expect(driveLimitProblem(drive)).toEqual(want);
+  });
+
+  // Said as its older spelling, not as the disk's total limit.
+  it("says a legacy key beside its new spelling as such", () => {
+    const problem = driveLimitProblem("store01:32,bps_rd=0,mbps_rd=20");
+    expect(problem && driveLimitProblemText(problem)).toMatch(
+      /beside the older bps_rd/,
+    );
   });
 });

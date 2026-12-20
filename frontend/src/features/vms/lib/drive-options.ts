@@ -259,8 +259,8 @@ export function aioNativeNeedsDirectCache(opts: DriveOptions): boolean {
 export interface DriveLimitProblem {
   /** The limit field to say it under, or null when neither key has one. */
   field: DriveLimitKey | null;
-  /** "requires": `key` needs `other`; "beside": `key` beside the total `other`. */
-  kind: "requires" | "beside";
+  /** "requires": `key` needs `other`; "beside": `key` beside the total `other`; "legacy": `key` beside its older spelling `other`. */
+  kind: "requires" | "beside" | "legacy";
   key: string;
   other: string;
 }
@@ -284,11 +284,18 @@ const LIMIT_BESIDE = [
   ["iops_wr", "iops"],
 ] as const;
 
-/** The older spellings parse_drive reads as these keys. */
-const LIMIT_ALIASES: Record<string, string> = {
+/**
+ * The bytes-per-second keys parse_drive turns into their mbps* ones, written
+ * as "%.3f": a string Perl reads as set even for 0.
+ */
+const LEGACY_BPS: Record<string, string> = {
   bps: "mbps",
   bps_rd: "mbps_rd",
   bps_wr: "mbps_wr",
+};
+
+/** The older spellings parse_drive reads as these keys. */
+const LIMIT_ALIASES: Record<string, string> = {
   bps_rd_length: "bps_rd_max_length",
   bps_wr_length: "bps_wr_max_length",
   iops_rd_length: "iops_rd_max_length",
@@ -301,15 +308,32 @@ const LIMIT_ALIASES: Record<string, string> = {
  * its burst, and a read or write limit beside the total. Proxmox then
  * reports the whole drive as one it cannot parse, naming no field. Its
  * miops_* rules never match a key, so the iops bursts need nothing. A value
- * of "" or 0 is unset, as Perl reads it.
+ * of "" or 0 is unset, as Perl reads it, but for a legacy bps* key.
  */
 export function driveLimitProblem(drive: string): DriveLimitProblem | null {
+  const segs = splitSegments(drive);
+  const present = new Set(segs.map((s) => s.key));
+  const fieldOf = (...keys: string[]) => keys.find(isLimitKey) ?? null;
   const set = new Set<string>();
-  for (const seg of splitSegments(drive)) {
-    if (seg.key === null || seg.value === "" || seg.value === "0") continue;
+  for (const seg of segs) {
+    if (seg.key === null) continue;
+    const legacy = LEGACY_BPS[seg.key];
+    if (legacy !== undefined) {
+      // Beside its mbps* key, whatever either holds, parse_drive refuses it.
+      if (present.has(legacy)) {
+        return {
+          field: fieldOf(legacy),
+          kind: "legacy",
+          key: legacy,
+          other: seg.key,
+        };
+      }
+      set.add(legacy);
+      continue;
+    }
+    if (seg.value === "" || seg.value === "0") continue;
     set.add(LIMIT_ALIASES[seg.key] ?? seg.key);
   }
-  const fieldOf = (...keys: string[]) => keys.find(isLimitKey) ?? null;
   for (const [key, other] of LIMIT_REQUIRES) {
     if (set.has(key) && !set.has(other)) {
       return { field: fieldOf(key, other), kind: "requires", key, other };
@@ -330,7 +354,9 @@ export function driveLimitProblemText(problem: DriveLimitProblem): string {
   return i18n.t(
     problem.kind === "requires"
       ? "vms:vmConfigConstants.limitRequires"
-      : "vms:vmConfigConstants.limitBesideTotal",
+      : problem.kind === "legacy"
+        ? "vms:vmConfigConstants.limitBesideLegacy"
+        : "vms:vmConfigConstants.limitBesideTotal",
     { key: name(problem.key), other: name(problem.other) },
   );
 }

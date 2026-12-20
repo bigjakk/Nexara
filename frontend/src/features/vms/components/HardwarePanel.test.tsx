@@ -2150,6 +2150,10 @@ describe("HardwarePanel pending changes", () => {
     expect(
       await screen.findByText("Applies at next start"),
     ).toBeInTheDocument();
+    // What runs now is shown in the row, not only in a hover title.
+    expect(
+      within(diskRow("scsi0")).getByText("Now: store01:vm-101-disk-0,size=32G"),
+    ).toBeInTheDocument();
     expect(
       within(diskRow("scsi0")).getByRole("button", { name: "Move" }),
     ).toBeDisabled();

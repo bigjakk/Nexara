@@ -26,13 +26,14 @@ export function PendingMarker({
   if (change.current === undefined) {
     return <Badge variant="info">{t("pendingChange.addedAtNextStart")}</Badge>;
   }
+  // The value running now, shown: a hover title reaches neither touch nor keyboard.
   return (
-    <Badge
-      variant="info"
-      title={t("pendingChange.nowValue", { value: change.current })}
-    >
-      {t("pendingChange.appliesAtNextStart")}
-    </Badge>
+    <>
+      <Badge variant="info">{t("pendingChange.appliesAtNextStart")}</Badge>
+      <span className="min-w-0 break-all font-mono text-xs text-muted-foreground">
+        {t("pendingChange.nowValue", { value: change.current })}
+      </span>
+    </>
   );
 }
 

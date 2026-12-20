@@ -1886,6 +1886,52 @@ func TestNodePCIMdevTypesAnswerProxmoxsList(t *testing.T) {
 	}
 }
 
+// The inventory row trails Proxmox by up to a poll (a VM stopped seconds ago, or a
+// VMID reused since): convert to template goes by what Proxmox says now.
+func TestConvertToTemplateAsksProxmoxsState(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, kind, live string
+		row              db.Vm
+		want             int
+	}{
+		{"stopped since the last poll", "qemu", `{"status":"stopped"}`, db.Vm{Status: "running"}, http.StatusOK},
+		{"a template since the last poll", "qemu", `{"status":"stopped","template":1}`, db.Vm{Status: "stopped"},
+			http.StatusConflict},
+		{"a container stopped since the last poll", "lxc", `{"status":"stopped"}`, db.Vm{Status: "running"},
+			http.StatusOK},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			stub := &pve93Stub{answers: map[string]string{
+				"GET /nodes/pve-01/" + tt.kind + "/101/status/current": `{"data":` + tt.live + `}`,
+				"POST /nodes/pve-01/" + tt.kind + "/101/template":      `{"data":null}`,
+			}}
+			path, grant, scope := clusterScope+"/vms/:vm_id/convert-to-template", "manage:vm", ":vm_id"
+			handler := func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+				return handlers.NewVMHandler(q, backupRunEncKey, nil).ConvertToTemplate
+			}
+			if tt.kind == "lxc" {
+				path, grant, scope = containerScope+"/:ct_id/convert-to-template", "manage:container", ":ct_id"
+				handler = func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+					return handlers.NewContainerHandler(q, backupRunEncKey, nil).ConvertToTemplate
+				}
+			}
+			app, dbtx := newPVEAppAs(t, stub.pve(), grantsOf(grant), fiber.MethodPost, path, handler)
+			cluster, node := uuid.MustParse(testClusterID), uuid.New()
+			row := tt.row
+			row.ID, row.ClusterID, row.NodeID, row.Vmid, row.Type = uuid.MustParse(testVMID), cluster, node, 101, tt.kind
+			dbtx.lookups = map[string]any{"GetVM": row, "GetContainer": row,
+				"GetNode": db.Node{ID: node, ClusterID: cluster, Name: "pve-01"}, "GetCluster": db.Cluster{ID: cluster}}
+			target := strings.NewReplacer(":cluster_id", testClusterID, scope, testVMID).Replace(path)
+			status, body := sendAs(t, app, http.MethodPost, target, `{}`)
+			if converted := len(stub.sent()) == 1; status != tt.want || converted != (tt.want == http.StatusOK) {
+				t.Errorf("answered %d %s after %d writes, want %d", status, body, len(stub.sent()), tt.want)
+			}
+		})
+	}
+}
+
 // A config write Proxmox refuses for a stale digest is the conflict it is, 409,
 // not a gateway failure, in Proxmox's words, which the guest tabs key on:
 // qemu-server's for a VM, pve-common's assert_if_modified for a container.

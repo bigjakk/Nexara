@@ -2,7 +2,10 @@ import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDown } from "lucide-react";
 import { cpuFlags as fallbackCpuFlags } from "../../lib/vm-config-constants";
-import { useCPUFlags } from "@/features/clusters/api/cluster-queries";
+import {
+  useClusterNodes,
+  useCPUFlags,
+} from "@/features/clusters/api/cluster-queries";
 import { useClusterCPUFlags } from "@/features/clusters/api/cpu-model-queries";
 import { cn } from "@/lib/utils";
 import { fieldSelectClass } from "./field-classes";
@@ -45,6 +48,12 @@ export function CPUFlagsField({
   const nodeFlags = useCPUFlags(clusterId, allFlags ? "" : nodeName);
   const clusterFlags = useClusterCPUFlags(clusterId, allFlags);
   const rawCpuFlags = allFlags ? clusterFlags.data : nodeFlags.data;
+  // A custom model may run on any node: its flags are asked of every one.
+  const clusterNodes = useClusterNodes(allFlags ? clusterId : "");
+  const everyNode = useMemo(
+    () => (clusterNodes.data ?? []).map((n) => n.name),
+    [clusterNodes.data],
+  );
   const cpuFlagList = useMemo(() => {
     // Falls back to the built-in list when the cluster predates the endpoint.
     // Nothing is then known about per-node support: null, not "no node".
@@ -98,15 +107,21 @@ export function CPUFlagsField({
           // Three outcomes, not two: null is "Proxmox did not say"
           // (old cluster or the fallback list), an empty list is
           // "checked, and no node supports it", and a list without this
-          // node is "supported in the cluster, but not here".
-          const support: "unknown" | "nowhere" | "elsewhere" | "here" =
-            flag.supportedOn === null
+          // node is "supported in the cluster, but not here" — for a
+          // custom model, a list without some node.
+          const on = flag.supportedOn;
+          const support: "unknown" | "nowhere" | "elsewhere" | "some" | "here" =
+            on === null
               ? "unknown"
-              : flag.supportedOn.length === 0
+              : on.length === 0
                 ? "nowhere"
-                : allFlags || flag.supportedOn.includes(nodeName)
-                  ? "here"
-                  : "elsewhere";
+                : allFlags
+                  ? everyNode.every((n) => on.includes(n))
+                    ? "here"
+                    : "some"
+                  : on.includes(nodeName)
+                    ? "here"
+                    : "elsewhere";
           return (
             <div key={flag.name} className="space-y-0.5 py-2">
               {/* Name and control share one row; the description spans
@@ -127,6 +142,16 @@ export function CPUFlagsField({
                       )}
                     >
                       {t("hardwarePanel.unsupportedHere")}
+                    </span>
+                  )}
+                  {support === "some" && (
+                    <span
+                      className="text-xs text-amber-700 dark:text-amber-400"
+                      title={t("hardwarePanel.supportedOnlyOn", {
+                        supportedOn: (on ?? []).join(", "),
+                      })}
+                    >
+                      {t("hardwarePanel.unsupportedOnSomeNodes")}
                     </span>
                   )}
                   {support === "nowhere" && (

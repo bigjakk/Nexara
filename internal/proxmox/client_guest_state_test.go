@@ -26,6 +26,8 @@ func TestGetGuestState(t *testing.T) {
 		{"an HA-managed container", true, "/api2/json/nodes/pve-01/lxc/101/status/current",
 			map[string]any{"status": "running", "ha": map[string]any{"managed": 1, "state": "started"}},
 			GuestState{Status: "running", HAManaged: true}},
+		{"a template", false, "/api2/json/nodes/pve-01/qemu/101/status/current",
+			map[string]any{"status": "stopped", "template": 1}, GuestState{Status: "stopped", Template: true}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

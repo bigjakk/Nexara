@@ -443,11 +443,12 @@ func (h *VMHandler) ConvertToTemplate(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 
-	if vm.Template {
+	template, status := liveTemplateState(c.Context(), pxClient, node.Name, vm)
+	if template {
 		return fiber.NewError(fiber.StatusConflict, "Resource is already a template")
 	}
 
-	if vm.Status != "stopped" {
+	if status != "stopped" {
 		return fiber.NewError(fiber.StatusConflict, "Resource must be stopped before converting to template")
 	}
 
@@ -478,6 +479,19 @@ func (h *VMHandler) ConvertToTemplate(c fiber.Ctx, p *apischema.Params) error {
 		UPID:   upid,
 		Status: "dispatched",
 	})
+}
+
+// liveTemplateState is whether a guest is a template, and its status, as Proxmox
+// reports them now: the row trails Proxmox by up to a poll (a guest stopped
+// seconds ago, or a VMID reused since). A read that fails leaves the row's.
+func liveTemplateState(ctx context.Context, px *proxmox.Client, node string, vm db.Vm) (template bool, status string) {
+	state, err := px.GetGuestState(ctx, node, vm.Type == "lxc", int(vm.Vmid))
+	if err != nil {
+		slog.Warn("convert to template: could not read the guest's state; going by the inventory",
+			"vmid", vm.Vmid, "node", node, "error", err)
+		return vm.Template, vm.Status
+	}
+	return state.Template, state.Status
 }
 
 // CloneToTemplate handles POST /api/v1/clusters/:cluster_id/vms/:vm_id/clone-to-template.

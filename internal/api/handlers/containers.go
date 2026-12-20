@@ -302,11 +302,12 @@ func (h *ContainerHandler) ConvertToTemplate(c fiber.Ctx, p *apischema.Params) e
 		return err
 	}
 
-	if ct.Template {
+	template, status := liveTemplateState(c.Context(), pxClient, node.Name, ct)
+	if template {
 		return fiber.NewError(fiber.StatusConflict, "Container is already a template")
 	}
 
-	if ct.Status != "stopped" {
+	if status != "stopped" {
 		return fiber.NewError(fiber.StatusConflict, "Container must be stopped before converting to template")
 	}
 

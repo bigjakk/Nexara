@@ -15,6 +15,8 @@ type GuestState struct {
 	// migrate makes before handing it to the HA manager (an ignored resource, or
 	// one under a disarm in ignore mode, is not).
 	HAManaged bool
+	// Template is whether the guest is a template (vmstatus sets template).
+	Template bool
 }
 
 // GetGuestState reads one guest's state from its node (status/current). The inventory's row
@@ -31,9 +33,10 @@ func (c *Client) GetGuestState(ctx context.Context, node string, container bool,
 		kind = "lxc"
 	}
 	var raw struct {
-		Status    string `json:"status"`
-		QMPStatus string `json:"qmpstatus"`
-		Lock      string `json:"lock"`
+		Status    string   `json:"status"`
+		QMPStatus string   `json:"qmpstatus"`
+		Lock      string   `json:"lock"`
+		Template  FlexBool `json:"template"`
 		HA        struct {
 			Managed FlexBool `json:"managed"`
 		} `json:"ha"`
@@ -46,5 +49,5 @@ func (c *Client) GetGuestState(ctx context.Context, node string, container bool,
 	if !container {
 		status = VirtualMachine{Status: raw.Status, QMPStatus: raw.QMPStatus}.EffectiveStatus()
 	}
-	return GuestState{Status: status, Lock: raw.Lock, HAManaged: bool(raw.HA.Managed)}, nil
+	return GuestState{Status: status, Lock: raw.Lock, HAManaged: bool(raw.HA.Managed), Template: bool(raw.Template)}, nil
 }
