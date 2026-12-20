@@ -76,6 +76,7 @@ type fakeSnapBackend struct {
 	failWith error
 	created  []proxmox.SnapshotParams
 	rolled   []string
+	tags     []string // the tags each rollback was handed
 	deleted  []string
 }
 
@@ -105,9 +106,9 @@ func (f *fakeSnapBackend) Create(_ fiber.Ctx, _ db.Vm, p proxmox.SnapshotParams)
 	}
 	return f.failWith
 }
-func (f *fakeSnapBackend) Rollback(_ fiber.Ctx, _ db.Vm, n string) error {
+func (f *fakeSnapBackend) Rollback(_ fiber.Ctx, _ db.Vm, n, tags string) error {
 	if f.failWith == nil {
-		f.rolled = append(f.rolled, n)
+		f.rolled, f.tags = append(f.rolled, n), append(f.tags, tags)
 	}
 	return f.failWith
 }
@@ -723,5 +724,78 @@ func TestPortalSnapshotTenure(t *testing.T) {
 	}
 	if !slices.Equal(w.back.rolled, []string{"portal-new"}) || !slices.Equal(w.back.deleted, []string{"portal-new"}) {
 		t.Errorf("sent rollbacks %v deletes %v, want only the tenure's snapshot", w.back.rolled, w.back.deleted)
+	}
+}
+
+// tagsClient answers a task's reads from statuses in turn and records the configuration writes.
+type tagsClient struct {
+	statuses []proxmox.TaskStatus
+	cfg      proxmox.VMConfig
+	wrote    []map[string]string
+	ct       bool // the container calls were used
+}
+
+func (f *tagsClient) GetTaskStatus(context.Context, string, string) (*proxmox.TaskStatus, error) {
+	st := f.statuses[0]
+	if len(f.statuses) > 1 {
+		f.statuses = f.statuses[1:]
+	}
+	return &st, nil
+}
+func (f *tagsClient) GetVMConfig(context.Context, string, int) (proxmox.VMConfig, error) {
+	return f.cfg, nil
+}
+func (f *tagsClient) GetCTConfig(context.Context, string, int) (proxmox.VMConfig, error) {
+	f.ct = true
+	return f.cfg, nil
+}
+func (f *tagsClient) SetVMConfig(_ context.Context, _ string, _ int, fields map[string]string) error {
+	f.wrote = append(f.wrote, fields)
+	return nil
+}
+func (f *tagsClient) SetContainerConfig(_ context.Context, _ string, _ int, fields map[string]string) error {
+	f.ct, f.wrote = true, append(f.wrote, fields)
+	return nil
+}
+
+// A rollback takes the snapshot's tags: the provider's go back once it succeeded, guarded by the
+// digest, and nothing is written when they did not change or the rollback failed.
+func TestKeepTagsAfterRollback(t *testing.T) {
+	t.Parallel()
+	running, ok := proxmox.TaskStatus{Status: "running"}, proxmox.TaskStatus{Status: "stopped", ExitStatus: "OK"}
+	for name, tc := range map[string]struct {
+		statuses      []proxmox.TaskStatus
+		kind          string
+		before, after string
+		want          map[string]string // the write; nil for none
+	}{
+		"the provider's tags go back once it ends": {[]proxmox.TaskStatus{running, ok}, "qemu", "tag01;tag02", "tag01", map[string]string{"tags": "tag01;tag02", "digest": "d1"}},
+		"a container's, through its own config":    {[]proxmox.TaskStatus{ok}, "lxc", "tag01", "", map[string]string{"tags": "tag01", "digest": "d1"}},
+		"none before: the snapshot's go":           {[]proxmox.TaskStatus{ok}, "qemu", "", "tag01", map[string]string{"delete": "tags", "digest": "d1"}},
+		"unchanged: no write":                      {[]proxmox.TaskStatus{ok}, "qemu", "tag01", "tag01", nil},
+		"a failed rollback: no write":              {[]proxmox.TaskStatus{{Status: "stopped", ExitStatus: "rollback failed"}}, "qemu", "tag01", "tag02", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			px := &tagsClient{statuses: tc.statuses, cfg: proxmox.VMConfig{"tags": tc.after, "digest": "d1"}}
+			keepTagsAfterRollback(context.Background(), px, tc.kind, "pve-01", "UPID:pve-01:00000001:00000001:00000001:qmrollback:100:root@pam:", 100, tc.before, 0)
+			if tc.want == nil && len(px.wrote) != 0 || tc.want != nil && (len(px.wrote) != 1 || !maps.Equal(px.wrote[0], tc.want)) || px.ct != (tc.kind == "lxc") {
+				t.Errorf("wrote %v (container calls %v), want %v", px.wrote, px.ct, tc.want)
+			}
+		})
+	}
+}
+
+// A rollback is handed the provider's tags as the handler read them, to put back once it has ended.
+func TestPortalRollbackHandsOnTheProvidersTags(t *testing.T) {
+	t.Parallel()
+	w := newSnapWorld(t)
+	w.back.listed = []proxmox.Snapshot{portalSnapAt("staff-one", 3*time.Hour, 0), portalSnapAt("portal-mine", time.Hour, 0), {Name: "current", Parent: "portal-mine"}}
+	w.store.rows = []db.ListPortalSnapshotsRow{portalSnapRow("portal-mine", "present", time.Hour, w.caller, "")}
+	w.back.cfg["tags"] = "tag01"
+	w.back.snapCfg = maps.Clone(w.back.cfg)
+	w.back.snapCfg["tags"] = "tag02" // the snapshot's, which the rollback would leave
+	if status, _, raw := w.do(t, "POST", "/snapshots/staff-one/rollback", ""); status != 202 || !slices.Equal(w.back.tags, []string{"tag01"}) {
+		t.Errorf("status %d %s, tags %v; want 202 and the provider's tags handed on", status, raw, w.back.tags)
 	}
 }

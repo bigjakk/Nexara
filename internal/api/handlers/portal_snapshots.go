@@ -93,7 +93,8 @@ type portalSnapshotBackend interface {
 	// CanSnapshot is Proxmox's own feature check.
 	CanSnapshot(c fiber.Ctx, guest db.Vm) (bool, error)
 	Create(c fiber.Ctx, guest db.Vm, params proxmox.SnapshotParams) error
-	Rollback(c fiber.Ctx, guest db.Vm, name string) error
+	// Rollback is given the guest's tags now, which it puts back once the rollback has finished.
+	Rollback(c fiber.Ctx, guest db.Vm, name, tags string) error
 	Delete(c fiber.Ctx, guest db.Vm, name string) error
 }
 
@@ -403,7 +404,7 @@ func (b *portalSnapshotProxmox) Create(c fiber.Ctx, guest db.Vm, params proxmox.
 	return nil
 }
 
-func (b *portalSnapshotProxmox) Rollback(c fiber.Ctx, guest db.Vm, name string) error {
+func (b *portalSnapshotProxmox) Rollback(c fiber.Ctx, guest db.Vm, name, tags string) error {
 	call, err := b.call(c, guest)
 	var upid string
 	if err == nil {
@@ -418,7 +419,78 @@ func (b *portalSnapshotProxmox) Rollback(c fiber.Ctx, guest db.Vm, name string) 
 		return err
 	}
 	TrackTask(c, b.q, b.pub, b.tracked(c, guest, call, "snapshot_rollback", name, upid, map[string]any{}))
+	ctx, cancel := context.WithTimeout(context.Background(), rollbackTagsWait)
+	go func() {
+		defer cancel()
+		defer func() {
+			if r := recover(); r != nil {
+				slog.Error("portal snapshot: putting the tags back after a rollback panicked", "vmid", guest.Vmid, "panic", r)
+			}
+		}()
+		keepTagsAfterRollback(ctx, call.px, guest.Type, call.node.Name, upid, int(guest.Vmid), tags, rollbackTagsPoll)
+	}()
 	return nil
+}
+
+// How long a rollback's tags wait for its task, and how often the task is read meanwhile.
+const (
+	rollbackTagsWait = 30 * time.Minute
+	rollbackTagsPoll = 3 * time.Second
+)
+
+// portalTagsClient is what keepTagsAfterRollback reads and writes.
+type portalTagsClient interface {
+	GetTaskStatus(ctx context.Context, node, upid string) (*proxmox.TaskStatus, error)
+	GetVMConfig(ctx context.Context, node string, vmid int) (proxmox.VMConfig, error)
+	GetCTConfig(ctx context.Context, node string, vmid int) (proxmox.VMConfig, error)
+	SetVMConfig(ctx context.Context, node string, vmid int, fields map[string]string) error
+	SetContainerConfig(ctx context.Context, node string, vmid int, fields map[string]string) error
+}
+
+// keepTagsAfterRollback puts the provider's tags back once a customer's rollback has succeeded: Proxmox
+// keeps the guest's description through a rollback but takes the snapshot's tags, which would undo the
+// provider's later ones (a restore puts both back: portalrestore). before is the tags read just before
+// the dispatch. The write carries the digest of the read it was compared with, so an edit made since is
+// never overwritten. Best effort: a task that does not end within ctx, or a failed read or write, is
+// logged and leaves the snapshot's tags.
+func keepTagsAfterRollback(ctx context.Context, px portalTagsClient, guestType, node, upid string, vmid int, before string, poll time.Duration) {
+	for {
+		st, err := px.GetTaskStatus(ctx, node, upid)
+		if err == nil && st.Status == "stopped" {
+			if !proxmox.TaskSucceeded(st.ExitStatus) {
+				return
+			}
+			break
+		}
+		select {
+		case <-ctx.Done():
+			slog.Warn("portal snapshot: a rollback did not end in time; its guest keeps the snapshot's tags", "vmid", vmid, "upid", upid)
+			return
+		case <-time.After(poll):
+		}
+	}
+	read, write := px.GetVMConfig, px.SetVMConfig
+	if guestType == "lxc" {
+		read, write = px.GetCTConfig, px.SetContainerConfig
+	}
+	cfg, err := read(ctx, node, vmid)
+	if err != nil {
+		slog.Warn("portal snapshot: reading the tags after a rollback failed", "vmid", vmid, "error", err)
+		return
+	}
+	if have, _ := cfg["tags"].(string); have == before {
+		return
+	}
+	fields := map[string]string{"tags": before}
+	if before == "" {
+		fields = map[string]string{"delete": "tags"}
+	}
+	if d, ok := cfg["digest"].(string); ok && d != "" {
+		fields["digest"] = d
+	}
+	if err := write(ctx, node, vmid, fields); err != nil {
+		slog.Warn("portal snapshot: putting the tags back after a rollback failed", "vmid", vmid, "error", err)
+	}
 }
 
 func (b *portalSnapshotProxmox) Delete(c fiber.Ctx, guest db.Vm, name string) error {
@@ -1036,7 +1108,8 @@ func (h *PortalSnapshotHandler) Rollback(c fiber.Ctx, p *apischema.Params) error
 			return portalConflict("not_newest", "Only the newest snapshot can be rolled back on this machine")
 		}
 	}
-	if err := h.backend.Rollback(c, guest, name); err != nil {
+	tags, _ := cur["tags"].(string) // the provider's, which the rollback replaces with the snapshot's
+	if err := h.backend.Rollback(c, guest, name, tags); err != nil {
 		slog.Warn("portal snapshots: the rollback could not be sent", "machine_id", a.MachineID, "error", err)
 		return portalSnapshotFailure(err)
 	}
