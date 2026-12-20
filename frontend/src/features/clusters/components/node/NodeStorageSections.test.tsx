@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
+import { toast } from "sonner";
 import { renderWithProviders } from "@/test/test-utils";
 import { deferred } from "@/test/fake-server";
 import { bodiesOf, listOf, stubApi } from "@/test/fetch-stub";
@@ -24,6 +25,8 @@ const DISK = {
   gpt: 1,
   used: "",
 };
+
+vi.mock("sonner", async () => (await import("@/test/mocks")).sonnerMock());
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -359,7 +362,7 @@ it("opens a row's Destroy dialog without the error another row's left", async ()
 });
 
 // Nor is a destroy's failure that lands after its dialog closed, with another
-// row's open by then.
+// row's open by then; that one waits for it, saying so, and is not "Destroying…".
 it("shows a destroy's late failure in no other row's dialog", async () => {
   const held = deferred<Response>();
   twoDirectories(() => held.promise);
@@ -377,6 +380,10 @@ it("shows a destroy's late failure in no other row's dialog", async () => {
     screen.getByRole("button", { name: "Destroy directory store06" }),
   );
   const next = await screen.findByRole("alertdialog");
+  expect(within(next).getByRole("button", { name: "Destroy" })).toBeDisabled();
+  expect(
+    within(next).getByText("Waiting for the destroy of store05 to end."),
+  ).toBeInTheDocument();
 
   held.resolve(umountFailed());
   // Enabled again once the other row's destroy has failed.
@@ -384,4 +391,111 @@ it("shows a destroy's late failure in no other row's dialog", async () => {
     expect(within(next).getByRole("button", { name: "Destroy" })).toBeEnabled();
   });
   expect(within(next).queryByText(/umount failed/)).toBeNull();
+});
+
+const destroyed = () =>
+  new Response(JSON.stringify({ status: "ok", upid: "UPID:x" }), {
+    status: 200,
+    headers: { "Content-Type": "application/json" },
+  });
+
+// One that ends after its dialog was closed, that row's dialog open again by
+// then: a failure is told once, by the toast; a success closes the dialog.
+it.each([
+  ["fails", umountFailed],
+  ["goes through", destroyed],
+])(
+  "a destroy that %s after its dialog was reopened is told once",
+  async (outcome, answer) => {
+    vi.mocked(toast.error).mockClear();
+    const held = deferred<Response>();
+    twoDirectories(() => held.promise);
+    const user = setupUser();
+    renderWithProviders(
+      <DirectorySection clusterId="c1" nodeName="pve-01" canEdit />,
+    );
+    const openStore05 = async () => {
+      await user.click(
+        await screen.findByRole("button", {
+          name: "Destroy directory store05",
+        }),
+      );
+      return screen.findByRole("alertdialog");
+    };
+    const first = await openStore05();
+    await user.click(within(first).getByRole("button", { name: "Destroy" }));
+    await user.click(within(first).getByRole("button", { name: "Cancel" }));
+    const again = await openStore05();
+    expect(
+      within(again).getByRole("button", { name: "Destroying…" }),
+    ).toBeDisabled();
+
+    held.resolve(answer());
+    if (outcome === "fails") {
+      await waitFor(() => {
+        expect(toast.error).toHaveBeenCalledTimes(1);
+      });
+      expect(within(again).queryByText(/umount failed/)).toBeNull();
+    } else {
+      await waitFor(() => {
+        expect(screen.queryByRole("alertdialog")).toBeNull();
+      });
+    }
+  },
+);
+
+// A row gone with its dialog open (destroyed elsewhere) forgets the dialog: made
+// again, the row does not open it by itself.
+it("does not reopen a gone row's Destroy dialog when the row is back", async () => {
+  twoDirectories(umountFailed);
+  const user = setupUser();
+  const { queryClient } = renderWithProviders(
+    <DirectorySection clusterId="c1" nodeName="pve-01" canEdit />,
+  );
+  await user.click(
+    await screen.findByRole("button", { name: "Destroy directory store05" }),
+  );
+  await screen.findByRole("alertdialog");
+  const key = ["clusters", "c1", "nodes", "pve-01", "disks", "directory"];
+  const listed = queryClient.getQueryData<unknown[]>(key) ?? [];
+
+  act(() => {
+    queryClient.setQueryData(key, listed.slice(1));
+  });
+  await waitFor(() => {
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+  act(() => {
+    queryClient.setQueryData(key, listed);
+  });
+  await screen.findByRole("button", { name: "Destroy directory store05" });
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+});
+
+// Sent again, a destroy clears the failure the last one left, and one that goes
+// through closes its dialog rather than offer Destroy again.
+it("clears a failure when sent again, and closes once a destroy goes through", async () => {
+  const held = deferred<Response>();
+  let sent = 0;
+  twoDirectories(() => {
+    sent += 1;
+    return sent === 1 ? umountFailed() : held.promise;
+  });
+  const user = setupUser();
+  renderWithProviders(
+    <DirectorySection clusterId="c1" nodeName="pve-01" canEdit />,
+  );
+  await user.click(
+    await screen.findByRole("button", { name: "Destroy directory store05" }),
+  );
+  const dialog = await screen.findByRole("alertdialog");
+  await user.click(within(dialog).getByRole("button", { name: "Destroy" }));
+  expect(await within(dialog).findByText(/umount failed/)).toBeInTheDocument();
+
+  await user.click(within(dialog).getByRole("button", { name: "Destroy" }));
+  expect(within(dialog).queryByText(/umount failed/)).toBeNull();
+  held.resolve(destroyed());
+  await waitFor(() => {
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
 });

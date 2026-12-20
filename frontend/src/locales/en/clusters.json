@@ -279,6 +279,10 @@
     "destroyingDirectoryName": "Destroying directory {{name}}"
   },
   "nodeStorageSections": {
+    "destroy": "Destroy",
+    "destroying": "Destroying…",
+    "otherDestroyRunning": "Waiting for the destroy of {{name}} to end.",
+    "destroyFailed": "The destroy failed.",
     "draidData": "Data devices",
     "draidSpares": "Spares",
     "lvCount": "Number of LVs",

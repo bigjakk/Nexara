@@ -27,6 +27,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { describeError } from "@/lib/api-error";
 import { formatBytes } from "@/lib/format";
 import { checkInteger } from "@/lib/field-checks";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
@@ -241,18 +242,51 @@ function DestroyTrigger({ label }: { label: string }) {
 }
 
 /**
- * The failure of a section's one destroy mutation, for the dialog of the row it
- * was sent for: a destroy still out when its dialog closed fails after another
- * row's may have opened (settle toasts it then).
+ * The end of a row's Destroy dialog, over its section's one destroy mutation:
+ * the failure of the destroy this dialog sent while it is still the one open
+ * (settle toasts one that lands later, so each is told once; the dialog clears
+ * it as it sends again, and closes once one goes through), and a Destroy
+ * button that reads Destroying… only in the row whose destroy is out. While
+ * another row's is, it waits, saying so: a section destroys one at a time.
  */
-function destroyError(
-  error: unknown,
-  sentFor: string | undefined,
-  open: string | null,
-): string {
-  return error instanceof Error && sentFor !== undefined && sentFor === open
-    ? error.message
-    : "";
+function DestroyFooter({
+  row,
+  pendingFor,
+  error,
+  onDestroy,
+}: {
+  row: string;
+  /** The row whose destroy is out; undefined while none is. */
+  pendingFor: string | undefined;
+  error: string;
+  onDestroy: () => void;
+}) {
+  const { t } = useTranslation(["clusters", "common"]);
+  return (
+    <>
+      {error !== "" && <p className="text-sm text-destructive">{error}</p>}
+      {pendingFor !== undefined && pendingFor !== row && (
+        <p className="text-sm text-muted-foreground">
+          {t("nodeStorageSections.otherDestroyRunning", { name: pendingFor })}
+        </p>
+      )}
+      <AlertDialogFooter>
+        <AlertDialogCancel>{t("common:cancel")}</AlertDialogCancel>
+        <AlertDialogAction
+          className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+          disabled={pendingFor !== undefined}
+          onClick={(e) => {
+            e.preventDefault();
+            onDestroy();
+          }}
+        >
+          {pendingFor === row
+            ? t("nodeStorageSections.destroying")
+            : t("nodeStorageSections.destroy")}
+        </AlertDialogAction>
+      </AlertDialogFooter>
+    </>
+  );
 }
 
 /**
@@ -300,11 +334,18 @@ export function ZFSPoolsSection({
   // mutation, so a failure that lands after it closed is toasted instead.
   const [destroying, setDestroying] = useState<string | null>(null);
   const settle = useSaveOutcome(destroying);
-  const deleteError = destroyError(
-    deleteZFS.error,
-    deleteZFS.variables?.poolName,
-    destroying,
-  );
+  const [deleteError, setDeleteError] = useState("");
+  const pendingFor = deleteZFS.isPending
+    ? deleteZFS.variables.poolName
+    : undefined;
+  // A row gone with its dialog open forgets it: a row made again under its name
+  // must not open its Destroy dialog by itself. So in each section.
+  if (
+    destroying !== null &&
+    !(pools ?? []).some((p) => p.name === destroying)
+  ) {
+    setDestroying(null);
+  }
   const [cleanupDisks, setCleanupDisks] = useState(true);
   const [cleanupConfig, setCleanupConfig] = useState(true);
 
@@ -588,10 +629,10 @@ export function ZFSPoolsSection({
                 {canEdit && (
                   <TableCell className="text-right">
                     <AlertDialog
+                      open={destroying === p.name}
                       onOpenChange={(open) => {
                         setDestroying(open ? p.name : null);
-                        // One mutation serves every row's dialog: a row's error is not the next's.
-                        if (open && !deleteZFS.isPending) deleteZFS.reset();
+                        setDeleteError("");
                       }}
                     >
                       <DestroyTrigger label={`Destroy pool ${p.name}`} />
@@ -613,37 +654,42 @@ export function ZFSPoolsSection({
                           config={cleanupConfig}
                           onConfigChange={setCleanupConfig}
                         />
-                        {deleteError && (
-                          <p className="text-sm text-destructive">
-                            {deleteError}
-                          </p>
-                        )}
-                        <AlertDialogFooter>
-                          <AlertDialogCancel>Cancel</AlertDialogCancel>
-                          <AlertDialogAction
-                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                            disabled={deleteZFS.isPending}
-                            onClick={(e) => {
-                              e.preventDefault();
-                              settle(
-                                deleteZFS.mutateAsync({
-                                  poolName: p.name,
-                                  cleanupDisks,
-                                  cleanupConfig,
-                                }),
-                                {
-                                  action: t(
-                                    "nodeStorageSectionsActions.destroyingZFSPoolName",
-                                    { name: p.name },
-                                  ),
-                                  onError: () => undefined, // shown above from the mutation's state
+                        <DestroyFooter
+                          row={p.name}
+                          pendingFor={pendingFor}
+                          error={deleteError}
+                          onDestroy={() => {
+                            setDeleteError("");
+                            settle(
+                              deleteZFS.mutateAsync({
+                                poolName: p.name,
+                                cleanupDisks,
+                                cleanupConfig,
+                              }),
+                              {
+                                action: t(
+                                  "nodeStorageSectionsActions.destroyingZFSPoolName",
+                                  { name: p.name },
+                                ),
+                                onSuccess: () => {
+                                  setDestroying(null);
                                 },
-                              );
-                            }}
-                          >
-                            {deleteZFS.isPending ? "Destroying…" : "Destroy"}
-                          </AlertDialogAction>
-                        </AlertDialogFooter>
+                                // Its row's dialog opened again meanwhile: closed too.
+                                onLateSuccess: () => {
+                                  setDestroying((open) =>
+                                    open === p.name ? null : open,
+                                  );
+                                },
+                                onError: (e) => {
+                                  setDeleteError(
+                                    describeError(e) ||
+                                      t("nodeStorageSections.destroyFailed"),
+                                  );
+                                },
+                              },
+                            );
+                          }}
+                        />
                       </AlertDialogContent>
                     </AlertDialog>
                   </TableCell>
@@ -794,11 +840,11 @@ export function LVMSection({
   // mutation, so a failure that lands after it closed is toasted instead.
   const [destroying, setDestroying] = useState<string | null>(null);
   const settle = useSaveOutcome(destroying);
-  const deleteError = destroyError(
-    deleteLVM.error,
-    deleteLVM.variables?.name,
-    destroying,
-  );
+  const [deleteError, setDeleteError] = useState("");
+  const pendingFor = deleteLVM.isPending ? deleteLVM.variables.name : undefined;
+  if (destroying !== null && !(vgs ?? []).some((v) => v.name === destroying)) {
+    setDestroying(null);
+  }
   const [lvmCleanupDisks, setLvmCleanupDisks] = useState(true);
   const [lvmCleanupConfig, setLvmCleanupConfig] = useState(true);
   const unusedDisks = liveDisks ?? [];
@@ -893,10 +939,10 @@ export function LVMSection({
                   {canEdit && (
                     <TableCell className="text-right">
                       <AlertDialog
+                        open={destroying === vg.name}
                         onOpenChange={(open) => {
                           setDestroying(open ? vg.name : null);
-                          // One mutation serves every row's dialog: a row's error is not the next's.
-                          if (open && !deleteLVM.isPending) deleteLVM.reset();
+                          setDeleteError("");
                         }}
                       >
                         <DestroyTrigger
@@ -922,37 +968,42 @@ export function LVMSection({
                             config={lvmCleanupConfig}
                             onConfigChange={setLvmCleanupConfig}
                           />
-                          {deleteError && (
-                            <p className="text-sm text-destructive">
-                              {deleteError}
-                            </p>
-                          )}
-                          <AlertDialogFooter>
-                            <AlertDialogCancel>Cancel</AlertDialogCancel>
-                            <AlertDialogAction
-                              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                              disabled={deleteLVM.isPending}
-                              onClick={(e) => {
-                                e.preventDefault();
-                                settle(
-                                  deleteLVM.mutateAsync({
-                                    name: vg.name,
-                                    cleanupDisks: lvmCleanupDisks,
-                                    cleanupConfig: lvmCleanupConfig,
-                                  }),
-                                  {
-                                    action: t(
-                                      "nodeStorageSectionsActions.destroyingVolumeGroupName",
-                                      { name: vg.name },
-                                    ),
-                                    onError: () => undefined, // shown above from the mutation's state
+                          <DestroyFooter
+                            row={vg.name}
+                            pendingFor={pendingFor}
+                            error={deleteError}
+                            onDestroy={() => {
+                              setDeleteError("");
+                              settle(
+                                deleteLVM.mutateAsync({
+                                  name: vg.name,
+                                  cleanupDisks: lvmCleanupDisks,
+                                  cleanupConfig: lvmCleanupConfig,
+                                }),
+                                {
+                                  action: t(
+                                    "nodeStorageSectionsActions.destroyingVolumeGroupName",
+                                    { name: vg.name },
+                                  ),
+                                  onSuccess: () => {
+                                    setDestroying(null);
                                   },
-                                );
-                              }}
-                            >
-                              {deleteLVM.isPending ? "Destroying…" : "Destroy"}
-                            </AlertDialogAction>
-                          </AlertDialogFooter>
+                                  // Its row's dialog opened again meanwhile: closed too.
+                                  onLateSuccess: () => {
+                                    setDestroying((open) =>
+                                      open === vg.name ? null : open,
+                                    );
+                                  },
+                                  onError: (e) => {
+                                    setDeleteError(
+                                      describeError(e) ||
+                                        t("nodeStorageSections.destroyFailed"),
+                                    );
+                                  },
+                                },
+                              );
+                            }}
+                          />
                         </AlertDialogContent>
                       </AlertDialog>
                     </TableCell>
@@ -1010,12 +1061,16 @@ export function LVMThinSection({
   // mutation, so a failure that lands after it closed is toasted instead.
   const [destroying, setDestroying] = useState<string | null>(null);
   const settle = useSaveOutcome(destroying);
-  const thinDeleteError = destroyError(
-    deleteThin.error,
-    deleteThin.variables &&
-      `${deleteThin.variables.vg}/${deleteThin.variables.lv}`,
-    destroying,
-  );
+  const [thinDeleteError, setThinDeleteError] = useState("");
+  const pendingFor = deleteThin.isPending
+    ? `${deleteThin.variables.vg}/${deleteThin.variables.lv}`
+    : undefined;
+  if (
+    destroying !== null &&
+    !(pools ?? []).some((p) => `${p.vg}/${p.lv}` === destroying)
+  ) {
+    setDestroying(null);
+  }
   const [thinCleanupDisks, setThinCleanupDisks] = useState(true);
   const [thinCleanupConfig, setThinCleanupConfig] = useState(true);
   const unusedDisks = liveDisks ?? [];
@@ -1107,10 +1162,10 @@ export function LVMThinSection({
                 {canEdit && (
                   <TableCell className="text-right">
                     <AlertDialog
+                      open={destroying === `${p.vg}/${p.lv}`}
                       onOpenChange={(open) => {
                         setDestroying(open ? `${p.vg}/${p.lv}` : null);
-                        // One mutation serves every row's dialog: a row's error is not the next's.
-                        if (open && !deleteThin.isPending) deleteThin.reset();
+                        setThinDeleteError("");
                       }}
                     >
                       <DestroyTrigger
@@ -1136,38 +1191,43 @@ export function LVMThinSection({
                           config={thinCleanupConfig}
                           onConfigChange={setThinCleanupConfig}
                         />
-                        {thinDeleteError && (
-                          <p className="text-sm text-destructive">
-                            {thinDeleteError}
-                          </p>
-                        )}
-                        <AlertDialogFooter>
-                          <AlertDialogCancel>Cancel</AlertDialogCancel>
-                          <AlertDialogAction
-                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                            disabled={deleteThin.isPending}
-                            onClick={(e) => {
-                              e.preventDefault();
-                              settle(
-                                deleteThin.mutateAsync({
-                                  lv: p.lv,
-                                  vg: p.vg,
-                                  cleanupDisks: thinCleanupDisks,
-                                  cleanupConfig: thinCleanupConfig,
-                                }),
-                                {
-                                  action: t(
-                                    "nodeStorageSectionsActions.destroyingThinPoolVgLv",
-                                    { vg: p.vg, lv: p.lv },
-                                  ),
-                                  onError: () => undefined, // shown above from the mutation's state
+                        <DestroyFooter
+                          row={`${p.vg}/${p.lv}`}
+                          pendingFor={pendingFor}
+                          error={thinDeleteError}
+                          onDestroy={() => {
+                            setThinDeleteError("");
+                            settle(
+                              deleteThin.mutateAsync({
+                                lv: p.lv,
+                                vg: p.vg,
+                                cleanupDisks: thinCleanupDisks,
+                                cleanupConfig: thinCleanupConfig,
+                              }),
+                              {
+                                action: t(
+                                  "nodeStorageSectionsActions.destroyingThinPoolVgLv",
+                                  { vg: p.vg, lv: p.lv },
+                                ),
+                                onSuccess: () => {
+                                  setDestroying(null);
                                 },
-                              );
-                            }}
-                          >
-                            {deleteThin.isPending ? "Destroying…" : "Destroy"}
-                          </AlertDialogAction>
-                        </AlertDialogFooter>
+                                // Its row's dialog opened again meanwhile: closed too.
+                                onLateSuccess: () => {
+                                  setDestroying((open) =>
+                                    open === `${p.vg}/${p.lv}` ? null : open,
+                                  );
+                                },
+                                onError: (e) => {
+                                  setThinDeleteError(
+                                    describeError(e) ||
+                                      t("nodeStorageSections.destroyFailed"),
+                                  );
+                                },
+                              },
+                            );
+                          }}
+                        />
                       </AlertDialogContent>
                     </AlertDialog>
                   </TableCell>
@@ -1207,11 +1267,16 @@ export function DirectorySection({
   // mutation, so a failure that lands after it closed is toasted instead.
   const [destroying, setDestroying] = useState<string | null>(null);
   const settle = useSaveOutcome(destroying);
-  const deleteError = destroyError(
-    deleteDir.error,
-    deleteDir.variables?.name,
-    destroying,
-  );
+  const [deleteError, setDeleteError] = useState("");
+  const pendingFor = deleteDir.isPending ? deleteDir.variables.name : undefined;
+  if (
+    destroying !== null &&
+    !(dirs ?? []).some(
+      (d) => d.path.replace(/^\/mnt\/pve\//, "") === destroying,
+    )
+  ) {
+    setDestroying(null);
+  }
   const [dirCleanupDisks, setDirCleanupDisks] = useState(true);
   const [dirCleanupConfig, setDirCleanupConfig] = useState(true);
   const unusedDisks = liveDisks ?? [];
@@ -1324,10 +1389,10 @@ export function DirectorySection({
                   {canEdit && (
                     <TableCell className="text-right">
                       <AlertDialog
+                        open={destroying === name}
                         onOpenChange={(open) => {
                           setDestroying(open ? name : null);
-                          // One mutation serves every row's dialog: a row's error is not the next's.
-                          if (open && !deleteDir.isPending) deleteDir.reset();
+                          setDeleteError("");
                         }}
                       >
                         <DestroyTrigger label={`Destroy directory ${name}`} />
@@ -1349,37 +1414,42 @@ export function DirectorySection({
                             config={dirCleanupConfig}
                             onConfigChange={setDirCleanupConfig}
                           />
-                          {deleteError && (
-                            <p className="text-sm text-destructive">
-                              {deleteError}
-                            </p>
-                          )}
-                          <AlertDialogFooter>
-                            <AlertDialogCancel>Cancel</AlertDialogCancel>
-                            <AlertDialogAction
-                              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                              disabled={deleteDir.isPending}
-                              onClick={(e) => {
-                                e.preventDefault();
-                                settle(
-                                  deleteDir.mutateAsync({
-                                    name,
-                                    cleanupDisks: dirCleanupDisks,
-                                    cleanupConfig: dirCleanupConfig,
-                                  }),
-                                  {
-                                    action: t(
-                                      "nodeStorageSectionsActions.destroyingDirectoryName",
-                                      { name },
-                                    ),
-                                    onError: () => undefined, // shown above from the mutation's state
+                          <DestroyFooter
+                            row={name}
+                            pendingFor={pendingFor}
+                            error={deleteError}
+                            onDestroy={() => {
+                              setDeleteError("");
+                              settle(
+                                deleteDir.mutateAsync({
+                                  name,
+                                  cleanupDisks: dirCleanupDisks,
+                                  cleanupConfig: dirCleanupConfig,
+                                }),
+                                {
+                                  action: t(
+                                    "nodeStorageSectionsActions.destroyingDirectoryName",
+                                    { name },
+                                  ),
+                                  onSuccess: () => {
+                                    setDestroying(null);
                                   },
-                                );
-                              }}
-                            >
-                              {deleteDir.isPending ? "Destroying…" : "Destroy"}
-                            </AlertDialogAction>
-                          </AlertDialogFooter>
+                                  // Its row's dialog opened again meanwhile: closed too.
+                                  onLateSuccess: () => {
+                                    setDestroying((open) =>
+                                      open === name ? null : open,
+                                    );
+                                  },
+                                  onError: (e) => {
+                                    setDeleteError(
+                                      describeError(e) ||
+                                        t("nodeStorageSections.destroyFailed"),
+                                    );
+                                  },
+                                },
+                              );
+                            }}
+                          />
                         </AlertDialogContent>
                       </AlertDialog>
                     </TableCell>
