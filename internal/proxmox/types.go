@@ -2112,9 +2112,12 @@ type NetworkInterface struct {
 	Comments6 string     `json:"comments6,omitempty"`
 	MTU       FlexInt    `json:"mtu,omitempty"`
 
-	BridgePorts     string     `json:"bridge_ports,omitempty"`
-	BridgeSTP       string     `json:"bridge_stp,omitempty"`
-	BridgeFD        string     `json:"bridge_fd,omitempty"`
+	BridgePorts string `json:"bridge_ports,omitempty"`
+	BridgeSTP   string `json:"bridge_stp,omitempty"`
+	// BridgeFD arrives as the number 0 when Proxmox fills in a missing
+	// bridge-fd (STP off) and as a string when the file sets one (pve-common
+	// Network/Interfaces.pm), so a strict string failed the node's whole list.
+	BridgeFD        FlexString `json:"bridge_fd,omitempty"`
 	BridgeVLANAware FlexInt    `json:"bridge_vlan_aware,omitempty"`
 	BridgeVIDs      FlexString `json:"bridge_vids,omitempty"`
 

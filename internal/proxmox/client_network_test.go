@@ -384,12 +384,14 @@ func TestNetworkInterfaceOptions_RangeCheckedOnBothWritePaths(t *testing.T) {
 
 func TestGetNetworkInterfaces_DecodesFullInterface(t *testing.T) {
 	// Proxmox is inconsistent about quoting numbers, and the fields added for
-	// the richer form are exactly the ones prone to it.
+	// the richer form are exactly the ones prone to it. A bridge whose file
+	// sets no bridge-fd gets the number 0 from Proxmox's parser.
 	body := `{"data":[{
 		"iface":"vmbr0","type":"bridge","active":1,"autostart":1,
 		"cidr":"192.0.2.40/24","gateway":"192.0.2.1",
 		"cidr6":"fd00::2/64","gateway6":"fd00::1","netmask6":64,
-		"bridge_ports":"bond0","bridge_vlan_aware":1,"bridge_vids":"2 4 100-200",
+		"bridge_ports":"bond0","bridge_stp":"off","bridge_fd":0,
+		"bridge_vlan_aware":1,"bridge_vids":"2 4 100-200",
 		"mtu":"9000","comments":"uplink"
 	},{
 		"iface":"bond0","type":"bond","active":1,"autostart":1,
@@ -419,6 +421,9 @@ func TestGetNetworkInterfaces_DecodesFullInterface(t *testing.T) {
 	}
 	if br.BridgeVLANAware != 1 || br.BridgeVIDs.String() != "2 4 100-200" {
 		t.Errorf("VLAN aware = %d, vids = %q", br.BridgeVLANAware, br.BridgeVIDs)
+	}
+	if string(br.BridgeFD) != "0" { // filled in by Proxmox, so a number
+		t.Errorf("BridgeFD = %q, want 0", br.BridgeFD)
 	}
 	if br.MTU != 9000 { // arrived quoted
 		t.Errorf("MTU = %d, want 9000", br.MTU)
