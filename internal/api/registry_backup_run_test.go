@@ -42,6 +42,8 @@ import (
 const (
 	backupRunEncKey = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	backupRunJobID  = "backup-1a2b3c4d"
+	// testTargetClusterID is newPVEStack's second cluster, a cross-cluster move's target.
+	testTargetClusterID = "6f1d7c4e-0000-4000-8000-0000000000c2"
 
 	backupRunUPID01 = "UPID:pve-01:0000A1B2:00C0FFEE:66F1A2B3:vzdump:101:user@pam!test:"
 	backupRunUPID04 = "UPID:pve-04:0000B3C4:00BADA55:66F1A2B4:vzdump::user@pam!test:"
@@ -233,13 +235,15 @@ func backupRunDropped(w http.ResponseWriter) {
 	_ = conn.Close()
 }
 
-type backupRunCacheQueries struct{ cluster db.Cluster }
+type backupRunCacheQueries struct{ cluster, target db.Cluster }
 
 func (q backupRunCacheQueries) GetCluster(_ context.Context, id uuid.UUID) (db.Cluster, error) {
-	if id != q.cluster.ID {
-		return db.Cluster{}, pgx.ErrNoRows
+	for _, c := range []db.Cluster{q.cluster, q.target} {
+		if c.ID == id {
+			return c, nil
+		}
 	}
-	return q.cluster, nil
+	return db.Cluster{}, pgx.ErrNoRows
 }
 
 func (backupRunCacheQueries) GetPBSServer(context.Context, uuid.UUID) (db.PbsServer, error) {
@@ -500,21 +504,27 @@ func newPVEAppAs(t *testing.T, pve *backupRunPVE, grants map[string]bool, method
 // newPVEStack is the two stand-ins and the auth middleware that hands a
 // handler the client cache pointing at the stand-in Proxmox, for a caller
 // holding exactly grants. For a route the registry does not declare.
-func newPVEStack(t *testing.T, pve *backupRunPVE, grants map[string]bool) (*backupRunDBTX, fiber.Handler) {
+// target, when given, is a second cluster, testTargetClusterID, at a stand-in of its own.
+func newPVEStack(t *testing.T, pve *backupRunPVE, grants map[string]bool, target ...*backupRunPVE) (*backupRunDBTX, fiber.Handler) {
 	t.Helper()
 	baseURL := pve.serve(t)
 	encrypted, err := crypto.Encrypt("token-secret-value", backupRunEncKey)
 	if err != nil {
 		t.Fatalf("Encrypt: %v", err)
 	}
-	cache := proxmox.NewClientCache(backupRunCacheQueries{cluster: db.Cluster{
+	clusters := backupRunCacheQueries{cluster: db.Cluster{
 		ID:                   uuid.MustParse(testClusterID),
 		Name:                 "cluster01",
 		ApiUrl:               baseURL,
 		TokenID:              "user@pam!test",
 		TokenSecretEncrypted: encrypted,
 		IsActive:             true,
-	}}, backupRunEncKey, nil, nil)
+	}}
+	for _, tp := range target {
+		clusters.target = clusters.cluster
+		clusters.target.ID, clusters.target.Name, clusters.target.ApiUrl = uuid.MustParse(testTargetClusterID), "cluster02", tp.serve(t)
+	}
+	cache := proxmox.NewClientCache(clusters, backupRunEncKey, nil, nil)
 
 	// stubAuth sets the user TrackTask and AuditLog need — without one they
 	// record nothing, and every "no rows" assertion below would pass for that

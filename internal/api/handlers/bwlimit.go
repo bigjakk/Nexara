@@ -29,28 +29,40 @@ func requireBandwidthOverridePerm(c fiber.Ctx, client *proxmox.Client, clusterID
 	return requireBandwidthOverride(c, client, clusterID, op, resource, float64(*bwlimit))
 }
 
+// requireTargetBandwidthOverridePerm is requireBandwidthOverridePerm on a
+// cross-cluster move's target, whose refusal names it.
+func requireTargetBandwidthOverridePerm(c fiber.Ctx, client *proxmox.Client, clusterID uuid.UUID, bwlimit int) error {
+	return requireBandwidthOverrideAt(c, client, clusterID, "migration", "cluster", float64(bwlimit), "the target cluster")
+}
+
 // requireBandwidthOverride is requireBandwidthOverridePerm for a limit given as any
 // number, as a create's extra passes it on (Proxmox's bwlimit is a number).
 func requireBandwidthOverride(c fiber.Ctx, client *proxmox.Client, clusterID uuid.UUID, op, resource string, bwlimit float64) error {
+	return requireBandwidthOverrideAt(c, client, clusterID, op, resource, bwlimit, "this cluster")
+}
+
+// requireBandwidthOverrideAt is requireBandwidthOverride, its answers naming where
+// the cluster is ("this cluster", "the target cluster").
+func requireBandwidthOverrideAt(c fiber.Ctx, client *proxmox.Client, clusterID uuid.UUID, op, resource string, bwlimit float64, where string) error {
 	if allowed, err := hasClusterPerm(c, "manage", resource, clusterID); err != nil || allowed {
 		return err
 	}
 	options, err := client.GetClusterOptions(c.Context())
 	if err != nil {
-		return mapNamedOpError("read the bandwidth limits configured on the cluster", err)
+		return mapNamedOpError("read the bandwidth limits configured on "+where, err)
 	}
 	storages, err := client.ListStorageConfigs(c.Context())
 	if err != nil {
-		return mapNamedOpError("read the bandwidth limits configured on the cluster", err)
+		return mapNamedOpError("read the bandwidth limits configured on "+where, err)
 	}
 	limit := lowestBandwidthLimit(options, storages, op)
 	if limit == 0 || (bwlimit != 0 && bwlimit <= limit) {
 		return nil
 	}
 	return fiber.NewError(fiber.StatusForbidden, fmt.Sprintf(
-		"A bandwidth limit of %s KiB/s lifts the %s limit of %s KiB/s configured on this cluster, which requires "+
-			"manage:%s on this cluster. Send one at or below it, or none.", strconv.FormatFloat(bwlimit, 'f', -1, 64), op,
-		strconv.FormatFloat(limit, 'f', -1, 64), resource))
+		"A bandwidth limit of %s KiB/s lifts the %s limit of %s KiB/s configured on %s, which requires "+
+			"manage:%s on %s. Send one at or below it, or none.", strconv.FormatFloat(bwlimit, 'f', -1, 64), op,
+		strconv.FormatFloat(limit, 'f', -1, 64), where, resource, where))
 }
 
 // lowestBandwidthLimit is the lowest limit for op, in KiB/s, that the datacenter

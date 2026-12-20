@@ -132,7 +132,8 @@ func registerMigrationEndpoints(reg *Registry, h *handlers.MigrationHandler) {
 			"manage:migration on the source cluster, and on the target cluster as well when the two differ. A " +
 			"bwlimit_kib above the lowest migration limit the source cluster configures (on the datacenter or a " +
 			"storage) also needs manage:cluster there, and for a job that moves disks (storage or both), one above the " +
-			"lowest move limit needs manage:storage there.",
+			"lowest move limit needs manage:storage there; across clusters, one above the target cluster's lowest " +
+			"migration limit needs manage:cluster on the target too.",
 		Group:       "Migrations",
 		Permissions: Permissions{Deferred: migrationBodyReason},
 		NodesCheckedByHandler: map[string]string{

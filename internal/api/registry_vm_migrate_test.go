@@ -413,3 +413,27 @@ func TestMigrationCreate_HoldsABandwidthLimitAboveTheClusters(t *testing.T) {
 		}
 	}
 }
+
+// Across clusters the target's own migration limit holds the transfer too: one above it
+// needs manage:cluster on the target, though the source configures none.
+func TestCrossClusterMigrationHoldsTheTargetsBandwidthLimit(t *testing.T) {
+	t.Parallel()
+	limits := func(bwlimit string) *backupRunPVE {
+		return (&pve93Stub{answers: map[string]string{
+			"GET /cluster/options": `{"data":{"bwlimit":` + bwlimit + `}}`, "GET /storage": `{"data":[]}`,
+		}}).pve()
+	}
+	dbtx, auth := newPVEStack(t, limits(`{}`), grantsOf("manage:migration"), limits(`{"migration":"5000"}`))
+	e := declaredEndpoint(t, fiber.MethodPost, migrationScope)
+	e.Handler = handlers.NewMigrationHandler(context.Background(), db.New(dbtx), backupRunEncKey, nil).Create
+	e.RateLimiter = nil
+	app := newRegistryApp(t, auth, e)
+	dbtx.lookups = map[string]any{"GetNodeByClusterAndName": db.Node{Name: "pve-01"}}
+	body := `{"source_cluster_id":"` + testClusterID + `","target_cluster_id":"` + testTargetClusterID + `",` +
+		`"source_node":"pve-01","target_node":"pve-02","vmid":101,"vm_type":"qemu","migration_type":"cross-cluster",` +
+		`"target_storage":"store02","bwlimit_kib":10240}`
+	status, resp := sendAs(t, app, http.MethodPost, "/api/v1/migrations", body)
+	if status != http.StatusForbidden || !strings.Contains(string(resp), "manage:cluster on the target cluster") || slices.Contains(dbtx.asked, "CreateMigrationJob") {
+		t.Errorf("answered %d %s after asking %v; want 403 naming manage:cluster on the target, no job", status, resp, dbtx.asked)
+	}
+}

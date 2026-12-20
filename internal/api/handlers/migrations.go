@@ -336,6 +336,17 @@ func (h *MigrationHandler) Create(c fiber.Ctx, p *apischema.Params) error {
 				return err
 			}
 		}
+		// Across clusters the target holds the transfer to its own migration limits as
+		// well (the tunnel asks its get_bandwidth_limit), under the target's token.
+		if migrationType == migration.TypeCrossCluster {
+			target, err := CreateProxmoxClient(c, h.queries, h.encryptionKey, tgtClusterID, 30*time.Second)
+			if err != nil {
+				return err
+			}
+			if err := requireTargetBandwidthOverridePerm(c, target, tgtClusterID, bwlimit); err != nil {
+				return err
+			}
+		}
 	}
 
 	storageMapJSON, err := migrationMapJSON(storageMap)
