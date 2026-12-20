@@ -102,6 +102,8 @@ func TestText(t *testing.T) {
 		{"Authorization: Basic YWxpY2U6aHVudGVyMg==", "Authorization: Basic (set)"},
 		{"run --api_key abc --x", "run --api_key (set) --x"},
 		{"key = AQBabcdefghijklmnopqrstuvwxyzABCDEFGHI==", "key = (set)"},
+		{"[client.admin]\n\tkey = notTheUsualShape==\nkey: c2VjcmV0\nkey = \"two words here\"", "[client.admin]\n\tkey = (set)\nkey: (set)\nkey = (set)"},
+		{`<password type=x>hunter2</password>`, `<password type=x>(set)</password>`},
 		{"secretfile=/etc/ceph/x.secret,secret=abc next", "secretfile=/etc/ceph/x.secret,secret=(set) next"},
 		{"<AWSAccessKeyId>AKIAIOSFODNN7EXAMPLE</AWSAccessKeyId>", "<AWSAccessKeyId>(set)</AWSAccessKeyId>"},
 		{"download of 'https://u:p@h.example.com/f?sig=a' done", "download of 'https://(set)@h.example.com/f?(set)' done"},

@@ -73,8 +73,9 @@ func TargetURL(s string) string {
 // bearer token, an XML element named for a secret, a name holding "password",
 // "secret", "token" or an API, access or private key with its value after "=", ":"
 // or "=>" (a quoted value whole, any other to the white space, so a password holding
-// "," or ";" goes whole), the value of a "--password"-style flag, a Ceph key, an AWS
-// access key id, and the rest of a line that says a notification failed (its
+// "," or ";" goes whole), the value of a "--password"-style flag, a Ceph key and the
+// value of a line that is a key, an AWS access key id, and the rest of a line that
+// says a notification failed (its
 // target's URL path can hold a token). Only a value after the name stays out, so a
 // UPID, a volume id, a path or a percentage stays.
 const secretWords = `password|passwd|passphrase|secret|token|api[_-]?key|access[_-]?key|private[_-]?key`
@@ -90,9 +91,11 @@ var (
 	ticketRe            = regexp.MustCompile(`\b(?:PVE|PBS)[A-Z]*:(?:[^\s:]*:)*[0-9A-Fa-f]{8}::[A-Za-z0-9+/=]+`)
 	// upidRe is a whole UPID, Proxmox VE's or PBS's (with a task id), at a word's start:
 	// its last field is a user, or a user and token id, and a colon.
-	upidRe      = regexp.MustCompile(`^UPID:[^\s:]+:[0-9A-Fa-f]{8}:[0-9A-Fa-f]{8,9}:(?:[0-9A-Fa-f]{8}:)?[0-9A-Fa-f]{8}:[^\s:]+:[^\s:]*:[^\s:@]+@[^\s:]+:`)
-	bearerRe    = regexp.MustCompile(`(?i)\b(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}`)
-	xmlSecretRe = regexp.MustCompile(`(?i)(<(?:[\w.-]+:)?[\w.-]*(?:` + secretWords + `)[\w.-]*(?:\s+[\w.:-]+=(?:"[^"]*"|'[^']*'))*\s*>)[^<]*`)
+	upidRe   = regexp.MustCompile(`^UPID:[^\s:]+:[0-9A-Fa-f]{8}:[0-9A-Fa-f]{8,9}:(?:[0-9A-Fa-f]{8}:)?[0-9A-Fa-f]{8}:[^\s:]+:[^\s:]*:[^\s:@]+@[^\s:]+:`)
+	bearerRe = regexp.MustCompile(`(?i)\b(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}`)
+	// xmlSecretRe's attributes are name=value pairs, quoted or not: a bare word after the
+	// name is prose ("<token bucket>"), not XML.
+	xmlSecretRe = regexp.MustCompile(`(?i)(<(?:[\w.-]+:)?[\w.-]*(?:` + secretWords + `)[\w.-]*(?:\s+[\w.:-]+=(?:"[^"]*"|'[^']*'|[^\s>"']+))*\s*>)[^<]*`)
 	// A name and its value are two patterns: replaceValues finds the names in one pass
 	// and reads a value only where it keeps it. A name may end in an escaped quote
 	// (JSON inside a string), and a value be one.
@@ -104,8 +107,11 @@ var (
 	secretPathRe = regexp.MustCompile(`(?:password|passwd|passphrase|secret|token|key)[_-]?file$`)
 	cephAuthRe   = regexp.MustCompile(`(\bauth\(key=)(?:\(set\)|[^)\s]+)`)
 	cephKeyRe    = regexp.MustCompile(`\bAQ[A-Za-z0-9+/]{36}==`)
-	accessKeyRe  = regexp.MustCompile(`\b(?:AKIA|ASIA)[0-9A-Z]{16}\b`)
-	notifyRe     = regexp.MustCompile("(?i)(could not notify via target\\b(?:[ \t]+(?:'[^'\n]*'|`[^`\n]*`|\"[^\"\n]*\"))?).*")
+	// keyLineRe is a line that is a key and its value, as a Ceph keyring ("key = …") and
+	// "ceph auth ls" ("key: …") print one, whatever the key's shape.
+	keyLineRe   = regexp.MustCompile(`(?im)^([ \t]*key[ \t]*[:=][ \t]*)(?:"[^"\n]*"?|'[^'\n]*'?|\S+)`)
+	accessKeyRe = regexp.MustCompile(`\b(?:AKIA|ASIA)[0-9A-Z]{16}\b`)
+	notifyRe    = regexp.MustCompile("(?i)(could not notify via target\\b(?:[ \t]+(?:'[^'\n]*'|`[^`\n]*`|\"[^\"\n]*\"))?).*")
 )
 
 // words is where the word holding a position starts, and where a UPID that starts it
@@ -219,6 +225,7 @@ func Text(s string) string {
 	s = replaceValues(flagNameRe, flagValueRe, s)
 	s = cephAuthRe.ReplaceAllString(s, "${1}"+Set)
 	s = cephKeyRe.ReplaceAllString(s, Set)
+	s = keyLineRe.ReplaceAllString(s, "${1}"+Set)
 	s = accessKeyRe.ReplaceAllString(s, Set)
 	return URLs(s)
 }
