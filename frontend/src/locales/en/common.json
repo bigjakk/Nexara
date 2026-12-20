@@ -231,5 +231,16 @@
     "pickDay": "Pick at least one day",
     "enterSchedule": "Enter a schedule",
     "customSchedule": "Custom schedule"
+  },
+  "notFound": {
+    "title": "Page not found",
+    "summary": "Nothing is at {{path}}.",
+    "dashboard": "Go to the dashboard",
+    "portal": "Go to My machines"
+  },
+  "routeError": {
+    "title": "This page could not be shown",
+    "body": "It failed while it was being drawn. Reload, or go to the dashboard.",
+    "reload": "Reload"
   }
 }

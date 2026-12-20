@@ -9,8 +9,8 @@ import { clearTokens } from "@/lib/api-client";
 import { queryClient } from "@/lib/query-client";
 import { useAuthStore } from "@/stores/auth-store";
 import { grantScopedPermissions } from "@/test/permissions";
-import { useWebSocketStore } from "@/stores/websocket-store";
 import { emptyPerSessionStores } from "@/test/per-session-stores";
+import { stubLiveSocket } from "@/test/live-socket";
 import { useChangelogStore } from "@/stores/changelog-store";
 import {
   ADMIN,
@@ -66,26 +66,19 @@ function pageState(): string {
   return screen.getByTestId("page-state").textContent;
 }
 
-const socketActions = {
-  connect: useWebSocketStore.getState().connect,
-  disconnect: useWebSocketStore.getState().disconnect,
-};
-
 let server: FakeServer;
+let restoreSocket: () => void;
 
 beforeEach(() => {
   server = installFakeServer();
   // The shell opens the live-event socket; this is about what it does to a
   // page, not about the socket.
-  useWebSocketStore.setState({
-    connect: () => undefined,
-    disconnect: () => undefined,
-  });
+  restoreSocket = stubLiveSocket();
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  useWebSocketStore.setState(socketActions);
+  restoreSocket();
 });
 
 describe("the app shell, when the route under it changes", () => {

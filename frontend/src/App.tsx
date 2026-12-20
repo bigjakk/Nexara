@@ -1,9 +1,11 @@
 import { lazy, Suspense } from "react";
-import { createBrowserRouter } from "react-router-dom";
+import { createBrowserRouter, type RouteObject } from "react-router-dom";
 import { AppRoot } from "@/components/AppRoot";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { RequirePermission } from "@/components/auth/RequirePermission";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { NotFoundPage } from "@/components/NotFoundPage";
+import { RouteErrorPage } from "@/components/RouteErrorPage";
 import { AppShell } from "@/components/layout/AppShell";
 import { LoadSavedPreferences } from "@/features/settings/components/LoadSavedPreferences";
 import { PageLoader } from "@/components/PageLoader";
@@ -217,25 +219,35 @@ function LazyPage({ children }: { children: React.ReactNode }) {
   return <Suspense fallback={<PageLoader />}>{children}</Suspense>;
 }
 
-const router = createBrowserRouter([
+// Each top-level route's, in place of React Router's developer page, for
+// whatever throws past the error boundaries under it (a layout, a loader).
+const routeError = <RouteErrorPage />;
+
+// eslint-disable-next-line react-refresh/only-export-components -- the route table, which its test renders
+export const routes: RouteObject[] = [
   {
     path: "/login",
     element: <LoginPage />,
+    errorElement: routeError,
   },
   {
     path: "/setup",
     element: <SetupPasswordPage />,
+    errorElement: routeError,
   },
   {
     path: "/register",
     element: <RegisterPage />,
+    errorElement: routeError,
   },
   {
     path: "/oidc-callback",
     element: <OIDCCallbackPage />,
+    errorElement: routeError,
   },
   {
     element: <ProtectedRoute />,
+    errorElement: routeError,
     children: [
       {
         element: (
@@ -571,6 +583,9 @@ const router = createBrowserRouter([
               </LazyPage>
             ),
           },
+          // An address no route takes, signed out too: ProtectedRoute sends
+          // that visitor to sign in first.
+          { path: "*", element: <NotFoundPage /> },
         ],
       },
       {
@@ -609,6 +624,9 @@ const router = createBrowserRouter([
           },
           { path: "account/profile", element: <ProfilePage /> },
           { path: "account/security", element: <SecurityPage /> },
+          // In the portal's frame, not the shell's, which a portal account
+          // has no business in.
+          { path: "*", element: <NotFoundPage portal /> },
         ],
       },
       {
@@ -637,7 +655,9 @@ const router = createBrowserRouter([
       },
     ],
   },
-]);
+];
+
+const router = createBrowserRouter(routes);
 
 export default function App() {
   return <AppRoot router={router} />;
