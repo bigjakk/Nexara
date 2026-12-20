@@ -69,7 +69,8 @@ it("saves a server the check found fault with only after Save anyway", async () 
         reachable: false,
         authenticated: false,
         version: "",
-        message: "Could not connect to the PBS server.",
+        code: "unreachable", // said in the dialog's words, not the server's message
+        message: "server wording",
         needs: [],
       });
     }

@@ -100,7 +100,7 @@ func (h *PBSHandler) Check(c fiber.Ctx, p *apischema.Params) error {
 					AuditLog(c, h.queries, h.eventPub, existing.ClusterID, "pbs_server", id.String(),
 						"pbs_credential_redirect_refused", redirectDetails)
 				}
-				return c.JSON(pbsProbe{Message: secretAgainMessage, Needs: []pbsProbeNeed{}})
+				return c.JSON(pbsProbe{Code: "secret_again", Message: secretAgainMessage, Needs: []pbsProbeNeed{}})
 			}
 			stored, err := crypto.Decrypt(existing.TokenSecretEncrypted, h.encryptionKey)
 			if err != nil {
@@ -114,7 +114,7 @@ func (h *PBSHandler) Check(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 	if secret == "" {
-		return c.JSON(pbsProbe{Message: secretMissingMessage, Needs: []pbsProbeNeed{}})
+		return c.JSON(pbsProbe{Code: "secret_missing", Message: secretMissingMessage, Needs: []pbsProbeNeed{}})
 	}
 	if !addressUnchanged {
 		if err := enforceURLAddressPolicy(c.Context(), apiURL, p.Bool("allow_private_address")); err != nil {

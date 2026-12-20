@@ -129,8 +129,8 @@ func TestGetPBSPermissionsProbeUnauthenticated(t *testing.T) {
 	if !strings.Contains(body, `"needs":[]`) {
 		t.Errorf("body = %s, want needs as an empty list: a null one crashed the page", body)
 	}
-	if !got.Reachable || got.Authenticated || got.Message == "" || len(got.Needs) != 0 {
-		t.Errorf("probe = %+v, want reachable, not authenticated, a message, no needs", got)
+	if !got.Reachable || got.Authenticated || got.Message == "" || got.Code != "token_refused" || len(got.Needs) != 0 {
+		t.Errorf("probe = %+v, want reachable, not authenticated, a message coded token_refused, no needs", got)
 	}
 	if n := len(permissionsCalls(h)); n != 0 {
 		t.Errorf("PBS was asked for permissions %d times after refusing the token", n)

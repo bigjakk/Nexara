@@ -65,6 +65,7 @@ import {
   pveSummaryLine,
   veeamSummaryLine,
 } from "../lib/backup-summary";
+import { probeMessage } from "@/features/pbs-server/lib/check-problems";
 
 type ProviderTab = "pve" | "pbs" | "veeam" | "coverage";
 
@@ -134,7 +135,9 @@ function PBSDataError({
   return (
     <Panel>
       <p className="text-sm text-destructive">
-        {probe && !probe.authenticated ? probe.message : t("frame.dataNotRead")}{" "}
+        {probe && !probe.authenticated
+          ? probeMessage(probe, t)
+          : t("frame.dataNotRead")}{" "}
         <Link to={helpTopicPath("pbsTokenPrivileges")} className="underline">
           {t("frame.whatTheTokenNeeds")}
         </Link>

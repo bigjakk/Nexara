@@ -21,6 +21,8 @@ export interface PBSProbe {
   authenticated: boolean;
   version: string;
   message: string;
+  /** Names message, for the dialog to say in its own words (secret_missing, token_refused, …). */
+  code?: string;
   needs: PBSTokenNeed[];
   /** The name of a registered server that is the same PBS (the registration check, 4.1.10 and later). */
   same_as?: string;

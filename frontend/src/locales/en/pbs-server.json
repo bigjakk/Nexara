@@ -177,5 +177,20 @@
         "unknown": "Unknown"
       }
     }
+  },
+  "check": {
+    "code": {
+      "secret_missing": "Enter the token secret to check the server.",
+      "secret_again": "Type the secret again to check a new address.",
+      "token_refused": "PBS refused the token: check its secret.",
+      "not_pbs": "The address answered, but not as a Proxmox Backup Server.",
+      "version_error": "PBS answered the version read with an error.",
+      "unreachable": "Could not connect to the PBS server."
+    },
+    "lacks_one": "The token lacks {{count}} privilege: {{list}}.",
+    "lacks_other": "The token lacks {{count}} privileges: {{list}}.",
+    "privilegeOn": "{{privilege}} on {{path}}",
+    "sameAs": "This is the same PBS as {{name}}: its datastores, jobs and tasks would show under both.",
+    "failed": "Could not check the server: {{error}}"
   }
 }

@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { describeError } from "@/lib/api-error";
 import {
   privateAddressWarningFromError,
@@ -22,16 +23,17 @@ export interface PBSCheckOutcome {
  * stay possible (a PBS down for maintenance can still be registered).
  */
 export function usePBSRegistrationCheck() {
+  const { t } = useTranslation("pbs-server");
   const mutation = useCheckPBSServer();
   async function check(body: PBSCheckRequest): Promise<PBSCheckOutcome> {
     try {
       const probe = await mutation.mutateAsync(body);
-      return { problems: checkProblems(probe), privateWarning: null };
+      return { problems: checkProblems(probe, t), privateWarning: null };
     } catch (err) {
       const warn = privateAddressWarningFromError(err);
       if (warn != null) return { problems: [], privateWarning: warn };
       return {
-        problems: [`Could not check the server: ${describeError(err)}`],
+        problems: [t("check.failed", { error: describeError(err) })],
         privateWarning: null,
       };
     }

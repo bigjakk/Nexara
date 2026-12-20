@@ -143,6 +143,9 @@ type pbsProbe struct {
 	Version       string         `json:"version"`
 	Message       string         `json:"message"`
 	Needs         []pbsProbeNeed `json:"needs"`
+	// Code names Message for a client to say in its own words: secret_missing, secret_again,
+	// token_refused, not_pbs, version_error or unreachable; empty with no message.
+	Code string `json:"code,omitempty"`
 	// SameAs names a registered server that reports the same instance id, as
 	// the registration check reads it from the candidate (PBS 4.1.10 and later)
 	// and only for a server the caller may view; "" otherwise.
@@ -161,13 +164,13 @@ func probePBS(ctx context.Context, client *proxmox.PBSClient) pbsProbe {
 		var apiErr *proxmox.APIError
 		switch {
 		case errors.Is(err, proxmox.ErrForbidden):
-			return pbsProbe{Reachable: true, Needs: []pbsProbeNeed{}, Message: "PBS refused the token: check its secret."}
+			return pbsProbe{Reachable: true, Needs: []pbsProbeNeed{}, Code: "token_refused", Message: "PBS refused the token: check its secret."}
 		case errors.Is(err, proxmox.ErrNotFound):
-			return pbsProbe{Reachable: true, Needs: []pbsProbeNeed{}, Message: "The address answered, but not as a Proxmox Backup Server."}
+			return pbsProbe{Reachable: true, Needs: []pbsProbeNeed{}, Code: "not_pbs", Message: "The address answered, but not as a Proxmox Backup Server."}
 		case errors.As(err, &apiErr):
-			return pbsProbe{Reachable: true, Needs: []pbsProbeNeed{}, Message: "PBS answered the version read with an error."}
+			return pbsProbe{Reachable: true, Needs: []pbsProbeNeed{}, Code: "version_error", Message: "PBS answered the version read with an error."}
 		default:
-			return pbsProbe{Needs: []pbsProbeNeed{}, Message: "Could not connect to the PBS server."}
+			return pbsProbe{Needs: []pbsProbeNeed{}, Code: "unreachable", Message: "Could not connect to the PBS server."}
 		}
 	}
 
