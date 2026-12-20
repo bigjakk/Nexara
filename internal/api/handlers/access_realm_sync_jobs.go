@@ -18,8 +18,9 @@ import (
 // manage:access, which is what a sync that removes users needs.
 //
 // A job that is enabled runs unattended, so it is held to what a real sync is
-// (realmSyncRemovesOwn): one that reaches the token Nexara authenticates with is
-// refused with 409 unless force. A disabled job is held to it when run.
+// (realmSyncRemovesOwn, realmSyncReachesRootPam): one that reaches the token Nexara
+// authenticates with, or root@pam, is refused with 409 unless force. A disabled job is
+// held to it when run.
 
 // syncJobFields are the names of what a job write sent, never a value.
 func syncJobFields(p proxmox.RealmSyncJobParams) []string {
@@ -47,9 +48,13 @@ func syncJobParams(p *apischema.Params) proxmox.RealmSyncJobParams {
 	}
 }
 
-// guardRealmSyncJob holds a job that will run on its own to the guard of a real
-// sync of its realm and scope.
+// guardRealmSyncJob holds a job that will run on its own to the guards of a real
+// sync of its realm and scope. A scope left empty is the realm's defaults' when the
+// job runs, which may reach users: realmSyncReachesRootPam counts it as reaching them.
 func (h *AccessHandler) guardRealmSyncJob(c fiber.Ctx, clusterID uuid.UUID, px *proxmox.Client, realm, scope string, force bool) error {
+	if !force && realmSyncReachesRootPam(realm, scope) {
+		return rootPamSyncRefusal(realm)
+	}
 	return h.guardCredentialDependency(c, clusterID, force, func(ctx context.Context, o ownCredential) (string, error) {
 		var groups []string
 		if syncGroupsInScope(scope) && o.userEntriesCount() {

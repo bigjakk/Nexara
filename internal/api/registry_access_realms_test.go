@@ -33,6 +33,7 @@ func TestAccessRealmSync(t *testing.T) {
 		wantForm     url.Values // the sync Proxmox received; nil: none
 		wantAction   string
 		wantInDetail string
+		wantInReason string // in the refusal's message
 	}{
 		// "p.e" is a realm id whose "." matches the "v" of nexara@pve, as Proxmox's regex does.
 		{name: "users in scope in the token user's realm, through the defaults: refused", realm: "p.e",
@@ -43,6 +44,13 @@ func TestAccessRealmSync(t *testing.T) {
 			wantInDetail: `"remove_vanished_from_defaults":true`},
 		{name: "none sent does not spare the token user's realm: enable and expire are overwritten", realm: "p.e",
 			body: `{"scope":"users","remove_vanished":"none"}`, wantStatus: fiber.StatusConflict},
+		// "p.m" matches root@pam the same way.
+		{name: "a realm whose id matches root@pam: refused", realm: "p.m",
+			body: `{"scope":"users","remove_vanished":"none"}`, wantStatus: fiber.StatusConflict,
+			wantInReason: "would treat root@pam as one of the realm's users"},
+		{name: "the same realm, groups only: passes, as it rewrites no user", realm: "p.m",
+			body: `{"scope":"groups","remove_vanished":"none"}`, userGroups: groups(`"ops"`), wantStatus: 200,
+			wantAction: "sync", wantForm: url.Values{"scope": {"groups"}, "remove-vanished": {"none"}, "enable-new": {"1"}}},
 		{name: "groups only, token user in one of the realm's groups: refused", realm: "realm01",
 			body: `{"scope":"groups","remove_vanished":"none"}`, userGroups: groups(`"ops-realm01"`), wantStatus: fiber.StatusConflict},
 		{name: "groups only, token user in none of them: passes", realm: "realm01",
@@ -98,6 +106,9 @@ func TestAccessRealmSync(t *testing.T) {
 			}
 			if tc.wantStatus == fiber.StatusConflict && env.Error != handlers.CredentialGuardCode {
 				t.Errorf("the refusal's slug is %q, want %q", env.Error, handlers.CredentialGuardCode)
+			}
+			if !strings.Contains(env.Message, tc.wantInReason) {
+				t.Errorf("the refusal says %q, want it to say %q", env.Message, tc.wantInReason)
 			}
 			var synced []accessUpdatePVERequest
 			for _, r := range pve.requests() {

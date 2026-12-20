@@ -231,7 +231,9 @@ func accessSyncJobSettings() apischema.Properties {
 // registerAccessRealmSyncJobEndpoints declares the realm sync jobs.
 func registerAccessRealmSyncJobEndpoints(reg *Registry, h *handlers.AccessHandler) {
 	const guard = "A job that is enabled runs on its own, so one for the realm of the token Nexara authenticates with " +
-		"(or a groups sync of a realm one of whose groups its user is in) is refused with 409 unless force=true, as a sync is. " +
+		"(or a groups sync of a realm one of whose groups its user is in), or one whose realm id matches root@pam's " +
+		"(a \".\" in it matches any character) and that syncs users or leaves its scope to the realm's defaults, " +
+		"is refused with 409 unless force=true, as a sync is. " +
 		"A job that removes (remove-vanished naming acl, entry or properties) deletes PVE users, groups or their ACL entries " +
 		"when it runs, which is the manage:access permission deleting a user needs. "
 	reg.Register(Endpoint{
@@ -250,7 +252,7 @@ func registerAccessRealmSyncJobEndpoints(reg *Registry, h *handlers.AccessHandle
 	create := withParams(accessSyncJobSettings(), apischema.Properties{
 		"job_id": {Type: apischema.String, Pattern: accessSyncJobIDPattern, MaxLength: apischema.Ptr(64), Typetext: "<id>", Description: "The new job's id."},
 		"realm":  withRealmDescription(accessRealmIDParam, "The LDAP or Active Directory realm to sync. Fixed after."),
-		"force":  accessForceParam("the realm's users"),
+		"force":  realmSyncForceParam(),
 	})
 	create["schedule"] = withRequired(create["schedule"])
 	create["scope"] = withRequired(create["scope"])
@@ -263,7 +265,7 @@ func registerAccessRealmSyncJobEndpoints(reg *Registry, h *handlers.AccessHandle
 	})
 	update := withParams(accessSyncJobSettings(), apischema.Properties{
 		"job_id": accessSyncJobIDParam,
-		"force":  accessForceParam("the realm's users"),
+		"force":  realmSyncForceParam(),
 		"delete": {
 			Type: apischema.Array, Optional: true,
 			Items:     &apischema.Property{Type: apischema.String, Enum: slices.Clone(proxmox.DeletableRealmSyncJobKeys)},
@@ -301,7 +303,8 @@ func withRequired(p apischema.Property) apischema.Property {
 func realmSyncForceParam() apischema.Property {
 	prop := accessForceParam("")
 	prop.Description = "Proceed even though the sync would overwrite the users of the realm of the credential " +
-		"Nexara uses to reach this cluster, or replace the members of a group its user is in. Omitted, " +
+		"Nexara uses to reach this cluster, or, with users in scope, root@pam (a realm id whose \".\" matches \"pam\", which Proxmox " +
+		"reads as any character), or replace the members of a group its user is in. Omitted, " +
 		"such a sync is refused with 409 and an explanation, as is one Nexara could not check because it " +
 		"could not read the user's groups; 500 (404 if the cluster does not exist) when it cannot read the " +
 		"cluster's record, and nothing is changed."

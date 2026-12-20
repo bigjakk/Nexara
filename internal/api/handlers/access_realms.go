@@ -46,6 +46,22 @@ func realmSyncRemovesOwn(o ownCredential, realm, scope string, userGroups []stri
 	return ""
 }
 
+// realmSyncReachesRootPam reports whether a sync of realm in scope would treat root@pam
+// as one of the realm's users, rewriting its enable and expire from the directory:
+// Proxmox reads the realm id in a pattern where "." is any character, so "p.m" matches
+// "pam". A groups-only sync rewrites no user.
+func realmSyncReachesRootPam(realm, scope string) bool {
+	return scope != "groups" && !strings.EqualFold(realm, "pam") && realmPattern("@", realm).MatchString("root@pam")
+}
+
+// rootPamSyncRefusal is the 409 of a sync, or of a sync job, that reaches root@pam
+// (realmSyncReachesRootPam), which force gets past.
+func rootPamSyncRefusal(realm string) error {
+	return credentialGuardRefusal("The sync of realm " + realm + " reaches root@pam: Proxmox reads a \".\" in " +
+		"a realm name as any character, so the sync would treat root@pam as one of the realm's users. " +
+		"Retry with force=true to proceed anyway.")
+}
+
 // syncGroupsInScope reports whether a scope reaches groups.
 func syncGroupsInScope(scope string) bool { return scope == "groups" || scope == "both" }
 
@@ -115,6 +131,9 @@ func (h *AccessHandler) SyncDomain(c fiber.Ctx, p *apischema.Params) error {
 			}
 			applied := appliedEnableNew == "1"
 			req.EnableNew = &applied
+		}
+		if !force && realmSyncReachesRootPam(realm, appliedScope) {
+			return rootPamSyncRefusal(realm)
 		}
 		if err := h.guardCredentialDependency(c, clusterID, force, func(ctx context.Context, o ownCredential) (string, error) {
 			var groups []string

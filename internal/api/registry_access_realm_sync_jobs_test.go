@@ -21,6 +21,8 @@ func TestAccessRealmSyncJobs(t *testing.T) {
 	t.Parallel()
 	const stored = `{"data":{"type":"realm-sync","realm":"realm01","schedule":"daily","scope":"users","comment":"c","enabled":0}}`
 	const storedOwn = `{"data":{"type":"realm-sync","realm":"p.e","schedule":"daily","scope":"users","enabled":0}}`
+	// A job written elsewhere may name no scope: the realm's defaults decide it when it runs.
+	const storedRootPam = `{"data":{"type":"realm-sync","realm":"p.m","schedule":"daily","enabled":0}}`
 	for _, tc := range []struct {
 		name         string
 		method       string
@@ -38,6 +40,9 @@ func TestAccessRealmSyncJobs(t *testing.T) {
 		{name: "an enabled job for the token user's realm is refused", method: "POST",
 			body:       `{"job_id":"job01","realm":"p.e","schedule":"daily","scope":"users"}`,
 			wantStatus: fiber.StatusConflict},
+		{name: "an enabled job whose realm matches root@pam is refused", method: "POST",
+			body:       `{"job_id":"job01","realm":"p.m","schedule":"daily","scope":"users"}`,
+			wantStatus: fiber.StatusConflict},
 		{name: "forced, it is created", method: "POST", query: "?force=true",
 			body:       `{"job_id":"job01","realm":"p.e","schedule":"daily","scope":"users"}`,
 			wantStatus: 201, wantForm: url.Values{"realm": {"p.e"}, "schedule": {"daily"}, "scope": {"users"}},
@@ -53,6 +58,8 @@ func TestAccessRealmSyncJobs(t *testing.T) {
 		{name: "a key both sent and cleared is refused", method: "PUT", job: "job01", read: stored,
 			body: `{"comment":"x","delete":["comment"]}`, wantStatus: 400},
 		{name: "enabling a job of the token user's realm is refused", method: "PUT", job: "job01", read: storedOwn,
+			body: `{"enabled":true}`, wantStatus: fiber.StatusConflict},
+		{name: "enabling a job that matches root@pam with no scope is refused", method: "PUT", job: "job01", read: storedRootPam,
 			body: `{"enabled":true}`, wantStatus: fiber.StatusConflict},
 		{name: "remove", method: "DELETE", job: "job01", wantStatus: 204, wantForm: url.Values{}, wantAction: "deleted"},
 	} {
