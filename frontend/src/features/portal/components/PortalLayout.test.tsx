@@ -7,10 +7,13 @@ import { stubApi } from "@/test/fetch-stub";
 import { VIEWER } from "@/test/fake-server";
 import { useAuthStore } from "@/stores/auth-store";
 import { useBrandingStore } from "@/stores/branding-store";
+import { usePortalSocketStore } from "@/stores/portal-socket-store";
 import { useWebSocketStore } from "@/stores/websocket-store";
 import { PortalLayout } from "./PortalLayout";
 
 const connect = vi.fn();
+const portalConnect = vi.fn();
+const portalDisconnect = vi.fn();
 
 function renderLayout() {
   return renderWithProviders(
@@ -32,6 +35,10 @@ function signIn(permissions: string[]) {
 beforeEach(() => {
   stubApi({ "/api/v1/settings/branding": { app_title: "Example Cloud" } });
   useWebSocketStore.setState({ connect });
+  usePortalSocketStore.setState({
+    connect: portalConnect,
+    disconnect: portalDisconnect,
+  });
   useBrandingStore.setState({ appTitle: "Example Cloud" });
 });
 afterEach(() => {
@@ -45,10 +52,10 @@ afterEach(() => {
 });
 
 describe("PortalLayout", () => {
-  it("frames the page with the provider's name, an account menu and no event socket", async () => {
+  it("frames the page with the provider's name, an account menu and its own socket, not the event hub's", async () => {
     const user = userEvent.setup({ delay: null });
     signIn([]);
-    renderLayout();
+    const { unmount } = renderLayout();
 
     expect(screen.getByText("Example Cloud")).toBeInTheDocument();
     expect(screen.getByText("machines here")).toBeInTheDocument();
@@ -66,6 +73,9 @@ describe("PortalLayout", () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Admin" })).toBeNull();
     expect(connect).not.toHaveBeenCalled();
+    expect(portalConnect).toHaveBeenCalledTimes(1);
+    unmount();
+    expect(portalDisconnect).toHaveBeenCalledTimes(1);
   });
 
   it("offers staff the way back to the admin side", async () => {

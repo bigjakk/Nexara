@@ -1,7 +1,9 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
 import * as consoleQueries from "@/features/console/api/console-queries";
+import * as portalSocket from "@/features/portal/api/portal-socket";
 import { ApiClientError } from "@/lib/api-client";
 import { queryClient } from "@/lib/query-client";
+import { usePortalSocketStore } from "./portal-socket-store";
 import { useWebSocketStore } from "./websocket-store";
 
 // A session end asks the app to check its own (lib/session-ended.ts); these
@@ -419,5 +421,91 @@ describe("websocket-store", () => {
     first.simulateClose();
     expect(useWebSocketStore.getState().status).toBe("connected");
     expect(useWebSocketStore.getState().socket).not.toBeNull();
+  });
+});
+
+// The portal's live socket is the same store on its own path and token.
+describe("portal-socket-store", () => {
+  const channel = "portal:u1:machines";
+  let mintSpy: import("vitest").MockInstance<
+    typeof portalSocket.mintPortalSocketToken
+  >;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    MockWebSocket.instances = [];
+    vi.stubGlobal("WebSocket", MockWebSocket);
+    mintSpy = vi
+      .spyOn(portalSocket, "mintPortalSocketToken")
+      .mockResolvedValue({ token: "portal-jwt", expires_in: 60 });
+    usePortalSocketStore.getState().disconnect();
+    usePortalSocketStore.setState({
+      listeners: new Map(),
+      everConnected: false,
+    });
+  });
+
+  afterEach(() => {
+    usePortalSocketStore.getState().disconnect();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    mintSpy.mockRestore();
+  });
+
+  it("mints the portal token and opens /ws/portal with it", async () => {
+    usePortalSocketStore.getState().connect();
+    await flushPromises();
+    const ws = getLastInstance();
+    expect(ws.url).toMatch(/\/ws\/portal$/);
+    expect(ws.protocols).toEqual(["nexara.token", "nexara.token.portal-jwt"]);
+  });
+
+  it("stops at a 404 on the mint: the portal is off", async () => {
+    mintSpy.mockRejectedValue(
+      new ApiClientError(404, { error: "not_found", message: "no" }),
+    );
+    usePortalSocketStore.getState().connect();
+    await flushPromises();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(mintSpy).toHaveBeenCalledTimes(1);
+    expect(usePortalSocketStore.getState().status).toBe("disconnected");
+  });
+
+  it("asks again at each ping for a channel the server has not confirmed", async () => {
+    usePortalSocketStore.getState().connect();
+    await flushPromises();
+    const ws = getLastInstance();
+    ws.simulateOpen();
+    usePortalSocketStore.getState().subscribe(channel, vi.fn());
+    ws.simulateMessage({ type: "error", message: "subscribe check failed" });
+    ws.sentMessages = [];
+    await vi.advanceTimersByTimeAsync(25_000);
+    expect(ws.sentMessages).toContain(
+      JSON.stringify({ type: "subscribe", channels: [channel] }),
+    );
+    ws.simulateMessage({ type: "subscribed", channel });
+    ws.sentMessages = [];
+    await vi.advanceTimersByTimeAsync(25_000);
+    expect(ws.sentMessages).not.toContain(
+      JSON.stringify({ type: "subscribe", channels: [channel] }),
+    );
+  });
+
+  it("knows which channels the server confirmed, refused, or lost with the socket", async () => {
+    usePortalSocketStore.getState().connect();
+    await flushPromises();
+    const ws = getLastInstance();
+    ws.simulateOpen();
+    usePortalSocketStore.getState().subscribe(channel, vi.fn());
+    const confirmed = () =>
+      usePortalSocketStore.getState().confirmed.has(channel);
+
+    ws.simulateMessage({ type: "subscribed", channel });
+    expect(confirmed()).toBe(true);
+    ws.simulateMessage({ type: "error", channel, message: "forbidden" });
+    expect(confirmed()).toBe(false);
+    ws.simulateMessage({ type: "subscribed", channel });
+    ws.simulateClose();
+    expect(confirmed()).toBe(false);
   });
 });

@@ -10,6 +10,7 @@ import { useLoadBranding } from "@/hooks/useLoadBranding";
 import { ApiClientError } from "@/lib/api-client";
 import { useBrandingStore } from "@/stores/branding-store";
 import { usePortalMachine } from "../api/portal-queries";
+import { usePortalSocket } from "../lib/use-portal-channel";
 import { PortalConsole } from "../components/PortalConsole";
 import { readOnlyReason, stateOf } from "../lib/machine-state";
 
@@ -29,6 +30,8 @@ function Message({ children }: { children: ReactNode }) {
 export function PortalConsolePage() {
   const { t } = useTranslation("portal");
   const { machineId = "" } = useParams();
+  // Outside the portal's frame, so it holds the live socket open itself.
+  usePortalSocket();
   const query = usePortalMachine(machineId, false);
   const fullscreen = useDocumentFullscreen();
   const brandingQuery = useLoadBranding();

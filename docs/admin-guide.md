@@ -1062,6 +1062,8 @@ While a restore runs, the overview says *Restoring the backup from …* and powe
 
 A suspended, unavailable or under-review machine says so in a banner, and the controls are disabled.
 
+The list and the machine pages update live: Nexara pushes each change over the portal's own socket as soon as it collects it, a power action or a state change within a few seconds and usage at every collection. While the socket cannot connect, a page asks again every few seconds instead.
+
 ### Customer Snapshots
 
 A person holding the snapshot read permission sees the machine's snapshots, who took each, and how many of the limit are used.
@@ -1216,7 +1218,7 @@ It is only for customer accounts: a local account that holds no role and is an o
 - A directory user takes over an invite's account of their address at their first sign-in, trusting the directory's mail attribute as account creation does: in a directory where people may change their own address, someone could take a place they were not invited to.
 - An SSO sign-in takes over an invite's account only when the ID token's `email_verified` is true of its `email` claim. With a provider that leaves the claim out (Microsoft Entra ID does by default), or an address taken from another claim, inviting the address of someone who has not yet signed in through SSO creates a local account their first SSO sign-in cannot take over: it fails with *User provisioning failed* until you delete that account. Invite such people after they have signed in once. An invite's account an administrator gave a role is never taken over, by SSO or a directory. The same rule holds when an SSO account is linked again by its address after its link was reset (one account's, or every account's after an issuer change): with such a provider the account's sign-in fails the same way, so it can sign in by SSO again only once you delete it and its next sign-in creates a new account.
 - A staff member who may hand machines over on one cluster can learn whether an address has a Nexara account, and its name and state, by adding it as a person on a machine and removing it again. A try that adds the person is audited, and mails them when invites are set up; one refused for a deactivated or system account leaves neither.
-- Portal routes take interactive sign-in sessions only: an [API key](#api-keys) is refused, and a portal customer has no live event stream.
+- Portal routes and the portal's live socket take interactive sign-in sessions only: an [API key](#api-keys) is refused. A customer's socket carries their own machines only; the staff event stream stays closed to them.
 - Portal customers hold no staff permission, so the admin side answers them with *forbidden* or empty lists.
 - A privileged container, a host bind mount, a passed-through device or raw LXC settings give the customer a path to the node: hand such a container over only to someone you trust as you trust staff.
 - A machine whose guest has no Proxmox identity yet shows no backups (*Ask your provider about this machine's backups.*). Any change to its settings on a Proxmox VE 9.2.33 or later node gives it one.
@@ -1237,6 +1239,7 @@ It is only for customer accounts: a local account that holds no role and is an o
 - **A restore is refused** — find the `portal_restore_refused` entry in the audit log for the precise reason (`details.reason`; a Check that is not a provider referral is only in the server log), and fix the cause (a provider snapshot, pending changes, a setting changed since the backup) or restore it yourself from the guest's **Backups** tab.
 - **A restore needs attention** — see **A restore that failed** under [Backups and Restores](#backups-and-restores): restore if needed, confirm identity, then **Resolve**.
 - **A customer cannot see the machine at all** — it was detached, the portal is off, or they were removed. The portal does not say which.
+- **Portal pages are slow to show changes** — their live socket, `/ws/portal`, is not connecting, so they fall back to asking every few seconds. A reverse proxy must pass WebSocket upgrades on it as on `/ws` and the consoles, and `WS_ALLOWED_ORIGINS`, when set, must list the portal's address.
 
 ---
 
@@ -3301,7 +3304,7 @@ Navigate to **Admin > Branding**, which needs an install-wide `manage:settings`.
 
 Two environment variables matter for any production deployment — see the [Installation Guide](installation.md#configuration-reference) for the full reference:
 
-- **`WS_ALLOWED_ORIGINS`** — exact-match allow-list of `Origin` values accepted on WebSocket upgrades (`/ws`, `/ws/console`, `/ws/vnc`). Set it to your public origin (e.g. `https://nexara.example.com`) so a malicious page on another domain can't open a WebSocket through a logged-in user's browser. Empty or `*` accepts any origin — fine for labs, and warned about at startup.
+- **`WS_ALLOWED_ORIGINS`** — exact-match allow-list of `Origin` values accepted on WebSocket upgrades (`/ws`, `/ws/console`, `/ws/vnc`, `/ws/portal`). Set it to your public origin (e.g. `https://nexara.example.com`) so a malicious page on another domain can't open a WebSocket through a logged-in user's browser. Empty or `*` accepts any origin — fine for labs, and warned about at startup.
 - **`TRUSTED_PROXIES`** — when Nexara sits behind nginx/Traefik/Caddy, set this to the proxy's IP or CIDR so the per-IP rate limiters key on the real client address instead of the proxy's. Without it, all proxied traffic shares one rate-limit bucket. The proxy must append the client's bare IP address to the header, as nginx, Traefik and Caddy do. If it appends anything else, such as an address with a port or `unknown`, every client is counted as the proxy: they share one rate-limit bucket, and the request log and audit show the proxy's address. Pair with `PROXY_HEADER` if your proxy uses a non-standard header.
 
 Also consider `SECURE_COOKIES=always` behind a TLS-terminating proxy, and `HSTS_MAX_AGE` for HTTPS-only deployments with a trusted certificate.

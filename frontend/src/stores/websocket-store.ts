@@ -21,6 +21,12 @@ interface WebSocketState {
   status: WsConnectionState;
   socket: WebSocket | null;
   listeners: Map<string, Set<ChannelListener>>;
+  // The channels the server confirmed ("subscribed") on the open socket and has
+  // not refused or dropped since. Emptied when the socket closes.
+  confirmed: ReadonlySet<string>;
+  // When each channel's last frame came (Date.now()), on a store that tracks
+  // liveness: every hook on a channel reads the same. Emptied when the socket closes.
+  lastFrameAt: ReadonlyMap<string, number>;
   reconnectAttempts: number;
   reconnectTimer: ReturnType<typeof setTimeout> | null;
   pingTimer: ReturnType<typeof setInterval> | null;
@@ -48,18 +54,57 @@ function getReconnectDelay(attempt: number): number {
   return Math.min(1000 * Math.pow(2, attempt), MAX_RECONNECT_DELAY_MS);
 }
 
-function buildHubWsUrl(): string {
+function buildWsUrl(path: string): string {
   const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
   const host = window.location.host;
   // No `?token=` — the JWT rides in `Sec-WebSocket-Protocol` instead.
-  return `${protocol}//${host}/ws`;
+  return `${protocol}//${host}${path}`;
 }
 
-export const useWebSocketStore = create<WebSocketState & WebSocketActions>()(
-  (set, get) => ({
+interface SocketStoreOptions {
+  /** Mints the socket's short-lived token. */
+  mintToken: () => Promise<{ token: string }>;
+  /** The socket's path: `/ws` (the staff hub) or `/ws/portal`. */
+  path: string;
+  /** Mint answers that are final: stop, spend nothing more. */
+  finalStatuses: readonly number[];
+  /**
+   * Track each channel's last frame (lastFrameAt), and at each ping ask again for
+   * the channels that have listeners but no confirmation: a lookup that failed, or
+   * access given back since a refusal. The portal's socket does; the staff hub's,
+   * whose refusals name no channel, does not.
+   */
+  trackLiveness?: boolean;
+}
+
+function without(set: ReadonlySet<string>, channel: string): Set<string> {
+  const next = new Set(set);
+  next.delete(channel);
+  return next;
+}
+
+function withoutKey<V>(
+  map: ReadonlyMap<string, V>,
+  key: string,
+): Map<string, V> {
+  const next = new Map(map);
+  next.delete(key);
+  return next;
+}
+
+/**
+ * A socket store: one connection, reconnecting with back-off, its listeners per
+ * channel, and the channels the server confirmed. The staff hub (`/ws`) and the
+ * portal's live socket (`/ws/portal`, stores/portal-socket-store.ts) are two
+ * instances of it, so they cannot drift apart.
+ */
+export function createSocketStore(options: SocketStoreOptions) {
+  return create<WebSocketState & WebSocketActions>()((set, get) => ({
     status: "disconnected",
     socket: null,
     listeners: new Map(),
+    confirmed: new Set<string>(),
+    lastFrameAt: new Map<string, number>(),
     reconnectAttempts: 0,
     reconnectTimer: null,
     pingTimer: null,
@@ -84,12 +129,16 @@ export const useWebSocketStore = create<WebSocketState & WebSocketActions>()(
       pending = (async () => {
         let token: string;
         try {
-          const minted = await mintWSHubToken();
+          const minted = await options.mintToken();
           token = minted.token;
         } catch (err) {
-          // A 403 is the server's final answer (an account holding no
-          // permission has no event socket): stop, spend nothing more.
-          if (err instanceof ApiClientError && err.status === 403) {
+          // A final answer (a 403: an account holding no permission has no
+          // event socket; for the portal also a 404, the portal is off):
+          // stop, spend nothing more.
+          if (
+            err instanceof ApiClientError &&
+            options.finalStatuses.includes(err.status)
+          ) {
             if (get().pendingConnect === pending)
               set({ status: "disconnected" });
             return;
@@ -124,7 +173,10 @@ export const useWebSocketStore = create<WebSocketState & WebSocketActions>()(
           return;
         }
 
-        const ws = new WebSocket(buildHubWsUrl(), wsAuthProtocols(token));
+        const ws = new WebSocket(
+          buildWsUrl(options.path),
+          wsAuthProtocols(token),
+        );
 
         ws.onopen = () => {
           // disconnect() may have fired between `new WebSocket()` and the
@@ -144,6 +196,14 @@ export const useWebSocketStore = create<WebSocketState & WebSocketActions>()(
             const cur = get();
             if (cur.socket?.readyState === WebSocket.OPEN) {
               cur.send({ type: "ping" });
+              if (options.trackLiveness) {
+                const unconfirmed = Array.from(cur.listeners.keys()).filter(
+                  (ch) => !cur.confirmed.has(ch),
+                );
+                if (unconfirmed.length > 0) {
+                  cur.send({ type: "subscribe", channels: unconfirmed });
+                }
+              }
             }
           }, PING_INTERVAL_MS);
           set({ pingTimer });
@@ -182,7 +242,26 @@ export const useWebSocketStore = create<WebSocketState & WebSocketActions>()(
             return;
           }
 
+          if (msg.type === "subscribed" && msg.channel) {
+            set({ confirmed: new Set(get().confirmed).add(msg.channel) });
+            return;
+          }
+
+          // A refusal or a drop that names its channel (the portal socket's).
+          if (msg.type === "error" && msg.channel) {
+            set({ confirmed: without(get().confirmed, msg.channel) });
+            return;
+          }
+
           if (msg.type === "data" && msg.channel) {
+            if (options.trackLiveness) {
+              set({
+                lastFrameAt: new Map(get().lastFrameAt).set(
+                  msg.channel,
+                  Date.now(),
+                ),
+              });
+            }
             const { listeners } = get();
             const channelListeners = listeners.get(msg.channel);
             if (channelListeners) {
@@ -211,7 +290,12 @@ export const useWebSocketStore = create<WebSocketState & WebSocketActions>()(
           if (cur.pingTimer) {
             clearInterval(cur.pingTimer);
           }
-          set({ socket: null, pingTimer: null });
+          set({
+            socket: null,
+            pingTimer: null,
+            confirmed: new Set<string>(),
+            lastFrameAt: new Map<string, number>(),
+          });
 
           // Only reconnect if we weren't intentionally disconnecting
           if (cur.status !== "disconnected") {
@@ -273,6 +357,8 @@ export const useWebSocketStore = create<WebSocketState & WebSocketActions>()(
         pingTimer: null,
         reconnectTimer: null,
         reconnectAttempts: 0,
+        confirmed: new Set<string>(),
+        lastFrameAt: new Map<string, number>(),
         // Clear the in-flight mint marker so a subsequent connect() isn't
         // blocked. The mint promise itself can still settle in the
         // background — its inner code re-checks `status === "disconnected"`
@@ -313,6 +399,10 @@ export const useWebSocketStore = create<WebSocketState & WebSocketActions>()(
         if (socket?.readyState === WebSocket.OPEN) {
           get().send({ type: "unsubscribe", channels: [channel] });
         }
+        set({
+          confirmed: without(get().confirmed, channel),
+          lastFrameAt: withoutKey(get().lastFrameAt, channel),
+        });
       } else {
         updated.set(channel, channelSet);
       }
@@ -325,5 +415,13 @@ export const useWebSocketStore = create<WebSocketState & WebSocketActions>()(
         socket.send(JSON.stringify(msg));
       }
     },
-  }),
-);
+  }));
+}
+
+/** The staff event hub, /ws. */
+export const useWebSocketStore = createSocketStore({
+  // Read at call time, so a test's spy on the module export is the one called.
+  mintToken: () => mintWSHubToken(),
+  path: "/ws",
+  finalStatuses: [403],
+});

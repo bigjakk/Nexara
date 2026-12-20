@@ -96,6 +96,7 @@ const NOT_RESET_HERE: Record<string, string> = {
   "pbs-key-store.ts":
     "owner-scoped: shown once, to the user whose save generated it",
   "websocket-store.ts": "AppShell disconnects it when it unmounts",
+  "portal-socket-store.ts": "PortalLayout disconnects it when it unmounts",
 };
 
 /** Every production source file, as text (the repo's source guards read src this way). */

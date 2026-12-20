@@ -28,6 +28,7 @@ import { MAIN_CONTENT_ID } from "@/lib/constants";
 import { useAuthStore } from "@/stores/auth-store";
 import { useBrandingStore } from "@/stores/branding-store";
 import { holdsNoPermission } from "../lib/landing";
+import { usePortalSocket } from "../lib/use-portal-channel";
 
 /**
  * The key that resets a crashed page when the address changes. A machine's
@@ -40,8 +41,9 @@ function boundaryKey(pathname: string): string {
 
 /**
  * The portal's frame, outside the admin shell like a console tab: the
- * provider's name and logo, an account menu, its own toasts and main. It opens
- * no event socket: the portal polls.
+ * provider's name and logo, an account menu, its own toasts and main. It holds
+ * the portal's live socket (/ws/portal) open while it is mounted; the pages
+ * follow their channels on it and poll only while it is down.
  */
 export function PortalLayout() {
   const { t } = useTranslation("portal");
@@ -52,6 +54,9 @@ export function PortalLayout() {
   const brandingQuery = useLoadBranding();
   const appTitle = useBrandingStore((s) => s.appTitle);
   const isStaff = user !== null && !holdsNoPermission(user, permissions);
+  // The live socket, open while the portal is: its pages stop polling while
+  // their channels are live.
+  usePortalSocket();
 
   useEffect(() => {
     document.title = `${t("title")} · ${appTitle}`;
