@@ -5,7 +5,6 @@ import { Loader2 } from "lucide-react";
 import { apiClient, ApiClientError, storeTokens } from "@/lib/api-client";
 import { apiPath } from "@/lib/api-path";
 import { useAuthStore } from "@/stores/auth-store";
-import { landingPath, shouldLandInPortal } from "@/features/portal/lib/landing";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -23,10 +22,11 @@ function isTotpRequired(
   return "totp_pending_token" in res;
 }
 
-/** The portal for an account that holds no permission (when it is on), else the app. */
-async function landAfterSignIn(res: AuthResponse): Promise<string> {
-  return landingPath("/", await shouldLandInPortal(res.user, res.permissions));
-}
+/**
+ * Where a sign-in goes: the app, where ProtectedRoute sends an account that
+ * holds no permission on to the portal (when it is on).
+ */
+const AFTER_SIGN_IN = "/";
 
 export function OIDCCallbackPage() {
   const { t } = useTranslation("auth");
@@ -71,9 +71,7 @@ export function OIDCCallbackPage() {
         }
         storeTokens(res);
         setAuth(res);
-        void landAfterSignIn(res).then((path) => {
-          if (!cancelled) void navigate(path, { replace: true });
-        });
+        void navigate(AFTER_SIGN_IN, { replace: true });
       })
       .catch(() => {
         if (cancelled) return;
@@ -102,7 +100,7 @@ export function OIDCCallbackPage() {
       );
       storeTokens(res);
       setAuth(res);
-      void navigate(await landAfterSignIn(res), { replace: true });
+      void navigate(AFTER_SIGN_IN, { replace: true });
     } catch (err) {
       if (err instanceof ApiClientError) {
         setError(err.body.message);

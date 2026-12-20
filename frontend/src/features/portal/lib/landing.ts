@@ -43,8 +43,3 @@ export async function shouldLandInPortal(
     return false;
   }
 }
-
-/** Where a sign-in goes: the portal for its people, a portal deep link kept. */
-export function landingPath(returnTo: string, inPortal: boolean): string {
-  return inPortal && !isPortalPath(returnTo) ? PORTAL_PATH : returnTo;
-}

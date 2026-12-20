@@ -19,7 +19,7 @@ import type { PortalMe, User } from "@/types/api";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { LoginPage } from "@/features/auth/pages/LoginPage";
 import { OIDCCallbackPage } from "@/features/auth/pages/OIDCCallbackPage";
-import { holdsNoPermission, landingPath } from "./landing";
+import { holdsNoPermission } from "./landing";
 import { LANDING_WAIT_MS } from "./use-portal-landing";
 
 let server: FakeServer;
@@ -50,10 +50,10 @@ function renderApp(start: string) {
     [
       { path: "/login", element: <LoginPage /> },
       { path: "/oidc-callback", element: <OIDCCallbackPage /> },
-      { path: "/", element: <p>app root</p> },
       {
         element: <ProtectedRoute />,
         children: [
+          { index: true, element: <p>app root</p> },
           { path: "home", element: <p>admin home</p> },
           { path: "clusters/c1", element: <p>admin cluster</p> },
           { path: "portal", element: <p>portal home</p> },
@@ -100,15 +100,6 @@ describe("landing rules", () => {
     [null, [], false],
   ])("holdsNoPermission(%j, %j) is %s", (user, perms, want) => {
     expect(holdsNoPermission(user, perms)).toBe(want);
-  });
-
-  it.each([
-    ["/", true, "/portal"],
-    ["/", false, "/"],
-    // A portal deep link survives the sign-in.
-    ["/portal/machines/m1", true, "/portal/machines/m1"],
-  ])("landingPath(%s, %s) is %s", (returnTo, inPortal, want) => {
-    expect(landingPath(returnTo, inPortal)).toBe(want);
   });
 });
 
@@ -174,6 +165,36 @@ describe("landing wiring", () => {
     vi.useRealTimers();
   });
 
+  // The sign-in pages go straight on: a check that never answers holds the
+  // account once, in ProtectedRoute, not first on the page that signed it in.
+  it.each([
+    ["the sign-in page", "/login?returnTo=%2Fhome", "admin home"],
+    [
+      "the single sign-on callback",
+      "/oidc-callback?oidc_token=abc",
+      "app root",
+    ],
+  ])(
+    "%s waits for a portal check that never answers once",
+    async (_n, start, shows) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      server.routes["GET /api/v1/portal/me"] = () =>
+        new Promise<Response>(() => undefined);
+      server.routes["POST /api/v1/auth/oidc/token-exchange"] = () =>
+        json(authResponse(VIEWER));
+      if (start.startsWith("/login")) signIn(VIEWER, []);
+      renderApp(start);
+      await vi.waitFor(() => {
+        expect(server.times("GET /api/v1/portal/me")).toBe(1);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(LANDING_WAIT_MS + 100);
+      });
+      expect(await screen.findByText(shows)).toBeInTheDocument();
+      vi.useRealTimers();
+    },
+  );
+
   it("LoginPage sends a signed-in account with no permission to the portal", async () => {
     portalIs({ enabled: true, staff: false, machine_count: 0 });
     signIn(VIEWER, []);
@@ -193,8 +214,13 @@ describe("OIDCCallbackPage landing", () => {
     const router = createMemoryRouter(
       [
         { path: "/oidc-callback", element: <OIDCCallbackPage /> },
-        { path: "/", element: <p>app root</p> },
-        { path: "/portal", element: <p>portal home</p> },
+        {
+          element: <ProtectedRoute />,
+          children: [
+            { index: true, element: <p>app root</p> },
+            { path: "portal", element: <p>portal home</p> },
+          ],
+        },
       ],
       { initialEntries: ["/oidc-callback?oidc_token=abc"] },
     );

@@ -14,8 +14,6 @@ import { useAuthStore } from "@/stores/auth-store";
 import { apiClient, ApiClientError } from "@/lib/api-client";
 import { apiPath } from "@/lib/api-path";
 import { sanitizeReturnTo } from "@/lib/return-to";
-import { landingPath } from "@/features/portal/lib/landing";
-import { usePortalLanding } from "@/features/portal/lib/use-portal-landing";
 import type {
   SetupStatus,
   SSOStatus,
@@ -71,13 +69,14 @@ export function LoginPage() {
     resolver: zodResolver(loginSchema),
   });
 
-  // Someone who holds no permission lands in the portal (when it is on).
-  const landing = usePortalLanding();
+  // Signed in: on to where they were going. ProtectedRoute sends someone who
+  // holds no permission to the portal (when it is on), so the portal's answer
+  // is waited for once, there, and not here first.
   useEffect(() => {
-    if (isAuthenticated && !landing.pending) {
-      void navigate(landingPath(returnTo, landing.toPortal), { replace: true });
+    if (isAuthenticated) {
+      void navigate(returnTo, { replace: true });
     }
-  }, [isAuthenticated, landing.pending, landing.toPortal, navigate, returnTo]);
+  }, [isAuthenticated, navigate, returnTo]);
 
   useEffect(() => {
     let cancelled = false;
