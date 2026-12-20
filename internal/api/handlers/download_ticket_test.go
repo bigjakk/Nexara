@@ -143,7 +143,7 @@ func between(s, start, end string) string {
 // A ticket keeps what the mint was for: a record past 16 KiB is refused, the
 // minting key rides to the opener (so its audit row names it), the binding cookie
 // follows SECURE_COOKIES whatever the request's scheme, and a fifth stream of one
-// user is refused until one closes.
+// user is refused until one closes; a stream whose opener fails holds no slot.
 func TestDownloadTicketsLimitsAndIdentity(t *testing.T) {
 	// Not parallel: SetCookieSecureMode is process-wide.
 	mr := miniredis.RunT(t)
@@ -152,10 +152,14 @@ func TestDownloadTicketsLimitsAndIdentity(t *testing.T) {
 	keyID, userID := uuid.New(), uuid.New()
 	var openedKey uuid.UUID
 	var bodies []io.Closer
+	var openFails bool
 	tickets.RegisterKind("test", func(c fiber.Ctx, g DownloadGrant) (*DownloadStream, error) {
 		openedKey, _ = c.Locals(LocalsAPIKeyID).(uuid.UUID)
 		if g.APIKeyID != keyID {
 			t.Errorf("grant key = %v, want the minting key", g.APIKeyID)
+		}
+		if openFails {
+			return nil, fiber.NewError(fiber.StatusBadGateway, "the file could not be opened")
 		}
 		b := io.NopCloser(strings.NewReader("x"))
 		bodies = append(bodies, b)
@@ -222,5 +226,12 @@ func TestDownloadTicketsLimitsAndIdentity(t *testing.T) {
 	}
 	if v, _ := mr.Get("download-streams:" + userID.String()); v != "3" {
 		t.Errorf("slots held after the stream closed = %s, want 3 (released)", v)
+	}
+	openFails = true
+	if got := redeem(); got.StatusCode != http.StatusBadGateway {
+		t.Errorf("a failed open: status %d, want the opener's 502", got.StatusCode)
+	}
+	if v, _ := mr.Get("download-streams:" + userID.String()); v != "3" {
+		t.Errorf("slots held after a failed open = %s, want 3 (released)", v)
 	}
 }
