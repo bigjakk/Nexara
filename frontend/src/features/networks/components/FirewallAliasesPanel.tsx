@@ -113,7 +113,7 @@ export function FirewallAliasesPanel({ scope }: { scope: FirewallSetScope }) {
                     onChange={(e) => {
                       setCidr(e.target.value);
                     }}
-                    placeholder="192.168.1.0/24"
+                    placeholder="192.0.2.0/24"
                   />
                 </div>
                 <div className="space-y-2">
