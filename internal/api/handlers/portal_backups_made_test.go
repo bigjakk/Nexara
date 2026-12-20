@@ -195,6 +195,8 @@ func TestPortalBackupMadeRoutes(t *testing.T) {
 			edit: func(w *madeWorld) { w.eng.rowFound = false }},
 		{name: "delete one that is being deleted", method: "DELETE", suffix: "/backups/{b}", status: 409, slug: "backup_deleting", audit: "portal_backup_refused",
 			edit: func(w *madeWorld) { w.eng.rowState = "deleting" }},
+		{name: "delete one made a moment ago, not settled yet", method: "DELETE", suffix: "/backups/{b}", status: 409, slug: "backup_running", audit: "portal_backup_refused",
+			edit: func(w *madeWorld) { w.eng.rowState = "running" }},
 		{name: "delete one the provider protected", method: "DELETE", suffix: "/backups/{b}", status: 409, slug: "backup_protected", audit: "portal_backup_refused",
 			edit: func(w *madeWorld) { w.eng.deleteErr = refusal(portalbackup.CodeBackupProtected, "protected", false) }},
 		{name: "delete while a restore is open", method: "DELETE", suffix: "/backups/{b}", status: 409, slug: "restore_running", audit: "portal_backup_refused",

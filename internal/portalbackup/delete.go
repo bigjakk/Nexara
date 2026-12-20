@@ -32,11 +32,19 @@ type DeleteResult struct {
 }
 
 // FindRow is the current-tenure present or deleting row of the machine that names the backup by its
-// storage, node key (” for a shared storage) and volume id. A route resolves a listed backup to its
-// row with it; no row means the backup is not the portal's (found is false).
+// storage, node key (” for a shared storage) and volume id, or the running row whose backup it is
+// before the reconcile has matched it (Marks shows it as the portal's already). A route resolves a
+// listed backup to its row with it; no row means the backup is not the portal's (found is false).
 func (e *Engine) FindRow(ctx context.Context, machineID uuid.UUID, storage, keyNode, volid string) (id uuid.UUID, state string, found bool, err error) {
 	r, err := e.q.FindPortalBackupByVolume(ctx, db.FindPortalBackupByVolumeParams{MachineID: machineID, Storage: storage, KeyNode: keyNode, Volid: volid})
 	if errors.Is(err, pgx.ErrNoRows) {
+		k, open, ok, err := e.unmatched(ctx, machineID)
+		if err != nil {
+			return uuid.Nil, "", false, err
+		}
+		if ok && k == (MarkKey{storage, keyNode, volid}) {
+			return open.ID, stateRunning, true, nil
+		}
 		return uuid.Nil, "", false, nil
 	}
 	if err != nil {

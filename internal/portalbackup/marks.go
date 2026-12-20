@@ -57,6 +57,16 @@ func (e *Engine) Marks(ctx context.Context, machineID, caller uuid.UUID, keys []
 		}
 		byKey[k] = r
 	}
+	// The backup the machine's backup made before the reconcile (every 15 seconds) has matched it is
+	// the portal's at once, by the same rule.
+	if k, r, ok, err := e.unmatched(ctx, machineID); err != nil {
+		e.logger.Warn("portal backups: matching a just-made backup for the marks failed", "machine_id", machineID, "error", err)
+	} else if ok {
+		if _, held := byKey[k]; !held {
+			byKey[k] = db.ListPortalBackupsOfMachineRow{Storage: k.Storage, KeyNode: k.Node, Volid: k.Volid,
+				Scheduled: r.Scheduled, CreatedBy: r.CreatedBy, State: statePresent}
+		}
+	}
 	out := make(map[MarkKey]Mark, len(keys))
 	for _, k := range keys {
 		r, ok := byKey[k]
@@ -72,6 +82,45 @@ func (e *Engine) Marks(ctx context.Context, machineID, caller uuid.UUID, keys []
 		}
 	}
 	return out, nil
+}
+
+// unmatched is the backup the machine's running backup made, once its task succeeded and exactly one
+// backup is it with none unread: what match marks present on its next pass.
+func (e *Engine) unmatched(ctx context.Context, machineID uuid.UUID) (MarkKey, db.ListOpenPortalBackupsRow, bool, error) {
+	var none db.ListOpenPortalBackupsRow
+	if _, err := e.q.GetOpenPortalBackupOfMachine(ctx, machineID); errors.Is(err, pgx.ErrNoRows) {
+		return MarkKey{}, none, false, nil // the usual case, one indexed read
+	} else if err != nil {
+		return MarkKey{}, none, false, fmt.Errorf("read the open backup: %w", err)
+	}
+	open, err := e.q.ListOpenPortalBackups(ctx)
+	if err != nil {
+		return MarkKey{}, none, false, fmt.Errorf("list the open backups: %w", err)
+	}
+	for _, r := range open {
+		if r.MachineID != machineID || r.State != stateRunning || r.Upid == "" {
+			continue
+		}
+		th, err := e.q.GetTaskByUpid(ctx, r.Upid)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue // not recorded yet: the reconcile decides
+		}
+		if err != nil {
+			return MarkKey{}, none, false, fmt.Errorf("read the backup's task: %w", err)
+		}
+		succeeded, done, ended := taskOutcome(th)
+		if !done || !succeeded {
+			continue
+		}
+		found, waiting, err := e.candidatesFor(ctx, r, ended)
+		if err != nil {
+			return MarkKey{}, none, false, err
+		}
+		if !waiting && len(found) == 1 {
+			return MarkKey{found[0].Storage, found[0].Key.Node, found[0].Key.Volid}, r, true, nil
+		}
+	}
+	return MarkKey{}, none, false, nil
 }
 
 // Running is the machine's open backup.

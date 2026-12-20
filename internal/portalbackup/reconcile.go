@@ -3,6 +3,7 @@ package portalbackup
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -99,19 +100,9 @@ func (e *Engine) reconcileRunning(ctx context.Context, r db.ListOpenPortalBackup
 		e.logger.Warn("portal backup reconcile: reading a backup's task failed", "backup_id", r.ID, "error", err)
 		return
 	}
-	var succeeded bool
-	switch th.Status {
-	case "completed":
-		succeeded = true
-	case "failed":
-	case "stopped":
-		succeeded = proxmox.TaskSucceeded(th.ExitStatus)
-	default: // still running
+	succeeded, done, ended := taskOutcome(th)
+	if !done {
 		return
-	}
-	ended := th.UpdatedAt
-	if th.FinishedAt.Valid {
-		ended = th.FinishedAt.Time
 	}
 	if !succeeded {
 		e.failRow(ctx, r, stateRunning, failTask, "failed", ended)
@@ -120,64 +111,32 @@ func (e *Engine) reconcileRunning(ctx context.Context, r db.ListOpenPortalBackup
 	e.match(ctx, r, ended)
 }
 
-// match settles a finished backup task (PLAN-P4 Decision 5): the backup it made, found in the
-// inventory by storage, node, time, and a facts row read ok with the machine's uid, that no other row
-// of the cluster already names. Exactly one is present; none waits, then fails as not_found; several
-// fail as ambiguous. It makes no Proxmox call.
+// taskOutcome reads a backup's task row: done once it ended, whether it succeeded, and when it ended.
+func taskOutcome(th db.TaskHistory) (succeeded, done bool, ended time.Time) {
+	switch th.Status {
+	case "completed":
+		succeeded = true
+	case "failed":
+	case "stopped":
+		succeeded = proxmox.TaskSucceeded(th.ExitStatus)
+	default: // still running
+		return false, false, time.Time{}
+	}
+	ended = th.UpdatedAt
+	if th.FinishedAt.Valid {
+		ended = th.FinishedAt.Time
+	}
+	return succeeded, true, ended
+}
+
+// match settles a finished backup task (PLAN-P4 Decision 5) by the backups candidatesFor finds:
+// exactly one is present; none waits, then fails as not_found; several fail as ambiguous. It makes
+// no Proxmox call.
 func (e *Engine) match(ctx context.Context, r db.ListOpenPortalBackupsRow, ended time.Time) {
-	cands, err := backuparchive.Candidates(ctx, e.q, r.ClusterID,
-		[]backuparchive.Scope{{VMID: r.Vmid, TenureStarted: r.TenureStartedAt}}, []string{r.Storage})
+	found, waiting, err := e.candidatesFor(ctx, r, ended)
 	if err != nil {
-		e.logger.Warn("portal backup reconcile: listing the candidates failed", "backup_id", r.ID, "error", err)
+		e.logger.Warn("portal backup reconcile: matching a backup failed", "backup_id", r.ID, "error", err)
 		return
-	}
-	used, err := e.q.ListPortalBackupVolumesInUse(ctx, db.ListPortalBackupVolumesInUseParams{ClusterID: r.ClusterID, Storage: r.Storage})
-	if err != nil {
-		e.logger.Warn("portal backup reconcile: listing the volumes in use failed", "backup_id", r.ID, "error", err)
-		return
-	}
-	taken := make(map[[2]string]bool, len(used))
-	for _, u := range used {
-		taken[[2]string{u.KeyNode, u.Volid}] = true
-	}
-	start := r.CreatedAt
-	if t, ok := proxmox.UPIDStartTime(r.Upid); ok {
-		start = time.Unix(t, 0)
-	}
-	from, to := start.Add(-matchSkewBefore), ended.Add(matchSkewAfter)
-
-	// Only a backup carrying the notes the portal's vzdump writes can be the portal's: the provider's
-	// own job may have backed this guest up to the same storage in the same window (ours can queue
-	// behind it on the node's vzdump lock).
-	noted, err := e.q.ListPortalBackupNotedVolumes(ctx, db.ListPortalBackupNotedVolumesParams{
-		ClusterID: r.ClusterID, Storage: r.Storage, Vmid: r.Vmid, Since: r.TenureStartedAt.Add(portal.BackupClockSkew).Unix()})
-	if err != nil {
-		e.logger.Warn("portal backup reconcile: listing the noted backups failed", "backup_id", r.ID, "error", err)
-		return
-	}
-	isNoted := make(map[[2]string]bool, len(noted))
-	for _, n := range noted {
-		if n.Volid == "" { // a PBS snapshot: its volume id is built as a restore builds it
-			n.Volid = pbstie.SnapshotVolume(r.Storage, "vm", n.BackupID, n.BackupTime)
-		}
-		isNoted[[2]string{n.Node, n.Volid}] = true
-	}
-
-	var found []backuparchive.Candidate
-	waiting := false // a candidate whose facts are not read yet may still turn out to be ours
-	for _, c := range cands {
-		switch {
-		case c.Storage != r.Storage, !c.Shared && c.Node != r.Node:
-		case c.Time.Before(from), c.Time.After(to):
-		case c.GuestType != portal.GuestQemu:
-		case !isNoted[[2]string{c.Key.Node, c.Key.Volid}]:
-		case taken[[2]string{c.Key.Node, c.Key.Volid}]:
-		case c.Fact == nil, c.Fact.State != portal.FactsOK:
-			waiting = true
-		case r.PveUid == "", c.Fact.Uid != r.PveUid, c.Fact.GuestType != portal.GuestQemu:
-		default:
-			found = append(found, c)
-		}
 	}
 	if waiting && e.now().Sub(ended) <= notFoundAfter {
 		return // not decided until every noted backup in the window has been read
@@ -204,6 +163,63 @@ func (e *Engine) match(ctx context.Context, r db.ListOpenPortalBackupsRow, ended
 	default:
 		e.failRow(ctx, r, stateRunning, failAmbiguous, "unknown", ended)
 	}
+}
+
+// candidatesFor is every backup a finished task can have made: found in the inventory by storage,
+// node, time, the portal's notes and a facts row read ok with the machine's uid, that no other row of
+// the cluster already names. waiting is true while a noted backup in the window has its facts unread.
+// It writes nothing: match settles the row by it, and Marks shows the backup before match has run.
+func (e *Engine) candidatesFor(ctx context.Context, r db.ListOpenPortalBackupsRow, ended time.Time) (found []backuparchive.Candidate, waiting bool, err error) {
+	cands, err := backuparchive.Candidates(ctx, e.q, r.ClusterID,
+		[]backuparchive.Scope{{VMID: r.Vmid, TenureStarted: r.TenureStartedAt}}, []string{r.Storage})
+	if err != nil {
+		return nil, false, fmt.Errorf("list the candidates: %w", err)
+	}
+	used, err := e.q.ListPortalBackupVolumesInUse(ctx, db.ListPortalBackupVolumesInUseParams{ClusterID: r.ClusterID, Storage: r.Storage})
+	if err != nil {
+		return nil, false, fmt.Errorf("list the volumes in use: %w", err)
+	}
+	taken := make(map[[2]string]bool, len(used))
+	for _, u := range used {
+		taken[[2]string{u.KeyNode, u.Volid}] = true
+	}
+	start := r.CreatedAt
+	if t, ok := proxmox.UPIDStartTime(r.Upid); ok {
+		start = time.Unix(t, 0)
+	}
+	from, to := start.Add(-matchSkewBefore), ended.Add(matchSkewAfter)
+
+	// Only a backup carrying the notes the portal's vzdump writes can be the portal's: the provider's
+	// own job may have backed this guest up to the same storage in the same window (ours can queue
+	// behind it on the node's vzdump lock).
+	noted, err := e.q.ListPortalBackupNotedVolumes(ctx, db.ListPortalBackupNotedVolumesParams{
+		ClusterID: r.ClusterID, Storage: r.Storage, Vmid: r.Vmid, Since: r.TenureStartedAt.Add(portal.BackupClockSkew).Unix()})
+	if err != nil {
+		return nil, false, fmt.Errorf("list the noted backups: %w", err)
+	}
+	isNoted := make(map[[2]string]bool, len(noted))
+	for _, n := range noted {
+		if n.Volid == "" { // a PBS snapshot: its volume id is built as a restore builds it
+			n.Volid = pbstie.SnapshotVolume(r.Storage, "vm", n.BackupID, n.BackupTime)
+		}
+		isNoted[[2]string{n.Node, n.Volid}] = true
+	}
+
+	for _, c := range cands {
+		switch {
+		case c.Storage != r.Storage, !c.Shared && c.Node != r.Node:
+		case c.Time.Before(from), c.Time.After(to):
+		case c.GuestType != portal.GuestQemu:
+		case !isNoted[[2]string{c.Key.Node, c.Key.Volid}]:
+		case taken[[2]string{c.Key.Node, c.Key.Volid}]:
+		case c.Fact == nil, c.Fact.State != portal.FactsOK:
+			waiting = true // its facts are not read yet: it may still turn out to be ours
+		case r.PveUid == "", c.Fact.Uid != r.PveUid, c.Fact.GuestType != portal.GuestQemu:
+		default:
+			found = append(found, c)
+		}
+	}
+	return found, waiting, nil
 }
 
 func (e *Engine) reconcileDeleting(ctx context.Context, r db.ListOpenPortalBackupsRow) {

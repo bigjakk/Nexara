@@ -54,7 +54,8 @@ func registerPortalBackupMadeEndpoints(reg *Registry, h *handlers.PortalBackupMa
 		Description: "Delete a backup made in the portal: the backup the list shows under this id, only when it was made there " +
 			"(otherwise 409 not_portal_backup) and the provider has not protected it (409 backup_protected). Answers 202 " +
 			"{state: \"deleting\"}; the backup is marked deleting in the list until it is gone. Other refusals: 404 backup_not_found; " +
-			"409 backup_deleting, restore_running, needs_provider, backups_unavailable_now; 503 check_failed. An interactive session only: an API key gets 403.",
+			"409 backup_deleting, backup_running (the backup was made a moment ago and is not settled yet), restore_running, " +
+			"needs_provider, backups_unavailable_now; 503 check_failed. An interactive session only: an API key gets 403.",
 		Group:       "Portal",
 		Permissions: Permissions{Portal: "backup.delete"},
 		Parameters: apischema.Properties{"machine_id": portalMachineIDParam, "backup_id": {

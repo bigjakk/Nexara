@@ -737,6 +737,26 @@ func TestMarksAndSummary(t *testing.T) {
 	}
 }
 
+// A backup the machine's finished backup made is the portal's in the listing at once, not only
+// after the reconcile's next pass marks it present.
+func TestMarksShowABackupBeforeTheReconcile(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	b := w.running(backupOpts{status: "completed", archive: true, factsUID: testUID})
+	k := MarkKey{"store01", "", w.f.archives[0].Volid}
+	got, err := w.eng.Marks(context.Background(), w.machine, w.user, []MarkKey{k})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[k] != (Mark{Origin: OriginYou}) || b.State != "running" {
+		t.Errorf("mark %+v, row %q; want the caller's, the row left to the reconcile", got[k], b.State)
+	}
+	// A delete finds that row, still running, rather than no row (the provider's).
+	if id, state, found, err := w.eng.FindRow(context.Background(), w.machine, k.Storage, k.Node, k.Volid); err != nil || !found || id != b.ID || state != "running" {
+		t.Errorf("FindRow = %v %q %v %v, want the running row", id, state, found, err)
+	}
+}
+
 // A retried older trigger never deletes the machine's newest backup, whatever the limit.
 func TestRotationNeverDeletesTheNewest(t *testing.T) {
 	t.Parallel()

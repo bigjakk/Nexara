@@ -181,6 +181,8 @@ func (h *PortalBackupMadeHandler) Delete(c fiber.Ctx, p *apischema.Params) error
 		return h.refused(c, guest, &portalbackup.Refusal{Code: portalbackup.CodeNotPortalBackup, Reason: "no_portal_row"})
 	case state == "deleting":
 		return h.refused(c, guest, &portalbackup.Refusal{Code: portalbackup.CodeBackupDeleting, Reason: "deleting"})
+	case state == "running": // just made: its backup is settled by the reconcile in a moment
+		return h.refused(c, guest, &portalbackup.Refusal{Code: portalbackup.CodeBackupRunning, Reason: "backup_settling"})
 	}
 	res, err := h.eng.Delete(ctx, portalbackup.DeleteRequest{MachineID: a.MachineID, BackupRowID: rowID, Actor: portalbackup.Actor{UserID: userID}}, h.tracker(c, guest))
 	if err != nil {
