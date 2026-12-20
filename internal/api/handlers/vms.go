@@ -769,6 +769,15 @@ func (h *VMHandler) GetTaskLog(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return err
 	}
+	// A realm sync's dry run lists the directory's users in its log and writes
+	// them nowhere else, so the log needs what the sync does (manage:access,
+	// the operator's decision), not view:task alone.
+	if taskTypeFromUPID(upid) == "auth-realm-sync-test" {
+		if err := requireGuestActionPerm(c, "manage", AccessResource, clusterID,
+			"A realm sync's dry run lists the directory's users, so reading its log"); err != nil {
+			return err
+		}
+	}
 
 	pxClient, err := h.createProxmoxClient(c, clusterID)
 	if err != nil {

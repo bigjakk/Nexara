@@ -684,7 +684,8 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 			"only when given (PBS reads 50 lines when limit is left out). Requires view:backup on the server's " +
 			"cluster, or the instance-wide view:backup when it is standalone. With test_status the answer " +
 			"also carries active, whether the task's worker still runs, read with the log: a client following " +
-			"a running task stops once it is false, with one request per tick.",
+			"a running task stops once it is false, with one request per tick. A realm sync's log (realm-sync, " +
+			"a preview's too) lists the directory's users, so it also needs manage:access on the same scope.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: backupDeferredReason},
 		Parameters: pbsParams(apischema.Properties{

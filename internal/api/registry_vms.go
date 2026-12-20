@@ -1235,7 +1235,8 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 		Method: fiber.MethodGet,
 		Path:   clusterScope + "/tasks/:upid/log",
 		Description: "Read a Proxmox task's log: at most 5000 lines, from line start+1. 404 when the UPID's node is " +
-			"not one of the cluster's.",
+			"not one of the cluster's. The log of a realm sync's dry run (auth-realm-sync-test) lists the " +
+			"directory's users, so it also needs manage:access.",
 		Group:       "Tasks",
 		Permissions: clusterCheck("view", "task"),
 		Parameters: clusterParams(apischema.Properties{

@@ -706,13 +706,22 @@ func (h *BackupHandler) GetTaskLog(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return err
 	}
-	if _, err := h.requirePBSPerm(c, pbsID, "view"); err != nil {
+	scope, err := h.requirePBSPerm(c, pbsID, "view")
+	if err != nil {
 		return err
 	}
 
 	upid, err := pbsTaskUPIDFromParams(p)
 	if err != nil {
 		return err
+	}
+	// A realm sync's log lists the directory's users, and PBS gives a preview,
+	// which writes them nowhere else, the same worker type as a sync, so every
+	// one needs manage:access, as the sync does (the operator's decision).
+	if pbsTaskTypeFromUPID(upid) == "realm-sync" {
+		if err := requirePBSScopePerm(c, scope, "manage", AccessResource); err != nil {
+			return err
+		}
 	}
 
 	client, err := h.createPBSClient(c, pbsID)

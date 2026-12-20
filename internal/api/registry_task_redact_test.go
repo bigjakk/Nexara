@@ -68,3 +68,36 @@ func TestTaskRoutesRedactURLs(t *testing.T) {
 		})
 	}
 }
+
+// A realm sync's dry run lists the directory's users in its log and nowhere else, so
+// reading it needs manage:access, as the sync does; view:task alone is refused first.
+func TestRealmSyncDryRunLogNeedsManageAccess(t *testing.T) {
+	t.Parallel()
+	upid := "UPID:pve-01:00001234:00005678:65000000:auth-realm-sync-test:realm01:alice@pve:"
+	for _, tt := range []struct {
+		grants []string
+		want   int
+	}{
+		{[]string{"view:task"}, fiber.StatusForbidden},
+		{[]string{"view:task", "manage:access"}, fiber.StatusOK},
+	} {
+		pve := &accessUpdatePVE{}
+		pve.reply("/api2/json/nodes/pve-01/tasks/"+upid+"/log", `{"data":[{"n":1,"t":"adding user 'user01@realm01'"}]}`)
+		store := newClusterStore(t, pve.serve(t), "", "")
+		d := blockJobsDB{accessUpdateDB: store, node: db.Node{ID: uuid.New(), ClusterID: store.cluster.ID, Name: "pve-01"}}
+		route := clusterScope + "/tasks/:upid/log"
+		app := mountReal(t, stubAuth(grantsOf(tt.grants...)),
+			realRoute{fiber.MethodGet, route, handlers.NewVMHandler(db.New(d), accessUpdateEncKey, nil).GetTaskLog})
+		escaped := strings.NewReplacer(":", "%3A", "@", "%40").Replace(upid)
+		resp, err := app.Test(authedRequest(http.MethodGet,
+			strings.NewReplacer(":cluster_id", testClusterID, ":upid", escaped).Replace(route)))
+		if err != nil {
+			t.Fatalf("app.Test: %v", err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if resp.StatusCode != tt.want || (tt.want != fiber.StatusOK && strings.Contains(string(body), "user01")) {
+			t.Errorf("%v: %d %s, want %d", tt.grants, resp.StatusCode, body, tt.want)
+		}
+	}
+}

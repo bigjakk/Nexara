@@ -666,6 +666,30 @@ func TestPBSTaskTextKeepsNoCredential(t *testing.T) {
 	}
 }
 
+// A realm sync's log lists the directory's users, and PBS names a preview's worker as a
+// sync's, so the log needs manage:access too; view:backup alone is refused before PBS is asked.
+func TestPBSRealmSyncLogNeedsManageAccess(t *testing.T) {
+	t.Parallel()
+	const upid = "UPID:pbs-01:0000ABCD:00012345:00000000:66F00000:realm-sync:realm01:root@pam:"
+	for _, tt := range []struct {
+		grants []string
+		want   int
+	}{
+		{[]string{"view:backup"}, http.StatusForbidden},
+		{[]string{"view:backup", "manage:access"}, http.StatusOK},
+	} {
+		h := newPBSHarness(t)
+		h.engine = newGrantEngine(tt.grants...)
+		h.mount(http.MethodGet, "/tasks/:upid/log", pbsTaskLogMirror(t), h.handler.GetTaskLog)
+		h.answer(http.MethodGet, "/log", pbsAnswer{status: http.StatusOK,
+			body: `{"data":[{"n":1,"t":"creating user 'user01@realm01'"}],"total":1}`})
+		status, body := h.call(t, http.MethodGet, "/tasks/"+browserEncodeURIComponent(upid)+"/log", "")
+		if status != tt.want || (tt.want != http.StatusOK && len(h.capture.received()) != 0) {
+			t.Errorf("%v: %d %s after %v, want %d", tt.grants, status, body, h.capture.received(), tt.want)
+		}
+	}
+}
+
 // test_status goes to PBS as test-status=1, only when true, whichever way the log is read,
 // and PBS's active comes back beside the lines; without it the answer has no active.
 func TestPBSTaskLogTestStatus(t *testing.T) {
