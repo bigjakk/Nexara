@@ -369,7 +369,7 @@ func (o *Orchestrator) preFlightReport(ctx context.Context, job db.MigrationJob)
 		ctx, srcClient, tgtClient,
 		job.SourceNode, job.TargetNode,
 		int(job.Vmid), job.VmType, job.MigrationType, job.MigrationMode,
-		storageMap, networkMap, int(job.TargetVmid), job.TargetStorage,
+		storageMap, networkMap, int(job.TargetVmid), job.TargetStorage, job.DiskFormat,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("run pre-flight checks: %w", err)
@@ -577,37 +577,50 @@ func (o *Orchestrator) bothModeStorage(ctx context.Context, client *proxmox.Clie
 		o.logger.Warn("migration: could not read the guest's disks, so its migration sends no storage map", "job_id", job.ID, "error", err)
 		return ""
 	}
-	carried := carriedStorages(disks, diskTargets(disks, perDisk, job.TargetStorage))
-	if len(carried) == 0 {
+	if len(carriedStorages(disks, diskTargets(disks, perDisk, job.TargetStorage))) == 0 {
 		return ""
 	}
+	running := false
 	if job.VmType == VMTypeLXC {
 		state, err := client.GetGuestState(ctx, job.SourceNode, true, int(job.Vmid))
 		if err != nil {
 			o.logger.Warn("migration: could not read the container's state, so its migration maps only the storages the target node lacks", "job_id", job.ID, "error", err)
-		} else if state.Status == "running" {
-			return formatMapping(carried)
+		}
+		running = err == nil && state.Status == "running"
+	}
+	var pools []proxmox.StoragePool
+	if !running {
+		if pools, err = client.GetStoragePools(ctx, job.TargetNode); err != nil {
+			o.logger.Warn("migration: could not read the target node's storages, so its migration sends no storage map", "job_id", job.ID, "error", err)
+			return ""
 		}
 	}
-	pools, err := client.GetStoragePools(ctx, job.TargetNode)
-	if err != nil {
-		o.logger.Warn("migration: could not read the target node's storages, so its migration sends no storage map", "job_id", job.ID, "error", err)
-		return ""
+	return formatMapping(bothModeMap(disks, perDisk, job.TargetStorage, job.DiskFormat, pools, running))
+}
+
+// bothModeMap is bothModeStorage's map, which the pre-flight reads too: every
+// storage carriedStorages maps for a running container (mapAll), else those the
+// target node lacks whose disks are all in the job's disk format, if it names
+// one. pools are the target node's, which lists every storage of the cluster,
+// active only where it can use it: neither one restricted to other nodes nor
+// one it lacks (storage_info).
+func bothModeMap(disks []movableDisk, perDisk map[string]string, targetStorage, diskFormat string, pools []proxmox.StoragePool, mapAll bool) map[string]string {
+	carried := carriedStorages(disks, diskTargets(disks, perDisk, targetStorage))
+	if mapAll {
+		return carried
 	}
-	// The node lists every storage of the cluster, active only where it can use
-	// it: neither one restricted to other nodes nor one it lacks (storage_info).
 	onTarget := map[string]bool{}
 	for _, p := range pools {
 		onTarget[p.Storage] = p.Active == 1
 	}
 	for from := range carried {
-		if onTarget[from] || (job.DiskFormat != "" && slices.ContainsFunc(disks, func(d movableDisk) bool {
-			return d.Storage == from && d.Format != job.DiskFormat
+		if onTarget[from] || (diskFormat != "" && slices.ContainsFunc(disks, func(d movableDisk) bool {
+			return d.Storage == from && d.Format != diskFormat
 		})) {
 			delete(carried, from)
 		}
 	}
-	return formatMapping(carried)
+	return carried
 }
 
 // diskTargets is where a job sends each disk: its per-disk map, or with none,

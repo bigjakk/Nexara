@@ -163,7 +163,7 @@ func TestPreFlightChecksWithinAClusterCheckNoTargetVMID(t *testing.T) {
 	}
 
 	report, err := RunPreFlightChecks(context.Background(), client, client, "pve-01", "pve-02", 100,
-		VMTypeQEMU, TypeIntraCluster, ModeLive, nil, nil, 0, "")
+		VMTypeQEMU, TypeIntraCluster, ModeLive, nil, nil, 0, "", "")
 	if err != nil {
 		t.Fatalf("RunPreFlightChecks: %v", err)
 	}
@@ -195,7 +195,7 @@ func TestPreFlightChecksVerifyUnmappedStorages(t *testing.T) {
 	}
 
 	report, err := RunPreFlightChecks(context.Background(), client, client, "pve-01", "pve-02", 100,
-		VMTypeQEMU, TypeCrossCluster, ModeLive, StorageMapping{"store01": "store03"}, nil, 0, "")
+		VMTypeQEMU, TypeCrossCluster, ModeLive, StorageMapping{"store01": "store03"}, nil, 0, "", "")
 	if err != nil {
 		t.Fatalf("RunPreFlightChecks: %v", err)
 	}
@@ -239,7 +239,10 @@ func TestPreFlightChecksAContainersVolumes(t *testing.T) {
 					`"mp0":"store05:vm-101-disk-1,mp=/srv,size=8G"}}`,
 				"/api2/json/nodes/pve-01/storage": `{"data":[{"storage":"store01","type":"` + tt.rootfsType +
 					`","shared":0},{"storage":"store02","type":"lvmthin","shared":0},{"storage":"store05","shared":1}]}`,
-			}, VMTypeLXC, tt.mode, tt.perDisk, "container_volumes")
+				"/api2/json/nodes/pve-02/storage": `{"data":[{"storage":"store01","type":"` + tt.rootfsType +
+					`","active":1,"enabled":1},{"storage":"store02","type":"lvmthin","active":1,"enabled":1},` +
+					`{"storage":"store05","shared":1,"active":1,"enabled":1}]}`,
+			}, VMTypeLXC, tt.mode, tt.perDisk, "", "container_volumes")
 			other := map[string]string{"mp0": "rootfs", "rootfs": "mp0"}[tt.names]
 			if c.Severity != tt.want || !strings.Contains(c.Message, tt.names) ||
 				(other != "" && strings.Contains(c.Message, other)) {
@@ -249,22 +252,38 @@ func TestPreFlightChecksAContainersVolumes(t *testing.T) {
 	}
 }
 
-// A stopped guest's disk on a storage the target node lacks goes with the
-// offline migration, which copies none between ZFS and another storage type:
-// refused up front, naming it. A paused VM migrates live, and its mirror crosses.
-func TestPreFlightChecksAStoppedGuestsDisks(t *testing.T) {
+// A guest's volume on a storage the target node lacks needs a storage map, which
+// HA sends none of and a shared storage takes none of, and goes by an offline
+// copy, which takes none between ZFS and another type, unless a running VM
+// mirrors it: what Proxmox would refuse fails up front, naming the volumes.
+func TestPreFlightChecksAGuestsDisks(t *testing.T) {
 	t.Parallel()
+	volumes := `"scsi0":"store01:vm-101-disk-0,size=8G","efidisk0":"store01:vm-101-disk-1,size=4M",` +
+		`"tpmstate0":"store01:vm-101-disk-2,size=4M","ide2":"store01:vm-101-cloudinit,media=cdrom","unused0":"store01:vm-101-disk-3"`
+	const zfsLacks, zfsHas, lvmLacks = `"type":"zfspool","active":0`, `"type":"zfspool","active":1,"enabled":1`, `"type":"lvmthin","active":0`
 	for _, tt := range []struct {
 		name, vmType, status string
-		storeType, onTarget  string // store01's type; whether the target node has it
-		want                 CheckSeverity
+		config               string // the guest's volumes, by default one disk on store01
+		perDisk              StorageMapping
+		diskFormat           string
+		store01              string // as the target node lists it
+		names                string // the volumes a failure names; "" passes
 	}{
-		{"a stopped VM's ZFS disk the target node lacks", VMTypeQEMU, `"stopped"`, "zfspool", "0", SeverityFail},
-		{"a stopped VM's ZFS disk on a storage the target node has", VMTypeQEMU, `"stopped"`, "zfspool", "1", SeverityPass},
-		{"a stopped VM's LVM disk the target node lacks", VMTypeQEMU, `"stopped"`, "lvmthin", "0", SeverityPass},
-		{"a paused VM", VMTypeQEMU, `"running","qmpstatus":"paused"`, "zfspool", "0", SeverityPass},
-		{"a stopped container's ZFS volume the target node lacks", VMTypeLXC, `"stopped"`, "zfspool", "0", SeverityFail},
-		{"a stopped container's ZFS volume on a storage the target node has", VMTypeLXC, `"stopped"`, "zfspool", "1", SeverityPass},
+		{"a stopped VM's ZFS disk the target node lacks", VMTypeQEMU, `"stopped"`, "", nil, "", zfsLacks, "scsi0"},
+		{"a stopped VM's ZFS disk on a storage the target node has", VMTypeQEMU, `"stopped"`, "", nil, "", zfsHas, ""},
+		{"a stopped VM's LVM disk the target node lacks", VMTypeQEMU, `"stopped"`, "", nil, "", lvmLacks, ""},
+		{"a paused VM", VMTypeQEMU, `"running","qmpstatus":"paused"`, "", nil, "", zfsLacks, ""},
+		{"a running VM's volumes copied offline", VMTypeQEMU, `"running"`, volumes, nil, "", zfsLacks, "ide2, tpmstate0, unused0"},
+		{"a stopped VM's disk kept on a storage the target node lacks", VMTypeQEMU, `"stopped"`, "",
+			StorageMapping{"scsi0": ""}, "", lvmLacks, "scsi0"},
+		{"a stopped VM HA manages", VMTypeQEMU, `"stopped","ha":{"managed":1}`, "", nil, "", lvmLacks, "scsi0"},
+		{"a stopped VM's raw disk sent as qcow2", VMTypeQEMU, `"stopped"`, "", nil, "qcow2", lvmLacks, "scsi0"},
+		{"a stopped VM on a shared storage the target node may not use", VMTypeQEMU, `"stopped"`, "", nil, "",
+			`"type":"nfs","shared":1,"enabled":0`, "scsi0"},
+		{"a stopped container's ZFS volume the target node lacks", VMTypeLXC, `"stopped"`, "", nil, "", zfsLacks, "rootfs"},
+		{"a stopped container's ZFS volume on a storage the target node has", VMTypeLXC, `"stopped"`, "", nil, "", zfsHas, ""},
+		{"a running container's volume kept on a storage the target node lacks", VMTypeLXC, `"running"`, "",
+			StorageMapping{"rootfs": ""}, "", lvmLacks, "rootfs"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -272,24 +291,26 @@ func TestPreFlightChecksAStoppedGuestsDisks(t *testing.T) {
 			if tt.vmType == VMTypeLXC {
 				disk, check = "rootfs", "container_volumes"
 			}
+			config := cmp.Or(tt.config, `"`+disk+`":"store01:vm-101-disk-0,size=8G"`)
 			guest := "/api2/json/nodes/pve-01/" + tt.vmType + "/101/"
 			c := intraClusterCheck(t, map[string]string{
 				guest + "status/current": `{"data":{"status":` + tt.status + `}}`,
-				guest + "config":         `{"data":{"` + disk + `":"store01:vm-101-disk-0,size=8G"}}`,
-				"/api2/json/nodes/pve-02/storage": `{"data":[{"storage":"store01","type":"` + tt.storeType +
-					`","active":` + tt.onTarget + `},{"storage":"store02","type":"lvmthin","active":1}]}`,
-			}, tt.vmType, ModeBoth, nil, check)
-			if c.Severity != tt.want || (tt.want == SeverityFail && !strings.Contains(c.Message, disk)) {
-				t.Errorf("%s = %v %q, want %v", check, c.Severity, c.Message, tt.want)
+				guest + "config":         `{"data":{` + config + `}}`,
+				"/api2/json/nodes/pve-02/storage": `{"data":[{"storage":"store01",` + tt.store01 +
+					`},{"storage":"store02","type":"lvmthin","active":1,"enabled":1}]}`,
+			}, tt.vmType, ModeBoth, tt.perDisk, tt.diskFormat, check)
+			if (tt.names == "") != (c.Severity == SeverityPass) ||
+				(tt.names != "" && (c.Severity != SeverityFail || !strings.Contains(c.Message, "cannot take "+tt.names+":"))) {
+				t.Errorf("%s = %v %q, want it to name %q", check, c.Severity, c.Message, tt.names)
 			}
 		})
 	}
 }
 
 // intraClusterCheck runs the pre-flight of guest 101 moving from pve-01 to
-// pve-02, target storage store02, against a Proxmox that answers routes, and
-// returns its check named name.
-func intraClusterCheck(t *testing.T, routes map[string]string, vmType, mode string, perDisk StorageMapping, name string) CheckResult {
+// pve-02, target storage store02 in diskFormat, against a Proxmox that answers
+// routes, and returns its check named name.
+func intraClusterCheck(t *testing.T, routes map[string]string, vmType, mode string, perDisk StorageMapping, diskFormat, name string) CheckResult {
 	t.Helper()
 	nodes := `{"data":[{"node":"pve-01","status":"online"},{"node":"pve-02","status":"online"}]}`
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -305,7 +326,7 @@ func intraClusterCheck(t *testing.T, routes map[string]string, vmType, mode stri
 		t.Fatalf("NewClient: %v", err)
 	}
 	report, err := RunPreFlightChecks(context.Background(), client, client, "pve-01", "pve-02", 101,
-		vmType, TypeIntraCluster, mode, perDisk, nil, 0, "store02")
+		vmType, TypeIntraCluster, mode, perDisk, nil, 0, "store02", diskFormat)
 	if err != nil {
 		t.Fatalf("RunPreFlightChecks: %v", err)
 	}
@@ -345,7 +366,7 @@ func TestPreFlightChecksRefuseAnHAResourceAcrossClusters(t *testing.T) {
 			}
 
 			report, err := RunPreFlightChecks(context.Background(), client, client, "pve-01", "pve-02", 100,
-				tt.vmType, TypeCrossCluster, ModeLive, nil, nil, 0, "")
+				tt.vmType, TypeCrossCluster, ModeLive, nil, nil, 0, "", "")
 			if err != nil {
 				t.Fatalf("RunPreFlightChecks: %v", err)
 			}
