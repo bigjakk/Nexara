@@ -240,15 +240,49 @@ type PortalPowerHandler struct {
 	// guests holds one lock per guest row: the busy check and the dispatch are one step, so
 	// parallel requests cannot all pass the check before the first task row exists. In this
 	// process only; another replica is held by the limiter and Proxmox's own lock.
-	guests sync.Map // uuid.UUID -> *sync.Mutex
+	guests guestLocks
 }
 
 // lockGuest serializes power requests for one guest; call the result to release.
 func (h *PortalPowerHandler) lockGuest(id uuid.UUID) func() {
-	m, _ := h.guests.LoadOrStore(id, &sync.Mutex{})
-	mu, _ := m.(*sync.Mutex)
-	mu.Lock()
-	return mu.Unlock
+	return h.guests.lock(id)
+}
+
+// guestLocks hands out one lock per guest while a request holds or waits for it; the entry goes
+// with the last of them, so the table holds only guests with a request in flight.
+type guestLocks struct {
+	mu sync.Mutex
+	m  map[uuid.UUID]*guestLock
+}
+
+type guestLock struct {
+	mu   sync.Mutex
+	refs int // the request holding it and those waiting
+}
+
+// lock takes id's lock; call the result to release it.
+func (g *guestLocks) lock(id uuid.UUID) func() {
+	g.mu.Lock()
+	l := g.m[id]
+	if l == nil {
+		if g.m == nil {
+			g.m = map[uuid.UUID]*guestLock{}
+		}
+		l = &guestLock{}
+		g.m[id] = l
+	}
+	l.refs++
+	g.mu.Unlock()
+	l.mu.Lock()
+	return func() {
+		l.mu.Unlock()
+		g.mu.Lock()
+		l.refs--
+		if l.refs == 0 {
+			delete(g.m, id)
+		}
+		g.mu.Unlock()
+	}
 }
 
 // NewPortalPowerHandler creates the portal power handler over the database and Proxmox.

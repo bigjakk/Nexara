@@ -484,6 +484,42 @@ func TestPortalPowerRequestsForOneGuestAreSerialized(t *testing.T) {
 	}
 }
 
+// A guest's lock lives only while a request holds or waits for it: one kept per guest ever
+// powered was a slow leak. A waiter keeps it, so a newcomer queues behind the waiter.
+func TestGuestLocksForgetAGuestNobodyHolds(t *testing.T) {
+	t.Parallel()
+	var g guestLocks
+	read := func(id uuid.UUID) (kept, refs int) {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		if l := g.m[id]; l != nil {
+			refs = l.refs
+		}
+		return len(g.m), refs
+	}
+	id := uuid.New()
+	releaseA := g.lock(id)
+	g.lock(uuid.New())()
+	waiter := make(chan func())
+	go func() { waiter <- g.lock(id) }()
+	deadline := time.Now().Add(10 * time.Second) // generous: a refcount bug fails here rather than hanging
+	for _, refs := read(id); refs < 2; _, refs = read(id) {
+		if time.Now().After(deadline) {
+			t.Fatal("the waiter never queued for the lock")
+		}
+		runtime.Gosched()
+	}
+	releaseA()
+	releaseB := <-waiter
+	if kept, _ := read(id); kept != 1 {
+		t.Errorf("%d locks kept with one held, want 1", kept)
+	}
+	releaseB()
+	if kept, _ := read(id); kept != 0 {
+		t.Errorf("%d locks kept with none held, want 0", kept)
+	}
+}
+
 // serialBackend answers busy once a power request was sent, as task_history would, and
 // yields between the check and the answer so an unserialized caller passes alongside.
 type serialBackend struct {
