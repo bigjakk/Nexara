@@ -171,9 +171,15 @@ export function useColumnLayout<Row, K extends string, Ctx = void>(
     reconcileOrder(declaredKeys, stored.order),
   );
 
+  const [widths, setWidths] = useState<Record<K, number>>(() =>
+    widthsFrom(columns, stored.widths),
+  );
+
   // Crossing the breakpoint changes which columns exist, so the order has to
   // be reconciled again — otherwise a column hidden on a phone stays missing
-  // after a rotate back to desktop.
+  // after a rotate back to desktop. A caller may also pass another set (one
+  // chosen by the user's permissions): a column new to this mount takes its
+  // stored or declared width.
   const declaredKey = declaredKeys.join(",");
   useEffect(() => {
     setOrder((prev) => {
@@ -182,13 +188,15 @@ export function useColumnLayout<Row, K extends string, Ctx = void>(
         ? prev
         : next;
     });
+    setWidths((prev) =>
+      columns.every((c) => c.key in prev)
+        ? prev
+        : { ...widthsFrom(columns, stored.widths), ...prev },
+    );
     // declaredKey is the stable identity of declaredKeys; depending on the
     // array itself would re-run on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [declaredKey]);
-  const [widths, setWidths] = useState<Record<K, number>>(() =>
-    widthsFrom(columns, stored.widths),
-  );
 
   const [dropTarget, setDropTarget] = useState<DropTarget<K> | null>(null);
   const [draggingKey, setDraggingKey] = useState<K | null>(null);

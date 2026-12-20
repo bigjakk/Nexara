@@ -108,6 +108,8 @@ export function ServicesPanel({
   const count = installed.length;
   const running = installed.filter((s) => s.state === "running").length;
   const refusal = notice?.(servicesQuery.error) ?? null;
+  // A reader who may neither act nor read a log gets no empty column.
+  const anyRowAction = canAct || canReadLog;
 
   // The panel and its title are outside the branch so they stay whatever the
   // read does: a failure then reads as this section failing rather than as the
@@ -168,7 +170,7 @@ export function ServicesPanel({
                 <TableHead>Service</TableHead>
                 <TableHead>Description</TableHead>
                 <TableHead>State</TableHead>
-                <TableHead className="w-0" />
+                {anyRowAction && <TableHead className="w-0" />}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -189,40 +191,25 @@ export function ServicesPanel({
                         {statusLabel(svc)}
                       </StateText>
                     </TableCell>
-                    <TableCell className="py-1.5">
-                      <div className="flex justify-end gap-1">
-                        {canAct && startable && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="h-7 gap-1.5 px-2"
-                            onClick={() => {
-                              send({ service: svc.service, action: "start" });
-                            }}
-                            disabled={serviceAction.isPending}
-                          >
-                            <Play className="h-3.5 w-3.5" />
-                            Start
-                          </Button>
-                        )}
-                        {canAct && isRunning && (
-                          <>
+                    {anyRowAction && (
+                      <TableCell className="py-1.5">
+                        <div className="flex justify-end gap-1">
+                          {canAct && startable && (
                             <Button
                               variant="ghost"
                               size="sm"
                               className="h-7 gap-1.5 px-2"
                               onClick={() => {
-                                setPendingAction({
-                                  service: svc.service,
-                                  action: restartCommand,
-                                });
+                                send({ service: svc.service, action: "start" });
                               }}
                               disabled={serviceAction.isPending}
                             >
-                              <RotateCw className="h-3.5 w-3.5" />
-                              Restart
+                              <Play className="h-3.5 w-3.5" />
+                              Start
                             </Button>
-                            {!startOnly.has(svc.service) && (
+                          )}
+                          {canAct && isRunning && (
+                            <>
                               <Button
                                 variant="ghost"
                                 size="sm"
@@ -230,32 +217,49 @@ export function ServicesPanel({
                                 onClick={() => {
                                   setPendingAction({
                                     service: svc.service,
-                                    action: "stop",
+                                    action: restartCommand,
                                   });
                                 }}
                                 disabled={serviceAction.isPending}
                               >
-                                <Square className="h-3.5 w-3.5" />
-                                Stop
+                                <RotateCw className="h-3.5 w-3.5" />
+                                Restart
                               </Button>
-                            )}
-                          </>
-                        )}
-                        {canReadLog && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="h-7 gap-1.5 px-2"
-                            onClick={() => {
-                              setLogOf(svc.service);
-                            }}
-                          >
-                            <ScrollText className="h-3.5 w-3.5" />
-                            System log
-                          </Button>
-                        )}
-                      </div>
-                    </TableCell>
+                              {!startOnly.has(svc.service) && (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-7 gap-1.5 px-2"
+                                  onClick={() => {
+                                    setPendingAction({
+                                      service: svc.service,
+                                      action: "stop",
+                                    });
+                                  }}
+                                  disabled={serviceAction.isPending}
+                                >
+                                  <Square className="h-3.5 w-3.5" />
+                                  Stop
+                                </Button>
+                              )}
+                            </>
+                          )}
+                          {canReadLog && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-7 gap-1.5 px-2"
+                              onClick={() => {
+                                setLogOf(svc.service);
+                              }}
+                            >
+                              <ScrollText className="h-3.5 w-3.5" />
+                              System log
+                            </Button>
+                          )}
+                        </div>
+                      </TableCell>
+                    )}
                   </TableRow>
                 );
               })}

@@ -178,6 +178,29 @@ describe("PBS network interfaces", () => {
       expect(sent).toContain(`PUT ${network}`);
     });
   });
+
+  // A viewer may edit and remove none of them: the table ends at Comment, with
+  // no empty column for the actions.
+  it("keeps no actions column for a viewer", async () => {
+    grantPermissions("view:pbs");
+    stubApi(
+      reads({
+        [`/api/v1/pbs-servers/${ID}/node/network`]: {
+          interfaces: [
+            { name: "nic0", type: "eth", active: true, autostart: true },
+          ],
+          changes: "",
+          digest: "d1",
+        },
+      }),
+    );
+    renderWithProviders(<PBSNetworkPanel pbsId={ID} />);
+
+    await screen.findByText("nic0");
+    expect(screen.getAllByRole("columnheader").at(-1)).toHaveTextContent(
+      "Comment",
+    );
+  });
 });
 
 describe("PBS interface dialog", () => {

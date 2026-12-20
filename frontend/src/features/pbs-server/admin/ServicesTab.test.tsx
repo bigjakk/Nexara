@@ -75,4 +75,6 @@ it("offers a view:pbs reader no System log", async () => {
   expect(
     within(chrony).queryByRole("button", { name: /System log/ }),
   ).toBeNull();
+  // Nor any other action, so the table keeps no empty column for them.
+  expect(screen.getAllByRole("columnheader").at(-1)).toHaveTextContent("State");
 });

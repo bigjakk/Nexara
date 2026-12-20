@@ -169,3 +169,27 @@ it("keeps a Guest filter beside the orphans box", async () => {
   expect(box).toBeChecked();
   expect(screen.getByText("No guest holds VMID 131")).toBeInTheDocument();
 });
+
+// An archive's actions take manage:backup, delete:backup, or view on its
+// guest's kind (its configuration): with none of them, no Actions column.
+it.each<[string[], boolean]>([
+  [["view:backup"], false],
+  [["view:backup", "view:vm"], true],
+])("with %j keeps an Actions column: %s", async (permissions, shown) => {
+  grantPermissions(...permissions);
+  vi.mocked(apiClient.list).mockImplementation((path: string) =>
+    Promise.resolve(
+      path === "/api/v1/backup-archives"
+        ? [archive("c1", "linux01")]
+        : path === "/api/v1/backup-storages"
+          ? [listing("c1", "listed")]
+          : [],
+    ),
+  );
+  renderWithProviders(<PVEArchiveTable />);
+
+  await screen.findByText("linux01");
+  expect(screen.queryByRole("columnheader", { name: "Actions" }) !== null).toBe(
+    shown,
+  );
+});

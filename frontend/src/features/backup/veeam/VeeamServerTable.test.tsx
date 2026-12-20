@@ -60,6 +60,10 @@ describe("VeeamServerTable", () => {
       expect(screen.queryByTitle("Test connection") !== null).toBe(manage);
       expect(screen.queryByTitle("Edit") !== null).toBe(manage);
       expect(screen.queryByTitle("Delete") !== null).toBe(remove);
+      // With neither (nor the History's grants), no empty Actions column.
+      expect(
+        screen.queryByRole("columnheader", { name: "Actions" }) !== null,
+      ).toBe(manage || remove);
     },
   );
 

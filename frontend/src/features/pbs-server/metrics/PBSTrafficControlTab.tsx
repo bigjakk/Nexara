@@ -86,9 +86,11 @@ export function PBSTrafficControlTab({ pbsId }: { pbsId: string }) {
               <TableHead>{t("traffic.networks")}</TableHead>
               <TableHead>{t("traffic.timeframes")}</TableHead>
               <TableHead>{t("fields.comment")}</TableHead>
-              <TableHead className="w-0">
-                <span className="sr-only">{t("common:actions")}</span>
-              </TableHead>
+              {canWrite && (
+                <TableHead className="w-0">
+                  <span className="sr-only">{t("common:actions")}</span>
+                </TableHead>
+              )}
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -109,34 +111,32 @@ export function PBSTrafficControlTab({ pbsId }: { pbsId: string }) {
                 <TableCell>{rule.network.join(", ")}</TableCell>
                 <TableCell>{cell(rule.timeframe?.join("; "))}</TableCell>
                 <TableCell>{cell(rule.comment)}</TableCell>
-                <TableCell className="whitespace-nowrap py-1 text-right">
-                  {canWrite && (
-                    <>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => {
-                          setDialog(rule.name);
-                        }}
-                      >
-                        {t("common:edit")}
-                      </Button>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className="h-8 w-8 text-muted-foreground hover:text-destructive"
-                        aria-label={t("traffic.removeAria", {
-                          name: rule.name,
-                        })}
-                        onClick={() => {
-                          setRemoving(rule.name);
-                        }}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    </>
-                  )}
-                </TableCell>
+                {canWrite && (
+                  <TableCell className="whitespace-nowrap py-1 text-right">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        setDialog(rule.name);
+                      }}
+                    >
+                      {t("common:edit")}
+                    </Button>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                      aria-label={t("traffic.removeAria", {
+                        name: rule.name,
+                      })}
+                      onClick={() => {
+                        setRemoving(rule.name);
+                      }}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </TableCell>
+                )}
               </TableRow>
             ))}
           </TableBody>

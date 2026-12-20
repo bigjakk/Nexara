@@ -174,9 +174,11 @@ export function PBSACMEDomainsPanel({ pbsId }: { pbsId: string }) {
               <TableHead>{t("domains.type")}</TableHead>
               <TableHead>{t("domains.plugin")}</TableHead>
               <TableHead>{t("domains.alias")}</TableHead>
-              <TableHead className="w-0">
-                <span className="sr-only">{t("common:actions")}</span>
-              </TableHead>
+              {canWrite && (
+                <TableHead className="w-0">
+                  <span className="sr-only">{t("common:actions")}</span>
+                </TableHead>
+              )}
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -188,37 +190,41 @@ export function PBSACMEDomainsPanel({ pbsId }: { pbsId: string }) {
                 <TableCell className="text-muted-foreground">
                   {d.alias || "—"}
                 </TableCell>
-                <TableCell className="whitespace-nowrap py-1 text-right">
-                  {canWrite && read !== undefined && d.configKey !== "acme" && (
-                    <>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => {
-                          const key = d.configKey as DomainEdit["key"];
-                          setEdit({
-                            key,
-                            value: read[key] ?? "",
-                            token: read.save_token,
-                          });
-                        }}
-                      >
-                        {t("common:edit")}
-                      </Button>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className="h-8 w-8 text-muted-foreground hover:text-destructive"
-                        aria-label={t("domains.removeAria", { name: d.domain })}
-                        onClick={() => {
-                          setRemoving(d);
-                        }}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    </>
-                  )}
-                </TableCell>
+                {canWrite && (
+                  <TableCell className="whitespace-nowrap py-1 text-right">
+                    {read !== undefined && d.configKey !== "acme" && (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            const key = d.configKey as DomainEdit["key"];
+                            setEdit({
+                              key,
+                              value: read[key] ?? "",
+                              token: read.save_token,
+                            });
+                          }}
+                        >
+                          {t("common:edit")}
+                        </Button>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                          aria-label={t("domains.removeAria", {
+                            name: d.domain,
+                          })}
+                          onClick={() => {
+                            setRemoving(d);
+                          }}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </>
+                    )}
+                  </TableCell>
+                )}
               </TableRow>
             ))}
           </TableBody>

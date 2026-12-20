@@ -67,6 +67,7 @@ export function PBSNetworkPanel({ pbsId }: { pbsId: string }) {
     ...(pbsOffers(version, PBS_FEATURES.NETWORK_VLAN) ? ["vlan"] : []),
   ];
   const canManage = can.server("manage", "pbs");
+  const canRemove = can.server("delete", "pbs");
 
   if (query.data === undefined && isPBSRefusal(query.error)) {
     return <PBSPrivilegeNotice error={query.error} />;
@@ -146,7 +147,7 @@ export function PBSNetworkPanel({ pbsId }: { pbsId: string }) {
                 <TableHead>{t("network.address")}</TableHead>
                 <TableHead>{t("network.gateway")}</TableHead>
                 <TableHead>{t("network.comment")}</TableHead>
-                <TableHead className="w-20" />
+                {(canManage || canRemove) && <TableHead className="w-20" />}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -172,34 +173,36 @@ export function PBSNetworkPanel({ pbsId }: { pbsId: string }) {
                     {[iface.gateway, iface.gateway6].filter(Boolean).join(", ")}
                   </TableCell>
                   <TableCell>{iface.comments ?? ""}</TableCell>
-                  <TableCell className="whitespace-nowrap">
-                    {canManage && iface.type !== "loopback" && (
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-7 w-7"
-                        aria-label={t("network.edit", { name: iface.name })}
-                        onClick={() => {
-                          setForm({ type: iface.type, iface });
-                        }}
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </Button>
-                    )}
-                    {can.server("delete", "pbs") && (
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-7 w-7"
-                        aria-label={t("network.remove", { name: iface.name })}
-                        onClick={() => {
-                          setRemoving(iface);
-                        }}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    )}
-                  </TableCell>
+                  {(canManage || canRemove) && (
+                    <TableCell className="whitespace-nowrap">
+                      {canManage && iface.type !== "loopback" && (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-7 w-7"
+                          aria-label={t("network.edit", { name: iface.name })}
+                          onClick={() => {
+                            setForm({ type: iface.type, iface });
+                          }}
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </Button>
+                      )}
+                      {canRemove && (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-7 w-7"
+                          aria-label={t("network.remove", { name: iface.name })}
+                          onClick={() => {
+                            setRemoving(iface);
+                          }}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      )}
+                    </TableCell>
+                  )}
                 </TableRow>
               ))}
             </TableBody>

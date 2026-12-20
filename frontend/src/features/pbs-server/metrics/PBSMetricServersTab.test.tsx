@@ -19,8 +19,8 @@ const LIST = [
   },
 ];
 
-function mount() {
-  grantPermissions("view:pbs", "manage:pbs");
+function mount(permissions = ["view:pbs", "manage:pbs"]) {
+  grantPermissions(...permissions);
   vi.mocked(apiClient.list).mockImplementation((path: unknown) =>
     Promise.resolve(
       String(path).endsWith("/metric-servers")
@@ -84,5 +84,15 @@ describe("PBSMetricServersTab", () => {
         { comment: "lab", save_token: "v1.token01" },
       );
     });
+  });
+
+  // A viewer may change none of them, so the list keeps no empty column.
+  it("shows a viewer no Actions column", async () => {
+    mount(["view:pbs"]);
+
+    await screen.findByText("metrics01");
+    expect(
+      screen.queryByRole("columnheader", { name: "Actions" }),
+    ).not.toBeInTheDocument();
   });
 });

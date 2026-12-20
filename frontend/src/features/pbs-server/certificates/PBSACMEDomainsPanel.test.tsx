@@ -5,6 +5,7 @@ import { renderWithProviders } from "@/test/test-utils";
 import { grantPermissions } from "@/test/permissions";
 import { apiClient } from "@/lib/api-client";
 import { PBSACMEDomainsPanel } from "./PBSACMEDomainsPanel";
+import { PBSACMEPluginsPanel } from "./PBSACMEPluginsPanel";
 
 vi.mock("@/lib/api-client", async () =>
   (await import("@/test/mocks")).apiClientMock(),
@@ -22,13 +23,17 @@ const CONFIG = {
   save_token: "v1.token01",
 };
 
-function mount() {
-  grantPermissions("view:pbs", "manage:pbs", "manage:certificate");
+function mount(
+  permissions = ["view:pbs", "manage:pbs", "manage:certificate"],
+  panel = <PBSACMEDomainsPanel pbsId="p1" />,
+) {
+  grantPermissions(...permissions);
   vi.mocked(apiClient.list).mockImplementation((path: unknown) => {
     const p = String(path);
     if (p.endsWith("/acme/accounts"))
       return Promise.resolve([{ name: "acct01" }]);
-    if (p.endsWith("/acme/plugins")) return Promise.resolve([]);
+    if (p.endsWith("/acme/plugins"))
+      return Promise.resolve([{ plugin: "dns01", type: "dns" }]);
     return Promise.resolve([{ id: "p1", name: "pbs01", cluster_id: null }]);
   });
   vi.mocked(apiClient.get).mockImplementation((path: unknown) =>
@@ -47,7 +52,7 @@ function mount() {
   vi.mocked(apiClient.post).mockResolvedValue({
     upid: "UPID:pbs-01:0000ABCD:00012345:00000000:66F00000:acme-new-cert::root@pam:",
   });
-  return renderWithProviders(<PBSACMEDomainsPanel pbsId="p1" />);
+  return renderWithProviders(panel);
 }
 
 beforeEach(() => {
@@ -99,5 +104,23 @@ describe("PBSACMEDomainsPanel", () => {
       );
     });
     expect(await screen.findByTestId("task")).toBeInTheDocument();
+  });
+
+  // A viewer may change no domain or plugin, so neither list keeps an empty
+  // column for it.
+  it.each([
+    [
+      "domains",
+      <PBSACMEDomainsPanel key="d" pbsId="p1" />,
+      "pbs01.example.com",
+    ],
+    ["plugins", <PBSACMEPluginsPanel key="p" pbsId="p1" />, "dns01"],
+  ])("shows a viewer no Actions column on the %s", async (_, panel, row) => {
+    mount(["view:pbs"], panel);
+
+    await screen.findByText(row);
+    expect(
+      screen.queryByRole("columnheader", { name: "Actions" }),
+    ).not.toBeInTheDocument();
   });
 });

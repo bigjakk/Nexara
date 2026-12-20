@@ -187,6 +187,15 @@ describe("SnapshotTable — actions", () => {
     const user = setupUser();
     renderTable([snapshot(1700000000)], grants);
     await user.click(screen.getByText("121"));
+    // With none of them there is no Actions column, and every row, the group's
+    // and the opened snapshot's details too, spans exactly the columns there are.
+    const [head, ...rows] = screen.getAllByRole<HTMLTableRowElement>("row");
+    const width = (row: HTMLTableRowElement | undefined) =>
+      [...(row?.cells ?? [])].reduce((n, cell) => n + cell.colSpan, 0);
+    expect(
+      screen.queryByRole("columnheader", { name: "Actions" }) !== null,
+    ).toBe(Object.values(grants).some(Boolean));
+    expect(rows.map(width)).toEqual(rows.map(() => width(head)));
 
     for (const [name, grant] of ACTIONS) {
       expect(screen.queryByRole("button", { name }) !== null, name).toBe(

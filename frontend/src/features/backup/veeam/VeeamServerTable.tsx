@@ -15,6 +15,7 @@ import { ResetColumnsButton } from "@/components/ResetColumnsButton";
 import { DefGrid, Panel } from "@/components/page/Panel";
 import { expandColumn, useExpandedRows } from "@/hooks/useExpandedRows";
 import { ClusterHistoryButton } from "@/features/history/components/ClusterHistoryButton";
+import { useCanViewHistory } from "@/features/history/hooks/useCanViewHistory";
 import { backupHistories } from "@/features/history/lib/backup-histories";
 import { useTestVeeamServer } from "../api/backup-queries";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
@@ -237,24 +238,36 @@ const COLUMNS: ColumnDef<VeeamServer, ServerSortKey, ServerCtx>[] = [
   },
 ];
 
+/** For a caller who may neither open a server's History nor change it. */
+const COLUMNS_NO_ACTIONS = COLUMNS.filter((c) => c.key !== "actions");
+
 export function VeeamServerTable({
   servers,
   onEdit,
   onDelete,
 }: VeeamServerTableProps) {
+  const { hasGlobalPermission } = usePermissions();
+  const canManage = hasGlobalPermission("manage", "veeam");
+  const canDelete = hasGlobalPermission("delete", "veeam");
+  // The History of a Veeam server is read install-wide on view:veeam.
+  const canHistory = useCanViewHistory("veeam", true);
   const {
     layout,
     rows: sortedServers,
     toggle: toggleSort,
     directionFor,
-  } = useDataTable("veeam-servers", COLUMNS, servers, byId);
+  } = useDataTable(
+    "veeam-servers",
+    canHistory || canManage || canDelete ? COLUMNS : COLUMNS_NO_ACTIONS,
+    servers,
+    byId,
+  );
 
   const { expanded, toggle: toggleExpand, expand } = useExpandedRows();
   // Per-server test results, keyed by id: one server's probe must not clear
   // another's, and a shared mutation result would do exactly that.
   const [probes, setProbes] = useState<Record<string, VeeamProbeResult>>({});
   const [probeErrors, setProbeErrors] = useState<Record<string, string>>({});
-  const { hasGlobalPermission } = usePermissions();
 
   const cellCtx: ServerCtx = {
     expanded,
@@ -263,8 +276,8 @@ export function VeeamServerTable({
     onTestError: handleTestError,
     onEdit,
     onDelete,
-    canManage: hasGlobalPermission("manage", "veeam"),
-    canDelete: hasGlobalPermission("delete", "veeam"),
+    canManage,
+    canDelete,
   };
 
   /**

@@ -68,6 +68,9 @@ export function PruneJobTable({
   const [task, setTask] = useState<{ upid: string; title: string } | null>(
     null,
   );
+  // A viewer may still open a job's last log; with none of them, no column.
+  const anyRowAction =
+    canRun || canManage || canDelete || jobs.some((j) => j["last-run-upid"]);
 
   const addButton =
     canManage && pbsOffers(version, PBS_FEATURES.PRUNE_JOBS) ? (
@@ -120,9 +123,11 @@ export function PruneJobTable({
                 <TableHead className={WIDE}>
                   {t("verifyJobs.comment")}
                 </TableHead>
-                <TableHead className="w-32">
-                  <span className="sr-only">{t("common:actions")}</span>
-                </TableHead>
+                {anyRowAction && (
+                  <TableHead className="w-32">
+                    <span className="sr-only">{t("common:actions")}</span>
+                  </TableHead>
+                )}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -170,71 +175,79 @@ export function PruneJobTable({
                       )}
                     </TableCell>
                     <TableCell className={WIDE}>{job.comment || "-"}</TableCell>
-                    <TableCell>
-                      <div className="flex items-center justify-end gap-0.5">
-                        {upid && (
-                          <Button
-                            aria-label={t("pruneJobs.logLabel", { id: job.id })}
-                            title={t("verifyJobs.showLog")}
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => {
-                              setTask({
-                                upid,
-                                title: t("pruneJobs.taskTitle", { id: job.id }),
-                              });
-                            }}
-                          >
-                            <FileText className="h-4 w-4" />
-                          </Button>
-                        )}
-                        {canRun && (
-                          <Button
-                            aria-label={t("pruneJobs.runLabel", { id: job.id })}
-                            title={t("verifyJobs.runNow")}
-                            variant="ghost"
-                            size="sm"
-                            disabled={runMutation.isPending}
-                            onClick={() => {
-                              setRunning(job);
-                            }}
-                          >
-                            <Play className="h-4 w-4" />
-                          </Button>
-                        )}
-                        {canManage && (
-                          <Button
-                            aria-label={t("pruneJobs.editTitle", {
-                              id: job.id,
-                            })}
-                            title={t("common:edit")}
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => {
-                              setEditing(job.id);
-                            }}
-                          >
-                            <Pencil className="h-4 w-4" />
-                          </Button>
-                        )}
-                        {canDelete && (
-                          <Button
-                            aria-label={t("pruneJobs.removeLabel", {
-                              id: job.id,
-                            })}
-                            title={t("common:remove")}
-                            variant="ghost"
-                            size="sm"
-                            disabled={deleteMutation.isPending}
-                            onClick={() => {
-                              setRemoving(job);
-                            }}
-                          >
-                            <Trash2 className="h-4 w-4 text-destructive" />
-                          </Button>
-                        )}
-                      </div>
-                    </TableCell>
+                    {anyRowAction && (
+                      <TableCell>
+                        <div className="flex items-center justify-end gap-0.5">
+                          {upid && (
+                            <Button
+                              aria-label={t("pruneJobs.logLabel", {
+                                id: job.id,
+                              })}
+                              title={t("verifyJobs.showLog")}
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => {
+                                setTask({
+                                  upid,
+                                  title: t("pruneJobs.taskTitle", {
+                                    id: job.id,
+                                  }),
+                                });
+                              }}
+                            >
+                              <FileText className="h-4 w-4" />
+                            </Button>
+                          )}
+                          {canRun && (
+                            <Button
+                              aria-label={t("pruneJobs.runLabel", {
+                                id: job.id,
+                              })}
+                              title={t("verifyJobs.runNow")}
+                              variant="ghost"
+                              size="sm"
+                              disabled={runMutation.isPending}
+                              onClick={() => {
+                                setRunning(job);
+                              }}
+                            >
+                              <Play className="h-4 w-4" />
+                            </Button>
+                          )}
+                          {canManage && (
+                            <Button
+                              aria-label={t("pruneJobs.editTitle", {
+                                id: job.id,
+                              })}
+                              title={t("common:edit")}
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => {
+                                setEditing(job.id);
+                              }}
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </Button>
+                          )}
+                          {canDelete && (
+                            <Button
+                              aria-label={t("pruneJobs.removeLabel", {
+                                id: job.id,
+                              })}
+                              title={t("common:remove")}
+                              variant="ghost"
+                              size="sm"
+                              disabled={deleteMutation.isPending}
+                              onClick={() => {
+                                setRemoving(job);
+                              }}
+                            >
+                              <Trash2 className="h-4 w-4 text-destructive" />
+                            </Button>
+                          )}
+                        </div>
+                      </TableCell>
+                    )}
                   </TableRow>
                 );
               })}

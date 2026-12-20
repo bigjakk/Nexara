@@ -157,10 +157,12 @@ describe("BackupDashboardPage", () => {
       expect(
         screen.queryByRole("button", { name: "Configuration" }) !== null,
       ).toBe(!offered);
-      const tabs: [RegExp | null, string[]][] = [
-        [null, ["Edit", "More actions for pbs01", "Run GC", "Prune"]],
-        [/^Snapshots/, ["Protect", "Delete"]],
-        [/^Replication/, ["Run sync job job01"]],
+      // Each tab, its buttons, and whether it holds a job table: one keeps no
+      // empty Actions column when none is offered (these jobs have no log).
+      const tabs: [RegExp | null, string[], boolean][] = [
+        [null, ["Edit", "More actions for pbs01", "Run GC", "Prune"], false],
+        [/^Snapshots/, ["Protect", "Delete"], false],
+        [/^Replication/, ["Run sync job job01"], true],
         [
           /^Verification/,
           [
@@ -169,6 +171,7 @@ describe("BackupDashboardPage", () => {
             "Edit verify job job01",
             "Remove verify job job01",
           ],
+          true,
         ],
         [
           /^Prune \(/,
@@ -178,9 +181,10 @@ describe("BackupDashboardPage", () => {
             "Edit prune job prune01",
             "Remove prune job prune01",
           ],
+          true,
         ],
       ];
-      for (const [tab, names] of tabs) {
+      for (const [tab, names, jobTable] of tabs) {
         if (tab !== null) {
           await user.click(screen.getByRole("tab", { name: tab }));
         }
@@ -188,6 +192,12 @@ describe("BackupDashboardPage", () => {
           expect(screen.queryByRole("button", { name }) !== null, name).toBe(
             offered,
           );
+        }
+        if (jobTable) {
+          expect(
+            screen.queryByRole("columnheader", { name: "Actions" }) !== null,
+            String(tab),
+          ).toBe(offered);
         }
       }
     },
@@ -207,6 +217,31 @@ describe("BackupDashboardPage", () => {
       "Edit prune job prune01",
     ]) {
       expect(screen.queryByRole("button", { name }), name).toBeNull();
+    }
+  });
+
+  // A viewer may still open a job's last log, so a job table with one keeps
+  // its Actions column.
+  it.each<[RegExp, string, string]>([
+    [/^Replication/, "sync-jobs", "Show the last run of job01"],
+    [/^Verification/, "verify-jobs", "Show the log of verify job job01"],
+    [/^Prune \(/, "prune-jobs", "Show the log of prune job prune01"],
+  ])("offers a viewer a job's log on %s", async (tab, list, log) => {
+    const jobs = LISTS[list] ?? [];
+    const upid =
+      "UPID:pbs-01:0000ABCD:00012345:00000000:66F00000:syncjob:datastore01:alice@pbs:";
+    LISTS[list] = jobs.map((job) => ({
+      ...(job as object),
+      last_run_upid: upid,
+      "last-run-upid": upid,
+    }));
+    try {
+      const user = setupUser();
+      await mountPage([pbsServer("c1")], VIEW, VIEW);
+      await user.click(await screen.findByRole("tab", { name: tab }));
+      expect(screen.getByRole("button", { name: log })).toBeInTheDocument();
+    } finally {
+      LISTS[list] = jobs;
     }
   });
 

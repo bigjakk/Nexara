@@ -1,7 +1,9 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { afterEach, describe, it, expect, beforeEach, vi } from "vitest";
+import type { ReactElement } from "react";
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/test-utils";
+import { grantPermissions } from "@/test/permissions";
 import { VeeamJobTable } from "./VeeamJobTable";
 import { VeeamSessionTable } from "./VeeamSessionTable";
 import { job, session } from "./veeam.fixtures";
@@ -249,5 +251,27 @@ describe("VeeamSessionTable", () => {
     );
     expect(screen.getByText("Increment")).toBeInTheDocument();
     expect(screen.getByText("00:10:00")).toBeInTheDocument();
+  });
+});
+
+// A job's or run's controls take execute:veeam, and its History view:veeam
+// with the audit log (history-buttons.test.tsx): with neither, no Actions column.
+describe.each<[string, () => ReactElement]>([
+  ["job", () => <VeeamJobTable serverId="srv-1" jobs={[job()]} />],
+  ["run", () => <VeeamSessionTable serverId="srv-1" sessions={[session()]} />],
+])("the %s table's Actions column", (_, table) => {
+  afterEach(() => {
+    grantPermissions();
+  });
+
+  it.each<[string[], boolean]>([
+    [[], false],
+    [["execute:veeam"], true],
+  ])("with %j is there: %s", (permissions, shown) => {
+    grantPermissions(...permissions);
+    renderWithProviders(table());
+    expect(
+      screen.queryByRole("columnheader", { name: "Actions" }) !== null,
+    ).toBe(shown);
   });
 });

@@ -29,6 +29,7 @@ import {
 } from "@/lib/list-search/types";
 import type { ColumnDef } from "@/hooks/useColumnLayout";
 import { useDataTable } from "@/hooks/useDataTable";
+import { usePermissions } from "@/hooks/usePermissions";
 import { DataTableFrame } from "@/components/DataTableFrame";
 import { DataTableHeadRow } from "@/components/DataTableHeadCells";
 import { DataTableCells } from "@/components/DataTableCells";
@@ -189,6 +190,9 @@ const COLUMNS: ColumnDef<PVEBackupArchiveListed, Key, ArchiveCtx>[] = [
   },
 ];
 
+/** For a caller who may take none of an archive's actions. */
+const COLUMNS_NO_ACTIONS = COLUMNS.filter((c) => c.key !== "actions");
+
 const rowKey = (a: PVEBackupArchiveListed) =>
   `${a.cluster_id}/${a.storage}/${a.node}/${a.volid}`;
 
@@ -230,9 +234,17 @@ export function PVEArchiveTable() {
     () => liveWords(archiveSearch, query.text),
     [query.text],
   );
+  // ArchiveRowActions' grants: restore, delete, and an archive's configuration
+  // (view on its guest's kind).
+  const { hasPermission } = usePermissions();
+  const anyRowAction =
+    hasPermission("manage", "backup") ||
+    hasPermission("delete", "backup") ||
+    hasPermission("view", "vm") ||
+    hasPermission("view", "container");
   const { layout, rows, toggle, directionFor } = useDataTable(
     "pve-backup-archives",
-    COLUMNS,
+    anyRowAction ? COLUMNS : COLUMNS_NO_ACTIONS,
     filtered,
     rowKey,
   );

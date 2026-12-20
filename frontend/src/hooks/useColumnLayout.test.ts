@@ -152,6 +152,20 @@ describe("useColumnLayout", () => {
     const { result } = renderHook(() => useColumnLayout("t", COLUMNS));
     expect(result.current.columns[0]?.key).toBe("a");
   });
+
+  // A table may pass another set while mounted (one its user's permissions
+  // chose): a column it adds comes at its declared width, nothing customised.
+  it("sizes a column added after mount", () => {
+    const fewer = COLUMNS.filter((c) => c.key !== "narrow");
+    const { result, rerender } = renderHook(
+      ({ columns }) => useColumnLayout("t", columns),
+      { initialProps: { columns: fewer } },
+    );
+    rerender({ columns: COLUMNS });
+    expect(result.current.columns.map((c) => c.key)).toContain("narrow");
+    expect(result.current.totalWidth).toBe(500);
+    expect(result.current.isCustomized).toBe(false);
+  });
 });
 
 describe("sortAccessorsFrom", () => {

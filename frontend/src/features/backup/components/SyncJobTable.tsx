@@ -63,6 +63,9 @@ export function SyncJobTable({
   const [task, setTask] = useState<{ upid: string; jobId: string } | null>(
     null,
   );
+  // A viewer may still open a job's last log; with none of them, no column.
+  const anyRowAction =
+    canRun || canManage || canDelete || jobs.some((j) => j.last_run_upid);
 
   const actions = canManage ? (
     <>
@@ -135,11 +138,13 @@ export function SyncJobTable({
                 <TableHead>{t("syncJobs.columns.status")}</TableHead>
                 <TableHead>{t("syncJobs.columns.nextRun")}</TableHead>
                 <TableHead>{t("syncJobs.columns.comment")}</TableHead>
-                <TableHead className="w-12">
-                  <span className="sr-only">
-                    {t("syncJobs.columns.actions")}
-                  </span>
-                </TableHead>
+                {anyRowAction && (
+                  <TableHead className="w-12">
+                    <span className="sr-only">
+                      {t("syncJobs.columns.actions")}
+                    </span>
+                  </TableHead>
+                )}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -194,89 +199,93 @@ export function SyncJobTable({
                       {formatUnixTime(job.next_run)}
                     </TableCell>
                     <TableCell>{job.comment || "-"}</TableCell>
-                    <TableCell>
-                      <div className="flex items-center justify-end gap-0.5">
-                        {job.last_run_upid && (
-                          <Button
-                            aria-label={t("syncJobs.showLog", { id })}
-                            title={t("syncJobs.showLog", { id })}
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => {
-                              setTask({ upid: job.last_run_upid, jobId: id });
-                            }}
-                          >
-                            <FileText className="h-4 w-4" />
-                          </Button>
-                        )}
-                        {canRun && (
-                          <span
-                            title={
-                              removesWithout
-                                ? t("syncJobs.runNeedsDelete")
-                                : undefined
-                            }
-                          >
+                    {anyRowAction && (
+                      <TableCell>
+                        <div className="flex items-center justify-end gap-0.5">
+                          {job.last_run_upid && (
                             <Button
-                              aria-label={t("syncJobs.runNow", { id })}
-                              title={
-                                removesWithout
-                                  ? undefined
-                                  : t("syncJobs.runNow", { id })
-                              }
+                              aria-label={t("syncJobs.showLog", { id })}
+                              title={t("syncJobs.showLog", { id })}
                               variant="ghost"
                               size="sm"
-                              disabled={runMutation.isPending || removesWithout}
                               onClick={() => {
-                                runMutation.mutate(
-                                  { pbsId, jobId: id },
-                                  {
-                                    onSuccess: (started) => {
-                                      setTask({
-                                        upid: started.upid,
-                                        jobId: id,
-                                      });
-                                    },
-                                  },
-                                );
+                                setTask({ upid: job.last_run_upid, jobId: id });
                               }}
                             >
-                              <Play className="h-4 w-4" />
+                              <FileText className="h-4 w-4" />
                             </Button>
-                          </span>
-                        )}
-                        {canManage && (
-                          <Button
-                            aria-label={t("syncJobs.edit", { id })}
-                            title={t("syncJobs.edit", { id })}
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => {
-                              setEditing({
-                                jobId: id,
-                                direction: cols.direction ?? "pull",
-                              });
-                            }}
-                          >
-                            <Pencil className="h-4 w-4" />
-                          </Button>
-                        )}
-                        {canDelete && (
-                          <Button
-                            aria-label={t("syncJobs.remove", { id })}
-                            title={t("syncJobs.remove", { id })}
-                            variant="ghost"
-                            size="sm"
-                            disabled={deleteMutation.isPending}
-                            onClick={() => {
-                              setRemoving(job);
-                            }}
-                          >
-                            <Trash2 className="h-4 w-4 text-destructive" />
-                          </Button>
-                        )}
-                      </div>
-                    </TableCell>
+                          )}
+                          {canRun && (
+                            <span
+                              title={
+                                removesWithout
+                                  ? t("syncJobs.runNeedsDelete")
+                                  : undefined
+                              }
+                            >
+                              <Button
+                                aria-label={t("syncJobs.runNow", { id })}
+                                title={
+                                  removesWithout
+                                    ? undefined
+                                    : t("syncJobs.runNow", { id })
+                                }
+                                variant="ghost"
+                                size="sm"
+                                disabled={
+                                  runMutation.isPending || removesWithout
+                                }
+                                onClick={() => {
+                                  runMutation.mutate(
+                                    { pbsId, jobId: id },
+                                    {
+                                      onSuccess: (started) => {
+                                        setTask({
+                                          upid: started.upid,
+                                          jobId: id,
+                                        });
+                                      },
+                                    },
+                                  );
+                                }}
+                              >
+                                <Play className="h-4 w-4" />
+                              </Button>
+                            </span>
+                          )}
+                          {canManage && (
+                            <Button
+                              aria-label={t("syncJobs.edit", { id })}
+                              title={t("syncJobs.edit", { id })}
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => {
+                                setEditing({
+                                  jobId: id,
+                                  direction: cols.direction ?? "pull",
+                                });
+                              }}
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </Button>
+                          )}
+                          {canDelete && (
+                            <Button
+                              aria-label={t("syncJobs.remove", { id })}
+                              title={t("syncJobs.remove", { id })}
+                              variant="ghost"
+                              size="sm"
+                              disabled={deleteMutation.isPending}
+                              onClick={() => {
+                                setRemoving(job);
+                              }}
+                            >
+                              <Trash2 className="h-4 w-4 text-destructive" />
+                            </Button>
+                          )}
+                        </div>
+                      </TableCell>
+                    )}
                   </TableRow>
                 );
               })}

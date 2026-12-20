@@ -99,9 +99,11 @@ export function PBSACMEPluginsPanel({ pbsId }: { pbsId: string }) {
               <TableHead>{t("plugins.id")}</TableHead>
               <TableHead>{t("plugins.api")}</TableHead>
               <TableHead>{t("plugins.delay")}</TableHead>
-              <TableHead className="w-0">
-                <span className="sr-only">{t("common:actions")}</span>
-              </TableHead>
+              {canWrite && (
+                <TableHead className="w-0">
+                  <span className="sr-only">{t("common:actions")}</span>
+                </TableHead>
+              )}
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -121,34 +123,32 @@ export function PBSACMEPluginsPanel({ pbsId }: { pbsId: string }) {
                     count: plugin["validation-delay"] ?? DEFAULT_DELAY,
                   })}
                 </TableCell>
-                <TableCell className="whitespace-nowrap py-1 text-right">
-                  {canWrite && (
-                    <>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => {
-                          setEditing(plugin);
-                        }}
-                      >
-                        {t("common:edit")}
-                      </Button>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className="h-8 w-8 text-muted-foreground hover:text-destructive"
-                        aria-label={t("plugins.removeAria", {
-                          name: plugin.plugin,
-                        })}
-                        onClick={() => {
-                          setRemoving(plugin.plugin);
-                        }}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    </>
-                  )}
-                </TableCell>
+                {canWrite && (
+                  <TableCell className="whitespace-nowrap py-1 text-right">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        setEditing(plugin);
+                      }}
+                    >
+                      {t("common:edit")}
+                    </Button>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                      aria-label={t("plugins.removeAria", {
+                        name: plugin.plugin,
+                      })}
+                      onClick={() => {
+                        setRemoving(plugin.plugin);
+                      }}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </TableCell>
+                )}
               </TableRow>
             ))}
           </TableBody>

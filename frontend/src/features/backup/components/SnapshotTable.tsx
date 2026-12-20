@@ -254,8 +254,10 @@ export function SnapshotTable({
       : { pbsId, store: view.store, ns: liveNS, groups: liveGroups },
   );
   const canMove = pbsOffers(usePBSVersion(pbsId), PBS_FEATURES.MOVE);
+  // A caller who may take none of the rows' actions gets no column for them.
+  const anyRowAction = canManage || canDelete || canRestore;
   // The live column count: Namespace folds below md.
-  const columns = isMobile ? 10 : 11;
+  const columns = 9 + (isMobile ? 0 : 1) + (anyRowAction ? 1 : 0);
 
   const toggle =
     (setter: typeof setExpanded) =>
@@ -381,9 +383,11 @@ export function SnapshotTable({
                 <TableHead>{t("pbsContent.encrypted")}</TableHead>
                 <TableHead>Protected</TableHead>
                 <TableHead>Owner</TableHead>
-                <TableHead className="w-32">
-                  <span className="sr-only">Actions</span>
-                </TableHead>
+                {anyRowAction && (
+                  <TableHead className="w-32">
+                    <span className="sr-only">Actions</span>
+                  </TableHead>
+                )}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -399,6 +403,7 @@ export function SnapshotTable({
                     canManage={canManage}
                     canDelete={canDelete}
                     canMove={canMove}
+                    showActions={anyRowAction}
                     onAction={onGroupAction}
                   />
                   {!folded.has(group.key) &&
@@ -465,74 +470,76 @@ export function SnapshotTable({
                             <TableCell className="text-muted-foreground">
                               {snap.owner || "-"}
                             </TableCell>
-                            <TableCell>
-                              <div
-                                className="flex items-center justify-end gap-0.5"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                }}
-                              >
-                                {canManage && (
-                                  <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    title={
-                                      isProtected(snap)
-                                        ? "Unprotect"
-                                        : "Protect"
-                                    }
-                                    onClick={() => {
-                                      handleProtect(snap);
-                                    }}
-                                    disabled={protectingKey === key}
-                                    className={
-                                      protectError === key
-                                        ? "text-destructive"
-                                        : ""
-                                    }
-                                  >
-                                    {protectingKey === key ? (
-                                      <Loader2 className="h-4 w-4 animate-spin" />
-                                    ) : isProtected(snap) ? (
-                                      <ShieldOff className="h-4 w-4" />
-                                    ) : (
-                                      <ShieldCheck className="h-4 w-4" />
-                                    )}
-                                  </Button>
-                                )}
-                                {canManage && (
-                                  <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    title={t("verifyDialog.verify")}
-                                    onClick={() => {
-                                      verifySnapshot(snap);
-                                    }}
-                                  >
-                                    <BadgeCheck className="h-4 w-4" />
-                                  </Button>
-                                )}
-                                {canRestore && (
-                                  <RestoreDialog
-                                    snapshot={snap}
-                                    pbsId={pbsId}
-                                  />
-                                )}
-                                {canDelete && (
-                                  <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    title="Delete"
-                                    onClick={() => {
-                                      setDeleteTarget(snap);
-                                    }}
-                                    disabled={isProtected(snap)}
-                                  >
-                                    <Trash2 className="h-4 w-4 text-destructive" />
-                                  </Button>
-                                )}
-                              </div>
-                            </TableCell>
+                            {anyRowAction && (
+                              <TableCell>
+                                <div
+                                  className="flex items-center justify-end gap-0.5"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                  }}
+                                >
+                                  {canManage && (
+                                    <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      title={
+                                        isProtected(snap)
+                                          ? "Unprotect"
+                                          : "Protect"
+                                      }
+                                      onClick={() => {
+                                        handleProtect(snap);
+                                      }}
+                                      disabled={protectingKey === key}
+                                      className={
+                                        protectError === key
+                                          ? "text-destructive"
+                                          : ""
+                                      }
+                                    >
+                                      {protectingKey === key ? (
+                                        <Loader2 className="h-4 w-4 animate-spin" />
+                                      ) : isProtected(snap) ? (
+                                        <ShieldOff className="h-4 w-4" />
+                                      ) : (
+                                        <ShieldCheck className="h-4 w-4" />
+                                      )}
+                                    </Button>
+                                  )}
+                                  {canManage && (
+                                    <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      title={t("verifyDialog.verify")}
+                                      onClick={() => {
+                                        verifySnapshot(snap);
+                                      }}
+                                    >
+                                      <BadgeCheck className="h-4 w-4" />
+                                    </Button>
+                                  )}
+                                  {canRestore && (
+                                    <RestoreDialog
+                                      snapshot={snap}
+                                      pbsId={pbsId}
+                                    />
+                                  )}
+                                  {canDelete && (
+                                    <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      title="Delete"
+                                      onClick={() => {
+                                        setDeleteTarget(snap);
+                                      }}
+                                      disabled={isProtected(snap)}
+                                    >
+                                      <Trash2 className="h-4 w-4 text-destructive" />
+                                    </Button>
+                                  )}
+                                </div>
+                              </TableCell>
+                            )}
                           </TableRow>
                           {isExpanded && (
                             <ExpandedDetailRow colSpan={columns}>

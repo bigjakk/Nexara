@@ -4,6 +4,7 @@ import { formatBytes } from "@/lib/format";
 import { byId } from "@/hooks/useTableSort";
 import type { ColumnDef } from "@/hooks/useColumnLayout";
 import { useDataTable } from "@/hooks/useDataTable";
+import { usePermissions } from "@/hooks/usePermissions";
 import { DataTableFrame } from "@/components/DataTableFrame";
 import { DataTableHeadRow } from "@/components/DataTableHeadCells";
 import { DataTableCells } from "@/components/DataTableCells";
@@ -22,6 +23,7 @@ import {
 } from "./veeam-format";
 import { VeeamSessionActions } from "./VeeamSessionActions";
 import { ClusterHistoryButton } from "@/features/history/components/ClusterHistoryButton";
+import { useCanViewHistory } from "@/features/history/hooks/useCanViewHistory";
 import { backupHistories } from "@/features/history/lib/backup-histories";
 import { VeeamSessionLog } from "./VeeamSessionLog";
 import { VeeamTaskTable } from "./VeeamTaskTable";
@@ -179,16 +181,29 @@ const COLUMNS: ColumnDef<VeeamSession, SessionSortKey, SessionCtx>[] = [
   },
 ];
 
+/** For a caller who may neither open a run's History nor control it. */
+const COLUMNS_NO_ACTIONS = COLUMNS.filter((c) => c.key !== "actions");
+
 export function VeeamSessionTable({
   sessions,
   serverId,
 }: VeeamSessionTableProps) {
+  // The History of a Veeam run is read install-wide on view:veeam
+  // (veeamSession); its controls take execute:veeam.
+  const canHistory = useCanViewHistory("veeam", true);
+  const { canExecute } = usePermissions();
+  const anyRowAction = canHistory || canExecute("veeam");
   const {
     layout,
     rows: sortedSessions,
     toggle: toggleSort,
     directionFor,
-  } = useDataTable("veeam-sessions", COLUMNS, sessions, byId);
+  } = useDataTable(
+    "veeam-sessions",
+    anyRowAction ? COLUMNS : COLUMNS_NO_ACTIONS,
+    sessions,
+    byId,
+  );
 
   const { expanded, toggle: toggleExpand } = useExpandedRows(serverId);
 

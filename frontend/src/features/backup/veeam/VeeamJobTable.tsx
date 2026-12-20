@@ -4,6 +4,7 @@ import { formatBytes } from "@/lib/format";
 import { byId } from "@/hooks/useTableSort";
 import type { ColumnDef } from "@/hooks/useColumnLayout";
 import { useDataTable } from "@/hooks/useDataTable";
+import { usePermissions } from "@/hooks/usePermissions";
 import { DataTableFrame } from "@/components/DataTableFrame";
 import { DataTableHeadRow } from "@/components/DataTableHeadCells";
 import { DataTableCells } from "@/components/DataTableCells";
@@ -22,6 +23,7 @@ import {
 import { VeeamJobActions } from "./VeeamJobActions";
 import { VeeamLiveRunRows } from "./VeeamLiveRunRows";
 import { ClusterHistoryButton } from "@/features/history/components/ClusterHistoryButton";
+import { useCanViewHistory } from "@/features/history/hooks/useCanViewHistory";
 import { backupHistories } from "@/features/history/lib/backup-histories";
 import { VeeamTaskTable } from "./VeeamTaskTable";
 import type { VeeamJob } from "../types/backup";
@@ -231,13 +233,26 @@ const COLUMNS: ColumnDef<VeeamJob, JobSortKey, JobCtx>[] = [
   },
 ];
 
+/** For a caller who may neither open a job's History nor control it. */
+const COLUMNS_NO_ACTIONS = COLUMNS.filter((c) => c.key !== "actions");
+
 export function VeeamJobTable({ jobs, serverId }: VeeamJobTableProps) {
+  // The History of a Veeam job is read install-wide on view:veeam
+  // (veeamJob); its controls take execute:veeam.
+  const canHistory = useCanViewHistory("veeam", true);
+  const { canExecute } = usePermissions();
+  const anyRowAction = canHistory || canExecute("veeam");
   const {
     layout,
     rows: sortedJobs,
     toggle: toggleSort,
     directionFor,
-  } = useDataTable("veeam-jobs", COLUMNS, jobs, byId);
+  } = useDataTable(
+    "veeam-jobs",
+    anyRowAction ? COLUMNS : COLUMNS_NO_ACTIONS,
+    jobs,
+    byId,
+  );
 
   const { expanded, toggle: toggleExpand } = useExpandedRows(serverId);
 

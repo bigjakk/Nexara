@@ -60,6 +60,8 @@ interface GroupRowProps {
   canDelete: boolean;
   /** Whether the server's PBS moves groups (4.1.9). */
   canMove: boolean;
+  /** Whether the table has its actions column. */
+  showActions: boolean;
   onAction: (action: GroupAction) => void;
 }
 
@@ -75,6 +77,7 @@ export function GroupRow({
   canManage,
   canDelete,
   canMove,
+  showActions,
   onAction,
 }: GroupRowProps) {
   const { t } = useTranslation("backup");
@@ -127,68 +130,70 @@ export function GroupRow({
       <TableCell className="text-muted-foreground">
         {group.owner || "-"}
       </TableCell>
-      <TableCell>
-        {(canManage || canDelete) && (
-          <div
-            className="flex justify-end"
-            onClick={(e) => {
-              e.stopPropagation();
-            }}
-          >
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-7 w-7 p-0 text-muted-foreground"
-                  aria-label={t("groupRows.actions", { group: label })}
-                  title={t("groupRows.actions", { group: label })}
-                >
-                  <MoreHorizontal className="h-4 w-4" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                {canManage && (
-                  <DropdownMenuItem onSelect={act("notes")}>
-                    {t("groupRows.notes")}
-                  </DropdownMenuItem>
-                )}
-                {canManage && group.count > 0 && (
-                  <DropdownMenuItem onSelect={act("verify")}>
-                    {t("groupRows.verify")}
-                  </DropdownMenuItem>
-                )}
-                {canManage && (
-                  <DropdownMenuItem onSelect={act("owner")}>
-                    {t("groupRows.changeOwner")}
-                  </DropdownMenuItem>
-                )}
-                {canManage && group.count > 0 && (
-                  <DropdownMenuItem onSelect={act("prune")}>
-                    {t("groupRows.prune")}
-                  </DropdownMenuItem>
-                )}
-                {canManage && canMove && (
-                  <DropdownMenuItem onSelect={act("move")}>
-                    {t("groupRows.move")}
-                  </DropdownMenuItem>
-                )}
-                {canDelete && (
-                  <>
-                    {canManage && <DropdownMenuSeparator />}
-                    <DropdownMenuItem
-                      className="text-destructive"
-                      onSelect={act("remove")}
-                    >
-                      {t("groupRows.remove")}
+      {showActions && (
+        <TableCell>
+          {(canManage || canDelete) && (
+            <div
+              className="flex justify-end"
+              onClick={(e) => {
+                e.stopPropagation();
+              }}
+            >
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 w-7 p-0 text-muted-foreground"
+                    aria-label={t("groupRows.actions", { group: label })}
+                    title={t("groupRows.actions", { group: label })}
+                  >
+                    <MoreHorizontal className="h-4 w-4" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  {canManage && (
+                    <DropdownMenuItem onSelect={act("notes")}>
+                      {t("groupRows.notes")}
                     </DropdownMenuItem>
-                  </>
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-        )}
-      </TableCell>
+                  )}
+                  {canManage && group.count > 0 && (
+                    <DropdownMenuItem onSelect={act("verify")}>
+                      {t("groupRows.verify")}
+                    </DropdownMenuItem>
+                  )}
+                  {canManage && (
+                    <DropdownMenuItem onSelect={act("owner")}>
+                      {t("groupRows.changeOwner")}
+                    </DropdownMenuItem>
+                  )}
+                  {canManage && group.count > 0 && (
+                    <DropdownMenuItem onSelect={act("prune")}>
+                      {t("groupRows.prune")}
+                    </DropdownMenuItem>
+                  )}
+                  {canManage && canMove && (
+                    <DropdownMenuItem onSelect={act("move")}>
+                      {t("groupRows.move")}
+                    </DropdownMenuItem>
+                  )}
+                  {canDelete && (
+                    <>
+                      {canManage && <DropdownMenuSeparator />}
+                      <DropdownMenuItem
+                        className="text-destructive"
+                        onSelect={act("remove")}
+                      >
+                        {t("groupRows.remove")}
+                      </DropdownMenuItem>
+                    </>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          )}
+        </TableCell>
+      )}
     </TableRow>
   );
 }

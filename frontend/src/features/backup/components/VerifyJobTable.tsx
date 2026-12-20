@@ -79,6 +79,9 @@ export function VerifyJobTable({
   const [task, setTask] = useState<{ upid: string; title: string } | null>(
     null,
   );
+  // A viewer may still open a job's last log; with none of them, no column.
+  const anyRowAction =
+    canRun || canManage || canDelete || jobs.some((j) => j.last_run_upid);
 
   const addButton = canManage ? (
     <Button
@@ -131,9 +134,11 @@ export function VerifyJobTable({
                 <TableHead className={WIDE}>
                   {t("verifyJobs.comment")}
                 </TableHead>
-                <TableHead className="w-32">
-                  <span className="sr-only">{t("common:actions")}</span>
-                </TableHead>
+                {anyRowAction && (
+                  <TableHead className="w-32">
+                    <span className="sr-only">{t("common:actions")}</span>
+                  </TableHead>
+                )}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -195,82 +200,84 @@ export function VerifyJobTable({
                       <NextRun at={job.next_run} />
                     </TableCell>
                     <TableCell className={WIDE}>{job.comment || "-"}</TableCell>
-                    <TableCell>
-                      <div className="flex items-center justify-end gap-0.5">
-                        {job.last_run_upid && (
-                          <Button
-                            aria-label={t("verifyJobs.logLabel", {
-                              id: job.job_id,
-                            })}
-                            title={t("verifyJobs.showLog")}
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => {
-                              setTask({
-                                upid: job.last_run_upid,
-                                title: taskTitle,
-                              });
-                            }}
-                          >
-                            <FileText className="h-4 w-4" />
-                          </Button>
-                        )}
-                        {canRun && (
-                          <Button
-                            aria-label={t("verifyJobs.runLabel", {
-                              id: job.job_id,
-                            })}
-                            title={t("verifyJobs.runNow")}
-                            variant="ghost"
-                            size="sm"
-                            disabled={runMutation.isPending}
-                            onClick={() => {
-                              runMutation.mutate(
-                                { pbsId, jobId: job.job_id },
-                                {
-                                  onSuccess: ({ upid }) => {
-                                    setTask({ upid, title: taskTitle });
+                    {anyRowAction && (
+                      <TableCell>
+                        <div className="flex items-center justify-end gap-0.5">
+                          {job.last_run_upid && (
+                            <Button
+                              aria-label={t("verifyJobs.logLabel", {
+                                id: job.job_id,
+                              })}
+                              title={t("verifyJobs.showLog")}
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => {
+                                setTask({
+                                  upid: job.last_run_upid,
+                                  title: taskTitle,
+                                });
+                              }}
+                            >
+                              <FileText className="h-4 w-4" />
+                            </Button>
+                          )}
+                          {canRun && (
+                            <Button
+                              aria-label={t("verifyJobs.runLabel", {
+                                id: job.job_id,
+                              })}
+                              title={t("verifyJobs.runNow")}
+                              variant="ghost"
+                              size="sm"
+                              disabled={runMutation.isPending}
+                              onClick={() => {
+                                runMutation.mutate(
+                                  { pbsId, jobId: job.job_id },
+                                  {
+                                    onSuccess: ({ upid }) => {
+                                      setTask({ upid, title: taskTitle });
+                                    },
                                   },
-                                },
-                              );
-                            }}
-                          >
-                            <Play className="h-4 w-4" />
-                          </Button>
-                        )}
-                        {canManage && (
-                          <Button
-                            aria-label={t("verifyJobs.editTitle", {
-                              id: job.job_id,
-                            })}
-                            title={t("common:edit")}
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => {
-                              setEditing(job.job_id);
-                            }}
-                          >
-                            <Pencil className="h-4 w-4" />
-                          </Button>
-                        )}
-                        {canDelete && (
-                          <Button
-                            aria-label={t("verifyJobs.removeLabel", {
-                              id: job.job_id,
-                            })}
-                            title={t("common:remove")}
-                            variant="ghost"
-                            size="sm"
-                            disabled={deleteMutation.isPending}
-                            onClick={() => {
-                              setRemoving(job);
-                            }}
-                          >
-                            <Trash2 className="h-4 w-4 text-destructive" />
-                          </Button>
-                        )}
-                      </div>
-                    </TableCell>
+                                );
+                              }}
+                            >
+                              <Play className="h-4 w-4" />
+                            </Button>
+                          )}
+                          {canManage && (
+                            <Button
+                              aria-label={t("verifyJobs.editTitle", {
+                                id: job.job_id,
+                              })}
+                              title={t("common:edit")}
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => {
+                                setEditing(job.job_id);
+                              }}
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </Button>
+                          )}
+                          {canDelete && (
+                            <Button
+                              aria-label={t("verifyJobs.removeLabel", {
+                                id: job.job_id,
+                              })}
+                              title={t("common:remove")}
+                              variant="ghost"
+                              size="sm"
+                              disabled={deleteMutation.isPending}
+                              onClick={() => {
+                                setRemoving(job);
+                              }}
+                            >
+                              <Trash2 className="h-4 w-4 text-destructive" />
+                            </Button>
+                          )}
+                        </div>
+                      </TableCell>
+                    )}
                   </TableRow>
                 );
               })}

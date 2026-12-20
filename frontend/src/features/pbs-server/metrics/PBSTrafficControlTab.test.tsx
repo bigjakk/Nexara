@@ -19,8 +19,8 @@ const RULE = {
   timeframe: ["mon,tue,wed 08:00-17:00"],
 };
 
-function mount() {
-  grantPermissions("view:pbs", "manage:pbs");
+function mount(permissions = ["view:pbs", "manage:pbs"]) {
+  grantPermissions(...permissions);
   vi.mocked(apiClient.get).mockImplementation((path: unknown) => {
     const p = String(path);
     if (p.endsWith("/traffic-control/rule01"))
@@ -74,5 +74,15 @@ describe("PBSTrafficControlTab", () => {
         },
       );
     });
+  });
+
+  // A viewer may change none of them, so the list keeps no empty column.
+  it("shows a viewer no Actions column", async () => {
+    mount(["view:pbs"]);
+
+    await screen.findByText("rule01");
+    expect(
+      screen.queryByRole("columnheader", { name: "Actions" }),
+    ).not.toBeInTheDocument();
   });
 });
