@@ -2312,6 +2312,8 @@ func TestCloneRoutesSendTheNewGuestsOptions(t *testing.T) {
 				"POST /nodes/pve-01/" + kind + "/101/clone":     `{"data":"` + upid + `"}`,
 				"GET /nodes/pve-01/" + kind:                     `{"data":[{"vmid":9001,"status":"stopped","template":0}]}`,
 				"POST /nodes/pve-01/" + kind + "/9001/template": `{"data":null}`,
+				"GET /cluster/options":                          `{"data":{}}`, // no clone limit configured
+				"GET /storage":                                  `{"data":[]}`,
 			}}
 			app, dbtx := newPVEAppAs(t, stub.pve(), grantsOf(tt.grant), fiber.MethodPost, tt.path, tt.handler)
 			cluster, node := uuid.MustParse(testClusterID), uuid.New()

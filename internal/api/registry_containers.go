@@ -72,9 +72,11 @@ func registerContainerEndpoints(reg *Registry, h *handlers.ContainerHandler) {
 		Handler:     h.ListByCluster,
 	})
 	reg.Register(Endpoint{
-		Method:      fiber.MethodPost,
-		Path:        containerScope,
-		Description: "Create an LXC container on a named node from an OS template.",
+		Method: fiber.MethodPost,
+		Path:   containerScope,
+		Description: "Create an LXC container on a named node from an OS template. An extra bwlimit, the limit " +
+			"Proxmox extracts the template under, of 0 or above the lowest restore limit configured on the " +
+			"cluster also needs manage:storage.",
 		Group:       "Containers",
 		Permissions: clusterCheck("manage", "container"),
 		Parameters:  clusterParams(createCTParams()),
@@ -141,9 +143,10 @@ func registerContainerEndpoints(reg *Registry, h *handlers.ContainerHandler) {
 		Handler: h.PerformAction,
 	})
 	reg.Register(Endpoint{
-		Method:      fiber.MethodPost,
-		Path:        containerScope + "/:ct_id/clone",
-		Description: "Clone a container, full or linked.",
+		Method: fiber.MethodPost,
+		Path:   containerScope + "/:ct_id/clone",
+		Description: "Clone a container, full or linked. A bwlimit of 0, or one above the lowest clone limit " +
+			"configured on the cluster, also needs manage:storage.",
 		Group:       "Containers",
 		Permissions: clusterCheck("manage", "container"),
 		Parameters:  ctParams(withParams(cloneParams(), apischema.Properties{"snapname": cloneSnapshotParam()})),
@@ -159,9 +162,10 @@ func registerContainerEndpoints(reg *Registry, h *handlers.ContainerHandler) {
 		Handler:     h.ConvertToTemplate,
 	})
 	reg.Register(Endpoint{
-		Method:      fiber.MethodPost,
-		Path:        containerScope + "/:ct_id/clone-to-template",
-		Description: "Clone a container and convert the clone into a template once it settles.",
+		Method: fiber.MethodPost,
+		Path:   containerScope + "/:ct_id/clone-to-template",
+		Description: "Clone a container and convert the clone into a template once it settles. A bwlimit of 0, " +
+			"or one above the lowest clone limit configured on the cluster, also needs manage:storage.",
 		Group:       "Containers",
 		Permissions: clusterCheck("manage", "container"),
 		Parameters:  ctParams(withParams(cloneParams(), apischema.Properties{"snapname": cloneSnapshotParam()})),
@@ -368,9 +372,10 @@ func registerContainerEndpoints(reg *Registry, h *handlers.ContainerHandler) {
 		Handler: h.ResizeDisk,
 	})
 	reg.Register(Endpoint{
-		Method:      fiber.MethodPost,
-		Path:        containerScope + "/:ct_id/volumes/move",
-		Description: "Move one of a container's volumes onto another storage.",
+		Method: fiber.MethodPost,
+		Path:   containerScope + "/:ct_id/volumes/move",
+		Description: "Move one of a container's volumes onto another storage. A bwlimit_kib above the lowest " +
+			"move limit configured on the cluster also needs manage:storage.",
 		Group:       "Containers",
 		Permissions: clusterCheck("execute", "container"),
 		Parameters: ctParams(apischema.Properties{
@@ -386,8 +391,8 @@ func registerContainerEndpoints(reg *Registry, h *handlers.ContainerHandler) {
 				Type:        apischema.Integer,
 				Optional:    true,
 				Minimum:     apischema.Ptr(0.0),
-				Typetext:    "<integer> (KiB/s, 0 for unlimited)",
-				Description: "Cap the copy's bandwidth in KiB/s. 0 means no limit.",
+				Typetext:    "<integer> (KiB/s)",
+				Description: "Cap the copy's bandwidth in KiB/s. 0 sends none, so the cluster's move limit applies.",
 			},
 		}),
 		Handler: h.MoveVolume,

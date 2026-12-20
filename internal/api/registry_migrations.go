@@ -131,7 +131,8 @@ func registerMigrationEndpoints(reg *Registry, h *handlers.MigrationHandler) {
 			"itself, as Proxmox maps an unlisted storage: Proxmox requires the map there. Requires " +
 			"manage:migration on the source cluster, and on the target cluster as well when the two differ. A " +
 			"bwlimit_kib above the lowest migration limit the source cluster configures (on the datacenter or a " +
-			"storage) also needs manage:cluster there, unless the job only moves disks.",
+			"storage) also needs manage:cluster there, and for a job that moves disks (storage or both), one above the " +
+			"lowest move limit needs manage:storage there.",
 		Group:       "Migrations",
 		Permissions: Permissions{Deferred: migrationBodyReason},
 		NodesCheckedByHandler: map[string]string{
@@ -320,7 +321,8 @@ func createMigrationParams() apischema.Properties {
 			Typetext: "<integer> (KiB/s)",
 			Description: "Cap the transfer's bandwidth in KiB/s. 0 sends none, so the cluster's limit applies. " +
 				"Moving the guest, a value above the lowest migration limit the source cluster configures (on the " +
-				"datacenter or a storage) needs manage:cluster there.",
+				"datacenter or a storage) needs manage:cluster there; moving disks (storage or both), one above the " +
+				"lowest move limit needs manage:storage there.",
 		},
 		"restart_timeout": {
 			Type:     apischema.Integer,

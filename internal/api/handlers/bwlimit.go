@@ -11,19 +11,27 @@ import (
 	"github.com/bigjakk/nexara/internal/pvefield"
 )
 
-// requireBandwidthOverridePerm holds a bandwidth limit sent with a restore or a
-// migration to Proxmox's own rule for a caller who may not change the limits
-// configured on the datacenter and the storages (pve-storage's
-// get_bandwidth_limit): it may only lower them. Nexara's token usually may, so
-// Proxmox's rule never bites for a Nexara user. 0, which asks for no limit, or a
-// value above the lowest limit configured for op therefore needs manage on
-// resource (the operator's decision: storage for a restore, cluster for a
-// migration). The lowest across the datacenter and every storage is never above
-// the one Proxmox applies, which only the storages involved decide.
+// requireBandwidthOverridePerm holds a bandwidth limit sent with a restore, a
+// migration, a clone, a disk or volume move or a container's create (whose
+// template is extracted under the restore limit) to Proxmox's own rule for a
+// caller who may not change the limits configured on the datacenter and the
+// storages (pve-storage's get_bandwidth_limit, the same for every op): it may only
+// lower them. Nexara's token usually may, so Proxmox's rule never bites for a
+// Nexara user. 0, which asks for no limit, or a value above the lowest limit
+// configured for op therefore needs manage on resource (the operator's decision:
+// cluster for a migration, storage for the rest, which write onto a storage). The
+// lowest across the datacenter and every storage is never above the one Proxmox
+// applies, which only the storages involved decide.
 func requireBandwidthOverridePerm(c fiber.Ctx, client *proxmox.Client, clusterID uuid.UUID, op, resource string, bwlimit *int) error {
 	if bwlimit == nil {
 		return nil
 	}
+	return requireBandwidthOverride(c, client, clusterID, op, resource, float64(*bwlimit))
+}
+
+// requireBandwidthOverride is requireBandwidthOverridePerm for a limit given as any
+// number, as a create's extra passes it on (Proxmox's bwlimit is a number).
+func requireBandwidthOverride(c fiber.Ctx, client *proxmox.Client, clusterID uuid.UUID, op, resource string, bwlimit float64) error {
 	if allowed, err := hasClusterPerm(c, "manage", resource, clusterID); err != nil || allowed {
 		return err
 	}
@@ -36,12 +44,12 @@ func requireBandwidthOverridePerm(c fiber.Ctx, client *proxmox.Client, clusterID
 		return mapNamedOpError("read the bandwidth limits configured on the cluster", err)
 	}
 	limit := lowestBandwidthLimit(options, storages, op)
-	if limit == 0 || (*bwlimit != 0 && float64(*bwlimit) <= limit) {
+	if limit == 0 || (bwlimit != 0 && bwlimit <= limit) {
 		return nil
 	}
 	return fiber.NewError(fiber.StatusForbidden, fmt.Sprintf(
-		"A bandwidth limit of %d KiB/s lifts the %s limit of %s KiB/s configured on this cluster, which requires "+
-			"manage:%s on this cluster. Send one at or below it, or none.", *bwlimit, op,
+		"A bandwidth limit of %s KiB/s lifts the %s limit of %s KiB/s configured on this cluster, which requires "+
+			"manage:%s on this cluster. Send one at or below it, or none.", strconv.FormatFloat(bwlimit, 'f', -1, 64), op,
 		strconv.FormatFloat(limit, 'f', -1, 64), resource))
 }
 
@@ -86,4 +94,13 @@ func bandwidthLimitKeys(v any) map[string]string {
 		return keys
 	}
 	return nil
+}
+
+// requireMoveBandwidthPerm is the disk and volume moves' check: a move sends its
+// limit only when it is above 0, so 0 leaves the cluster's limit in place.
+func requireMoveBandwidthPerm(c fiber.Ctx, client *proxmox.Client, clusterID uuid.UUID, kib int) error {
+	if kib <= 0 {
+		return nil
+	}
+	return requireBandwidthOverridePerm(c, client, clusterID, "move", "storage", &kib)
 }

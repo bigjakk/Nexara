@@ -318,15 +318,23 @@ func (h *MigrationHandler) Create(c fiber.Ctx, p *apischema.Params) error {
 		}
 	}
 
-	// A migration's bandwidth limit, as on the migrate routes; a storage-only
-	// job is a disk move, whose limit is Proxmox's move limit.
-	if bwlimit := int(p.Int("bwlimit_kib")); bwlimit > 0 && migrationMode != migration.ModeStorage {
+	// A migration's bandwidth limit, as on the migrate routes; the disk moves of a
+	// storage or both job (both migrates, then moves) are held to Proxmox's move
+	// limit, as the move routes are.
+	if bwlimit := int(p.Int("bwlimit_kib")); bwlimit > 0 {
 		client, err := CreateProxmoxClient(c, h.queries, h.encryptionKey, srcClusterID, 30*time.Second)
 		if err != nil {
 			return err
 		}
-		if err := requireBandwidthOverridePerm(c, client, srcClusterID, "migration", "cluster", &bwlimit); err != nil {
-			return err
+		if migrationMode != migration.ModeStorage {
+			if err := requireBandwidthOverridePerm(c, client, srcClusterID, "migration", "cluster", &bwlimit); err != nil {
+				return err
+			}
+		}
+		if migrationMode == migration.ModeStorage || migrationMode == migration.ModeBoth {
+			if err := requireMoveBandwidthPerm(c, client, srcClusterID, bwlimit); err != nil {
+				return err
+			}
 		}
 	}
 

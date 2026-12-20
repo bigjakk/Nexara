@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
@@ -191,6 +192,9 @@ func (h *ContainerHandler) CloneContainer(c fiber.Ctx, p *apischema.Params) erro
 	if err != nil {
 		return err
 	}
+	if err := requireBandwidthOverridePerm(c, pxClient, clusterID, "clone", "storage", clone.BWLimit); err != nil {
+		return err
+	}
 
 	upid, err := pxClient.CloneCT(c.Context(), node.Name, int(ct.Vmid), clone)
 	if err != nil {
@@ -346,6 +350,9 @@ func (h *ContainerHandler) CloneToTemplate(c fiber.Ctx, p *apischema.Params) err
 
 	ct, node, cluster, pxClient, err := h.resolveCT(c, clusterID, ctID)
 	if err != nil {
+		return err
+	}
+	if err := requireBandwidthOverridePerm(c, pxClient, clusterID, "clone", "storage", clone.BWLimit); err != nil {
 		return err
 	}
 
@@ -758,6 +765,17 @@ func (h *ContainerHandler) CreateContainer(c fiber.Ctx, p *apischema.Params) err
 	if err != nil {
 		return err
 	}
+	// Proxmox extracts the template under the restore limit. An empty value is not
+	// sent (CreateCT drops it).
+	if v, ok := extra["bwlimit"]; ok && strings.TrimSpace(v) != "" {
+		limit, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
+		if err != nil {
+			return fiber.NewError(fiber.StatusBadRequest, "extra.bwlimit must be a number of KiB/s")
+		}
+		if err := requireBandwidthOverride(c, pxClient, clusterID, "restore", "storage", limit); err != nil {
+			return err
+		}
+	}
 
 	upid, err := pxClient.CreateCT(c.Context(), node, proxmox.CreateCTParams{
 		VMID:         vmid,
@@ -946,6 +964,9 @@ func (h *ContainerHandler) MoveVolume(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 
+	if err := requireMoveBandwidthPerm(c, pxClient, clusterID, spec.BWLimitKiB); err != nil {
+		return err
+	}
 	// Where the volume is now, for the audit row (see MoveDisk).
 	spec.FromStorage = pxClient.CTVolumeStorage(c.Context(), node.Name, int(ct.Vmid), spec.Disk)
 

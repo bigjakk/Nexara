@@ -399,6 +399,9 @@ func (h *VMHandler) CloneVM(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return err
 	}
+	if err := requireBandwidthOverridePerm(c, pxClient, clusterID, "clone", "storage", clone.BWLimit); err != nil {
+		return err
+	}
 
 	upid, err := pxClient.CloneVM(c.Context(), node.Name, int(vm.Vmid), clone)
 	if err != nil {
@@ -517,6 +520,9 @@ func (h *VMHandler) CloneToTemplate(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 	if err := requireGuestKindPerm(c, "manage", vm.Type, clusterID); err != nil {
+		return err
+	}
+	if err := requireBandwidthOverridePerm(c, pxClient, clusterID, "clone", "storage", clone.BWLimit); err != nil {
 		return err
 	}
 
@@ -994,6 +1000,9 @@ func (h *VMHandler) MoveDisk(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 
+	if err := requireMoveBandwidthPerm(c, pxClient, clusterID, spec.BWLimitKiB); err != nil {
+		return err
+	}
 	// Where the disk is now, for the audit row. Read before the move, which
 	// changes the answer; best effort, bounded at a few seconds and never a
 	// reason to refuse the move.

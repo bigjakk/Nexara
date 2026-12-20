@@ -133,6 +133,62 @@ func TestMigrateRoutesHoldABandwidthLimitAboveTheClusters(t *testing.T) {
 	}
 }
 
+// A clone, a disk or volume move and a container's create (its template is extracted
+// under the restore limit) hold a bandwidth limit as a restore does: one that lifts the
+// cluster's limit for the route's own op needs manage:storage, and with it the request
+// goes through. Each stub configures that op's limit alone.
+func TestGuestCopiesHoldABandwidthLimitAboveTheClusters(t *testing.T) {
+	t.Parallel()
+	vm := func(q *db.Queries) *handlers.VMHandler { return handlers.NewVMHandler(q, backupRunEncKey, nil) }
+	ct := func(q *db.Queries) *handlers.ContainerHandler {
+		return handlers.NewContainerHandler(q, backupRunEncKey, nil)
+	}
+	type bind = func(*db.Queries) func(fiber.Ctx, *apischema.Params) error
+	clone := `{"new_id":201,"bwlimit":10240}`
+	for _, tt := range []struct {
+		name, path, kind, limit, body, send string
+		grants                              []string
+		handler                             bind
+		want                                int
+	}{
+		{"a VM's clone", clusterScope + "/vms/:vm_id/clone", "qemu", "clone=5000", `{"new_id":201,"bwlimit":0}`,
+			"POST /nodes/pve-01/qemu/101/clone", []string{"manage:vm"}, func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error { return vm(q).CloneVM }, 403},
+		{"a VM's clone by a manage:storage holder", clusterScope + "/vms/:vm_id/clone", "qemu", "clone=5000", `{"new_id":201,"bwlimit":0}`,
+			"POST /nodes/pve-01/qemu/101/clone", []string{"manage:vm", "manage:storage"}, func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error { return vm(q).CloneVM }, 200},
+		{"a VM's clone to a template", clusterScope + "/vms/:vm_id/clone-to-template", "qemu", "clone=5000", clone,
+			"POST /nodes/pve-01/qemu/101/clone", []string{"manage:vm"}, func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error { return vm(q).CloneToTemplate }, 403},
+		{"a container's clone", containerScope + "/:ct_id/clone", "lxc", "clone=5000", clone,
+			"POST /nodes/pve-01/lxc/101/clone", []string{"manage:container"}, func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error { return ct(q).CloneContainer }, 403},
+		{"a container's clone to a template", containerScope + "/:ct_id/clone-to-template", "lxc", "clone=5000", clone,
+			"POST /nodes/pve-01/lxc/101/clone", []string{"manage:container"}, func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error { return ct(q).CloneToTemplate }, 403},
+		{"a VM's disk move", clusterScope + "/vms/:vm_id/disks/move", "qemu", "move=5000", `{"disk":"scsi0","storage":"store02","bwlimit_kib":10240}`,
+			"POST /nodes/pve-01/qemu/101/move_disk", []string{"manage:vm"}, func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error { return vm(q).MoveDisk }, 403},
+		{"a container's volume move", containerScope + "/:ct_id/volumes/move", "lxc", "move=5000", `{"volume":"rootfs","storage":"store02","bwlimit_kib":10240}`,
+			"POST /nodes/pve-01/lxc/101/move_volume", []string{"execute:container"}, func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error { return ct(q).MoveVolume }, 403},
+		{"a container's create", containerScope, "", "restore=5000", `{"vmid":201,"node":"pve-01","ostemplate":"local:vztmpl/debian-12.tar.zst","extra":{"bwlimit":"10240"}}`,
+			"POST /nodes/pve-01/lxc", []string{"manage:container"}, func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error { return ct(q).CreateContainer }, 403},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			stub := &pve93Stub{answers: map[string]string{
+				"GET /cluster/options": `{"data":{"bwlimit":"` + tt.limit + `"}}`, "GET /storage": `{"data":[]}`,
+				tt.send: `{"data":"` + migrateUPID + `"}`,
+			}}
+			app, dbtx := newPVEAppAs(t, stub.pve(), grantsOf(tt.grants...), fiber.MethodPost, tt.path, tt.handler)
+			cluster, node := uuid.MustParse(testClusterID), uuid.New()
+			guest := db.Vm{ID: uuid.MustParse(testVMID), ClusterID: cluster, NodeID: node, Vmid: 101, Type: tt.kind}
+			dbtx.lookups = map[string]any{"GetVM": guest, "GetContainer": guest,
+				"GetNode": db.Node{ID: node, ClusterID: cluster, Name: "pve-01"}, "GetCluster": db.Cluster{ID: cluster}}
+			target := strings.NewReplacer(":vm_id", testVMID, ":ct_id", testVMID).Replace(backupRoute(tt.path))
+			status, body := sendAs(t, app, http.MethodPost, target, tt.body)
+			if status != tt.want || (len(stub.sent()) != 0) != (tt.want == http.StatusOK) ||
+				tt.want == http.StatusForbidden && !strings.Contains(string(body), "manage:storage") {
+				t.Errorf("%d %s after sending %v; want %d", status, body, stub.sent(), tt.want)
+			}
+		})
+	}
+}
+
 // Evacuate lets a running VM's local disks move unless the option is off; then
 // the VM stays, and its result says why, instead of a task Proxmox fails.
 func TestEvacuate_LocalDiskMigrationOption(t *testing.T) {
@@ -325,28 +381,35 @@ func TestMigrationCreate_RefusesATargetTooOldForTheSourcesTunnel(t *testing.T) {
 // as on the migrate routes: refused before the job is stored.
 func TestMigrationCreate_HoldsABandwidthLimitAboveTheClusters(t *testing.T) {
 	t.Parallel()
-	pve := &backupRunPVE{handle: func(w http.ResponseWriter, r *http.Request) bool {
-		w.Header().Set("Content-Type", "application/json")
-		switch r.URL.Path {
-		case "/api2/json/cluster/options":
-			_, _ = w.Write([]byte(`{"data":{"bwlimit":{"default":"5000"}}}`))
-		case "/api2/json/storage":
-			_, _ = w.Write([]byte(`{"data":[]}`))
-		default:
-			return false
+	for _, tt := range []struct{ mode, extra, limits, needs string }{
+		{"live", `"target_node":"pve-02"`, `{"migration":"5000"}`, "manage:cluster"},
+		{"storage", `"migration_mode":"storage","target_storage":"store02"`, `{"move":"5000"}`, "manage:storage"},
+		// both migrates, then moves the disks: the move limit holds it too
+		{"both", `"migration_mode":"both","target_node":"pve-02","target_storage":"store02"`, `{"migration":"100000","move":"5000"}`, "manage:storage"},
+	} {
+		pve := &backupRunPVE{handle: func(w http.ResponseWriter, r *http.Request) bool {
+			w.Header().Set("Content-Type", "application/json")
+			switch r.URL.Path {
+			case "/api2/json/cluster/options":
+				_, _ = w.Write([]byte(`{"data":{"bwlimit":` + tt.limits + `}}`))
+			case "/api2/json/storage":
+				_, _ = w.Write([]byte(`{"data":[]}`))
+			default:
+				return false
+			}
+			return true
+		}}
+		app, dbtx := newPVEAppAs(t, pve, grantsOf("manage:migration"), fiber.MethodPost, migrationScope,
+			func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+				return handlers.NewMigrationHandler(context.Background(), q, backupRunEncKey, nil).Create
+			})
+		dbtx.lookups = map[string]any{"GetNodeByClusterAndName": db.Node{Name: "pve-01"}}
+		body := `{"source_cluster_id":"` + testClusterID + `","target_cluster_id":"` + testClusterID + `",` +
+			`"source_node":"pve-01",` + tt.extra + `,"vmid":101,"vm_type":"qemu","migration_type":"intra-cluster",` +
+			`"bwlimit_kib":10240}`
+		status, resp := sendAs(t, app, http.MethodPost, "/api/v1/migrations", body)
+		if status != http.StatusForbidden || !strings.Contains(string(resp), tt.needs) || slices.Contains(dbtx.asked, "CreateMigrationJob") {
+			t.Errorf("%s job: answered %d %s after asking %v; want 403 naming %s, no job", tt.mode, status, resp, dbtx.asked, tt.needs)
 		}
-		return true
-	}}
-	app, dbtx := newPVEAppAs(t, pve, grantsOf("manage:migration"), fiber.MethodPost, migrationScope,
-		func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
-			return handlers.NewMigrationHandler(context.Background(), q, backupRunEncKey, nil).Create
-		})
-	dbtx.lookups = map[string]any{"GetNodeByClusterAndName": db.Node{Name: "pve-01"}}
-	body := `{"source_cluster_id":"` + testClusterID + `","target_cluster_id":"` + testClusterID + `",` +
-		`"source_node":"pve-01","target_node":"pve-02","vmid":101,"vm_type":"qemu","migration_type":"intra-cluster",` +
-		`"bwlimit_kib":10240}`
-	status, resp := sendAs(t, app, http.MethodPost, "/api/v1/migrations", body)
-	if status != http.StatusForbidden || !strings.Contains(string(resp), "manage:cluster") || slices.Contains(dbtx.asked, "CreateMigrationJob") {
-		t.Errorf("answered %d %s after asking %v; want 403 naming manage:cluster, no job", status, resp, dbtx.asked)
 	}
 }

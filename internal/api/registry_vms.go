@@ -570,7 +570,8 @@ func cloneParams() apischema.Properties {
 			Minimum:  apischema.Ptr(0.0),
 			Typetext: "<integer> (KiB/s)",
 			Description: "Cap the disk copy's bandwidth in KiB/s, in place of the clone limit of the datacenter " +
-				"or storage; 0 is no limit.",
+				"or storage; 0 is no limit. 0, or a value above the lowest clone limit configured on the cluster, " +
+				"needs manage:storage on the cluster.",
 		},
 	}
 }
@@ -748,7 +749,8 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 		Method: fiber.MethodPost,
 		Path:   clusterScope + "/vms/:vm_id/clone",
 		Description: "Clone a VM, full or linked. Without full, Proxmox makes a template's clone linked and any other " +
-			"VM's full. Proxmox refuses storage and format for a linked clone.",
+			"VM's full. Proxmox refuses storage and format for a linked clone. A bwlimit of 0, or one above the " +
+			"lowest clone limit configured on the cluster, also needs manage:storage.",
 		Group:       "Virtual Machines",
 		Permissions: clusterCheck("manage", "vm"),
 		Parameters:  vmParams(withParams(cloneParams(), vmCloneOptions())),
@@ -777,7 +779,8 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 		// See convert-to-template above for why the permission is spelled
 		// out here rather than left to the Permissions field.
 		Description: "Clone a guest and convert the clone into a template once it settles. " +
-			"Requires manage:vm, and manage:container as well when the guest is a container.",
+			"Requires manage:vm, and manage:container as well when the guest is a container; a bwlimit of 0, or " +
+			"one above the lowest clone limit configured on the cluster, needs manage:storage too.",
 		Group:       "Virtual Machines",
 		Permissions: Permissions{Deferred: bothGuestKindsReason},
 		Parameters:  vmParams(withParams(cloneParams(), vmCloneOptions())),
@@ -1093,9 +1096,10 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 		Handler: h.ResizeDisk,
 	})
 	reg.Register(Endpoint{
-		Method:      fiber.MethodPost,
-		Path:        clusterScope + "/vms/:vm_id/disks/move",
-		Description: "Move one of a VM's disks onto another storage, optionally converting its format.",
+		Method: fiber.MethodPost,
+		Path:   clusterScope + "/vms/:vm_id/disks/move",
+		Description: "Move one of a VM's disks onto another storage, optionally converting its format. A " +
+			"bwlimit_kib above the lowest move limit configured on the cluster also needs manage:storage.",
 		Group:       "Virtual Machines",
 		Permissions: clusterCheck("manage", "vm"),
 		Parameters: vmParams(apischema.Properties{
@@ -1107,8 +1111,8 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 				Type:        apischema.Integer,
 				Optional:    true,
 				Minimum:     apischema.Ptr(0.0),
-				Typetext:    "<integer> (KiB/s, 0 for unlimited)",
-				Description: "Cap the copy's bandwidth in KiB/s. 0 means no limit.",
+				Typetext:    "<integer> (KiB/s)",
+				Description: "Cap the copy's bandwidth in KiB/s. 0 sends none, so the cluster's move limit applies.",
 			},
 		}),
 		Handler: h.MoveDisk,
