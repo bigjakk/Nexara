@@ -142,6 +142,10 @@ func (h *BackupHandler) CreatePBSToken(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return err
 	}
+	// PBS makes a token for a user it does not have (its generate_token checks nothing): ask first.
+	if _, _, err := client.GetUser(c.Context(), userid); err != nil {
+		return pbsUserReadError(err)
+	}
 	form := pbsTokenForm(p)
 	secret, err := client.CreateToken(c.Context(), userid, name, form)
 	if err != nil {

@@ -241,6 +241,7 @@ func registerPBSAccessEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		Path:   pbsBackupScope + "/access/users/:userid/token/:token_name",
 		Description: "Generate a PBS API token, as PBS's Add API Token does. The answer is {status, tokenid, secret}: " +
 			"the secret is shown this once (Cache-Control: no-store), never stored by Nexara, logged or audited. " +
+			"A user PBS does not have answers 404, as PBS itself would make the token. " +
 			"Requires manage:pbs on the server's cluster, or the instance-wide manage:pbs when it is standalone." +
 			pbsAccessWriteNote + " Audited as pbs_token_created, naming the token id only.",
 		Group:       "PBS Server",

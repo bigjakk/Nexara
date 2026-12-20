@@ -230,13 +230,23 @@ func TestPBSUsersReachPBS(t *testing.T) {
 			name: "token create answers the secret once", method: http.MethodPost,
 			path: "/access/users/alice%40pbs/token/token01", body: `{"comment":"c1","expire":1893456000}`,
 			pbs: []pbsJobRoute{{http.MethodPost, "/token/token01", []pbsAnswer{pbsData(
-				`{"tokenid":"alice@pbs!token01","value":"` + secret + `"}`)}}},
+				`{"tokenid":"alice@pbs!token01","value":"` + secret + `"}`)}},
+				{http.MethodGet, "/access/users/alice@pbs", []pbsAnswer{pbsData(`{"userid":"alice@pbs"}`, digest)}}},
 			status: http.StatusOK, answer: `{"status":"created","tokenid":"alice@pbs!token01","secret":"` + secret + `"}`,
-			calls: []pbsCall{{Method: http.MethodPost, Target: "/api2/json/access/users/alice@pbs/token/token01",
-				Form: url.Values{"comment": {"c1"}, "expire": {"1893456000"}}}},
+			calls: []pbsCall{{Method: http.MethodGet, Target: "/api2/json/access/users/alice@pbs"},
+				{Method: http.MethodPost, Target: "/api2/json/access/users/alice@pbs/token/token01",
+					Form: url.Values{"comment": {"c1"}, "expire": {"1893456000"}}}},
 			action: "pbs_token_created",
 			details: map[string]any{"resource_name": "alice@pbs!token01", "tokenid": "alice@pbs!token01",
 				"fields": []any{"comment", "expire"}},
+		},
+		{
+			// PBS would make the token: its generate_token never checks that the user exists.
+			name: "token create for a user PBS does not have", method: http.MethodPost,
+			path: "/access/users/alice%40pbs/token/token01", body: `{}`,
+			pbs:    []pbsJobRoute{{http.MethodGet, "/access/users/alice@pbs", []pbsAnswer{pbsRefusal(http.StatusBadRequest, "no such user 'alice@pbs'")}}},
+			status: http.StatusNotFound,
+			calls:  []pbsCall{{Method: http.MethodGet, Target: "/api2/json/access/users/alice@pbs"}},
 		},
 		{
 			name: "token regenerate answers the secret once", method: http.MethodPut,
