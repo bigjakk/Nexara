@@ -1086,10 +1086,13 @@ export function AddUSBDialog({
           )}
           {isHostMode && (
             <p className="text-xs text-muted-foreground">
-              {t("addDeviceMenu.proxmoxPassesAUSBDevice")}
-              {needsCreate ? t("addDeviceMenu.whichNexaraCreatesNowEven") : ""}
-              {t("addDeviceMenu.proxmoxWillNotStartThe")}
-              {mode === "port" ? t("addDeviceMenu.orAnotherDeviceIsOn") : ""}.
+              {mode === "port"
+                ? needsCreate
+                  ? t("addDeviceMenu.usbPortNoteCreating")
+                  : t("addDeviceMenu.usbPortNote")
+                : needsCreate
+                  ? t("addDeviceMenu.usbDeviceNoteCreating")
+                  : t("addDeviceMenu.usbDeviceNote")}
             </p>
           )}
           {createDenied && (
@@ -1576,9 +1579,9 @@ export function AddPCIDialog({
           )}
           {mode === "device" && (
             <p className="text-xs text-muted-foreground">
-              {t("addDeviceMenu.proxmoxPassesAPCIDevice")}
-              {needsCreate ? t("addDeviceMenu.whichNexaraCreatesNowEven") : ""}
-              {t("addDeviceMenu.proxmoxWillNotStartThe2")}
+              {needsCreate
+                ? t("addDeviceMenu.pciDeviceNoteCreating")
+                : t("addDeviceMenu.pciDeviceNote")}
             </p>
           )}
           {createDenied && (
