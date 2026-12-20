@@ -239,6 +239,7 @@ func TestEmailVerified(t *testing.T) {
 	}{
 		{"true", map[string]interface{}{"email_verified": true}, "email", true},
 		{"the string true", map[string]interface{}{"email_verified": "True"}, "email", true},
+		{"the number 1", map[string]interface{}{"email_verified": float64(1)}, "email", true},
 		{"missing", map[string]interface{}{}, "email", false},
 		{"true, of another claim's address", map[string]interface{}{"email_verified": true}, "upn", false},
 	} {

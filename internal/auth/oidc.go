@@ -347,9 +347,10 @@ func (p *OIDCProvider) ExchangeAndVerify(ctx context.Context, code, state string
 }
 
 // emailVerified reports whether the provider said, in email_verified, that it verified
-// the address the email claim carries: the JSON boolean true, or the string "true" some
-// providers send, and the address taken from the "email" claim, the one email_verified
-// is about. A missing claim vouches for nothing.
+// the address the email claim carries: the JSON boolean true, the number 1, or the
+// strings "true", "1" and "yes" some providers send (emailUnverified's mirror), and the
+// address taken from the "email" claim, the one email_verified is about. A missing
+// claim vouches for nothing.
 func emailVerified(claims map[string]interface{}, emailClaim string) bool {
 	if emailClaim != "email" {
 		return false
@@ -357,8 +358,14 @@ func emailVerified(claims map[string]interface{}, emailClaim string) bool {
 	switch v := claims["email_verified"].(type) {
 	case bool:
 		return v
+	case float64:
+		return v == 1
 	case string:
-		return strings.EqualFold(strings.TrimSpace(v), "true")
+		switch strings.ToLower(strings.TrimSpace(v)) {
+		case "true", "1", "yes":
+			return true
+		}
+		return false
 	default:
 		return false
 	}
