@@ -44,8 +44,11 @@ services:
       PGID: ${PGID:-1000}
       DATABASE_URL: postgres://${POSTGRES_USER:-nexara}:${POSTGRES_PASSWORD:-changeme}@nexara-db:5432/${POSTGRES_DB:-nexara}?sslmode=disable
       REDIS_URL: ${REDIS_URL:-redis://nexara-redis:6379/0}
-      JWT_SECRET: ${JWT_SECRET}
-      ENCRYPTION_KEY: ${ENCRYPTION_KEY}
+      # Empty unless set in .env: Nexara then uses the ones it generated on
+      # first start, in /data/nexara/.secrets.json inside the container. The
+      # :- keeps compose quiet.
+      JWT_SECRET: ${JWT_SECRET:-}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
       METRICS_COLLECT_INTERVAL: ${METRICS_COLLECT_INTERVAL:-10s}
       TASK_HISTORY_RETENTION: ${TASK_HISTORY_RETENTION:-720h}
       NODE_MEMORY_READ_INTERVAL: ${NODE_MEMORY_READ_INTERVAL:-24h}
