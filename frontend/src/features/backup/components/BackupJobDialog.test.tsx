@@ -362,6 +362,23 @@ describe("BackupJobDialog", () => {
     );
   });
 
+  // The Note Template tab warns while the notes use {{uid}} and a node is
+  // older than pve-manager 9.2.33 (this cluster's runs 9.2.30), and not once
+  // they do not; the cases are notesUidFailsSomewhere's, in the lib's test.
+  it("warns that notes using {{uid}} fail on an older node", async () => {
+    const user = await openCreate();
+    await user.click(screen.getByRole("tab", { name: "Note Template" }));
+    const notes = screen.getByLabelText("Backup notes");
+    const warning = /older than pve-manager 9\.2\.33 fail/;
+    await user.clear(notes);
+    await user.click(notes);
+    await user.paste("{{uid}}");
+    expect(await screen.findByText(warning)).toBeInTheDocument();
+    await user.clear(notes);
+    await user.paste("{{vmid}}");
+    expect(screen.queryByText(warning)).not.toBeInTheDocument();
+  });
+
   it("surfaces the API error instead of closing silently", async () => {
     mockedPost.mockRejectedValue(new Error("schedule: invalid calendar event"));
     const user = await openCreate();
