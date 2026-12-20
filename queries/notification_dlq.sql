@@ -38,6 +38,17 @@ UPDATE notification_dlq
 SET state = $2, last_error = $3, attempt_count = $4, updated_at = now()
 WHERE id = $1;
 
+-- name: ClaimNotificationDLQForReplay :execrows
+-- A replay claims its entry before it sends, so two replays of one entry never
+-- both send. An entry left "retrying" by a replay that never finished (the
+-- process died) can be claimed again after 5 minutes; ReplayDLQ bounds a
+-- replay's send at 2.
+UPDATE notification_dlq
+SET state = 'retrying', updated_at = now()
+WHERE id = $1
+  AND (state IN ('pending', 'rate_limited')
+       OR (state = 'retrying' AND updated_at < now() - INTERVAL '5 minutes'));
+
 -- name: MarkNotificationDLQResolved :exec
 UPDATE notification_dlq
 SET state = 'resolved', updated_at = now()

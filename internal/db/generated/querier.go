@@ -123,6 +123,11 @@ type Querier interface {
 	// it started, although the orchestrator records the task only once Proxmox
 	// has answered. Its heartbeat starts here (BeatMigrationJob).
 	ClaimMigrationJob(ctx context.Context, id uuid.UUID) (int64, error)
+	// A replay claims its entry before it sends, so two replays of one entry never
+	// both send. An entry left "retrying" by a replay that never finished (the
+	// process died) can be claimed again after 5 minutes; ReplayDLQ bounds a
+	// replay's send at 2.
+	ClaimNotificationDLQForReplay(ctx context.Context, id uuid.UUID) (int64, error)
 	// present -> deleting, for the machine's current tenure only. No row: it is not present any more.
 	ClaimPortalBackupDelete(ctx context.Context, arg ClaimPortalBackupDeleteParams) (uuid.UUID, error)
 	// ClassifyClusterObjectChanges decides, once, whether something on record

@@ -1218,6 +1218,10 @@ func truncateError(s string) string {
 	return s[:end] + marker
 }
 
+// ErrDLQReplayInFlight is ReplayDLQ's answer when another replay holds the
+// entry (or settled it meanwhile): nothing was sent.
+var ErrDLQReplayInFlight = errors.New("DLQ entry is already being retried")
+
 // ReplayDLQ retries a single DLQ entry. Looks up the channel referenced by
 // the DLQ row (or returns a typed error if it's been deleted), re-decrypts
 // the config, and runs the dispatcher with the full retry schedule. On
@@ -1291,19 +1295,22 @@ func (e *Engine) ReplayDLQ(ctx context.Context, dlqID uuid.UUID) error {
 	// stale one.
 	payload.FiredAt = time.Now().UTC().Format(time.RFC3339Nano)
 
-	// The entry reads "retrying" while the replay is in flight. Its outcome is
-	// written even when the caller has gone, so it is not left retrying.
-	if err := e.queries.UpdateNotificationDLQState(ctx, db.UpdateNotificationDLQStateParams{
-		ID:           dlqID,
-		State:        "retrying",
-		LastError:    row.LastError,
-		AttemptCount: row.AttemptCount,
-	}); err != nil {
-		return fmt.Errorf("mark DLQ entry retrying: %w", err)
+	// The replay claims the entry, which reads "retrying" while it is in
+	// flight: a second replay meanwhile sends nothing. Its outcome is written
+	// even when the caller has gone, so it is not left retrying.
+	claimed, err := e.queries.ClaimNotificationDLQForReplay(ctx, dlqID)
+	if err != nil {
+		return fmt.Errorf("claim DLQ entry: %w", err)
+	}
+	if claimed == 0 {
+		return ErrDLQReplayInFlight
 	}
 	done := context.WithoutCancel(ctx)
+	// Bounded well inside the 5 minutes after which a claim may be taken again.
+	sendCtx, cancel := context.WithTimeout(ChannelContext(ctx, channel), 2*time.Minute)
+	defer cancel()
 
-	attempts, sendErr := retryableSend(ChannelContext(ctx, channel), func(c context.Context) error {
+	attempts, sendErr := retryableSend(sendCtx, func(c context.Context) error {
 		return dispatcher.Send(c, json.RawMessage(configJSON), payload)
 	}, e.schedule())
 

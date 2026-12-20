@@ -294,6 +294,9 @@ func (h *NotificationDLQHandler) Retry(c fiber.Ctx, p *apischema.Params) error {
 	}
 
 	if err := h.alertEngine.ReplayDLQ(c.Context(), id); err != nil {
+		if errors.Is(err, notifications.ErrDLQReplayInFlight) {
+			return fiber.NewError(fiber.StatusConflict, err.Error())
+		}
 		if h.eventPub != nil {
 			h.eventPub.ClusterEvent(c.Context(), "", events.KindAlertFired,
 				"notification_dlq", id.String(), "replay_failed")

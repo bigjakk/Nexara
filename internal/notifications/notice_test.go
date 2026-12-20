@@ -123,27 +123,30 @@ func (f funcDispatcher) Send(ctx context.Context, _ json.RawMessage, p AlertPayl
 	return f(ctx, p)
 }
 
-// A dead letter reads "retrying" while its replay is in flight, and its
-// outcome after.
-func TestReplayDLQMarksRetrying(t *testing.T) {
+// A replay claims its dead letter (it reads "retrying") before it sends, and
+// marks the outcome after; one that finds it claimed by another replay sends
+// nothing (two replays of one entry used to both send).
+func TestReplayDLQClaimsTheEntry(t *testing.T) {
 	t.Parallel()
-	var fake *engineDB
-	stateDuringSend := ""
-	e, fake, ch := newDispatchEngine(t, funcDispatcher(func(context.Context, AlertPayload) error {
-		if u := fake.callsOf("UpdateNotificationDLQState"); len(u) > 0 {
-			stateDuringSend = u[len(u)-1][1].(string)
+	for _, taken := range []bool{false, true} {
+		var fake *engineDB
+		sends, claimedFirst := 0, false
+		e, fake, ch := newDispatchEngine(t, funcDispatcher(func(context.Context, AlertPayload) error {
+			sends++
+			claimedFirst = len(fake.callsOf("ClaimNotificationDLQForReplay")) == 1
+			return nil
+		}))
+		fake.noRows = map[string]bool{"ClaimNotificationDLQForReplay": taken}
+		id := uuid.New()
+		fake.rows["GetNotificationDLQ"] = db.NotificationDlq{ID: id, ChannelID: pgtype.UUID{Bytes: ch.ID, Valid: true},
+			Payload: json.RawMessage(`{}`), State: "retrying"}
+		err := e.ReplayDLQ(context.Background(), id)
+		resolved := len(fake.callsOf("MarkNotificationDLQResolved"))
+		if want := map[bool]int{false: 1, true: 0}[taken]; sends != want || resolved != want ||
+			(taken != errors.Is(err, ErrDLQReplayInFlight)) || (!taken && (err != nil || !claimedFirst)) {
+			t.Errorf("taken=%v: err %v, %d sends (claimed first: %v), resolved %d times; want %d of each",
+				taken, err, sends, claimedFirst, resolved, want)
 		}
-		return nil
-	}))
-	id := uuid.New()
-	fake.rows["GetNotificationDLQ"] = db.NotificationDlq{ID: id, ChannelID: pgtype.UUID{Bytes: ch.ID, Valid: true},
-		Payload: json.RawMessage(`{}`), State: "pending"}
-	if err := e.ReplayDLQ(context.Background(), id); err != nil {
-		t.Fatal(err)
-	}
-	if stateDuringSend != "retrying" || len(fake.callsOf("MarkNotificationDLQResolved")) != 1 {
-		t.Errorf("state during the send %q, resolved %d times: want retrying, then resolved once",
-			stateDuringSend, len(fake.callsOf("MarkNotificationDLQResolved")))
 	}
 }
 
