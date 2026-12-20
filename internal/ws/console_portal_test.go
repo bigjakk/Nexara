@@ -515,7 +515,7 @@ func TestPortalSlots(t *testing.T) {
 			a := uuid.New()
 			rdb.Set(ctx, "portal-console:opens:um:"+a.String()+":"+machine.String()+":"+minute, portalOpensPerMinute, 0)
 			rdb.Set(ctx, "portal-console:opens:machine:"+machine.String()+":"+minute, portalMachineOpensPerMinute-1, 0)
-			var errs []error
+			errs := make([]error, 0, 3)
 			for _, person := range []uuid.UUID{a, uuid.New(), uuid.New()} {
 				_, err := acquirePortalSlots(ctx, rdb, person, machine)
 				errs = append(errs, err)
