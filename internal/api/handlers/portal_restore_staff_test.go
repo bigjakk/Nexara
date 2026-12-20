@@ -29,9 +29,13 @@ type resolveWorld struct {
 	audit    []string
 	node     *restoretest.Node
 	vm       *db.Vm // the guest on the record's VMID; nil: none
+	vmErr    error  // reading that guest fails with it
 }
 
 func (w *resolveWorld) GetVMByClusterAndVmid(context.Context, db.GetVMByClusterAndVmidParams) (db.Vm, error) {
+	if w.vmErr != nil {
+		return db.Vm{}, w.vmErr
+	}
 	if w.vm == nil {
 		return db.Vm{}, pgx.ErrNoRows
 	}
@@ -80,6 +84,8 @@ func TestPortalRestoreResolve(t *testing.T) {
 		{name: "equal needs no network grant", body: `{}`, grants: "manage:network", wantStatus: 200, wantResolve: true},
 		{name: "writing back onto another guest is refused", body: `{"restore_firewall":true}`, differs: true,
 			mutate: func(w *resolveWorld) { w.vm.Uid = "bbbbbbbbbbbbbbbbbbbb" }, wantStatus: 409, wantCode: "identity_changed"},
+		{name: "a guest that cannot be read is not another guest", body: `{"restore_firewall":true}`, differs: true,
+			mutate: func(w *resolveWorld) { w.vmErr = errRaceTransient }, wantStatus: 503},
 		{name: "needs manage on the kind", body: `{}`, grants: "manage:vm", wantStatus: 403},
 	}
 	for _, tc := range tests {

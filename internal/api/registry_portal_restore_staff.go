@@ -14,7 +14,7 @@ func registerPortalRestoreStaffEndpoints(reg *Registry, h *handlers.PortalRestor
 		Path:   portalGuestScope + "/restores/:restore_id/resolve",
 		Description: "Mark a portal restore that flagged its machine as dealt with. Reads the guest's firewall and compares it " +
 			"with the one recorded before the restore: equal, the machine's flag is cleared and the restore records who " +
-			"resolved it and when; different, 409 firewall_differs, unless the body sends restore_firewall true, which also needs manage:network on the guest and writes only while the guest is still the record's machine, and which " +
+			"resolved it and when; different, 409 firewall_differs, unless the body sends restore_firewall true, which also needs manage:network on the guest and writes only while the guest is still the record's machine (409 identity_changed otherwise, 503 when the guest cannot be read), and which " +
 			"first writes the recorded firewall back (options, then IP sets and aliases, then the rules in order; 502 " +
 			"when it cannot be put back). Only the machine's newest restore, once it is over, and only while the machine " +
 			"is flagged (409 not_flagged; 409 restore_running while it is going). 404 when the guest is not handed over " +

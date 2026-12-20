@@ -139,8 +139,13 @@ func (h *PortalRestoreStaffHandler) Resolve(c fiber.Ctx, p *apischema.Params) er
 				"The guest's firewall is not what it was before the restore. Send restore_firewall to put it back.", nil)
 		}
 		// Only onto the guest the record is for: a VMID reused by another guest is nobody's to write to.
-		if err := h.requireAvailable(ctx, rec); err != nil {
+		// A guest that could not be read is not another guest.
+		switch err := h.requireAvailable(ctx, rec); {
+		case errors.Is(err, errStaffIdentityChanged):
 			return portalFail(c, fiber.StatusConflict, "identity_changed", "The guest on this VMID is not the machine that was handed over.", nil)
+		case err != nil:
+			slog.Warn("portal restore: reading the guest to resolve failed", "restore_id", restoreID, "error", err)
+			return fiber.NewError(fiber.StatusServiceUnavailable, "The guest could not be read. Try again.")
 		}
 		if err := portalrestore.WriteFirewall(fctx, client, node, rec.GuestType, int(vmid), have, *before.Firewall); err != nil {
 			slog.Warn("portal restore: putting the firewall back failed", "restore_id", restoreID, "error", err)
@@ -165,8 +170,8 @@ func (h *PortalRestoreStaffHandler) Resolve(c fiber.Ctx, p *apischema.Params) er
 	return c.JSON(fiber.Map{"resolved": true, "firewall_restored": wrote})
 }
 
-// requireAvailable reports an error unless the guest on the record's VMID is, by the portal's own
-// identity rule, still the record's machine.
+// requireAvailable reports errStaffIdentityChanged unless the guest on the record's VMID is, by the
+// portal's own identity rule, still the record's machine, and another error when it cannot be read.
 func (h *PortalRestoreStaffHandler) requireAvailable(ctx context.Context, rec db.PortalMachine) error {
 	vm, err := h.q.GetVMByClusterAndVmid(ctx, db.GetVMByClusterAndVmidParams{ClusterID: rec.ClusterID, Vmid: rec.Vmid})
 	var g *portal.Guest
@@ -177,7 +182,7 @@ func (h *PortalRestoreStaffHandler) requireAvailable(ctx context.Context, rec db
 		return fmt.Errorf("read the guest: %w", err)
 	}
 	if portal.Decide(portal.Record{PveUID: rec.PveUid, GuestFirstSeen: rec.GuestFirstSeen, GuestType: rec.GuestType, ReviewNeeded: rec.ReviewNeededAt.Valid}, g).State != portal.Available {
-		return errors.New("the guest is not the record's")
+		return errStaffIdentityChanged
 	}
 	return nil
 }
