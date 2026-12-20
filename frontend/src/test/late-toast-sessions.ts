@@ -23,9 +23,10 @@ export function signInAsAdmin(): void {
   storeTokens(authResponse(ADMIN));
 }
 
-/** Leaves nobody signed in, as a test's last act. */
+/** Leaves nobody signed in, as a test's last act: no tokens, and nothing a session left in storage. */
 export function signOutForGood(): void {
   clearTokens();
+  localStorage.clear();
 }
 
 /**

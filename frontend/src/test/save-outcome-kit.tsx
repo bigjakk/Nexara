@@ -144,8 +144,5 @@ export const SESSION_ENDINGS: [name: string, end: () => void][] = [
   ],
 ];
 
-/** Puts the session back to nobody's, for the next test. */
-export function signOutForGood(): void {
-  clearTokens();
-  localStorage.clear();
-}
+/** Puts the session back to nobody's, for the next test (one definition, in late-toast-sessions). */
+export { signOutForGood } from "@/test/late-toast-sessions";
