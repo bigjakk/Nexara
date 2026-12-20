@@ -17,15 +17,12 @@ import { useRunSyncJob } from "../api/backup-queries";
 import { useDeleteSyncJob } from "../api/pbs-sync-queries";
 import { nsLabel } from "../lib/pbs-namespace";
 import { PBS_FEATURES, pbsOffers, usePBSVersion } from "../lib/pbs-version";
-import {
-  formatRunDuration,
-  lastRunDuration,
-  syncJobColumns,
-} from "../lib/sync-job";
+import { syncJobColumns } from "../lib/sync-job";
 import type { PBSSyncJob } from "../types/backup";
 import { PBSTaskDialog } from "./PBSTaskDialog";
 import { RunState } from "./StateText";
 import { SyncJobDialog, type SyncJobTarget } from "./SyncJobDialog";
+import { LastRunDuration } from "./VerifyJobTable";
 
 function formatUnixTime(ts: number) {
   return <DateTime value={ts ? ts * 1000 : null} fallback="-" />;
@@ -185,7 +182,10 @@ export function SyncJobTable({
                       {formatUnixTime(job.last_run_endtime)}
                     </TableCell>
                     <TableCell className="whitespace-nowrap tabular-nums">
-                      {formatRunDuration(lastRunDuration(job))}
+                      <LastRunDuration
+                        endtime={job.last_run_endtime}
+                        upid={job.last_run_upid}
+                      />
                     </TableCell>
                     <TableCell>
                       <RunState state={job.last_run_state} />

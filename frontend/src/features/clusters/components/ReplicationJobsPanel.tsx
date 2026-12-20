@@ -50,7 +50,7 @@ import {
 import { ScheduleBuilder } from "@/features/backup/components/ScheduleBuilder";
 import { ScheduleSimulatorDialog } from "@/features/backup/components/ScheduleSimulatorDialog";
 import { NextRun } from "@/features/backup/components/VerifyJobTable";
-import { formatRunDuration } from "@/features/backup/lib/verify-job";
+import { formatRunDuration } from "@/lib/format";
 import { ClusterHistoryButton } from "@/features/history/components/ClusterHistoryButton";
 import { clusterHistories } from "@/features/history/lib/cluster-histories";
 import {

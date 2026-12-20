@@ -9,7 +9,7 @@ import type {
 import type { PBSGCStatus } from "../types/pbs-datastore";
 import { pbsUpidStart, type PBSTaskOutcome } from "./pbs-live-tasks";
 import { pbsGroupKey } from "./pbs-namespace";
-import { formatRunDuration } from "./verify-job";
+import { formatRunDuration } from "@/lib/format";
 
 // What the overview says about one datastore, derived from what the page
 // already reads: its snapshots, its garbage collection status, its verify jobs

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PBSVerifyJobConfig } from "../types/pbs-jobs";
 import {
-  formatRunDuration,
   newVerifyJobDraft,
   verifyJobChange,
   verifyJobCreateBody,
@@ -92,14 +91,4 @@ describe("verifyJobCreateBody", () => {
       verifyJobCreateBody({ ...newVerifyJobDraft("datastore01"), ...edit }),
     ).toEqual(want);
   });
-});
-
-// PBS's own wording of a run's length (format_duration_human).
-it.each([
-  [0.05, "<0.1s"],
-  [65.5, "1m 5.5s"],
-  [3725, "1h 2m 5s"],
-  [90061, "1d 1h 1m"],
-])("formatRunDuration(%s) is %s", (seconds, want) => {
-  expect(formatRunDuration(seconds)).toBe(want);
 });

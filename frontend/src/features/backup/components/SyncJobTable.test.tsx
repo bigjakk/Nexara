@@ -54,3 +54,20 @@ it.each([
     expect(run).toBeEnabled();
   }
 });
+
+// The way PBS words it in its sync, verify and prune views alike.
+it("shows how long the last run took as PBS does", async () => {
+  vi.mocked(apiClient.get).mockResolvedValue({ version: "4.2", release: "14" });
+  const start = 0x66f00000;
+  const upid = `UPID:pbs-01:0000ABCD:00012345:00000000:${start.toString(16).toUpperCase()}:syncjob:datastore01:alice@pbs:`;
+  renderWithProviders(
+    <SyncJobTable
+      jobs={[{ ...job, last_run_endtime: start + 3725, last_run_upid: upid }]}
+      pbsId="pbs-1"
+      canRun
+      canManage
+      canDelete
+    />,
+  );
+  expect(await screen.findByText("1h 2m 5s")).toBeInTheDocument();
+});

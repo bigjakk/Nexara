@@ -16,6 +16,7 @@ import {
   formatNodeWallClock,
   formatPercent,
   formatRelativeTime,
+  formatRunDuration,
   formatTime,
   formatTimestampLong,
   formatUptime,
@@ -261,4 +262,14 @@ describe("formatNodeWallClock", () => {
   it("is the fallback without a clock", () => {
     expect(formatNodeWallClock(0)).toBe("—");
   });
+});
+
+// PBS's own wording of a run's length (format_duration_human).
+it.each([
+  [0.05, "<0.1s"],
+  [65.5, "1m 5.5s"],
+  [3725, "1h 2m 5s"],
+  [90061, "1d 1h 1m"],
+])("formatRunDuration(%s) is %s", (seconds, want) => {
+  expect(formatRunDuration(seconds)).toBe(want);
 });

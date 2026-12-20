@@ -5,7 +5,7 @@ import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
 import { PBSTaskDialog } from "@/features/backup/components/PBSTaskDialog";
 import { StateText } from "@/features/backup/components/StateText";
 import { pbsTaskOutcome } from "@/features/backup/lib/pbs-live-tasks";
-import { formatRunDuration } from "@/features/backup/lib/verify-job";
+import { formatRunDuration } from "@/lib/format";
 import { usePBSServerCan } from "../hooks/usePBSServerCan";
 import { useSummaryDays } from "./days-store";
 import { useTaskSummary } from "./status-queries";

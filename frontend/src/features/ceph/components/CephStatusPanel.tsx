@@ -4,10 +4,14 @@ import { Panel } from "@/components/page/Panel";
 import { Stat, StatStrip, type StatTone } from "@/components/page/StatStrip";
 import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
 import { useClusterNodes } from "@/features/clusters/api/cluster-queries";
-import { formatRunDuration } from "@/features/backup/lib/verify-job";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
-import { formatBytes, formatBytesPerSecond, formatPercent } from "@/lib/format";
+import {
+  formatBytes,
+  formatBytesPerSecond,
+  formatPercent,
+  formatRunDuration,
+} from "@/lib/format";
 import { everyNodeAtLeast, PVE_NODE_FEATURES } from "@/lib/pve-version";
 import { cn } from "@/lib/utils";
 import {

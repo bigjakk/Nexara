@@ -1,4 +1,3 @@
-import { formatUptime } from "@/lib/format";
 import type { PBSSnapshot, PBSSyncJob } from "../types/backup";
 import type {
   PBSSyncJobConfig,
@@ -7,7 +6,6 @@ import type {
   SyncJobCreate,
   SyncJobDeletable,
 } from "../types/pbs-sync";
-import { pbsUpidStart } from "./pbs-live-tasks";
 
 // A sync job's editor, as PBS's own (www/window/SyncJobEdit.js): a new job's
 // body names what was filled in, and a change names what moved, an emptied
@@ -401,22 +399,6 @@ export function syncJobColumns(job: PBSSyncJob) {
     /** Its runs delete what the source no longer has: delete:backup's. */
     removeVanished: c["remove-vanished"] === true,
   };
-}
-
-/**
- * How long the last run took, in seconds: its end less its task's start, as
- * PBS's SyncView reckons it. Undefined before a first run.
- */
-export function lastRunDuration(job: PBSSyncJob): number | undefined {
-  if (!job.last_run_endtime) return undefined;
-  const start = pbsUpidStart(job.last_run_upid);
-  return start === undefined ? undefined : job.last_run_endtime - start;
-}
-
-/** A run's duration: seconds under a minute, else formatUptime's. */
-export function formatRunDuration(seconds: number | undefined): string {
-  if (seconds === undefined || seconds < 0) return "-";
-  return seconds < 60 ? `${String(seconds)}s` : formatUptime(seconds);
 }
 
 const GROUP_FILTER = /^(?:(exclude|include):)?(type|group|regex):(.*)$/;

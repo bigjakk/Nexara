@@ -256,32 +256,3 @@ export function lastRunSeconds(
   const start = pbsUpidStart(upid ?? "");
   return start === undefined ? undefined : endtime - start;
 }
-
-/**
- * A duration as PBS words it (widget-toolkit Utils.js format_duration_human):
- * "1h 2m 3.5s", no seconds from a day up, no minutes from a year, "<0.1s".
- */
-export function formatRunDuration(seconds: number): string {
-  if (seconds <= 0.1) return "<0.1s";
-  const s = Number((seconds % 60).toFixed(1));
-  let rest = Math.trunc(seconds / 60);
-  const m = rest % 60;
-  rest = Math.trunc(rest / 60);
-  const h = rest % 24;
-  rest = Math.trunc(rest / 24);
-  const d = rest % 365;
-  const y = Math.trunc(rest / 365);
-  const parts: string[] = [];
-  const add = (n: number, unit: string) => {
-    if (n > 0) parts.push(`${String(n)}${unit}`);
-    return n > 0;
-  };
-  const addMinutes = !add(y, "y");
-  const addSeconds = !add(d, "d");
-  add(h, "h");
-  if (addMinutes) {
-    add(m, "m");
-    if (addSeconds) add(s, "s");
-  }
-  return parts.join(" ");
-}
