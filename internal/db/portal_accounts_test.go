@@ -9,15 +9,16 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	gen "github.com/bigjakk/nexara/internal/db/generated"
 )
 
-// TestAccountSetupTokenQueries: the set-password link is spent by one conditional
-// statement (two racing requests: one wins; used, expired and unknown links match
-// nothing), the password is a compare-and-set on the empty hash, and the cleanup
-// deletes only a pending account with no live link and no part in a machine.
-// Skipped without NEXARA_TEST_DB_URL.
+// TestAccountSetupTokenQueries: a set-password link is spent by one conditional statement
+// (of two racing requests one wins; used, expired and unknown links match nothing) and
+// works only while its account holds a place on an active machine; the password is a
+// compare-and-set on the empty hash; the cleanup deletes only a pending account with no
+// live link and no part in a machine. Skipped without NEXARA_TEST_DB_URL.
 func TestAccountSetupTokenQueries(t *testing.T) {
 	env := setupMigration(t)
 	defer env.Cleanup()
@@ -25,7 +26,7 @@ func TestAccountSetupTokenQueries(t *testing.T) {
 	ctx, pool, q := env.Ctx, env.Pool, gen.New(env.Pool)
 
 	ids := map[string]uuid.UUID{}
-	for _, n := range []string{"live", "expired", "kept", "setpw", "bare"} {
+	for _, n := range []string{"live", "expired", "kept", "setpw", "bare", "replaced", "elsewhere", "detached"} {
 		ids[n] = uuid.New()
 	}
 	purge := func() {
@@ -46,6 +47,19 @@ func TestAccountSetupTokenQueries(t *testing.T) {
 	for n, id := range ids {
 		exec(`INSERT INTO users (id, email, password_hash) VALUES ($1, $2, '')`, id, "setup-token-"+n+"@example.com")
 	}
+	clusterID, vmid := uuid.New(), int32(100)
+	defer func() { _, _ = pool.Exec(context.Background(), `DELETE FROM clusters WHERE id = $1`, clusterID) }()
+	exec(`INSERT INTO clusters (id, name, api_url, token_id, token_secret_encrypted)
+	      VALUES ($1, 'setup-token-test', 'https://invalid.local', 'tok', 'enc')`, clusterID)
+	machine := func(owner uuid.UUID, detached bool) uuid.UUID {
+		id := uuid.New()
+		vmid++
+		exec(`INSERT INTO portal_machines (id, cluster_id, vmid, guest_type, guest_first_seen, owner_id, detached_at)
+		      VALUES ($1, $2, $3, 'qemu', now(), $4, CASE WHEN $5 THEN now() END)`, id, clusterID, vmid, owner, detached)
+		return id
+	}
+	kept := machine(ids["kept"], false)
+	machine(ids["setpw"], false) // the owner of a machine; "elsewhere" below is a person on one
 	token := func(user uuid.UUID, hash string, expires time.Time, used bool) {
 		exec(`INSERT INTO account_setup_tokens (user_id, token_hash, purpose, expires_at, used_at)
 		      VALUES ($1, $2, 'invite', $3, CASE WHEN $4 THEN now() END)`, user, hash, expires, used)
@@ -100,14 +114,31 @@ func TestAccountSetupTokenQueries(t *testing.T) {
 		}
 	}
 
+	// An owner change (the statement itself), a removal or a detach that took an account's
+	// last place ends its link in both statements; a place left on another machine keeps it.
+	for _, n := range []string{"replaced", "elsewhere"} {
+		if _, err := q.SetPortalMachineOwner(ctx, gen.SetPortalMachineOwnerParams{
+			ID: machine(ids[n], false), OwnerID: pgtype.UUID{Bytes: ids["kept"], Valid: true}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO portal_machine_users (machine_id, user_id) VALUES ($1, $2)`, kept, ids["elsewhere"])
+	machine(ids["detached"], true)
+	exec(`INSERT INTO portal_machine_users (machine_id, user_id) VALUES ($1, $2)`, machine(ids["kept"], true), ids["detached"])
+	for _, tc := range []struct {
+		name  string
+		works bool
+	}{{"replaced", false}, {"elsewhere", true}, {"detached", false}} {
+		token(ids[tc.name], "hash-"+tc.name, soon, false)
+		_, checkErr := q.CheckAccountSetupToken(ctx, "hash-"+tc.name)
+		set, err := q.SetInvitedAccountPassword(ctx, gen.SetInvitedAccountPasswordParams{ID: ids[tc.name], PasswordHash: "hash-x"})
+		if err != nil || (checkErr == nil) != tc.works || (set == 1) != tc.works {
+			t.Errorf("%s: check %v, password set on %d rows (%v); want the link to work: %t", tc.name, checkErr, set, err, tc.works)
+		}
+	}
+
 	// Cleanup: "expired" has no live link and no access, so it goes; "live" (its link was
 	// spent but the account is not set up) goes too; "kept" holds a machine; "setpw" has a password.
-	clusterID, machine := uuid.New(), uuid.New()
-	defer func() { _, _ = pool.Exec(context.Background(), `DELETE FROM clusters WHERE id = $1`, clusterID) }()
-	exec(`INSERT INTO clusters (id, name, api_url, token_id, token_secret_encrypted)
-	      VALUES ($1, 'setup-token-test', 'https://invalid.local', 'tok', 'enc')`, clusterID)
-	exec(`INSERT INTO portal_machines (id, cluster_id, vmid, guest_type, guest_first_seen, owner_id)
-	      VALUES ($1, $2, 101, 'qemu', now(), $3)`, machine, clusterID, ids["kept"])
 	ids2, err := q.ListStalePendingAccountCandidates(ctx)
 	if err != nil {
 		t.Fatal(err)

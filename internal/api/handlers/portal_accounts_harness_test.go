@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -145,6 +146,14 @@ func (s *epochStore) putChannel(id uuid.UUID, ch db.NotificationChannel) {
 // pending says whether an account is waiting for a first password, as CheckAccountSetupToken's join does.
 func pending(u *db.User) bool { return u.PasswordHash == "" && u.AuthSource == "local" }
 
+// holdsPlace: the account owns or is a person on an active machine, which a set-password link needs.
+// Called with the store's lock held.
+func (s *epochStore) holdsPlace(id uuid.UUID) bool {
+	return s.portal.machines[id] > 0 ||
+		slices.ContainsFunc(s.portal.owned, func(m *fakeOwnedMachine) bool { return m.owner == id && !m.detached }) ||
+		slices.ContainsFunc(s.portal.places, func(p *fakePlace) bool { return p.user == id && !p.removed })
+}
+
 func (s *epochStore) portalExec(name string, args []any, remember func(func())) (pgconn.CommandTag, bool, error) {
 	switch name {
 	case "SupersedePendingSetupTokens": // user_id
@@ -157,7 +166,7 @@ func (s *epochStore) portalExec(name string, args []any, remember func(func())) 
 		return pgconn.NewCommandTag("UPDATE 1"), true, nil
 	case "SetInvitedAccountPassword": // password_hash, id
 		u, ok := s.users[args[1].(uuid.UUID)]
-		if !ok || !pending(u) || !u.IsActive {
+		if !ok || !pending(u) || !u.IsActive || !s.holdsPlace(u.ID) {
 			return pgconn.NewCommandTag("UPDATE 0"), true, nil
 		}
 		before := *u
@@ -271,7 +280,7 @@ func (s *epochStore) portalQueryRow(name string, args []any, remember func(func(
 		if t == nil || t.used || !t.expires.After(time.Now()) {
 			return authFakeRow{err: pgx.ErrNoRows}, true
 		}
-		if u := s.users[t.user]; u != nil && pending(u) && u.IsActive {
+		if u := s.users[t.user]; u != nil && pending(u) && u.IsActive && s.holdsPlace(u.ID) {
 			return authFakeScalar{value: u.Email}, true
 		}
 		return authFakeRow{err: pgx.ErrNoRows}, true

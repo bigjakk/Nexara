@@ -106,8 +106,9 @@ func (h *PasswordSetupHandler) Setup(c fiber.Ctx, p *apischema.Params) error {
 		return setupLookupFailed(err)
 	}
 	if n == 0 {
-		// The account has a password already or was deactivated: the link is not
-		// spent (the rollback undoes it) and the answer is the same as for any bad link.
+		// The account has a password already, was deactivated or holds no place on a
+		// machine any more: the link is not spent (the rollback undoes it) and the
+		// answer is the same as for any bad link.
 		return linkExpired(c)
 	}
 	if err := tx.Commit(c.Context()); err != nil {

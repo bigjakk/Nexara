@@ -101,11 +101,16 @@ FROM account_setup_tokens t
 JOIN users u ON u.id = t.user_id
 WHERE t.token_hash = $1 AND t.used_at IS NULL AND t.expires_at > now()
   AND u.password_hash = '' AND u.auth_source = 'local' AND u.is_active
+  AND (EXISTS (SELECT 1 FROM portal_machines m WHERE m.owner_id = u.id AND m.detached_at IS NULL)
+       OR EXISTS (SELECT 1 FROM portal_machine_users mu
+                  JOIN portal_machines m ON m.id = mu.machine_id AND m.detached_at IS NULL
+                  WHERE mu.user_id = u.id))
 `
 
 // The address a set-password link is for, without spending it. No row when the
-// link is unknown, used or expired, or its account is not waiting for a password
-// or is deactivated (the setup would refuse it, so the page must not show it).
+// link is unknown, used or expired, or its account is not waiting for a password,
+// is deactivated or holds no place on an active machine (the setup would refuse
+// it, so the page must not show it).
 func (q *Queries) CheckAccountSetupToken(ctx context.Context, tokenHash string) (string, error) {
 	row := q.db.QueryRow(ctx, checkAccountSetupToken, tokenHash)
 	var email string
@@ -382,7 +387,11 @@ func (q *Queries) LockPortalInviter(ctx context.Context, inviter string) error {
 
 const setInvitedAccountPassword = `-- name: SetInvitedAccountPassword :execrows
 UPDATE users SET password_hash = $1
-WHERE id = $2 AND password_hash = '' AND auth_source = 'local' AND is_active
+WHERE users.id = $2 AND users.password_hash = '' AND users.auth_source = 'local' AND users.is_active
+  AND (EXISTS (SELECT 1 FROM portal_machines m WHERE m.owner_id = users.id AND m.detached_at IS NULL)
+       OR EXISTS (SELECT 1 FROM portal_machine_users mu
+                  JOIN portal_machines m ON m.id = mu.machine_id AND m.detached_at IS NULL
+                  WHERE mu.user_id = users.id))
 `
 
 type SetInvitedAccountPasswordParams struct {
@@ -391,7 +400,11 @@ type SetInvitedAccountPasswordParams struct {
 }
 
 // Compare-and-set on the empty hash: an account that already has a password
-// is never overwritten by a link, and a deactivated one gets none.
+// is never overwritten by a link, and a deactivated one gets none. Nor does one
+// that holds no place on an active machine: a link works only while its account
+// is an owner or a person somewhere, so an owner change, a removal or a detach
+// that took the last place ends it in the same commit, on whatever path, and a
+// place left on another machine keeps it working there.
 func (q *Queries) SetInvitedAccountPassword(ctx context.Context, arg SetInvitedAccountPasswordParams) (int64, error) {
 	result, err := q.db.Exec(ctx, setInvitedAccountPassword, arg.PasswordHash, arg.ID)
 	if err != nil {

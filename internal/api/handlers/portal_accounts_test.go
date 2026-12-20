@@ -63,6 +63,7 @@ func TestPasswordSetup(t *testing.T) {
 			t.Parallel()
 			u := pendingUser("invited@example.com")
 			store := newEpochStore(u)
+			store.placeOn(u.ID, uuid.New(), 100) // a link works only while its account is on a machine
 			store.addSetupToken(auth.HashToken(setupToken), u.ID, time.Now().Add(time.Hour))
 			if tc.prepare != nil {
 				tc.prepare(store, u.ID)
@@ -106,6 +107,7 @@ func TestPasswordSetupCheck(t *testing.T) {
 	t.Parallel()
 	u := pendingUser("invited@example.com")
 	store := newEpochStore(u)
+	store.placeOn(u.ID, uuid.New(), 100)
 	store.addSetupToken(auth.HashToken(setupToken), u.ID, time.Now().Add(time.Hour))
 	a := newEpochApp(t, store, epochOptions{})
 	for range 2 {
@@ -128,6 +130,7 @@ func TestPasswordSetupRace(t *testing.T) {
 	t.Parallel()
 	u := pendingUser("invited@example.com")
 	store := newEpochStore(u)
+	store.placeOn(u.ID, uuid.New(), 100)
 	store.addSetupToken(auth.HashToken(setupToken), u.ID, time.Now().Add(time.Hour))
 	a := newEpochApp(t, store, epochOptions{})
 	codes := make(chan int, 2)

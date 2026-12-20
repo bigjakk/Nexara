@@ -94,8 +94,9 @@ type Querier interface {
 	CancelRollingUpdateJob(ctx context.Context, id uuid.UUID) (int64, error)
 	CancelVMImportJob(ctx context.Context, id uuid.UUID) error
 	// The address a set-password link is for, without spending it. No row when the
-	// link is unknown, used or expired, or its account is not waiting for a password
-	// or is deactivated (the setup would refuse it, so the page must not show it).
+	// link is unknown, used or expired, or its account is not waiting for a password,
+	// is deactivated or holds no place on an active machine (the setup would refuse
+	// it, so the page must not show it).
 	CheckAccountSetupToken(ctx context.Context, tokenHash string) (string, error)
 	CheckUserPermission(ctx context.Context, arg CheckUserPermissionParams) (bool, error)
 	// Atomically claims due tasks so concurrent schedulers (e.g. during leader
@@ -3914,7 +3915,11 @@ type Querier interface {
 	SetGuestToolsStage(ctx context.Context, arg SetGuestToolsStageParams) error
 	SetGuestToolsUptime(ctx context.Context, arg SetGuestToolsUptimeParams) error
 	// Compare-and-set on the empty hash: an account that already has a password
-	// is never overwritten by a link, and a deactivated one gets none.
+	// is never overwritten by a link, and a deactivated one gets none. Nor does one
+	// that holds no place on an active machine: a link works only while its account
+	// is an owner or a person somewhere, so an owner change, a removal or a detach
+	// that took the last place ends it in the same commit, on whatever path, and a
+	// place left on another machine keeps it working there.
 	SetInvitedAccountPassword(ctx context.Context, arg SetInvitedAccountPasswordParams) (int64, error)
 	// 'held' is written before noout is set, as the HA rules are recorded before
 	// they are disabled; see holdNoout.
