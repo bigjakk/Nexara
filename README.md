@@ -75,7 +75,7 @@ cp .env.example .env        # edit POSTGRES_PASSWORD at minimum
 docker compose up -d
 ```
 
-Open **http://localhost** and create your admin account. That's it.
+Once `docker compose ps` shows Nexara healthy (about 15 seconds), open **http://localhost** and create your admin account. That's it.
 
 ### Connecting your first cluster
 

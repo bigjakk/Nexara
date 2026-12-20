@@ -93,8 +93,10 @@ The database schema is applied automatically on first startup. All 3 services wi
 
 ### 4. Verify
 
+Nexara takes about 15 seconds to start, and until it has, `/healthz` resets the connection. Wait until `docker compose ps` shows the `nexara` service as `healthy`, then check the API:
+
 ```bash
-# Check all services are running
+# Check all services are running and healthy
 docker compose ps
 
 # Check API health (the compose file maps host port 80 → container 8080;
