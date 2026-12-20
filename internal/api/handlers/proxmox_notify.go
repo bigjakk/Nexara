@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -299,29 +300,59 @@ func notifyPinned(params proxmox.NotifyEndpointParams, digest string) proxmox.No
 // exact-match mask of its error text does not catch, so the text is withheld.
 const notifyWebhookTestFailure = "The test notification failed. The reason is in the server's system log."
 
-// notifyTestError words a failed Test. A webhook target's own error text is
-// replaced; a refusal or a missing route keeps its words, and so does every
-// other kind.
-func notifyTestError(ctx context.Context, client *proxmox.NotifyClient, name string, mapped error) error {
+// notifyUnreachedTestFailure is what a failed Test of an SMTP or Gotify target answers
+// when its text holds no reply of the target's server: what proxmox-notify says instead
+// tells a refused port, a silent one and another protocol apart. How long the Test took
+// still tells a refused port from a silent one (the clients' own timeouts).
+const notifyUnreachedTestFailure = "The test notification could not connect to the target's server. " +
+	"The reason is in the server's system log."
+
+// notifyTellableRe is what a failed send may say of an SMTP or Gotify target, as every
+// proxmox-notify release words it: the server's own reply, an SMTP reply code (lettre's
+// "permanent error (535)") or an HTTP status (ureq 3's "http status: 401", ureq 2's
+// "status code 401"), or an error of its own before it connects (its error.rs: the
+// configuration, the notification, a template).
+var notifyTellableRe = regexp.MustCompile(`(?:permanent|transient) error \(\d{3}\)|http status: \d{3}|status code \d{3}|` +
+	`invalid configuration: |notification is invalid: |could not (?:render|load) notification template`)
+
+// notifyTestError words a failed Test: err as Proxmox answered it, mapped as Nexara
+// maps it. A sendmail target keeps its words; an SMTP or Gotify target keeps them only
+// when notifyTellableRe finds them tellable (notifyUnreachedTestFailure otherwise); a
+// webhook's, any other kind's and an unlisted target's are withheld. A refusal, a
+// missing route and a failure that is not Proxmox's answer keep their words.
+func notifyTestError(ctx context.Context, client *proxmox.NotifyClient, name string, err, mapped error) error {
 	var fe *fiber.Error
-	if !errors.As(mapped, &fe) || (fe.Code != fiber.StatusBadGateway && fe.Code != fiber.StatusBadRequest) {
+	var apiErr *proxmox.APIError
+	if !errors.As(err, &apiErr) || !errors.As(mapped, &fe) ||
+		(fe.Code != fiber.StatusBadGateway && fe.Code != fiber.StatusBadRequest) {
 		return mapped
 	}
-	var withheld error = fiber.NewError(fiber.StatusBadRequest, notifyWebhookTestFailure)
-	if fe.Code == fiber.StatusBadGateway {
-		withheld = fiber.NewError(fiber.StatusBadGateway, notifyWebhookTestFailure)
+	answer := func(msg string) error {
+		if fe.Code == fiber.StatusBadGateway {
+			return fiber.NewError(fiber.StatusBadGateway, msg)
+		}
+		return fiber.NewError(fiber.StatusBadRequest, msg)
 	}
-	targets, err := client.Targets(ctx)
-	if err != nil {
-		// Whether this is a webhook is unknown: withhold the text.
-		return withheld
+	targets, listErr := client.Targets(ctx)
+	if listErr != nil {
+		return answer(notifyWebhookTestFailure) // its kind is unknown
 	}
 	for _, t := range targets {
-		if t.Name == name && t.Type == "webhook" {
-			return withheld
+		if t.Name != name {
+			continue
 		}
+		switch t.Type {
+		case "sendmail":
+			return mapped
+		case "smtp", "gotify":
+			if notifyTellableRe.MatchString(fe.Message) {
+				return mapped
+			}
+			return answer(notifyUnreachedTestFailure)
+		}
+		return answer(notifyWebhookTestFailure) // a webhook, or a kind added later
 	}
-	return mapped
+	return answer(notifyWebhookTestFailure) // not listed: its kind is unknown
 }
 
 func notifySecrets(values []string) []proxmox.NotifySecret {
@@ -753,7 +784,7 @@ func (h *NotifyHandler) TestTarget(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 	if err := client.TestTarget(c.Context(), name); err != nil {
-		return notifyTestError(c.Context(), client, name, mapNotifyError(err))
+		return notifyTestError(c.Context(), client, name, err, mapNotifyError(err))
 	}
 	details, _ := json.Marshal(map[string]string{"name": name})
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "notification_target", name, "tested", details)

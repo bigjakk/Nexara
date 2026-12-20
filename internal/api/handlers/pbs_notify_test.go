@@ -1,12 +1,16 @@
 package handlers
 
 import (
+	"context"
 	"net/http"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/gofiber/fiber/v3"
+
 	"github.com/bigjakk/nexara/internal/api/apischema"
+	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
 // pbsNotifyHarness mounts the notification writes, with the parameters of
@@ -210,6 +214,44 @@ func TestPBSNotifyPinnedAndTestFailure(t *testing.T) {
 		status, out := h.call(t, http.MethodPost, "/notifications/targets/hzwh01/test", "")
 		if status < 400 || strings.Contains(out, "c2VjcmV0") {
 			t.Errorf("answered %d %s, want the fixed sentence", status, out)
+		}
+	})
+	t.Run("an SMTP or Gotify test keeps its server's reply and withholds a failure to reach it", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			kind, pbsSays string
+			answer        string // in the answer in place of pbsSays; "": pbsSays is kept
+		}{
+			{"smtp", "SMTP request failed: Connection error: Connection refused (os error 111)", "could not connect"},
+			{"smtp", "could not notify via endpoint(s): smtp: Connection error: Connection refused (os error 111)", "could not connect"}, // proxmox-notify 2
+			{"smtp", "SMTP request failed: permanent error (535): 5.7.8 Authentication credentials invalid", ""},
+			{"smtp", "invalid configuration: could not build email message: missing To", ""},
+			{"gotify", "HTTP request failed: timeout: global", "could not connect"},
+			{"gotify", "HTTP request failed: http status: 401", ""},
+			{"gotify", "could not notify via endpoint(s): gotify: https://gotify.example.com/message: status code 401", ""}, // ureq 2
+			{"sendmail", "could not notify via endpoint(s): sendmail: sendmail exited with status 1", ""},
+			{"matrix", "HTTP request failed: http status: 401", "The test notification failed"}, // a kind added later
+			{"unlisted", "HTTP request failed: http status: 401", "The test notification failed"},
+		} {
+			h := pbsNotifyHarness(t)
+			listed := `[{"name":"` + tc.kind + `","type":"` + tc.kind + `"}]`
+			if tc.kind == "unlisted" {
+				listed = `[]`
+			}
+			h.answer(http.MethodGet, "/config/notifications/targets", pbsData(listed))
+			h.answer(http.MethodPost, "/targets/"+tc.kind+"/test", pbsRefusal(http.StatusInternalServerError, tc.pbsSays))
+			status, out := h.call(t, http.MethodPost, "/notifications/targets/"+tc.kind+"/test", "")
+			kept := strings.Contains(out, tc.pbsSays)
+			if status < 400 || kept != (tc.answer == "") || tc.answer != "" && !strings.Contains(out, tc.answer) {
+				t.Errorf("PBS said %q of a %s target: answered %d %s, want %q in its place", tc.pbsSays, tc.kind, status, out, tc.answer)
+			}
+		}
+	})
+	t.Run("a failure that is not PBS's answer keeps Nexara's words", func(t *testing.T) {
+		t.Parallel()
+		mapped := fiber.NewError(fiber.StatusBadGateway, "Failed to connect to PBS")
+		if got := notifyTestError(context.Background(), nil, "smtp01", proxmox.ErrConnectionFailed, mapped); got != mapped {
+			t.Errorf("answered %v, want %v: nothing was heard from the target's server", got, mapped)
 		}
 	})
 	t.Run("a failed webhook test answers a fixed sentence", func(t *testing.T) {

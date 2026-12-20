@@ -390,7 +390,7 @@ func (h *BackupHandler) TestPBSNotifyTarget(c fiber.Ctx, p *apischema.Params) er
 	}
 	name := p.String("name")
 	if err := r.notify.TestTarget(c.Context(), name); err != nil {
-		return notifyTestError(c.Context(), r.notify, name, mapPBSNotifyError(err, "notifications-write", ""))
+		return notifyTestError(c.Context(), r.notify, name, err, mapPBSNotifyError(err, "notifications-write", ""))
 	}
 	h.auditPBSNotify(c, r, "pbs_notification_target_tested", name, nil)
 	return c.JSON(fiber.Map{"status": "ok"})
