@@ -128,7 +128,8 @@ export function useDeleteReplicationJob(clusterId: string) {
       apiClient.delete(
         apiPath`/api/v1/clusters/${clusterId}/replication/${id}`,
       ),
-    onSuccess: () => {
+    // Also after a refusal: a 404 says the list is out of date.
+    onSettled: () => {
       void qc.invalidateQueries({
         queryKey: ["clusters", clusterId, "replication"],
       });

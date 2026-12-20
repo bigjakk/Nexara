@@ -777,7 +777,7 @@ func (h *StorageHandler) GetConfig(c fiber.Ctx, p *apischema.Params) error {
 
 	cfg, err := pxClient.GetStorageConfig(c.Context(), pool.Storage)
 	if err != nil {
-		return mapProxmoxError(err)
+		return mapStorageMissingError(pool.Storage, err)
 	}
 
 	resp := newStorageConfigResponse(*cfg)
@@ -1054,6 +1054,15 @@ func (h *StorageHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 	})
 }
 
+// mapStorageMissingError answers 404 for a storage already removed from
+// Proxmox, which a read or a delete of it dies with (pve-storage Storage.pm
+// storage_config: "storage '<id>' does not exist"), where Nexara's list has not
+// caught up.
+func mapStorageMissingError(storage string, err error) error {
+	return mapMissingObjectError("No storage by that name on Proxmox — the list may be out of date",
+		[]string{"storage '" + strings.ToLower(storage) + "' does not exist"}, err)
+}
+
 // Delete handles DELETE /api/v1/clusters/:cluster_id/storage/:storage_id.
 func (h *StorageHandler) Delete(c fiber.Ctx, p *apischema.Params) error {
 	pool, pxClient, err := h.resolveStorage(c, p)
@@ -1062,7 +1071,7 @@ func (h *StorageHandler) Delete(c fiber.Ctx, p *apischema.Params) error {
 	}
 
 	if err := pxClient.DeleteStorage(c.Context(), pool.Storage); err != nil {
-		return mapProxmoxError(err)
+		return mapStorageMissingError(pool.Storage, err)
 	}
 
 	// Remove from local DB immediately so it doesn't appear stale.

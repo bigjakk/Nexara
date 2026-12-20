@@ -298,6 +298,40 @@ func TestRemovingAnImportSourceKeepsAStoreThatHoldsOtherContent(t *testing.T) {
 	}
 }
 
+// A source already removed from Proxmox (another tab, or Proxmox's own GUI): the
+// read ahead of the delete dies "does not exist", which is a 404, not a 502.
+func TestRemovingAGoneImportSourceIsNotFound(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	deleted := false
+	pve := &backupRunPVE{handle: func(w http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path != "/api2/json/storage/store01" {
+			return false
+		}
+		mu.Lock()
+		deleted = deleted || r.Method == http.MethodDelete
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"data":null,"message":"storage 'store01' does not exist\n"}`))
+		return true
+	}}
+	path := importSourceScope + "/:storage"
+	app, dbtx := newPVEAppAs(t, pve, grantsOf("manage:vm_import"), fiber.MethodDelete, path,
+		func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+			return handlers.NewVMImportHandler(q, backupRunEncKey, nil).DeleteImportSource
+		})
+	dbtx.lookups = map[string]any{"GetCluster": db.Cluster{ID: uuid.MustParse(testClusterID)}}
+	req := httptest.NewRequest(http.MethodDelete, vmImportRoute(path), nil)
+	req.Header.Set("X-Test-User", "yes")
+	status, body := sendBody(t, app, req)
+	mu.Lock()
+	defer mu.Unlock()
+	if status != http.StatusNotFound || deleted {
+		t.Errorf("answered %d %s, deleted %t; want 404 and nothing deleted", status, body, deleted)
+	}
+}
+
 // A job records its source volume with its storage, also when the caller named
 // the volume relative to it (as Proxmox's own API does): removing a source finds
 // the imports still reading it by that storage.

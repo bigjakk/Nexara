@@ -72,17 +72,25 @@ var dieStringMappers = map[string]string{
 	// in its task, after the dry run PruneBackups runs first.
 	"PruneStorageBackupsPreview": "mapPruneError",
 	"PruneStorageBackups":        "mapPruneError",
+	// 404 for a replication job or a storage already gone (replicationJobMissingPhrases, mapStorageMissingError).
+	"GetReplicationJob":    "mapReplicationJobMissingError",
+	"DeleteReplicationJob": "mapReplicationJobMissingError",
+	"GetStorageConfig":     "mapStorageMissingError",
+	"DeleteStorage":        "mapStorageMissingError",
 }
 
 // dieStringUnanswered call a guarded method and pass none of its die text on,
-// by design, so there is no 502 of Proxmox's to map.
+// by design, so there is no 502 of Proxmox's to map. Keyed by function and
+// method, so another guarded call in the same function is still checked.
 var dieStringUnanswered = map[string]string{
-	"BackupHandler.identityRefusal": "a read that fails refuses nothing: the restore goes on, and Proxmox " +
-		"checks the identity in its task",
-	"portalRestoreProxmox.ExtractConfig": "the portal's own-backup restore answers fixed codes, never Proxmox's text: " +
-		"a failed read is check_failed",
-	"BackupHandler.GetClusterSnapshotIdentity": "logs Proxmox's text, which can name PBS's host, a path or " +
-		"an auth-id, and answers one fixed 502",
+	"BackupHandler.identityRefusal ExtractBackupConfig": "a read that fails refuses nothing: the restore goes on, " +
+		"and Proxmox checks the identity in its task",
+	"portalRestoreProxmox.ExtractConfig ExtractBackupConfig": "the portal's own-backup restore answers fixed codes, " +
+		"never Proxmox's text: a failed read is check_failed",
+	"BackupHandler.GetClusterSnapshotIdentity ExtractBackupConfig": "logs Proxmox's text, which can name PBS's host, " +
+		"a path or an auth-id, and answers one fixed 502",
+	"readReplicationJob GetReplicationJob": "a read around an edit, for its audit row: a failure is logged and " +
+		"answers nil",
 }
 
 func TestGuard_DieStringEndpointsMapPastThe502(t *testing.T) {
@@ -124,7 +132,7 @@ func TestGuard_DieStringEndpointsMapPastThe502(t *testing.T) {
 			for method := range called {
 				want := dieStringMappers[method]
 				seen[method] = true
-				if _, unanswered := dieStringUnanswered[qualifiedFuncName(fn)]; !mapped[want] && !unanswered {
+				if _, unanswered := dieStringUnanswered[qualifiedFuncName(fn)+" "+method]; !mapped[want] && !unanswered {
 					unmapped = append(unmapped, site{qualifiedFuncName(fn), method, want})
 				}
 			}

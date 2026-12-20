@@ -27,6 +27,12 @@ const (
 	proxmoxRootOnlyMessage = "Proxmox allows this only for root@pam, and Nexara connects with an API token."
 )
 
+// proxmoxClusterVersionMarker opens every refusal of pve-cluster's
+// assert_min_cluster_version (Cluster.pm), which a write needing a feature of
+// every node makes: a new NVMe-oF store before 9.2.38, a new content type
+// before 9.2.29.
+const proxmoxClusterVersionMarker = "cannot execute operation: "
+
 // mapProxmoxError converts a Proxmox client error to an appropriate Fiber error.
 func mapProxmoxError(err error) error {
 	// The client refused to send a body that every Proxmox would refuse, and the
@@ -73,14 +79,20 @@ func mapProxmoxError(err error) error {
 		var pxResp struct {
 			Message string `json:"message"`
 		}
-		if jsonErr := json.Unmarshal([]byte(apiErr.Message), &pxResp); jsonErr == nil {
-			if msg := strings.TrimSpace(pxResp.Message); msg != "" {
-				return fiber.NewError(fiber.StatusBadGateway, msg)
-			}
-		}
 		// Not JSON, or JSON carrying nothing to say: the raw text is still the
 		// most informative thing available.
-		return fiber.NewError(fiber.StatusBadGateway, apiErr.Message)
+		msg := apiErr.Message
+		if jsonErr := json.Unmarshal([]byte(apiErr.Message), &pxResp); jsonErr == nil {
+			if trimmed := strings.TrimSpace(pxResp.Message); trimmed != "" {
+				msg = trimmed
+			}
+		}
+		// A feature some node cannot take yet (older, offline, not reporting)
+		// is the cluster's state, not a gateway failure: 409, in Proxmox's words.
+		if strings.Contains(msg, proxmoxClusterVersionMarker) {
+			return fiber.NewError(fiber.StatusConflict, msg)
+		}
+		return fiber.NewError(fiber.StatusBadGateway, msg)
 	}
 	return fiber.NewError(fiber.StatusInternalServerError, "Proxmox operation failed: "+err.Error())
 }

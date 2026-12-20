@@ -111,7 +111,7 @@ func (h *ReplicationHandler) GetJob(c fiber.Ctx, p *apischema.Params) error {
 	}
 	job, err := pxClient.GetReplicationJob(c.Context(), jobID)
 	if err != nil {
-		return mapProxmoxError(err)
+		return mapReplicationJobMissingError(err)
 	}
 	return c.JSON(job)
 }
@@ -229,6 +229,16 @@ func sameNumber(a, b string) bool {
 	return x == y
 }
 
+// replicationJobMissingPhrases are how a read or a delete of a job already gone
+// dies (pve-manager API2/ReplicationConfig.pm: read "no such replication job
+// '<id>'", delete "no such job '<id>'"); a delete with force succeeds.
+var replicationJobMissingPhrases = []string{"no such replication job", "no such job"}
+
+func mapReplicationJobMissingError(err error) error {
+	return mapMissingObjectError("No replication job by that ID — the list may be out of date",
+		replicationJobMissingPhrases, err)
+}
+
 // DeleteJob handles DELETE /clusters/:cluster_id/replication/:job_id.
 func (h *ReplicationHandler) DeleteJob(c fiber.Ctx, p *apischema.Params) error {
 	clusterID, err := parseParamUUID(p.String("cluster_id"))
@@ -244,7 +254,7 @@ func (h *ReplicationHandler) DeleteJob(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 	if err := pxClient.DeleteReplicationJob(c.Context(), jobID, proxmox.DeleteReplicationJobParams{Keep: keep, Force: force}); err != nil {
-		return mapProxmoxError(err)
+		return mapReplicationJobMissingError(err)
 	}
 	record := map[string]any{"id": jobID}
 	if keep {

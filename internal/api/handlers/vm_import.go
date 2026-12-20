@@ -836,7 +836,7 @@ func (h *VMImportHandler) DeleteImportSource(c fiber.Ctx, p *apischema.Params) e
 	}
 	cfg, err := pxClient.GetStorageConfig(c.Context(), storageName)
 	if err != nil {
-		return mapProxmoxError(err)
+		return mapStorageMissingError(storageName, err)
 	}
 	if cfg.Type != "esxi" && !storageHasContent(cfg.Content, "import") {
 		return fiber.NewError(fiber.StatusBadRequest, "storage is not an import source; use the storage management endpoint")
@@ -873,7 +873,7 @@ func (h *VMImportHandler) DeleteImportSource(c fiber.Ctx, p *apischema.Params) e
 		return c.JSON(fiber.Map{"status": "updated", "storage": storageName, "content": rest})
 	}
 	if err := pxClient.DeleteStorage(c.Context(), storageName); err != nil {
-		return mapProxmoxError(err)
+		return mapStorageMissingError(storageName, err)
 	}
 	details, _ := json.Marshal(map[string]any{"storage": storageName, "resource_name": storageName})
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "storage", storageName, "delete_import_source", details)
@@ -904,7 +904,7 @@ func (h *VMImportHandler) EnableImportContent(c fiber.Ctx, p *apischema.Params) 
 	}
 	cfg, err := pxClient.GetStorageConfig(c.Context(), storage)
 	if err != nil {
-		return mapProxmoxError(err)
+		return mapStorageMissingError(storage, err)
 	}
 	if storageHasContent(cfg.Content, "import") {
 		return c.JSON(fiber.Map{"status": "unchanged", "storage": storage, "content": cfg.Content})

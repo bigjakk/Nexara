@@ -150,6 +150,15 @@ func TestMapProxmoxError_APIErrorEnvelope(t *testing.T) {
 			wantCode: fiber.StatusBadGateway,
 			wantMsg:  "[1,2]",
 		},
+		{
+			// assert_min_cluster_version's refusal of a feature a node lacks.
+			name: "a feature some node cannot take yet is a conflict",
+			message: `{"message":"create storage failed: cannot execute operation: cluster node 'pve-03' runs an older ` +
+				`version of Proxmox VE (9.2.30) than the required 9.2.38. Please upgrade all nodes first.\n","data":null}`,
+			wantCode: fiber.StatusConflict,
+			wantMsg: "create storage failed: cannot execute operation: cluster node 'pve-03' runs an older version of " +
+				"Proxmox VE (9.2.30) than the required 9.2.38. Please upgrade all nodes first.",
+		},
 	}
 
 	for _, tt := range tests {
@@ -673,6 +682,8 @@ func TestMissingObjectPhraseSets_RejectEachOthersNegatives(t *testing.T) {
 		"usbMappingMissingPhrases": usbMappingMissingPhrases,
 		// 404, for a PCI mapping update whose mapping is gone.
 		"pciMappingMissingPhrases": pciMappingMissingPhrases,
+		// 404, for a replication job read or delete whose job is gone.
+		"replicationJobMissingPhrases": replicationJobMissingPhrases,
 	}
 	// ownedBy names the set a fixture is a legitimate positive for, so the
 	// matrix can carry one set's die as every other set's negative without the
@@ -876,6 +887,26 @@ func TestMapProxmoxError_RootOnlyRefusalIsExplained(t *testing.T) {
 		var fe *fiber.Error
 		if !errors.As(mapped, &fe) || fe.Code != fiber.StatusForbidden || fe.Message != proxmoxRootOnlyMessage {
 			t.Errorf("%s = %v, want 403 %q", name, mapped, proxmoxRootOnlyMessage)
+		}
+	}
+}
+
+// A read or a delete of a replication job or a storage Proxmox no longer has
+// dies as a plain 500, which a list that has not caught up meets: 404, from
+// Proxmox's own sentence, not the 502 of an unreachable cluster.
+func TestMapGoneObjectDeleteErrors(t *testing.T) {
+	t.Parallel()
+	for name, mapped := range map[string]error{
+		"replication job read": mapReplicationJobMissingError(
+			&proxmox.APIError{StatusCode: 500, Message: `{"message":"no such replication job '100-0'\n","data":null}`}),
+		"replication job delete": mapReplicationJobMissingError(
+			&proxmox.APIError{StatusCode: 500, Message: `{"message":"no such job '100-0'\n","data":null}`}),
+		"storage": mapStorageMissingError("store02",
+			&proxmox.APIError{StatusCode: 500, Message: `{"message":"delete storage failed: storage 'store02' does not exist\n","data":null}`}),
+	} {
+		var fe *fiber.Error
+		if !errors.As(mapped, &fe) || fe.Code != fiber.StatusNotFound {
+			t.Errorf("%s: %v, want 404", name, mapped)
 		}
 	}
 }

@@ -509,7 +509,7 @@ Common HTTP status codes:
 | 403 | Forbidden — insufficient permissions |
 | 404 | Not found — including a Proxmox node name that is not one of the cluster's nodes; see [Nodes](#nodes) |
 | 408 | Request timeout — the request's head, or the first 8 KiB of its body, took longer than 60 seconds to arrive; see Request Bodies and Connections |
-| 409 | Conflict — resource already exists |
+| 409 | Conflict — resource already exists, or a cluster node is too old for what the request asks of Proxmox (in Proxmox's words) |
 | 411 | Length required — the request body was sent chunked, other than as a multipart upload to the storage upload endpoint; see Request Bodies and Connections |
 | 413 | Request body too large — a `Content-Length` over 10 MiB, other than on a multipart upload to the storage upload endpoint; see Request Bodies and Connections. A node's options write is also refused with 413, in the words *The request is too large for Proxmox*, when its form-encoded body is over what Proxmox accepts (512 KiB, or 64 KiB before Proxmox VE 8.4). Nexara refuses a body over 512 KiB itself, before sending it. For a body between 64 and 512 KiB on a Proxmox VE before 8.4, it is Proxmox that refuses: pveproxy answers 501 after reading only the request head and may reset the connection instead, so the caller can see a connection error (502) in place of the 413. Either way the node is unchanged |
 | 415 | Unsupported media type — the request named a `Content-Encoding` other than `identity`; see Compressed Request Bodies |
