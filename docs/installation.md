@@ -33,6 +33,8 @@ The script needs **root or sudo** (it can install missing dependencies, includin
 4. Pull the prebuilt image and start all services
 5. Wait for health checks and print the access URL
 
+When you run it again where it installed before, it asks before replacing the directory with a fresh copy. Your `.env` and `docker-compose.override.yml` carry over (`.env` holds the password the database was created with, which a new one would not open), and the old directory is moved aside as `<directory>.old.<date and time>` with anything else you kept in it. If the directory or its `.env` is gone while the database volume remains, it stops and says how to go on. To update an install, follow [Updating](#updating) instead.
+
 For manual setup, follow the steps below.
 
 ## Manual Install
