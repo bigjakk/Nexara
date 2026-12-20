@@ -598,6 +598,15 @@ func TestPBSSnapshotActionsNameTheirNamespace(t *testing.T) {
 					if got, _ := details["ns"].(string); got != ns {
 						t.Errorf("%s audited with ns %q, want %q", row.Action, got, ns)
 					}
+					// Labelled as its group, vm/101 in its namespace, as the feed shows it.
+					under := "datastore01/"
+					if ns != "" {
+						under += ns + "/"
+					}
+					under += "vm/101"
+					if name, _ := details["resource_name"].(string); !strings.HasPrefix(name, under) {
+						t.Errorf("%s labelled %q, want it under %q", row.Action, name, under)
+					}
 				}
 			})
 		}

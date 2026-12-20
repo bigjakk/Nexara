@@ -843,8 +843,6 @@ func (h *BackupHandler) PruneDatastore(c fiber.Ctx, p *apischema.Params) error {
 
 	if !req.DryRun {
 		details := map[string]any{
-			"backup_type":  req.BackupType,
-			"backup_id":    req.BackupID,
 			"keep_last":    req.KeepLast,
 			"keep_hourly":  req.KeepHourly,
 			"keep_daily":   req.KeepDaily,
@@ -852,9 +850,8 @@ func (h *BackupHandler) PruneDatastore(c fiber.Ctx, p *apischema.Params) error {
 			"keep_monthly": req.KeepMonthly,
 			"keep_yearly":  req.KeepYearly,
 		}
-		if req.NS != "" {
-			details["ns"] = req.NS
-		}
+		// One group's prune, labelled <store>[/<ns>]/<type>/<id> as the group's other rows are.
+		maps.Copy(details, pbsGroupAuditDetails(store, req.NS, req.BackupType, req.BackupID))
 		h.auditPBS(c, cluster, pbsID, store, "datastore_pruned", details)
 		h.eventPub.SystemEvent(c.Context(), events.KindPBSChange, "datastore_pruned")
 	}
