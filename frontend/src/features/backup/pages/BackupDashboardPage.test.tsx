@@ -272,6 +272,39 @@ describe("BackupDashboardPage", () => {
     },
   );
 
+  // A failed read whose probe says PBS refused the token is said in the page's
+  // words for the probe's code, not in the server's message (probeMessage).
+  it("says why PBS refused the token in its own words", async () => {
+    const refused = () =>
+      Promise.reject(
+        new ApiClientError(403, {
+          error: "forbidden",
+          message: "Proxmox API permission denied",
+        }),
+      );
+    const probe = {
+      reachable: true,
+      authenticated: false,
+      version: "",
+      code: "token_refused",
+      message: "server wording",
+      needs: [],
+    };
+    const url = "/backup?provider=pbs";
+    await mountPage([pbsServer("c1")], VIEW, VIEW, refused, false, url);
+    // Answered before the page renders again, which the probe comes after.
+    vi.mocked(apiClient.get).mockImplementation((path: unknown) =>
+      String(path).endsWith("/permissions")
+        ? Promise.resolve(probe)
+        : Promise.reject(new Error("not stubbed")),
+    );
+
+    expect(
+      await screen.findByText("PBS refused the token: check its secret."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/server wording/)).toBeNull();
+  });
+
   // Proxmox VE's own backups come first, as every install has them, and the
   // backup jobs live there: they write to any storage, PBS included.
   it("opens on Proxmox VE, whose Schedules lists the cluster's backup jobs", async () => {
