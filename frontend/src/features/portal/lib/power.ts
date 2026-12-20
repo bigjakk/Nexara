@@ -1,7 +1,7 @@
 import type { PortalMachineDetail } from "@/types/api";
 
 export type PowerAction =
-  "start" | "shutdown" | "forceOff" | "restart" | "reset";
+  "start" | "startFresh" | "shutdown" | "forceOff" | "restart" | "reset";
 
 interface PowerDef {
   action: PowerAction;
@@ -9,7 +9,7 @@ interface PowerDef {
   permission: string;
   /** The route's last segment. */
   route: "start" | "stop" | "restart";
-  body?: { force: boolean } | { hard: boolean };
+  body?: { fresh: boolean } | { force: boolean } | { hard: boolean };
   confirm: boolean;
   showWhen: (state: string, kind: "vm" | "container") => boolean;
 }
@@ -24,6 +24,16 @@ export const POWER_ACTIONS: readonly PowerDef[] = [
     confirm: false,
     // Start also resumes a paused VM.
     showWhen: (s) => s === "stopped" || s === "paused" || s === "suspended",
+  },
+  {
+    action: "startFresh",
+    permission: "control.start",
+    route: "start",
+    body: { fresh: true },
+    confirm: true,
+    // Boots a suspended container afresh, losing the state it was suspended
+    // in, for when its resume fails.
+    showWhen: (s, k) => s === "suspended" && k === "container",
   },
   {
     action: "shutdown",
@@ -100,6 +110,7 @@ export function isSettled(
 ): boolean {
   switch (action) {
     case "start":
+    case "startFresh":
       return now.state === "running";
     case "shutdown":
     case "forceOff":

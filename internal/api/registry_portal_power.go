@@ -45,11 +45,12 @@ func registerPortalPowerEndpoints(reg *Registry, h *handlers.PortalPowerHandler,
 	reg.Register(Endpoint{
 		Method: fiber.MethodPost,
 		Path:   pathPrefix + "portal/machines/:machine_id/power/start",
-		Description: "Start the machine; a paused machine resumes. 409 already_running when it runs. " +
-			refusals,
+		Description: "Start the machine; a paused machine resumes, and so does a suspended container unless " +
+			"fresh is true. 409 already_running when it runs. " + refusals,
 		Group:       "Portal",
 		Permissions: Permissions{Portal: "control.start"},
-		Parameters:  machine,
+		Parameters: with(apischema.Properties{"fresh": optTristateBool("Boot a suspended container afresh instead of " +
+			"resuming it: the state it was suspended in is lost. 409 not_supported for a VM. Default false.")}),
 		Handler:     h.Start,
 		RateLimiter: powerLimiter,
 	})

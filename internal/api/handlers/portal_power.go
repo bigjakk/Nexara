@@ -298,8 +298,8 @@ const (
 
 // portalPowerPlan decides, from the guest's row (as stored, or with the node's live
 // status and lock laid over it), which Proxmox action a portal request means, or why
-// none is sent. flag is the request's force (stop) or hard (restart). Everything
-// refused here is refused before any action is sent.
+// none is sent. flag is the request's fresh (start), force (stop) or hard (restart).
+// Everything refused here is refused before any action is sent.
 func portalPowerPlan(g db.Vm, op string, flag bool) (string, error) {
 	if g.Template {
 		return "", portalConflict("not_supported", "This machine cannot be started or stopped")
@@ -311,10 +311,18 @@ func portalPowerPlan(g db.Vm, op string, flag bool) (string, error) {
 	}
 	switch op {
 	case portalOpStart:
+		// fresh boots a suspended container afresh, losing the state it was suspended
+		// in, for when its resume fails. A VM's start only resumes a paused one.
+		if flag && g.Type != "lxc" {
+			return "", portalConflict("not_supported", "Only a container can start afresh")
+		}
 		switch g.Status {
 		case "running":
 			return "", portalConflict("already_running", "The machine is already running")
 		case "suspended":
+			if flag {
+				return "start", nil
+			}
 			return "resume", nil
 		case "stopped":
 			return "start", nil
@@ -398,17 +406,19 @@ func (h *PortalPowerHandler) run(c fiber.Ctx, p *apischema.Params, perm portal.P
 	if a.RestoreOpen() {
 		return portalRestoreRunning()
 	}
-	flag := false
-	if flagParam != "" { // start declares no option
-		flag, _ = p.OptBool(flagParam)
-	}
+	flag, _ := p.OptBool(flagParam)
 	action, err := portalPowerPlan(guest, op, flag)
 	if err != nil && portalStateRefusal(err) {
 		// The stored row trails the node by up to a poll (a Stop seconds after a Start still
 		// finds "stopped"), so a refusal on the state is decided again on the node's own. A
 		// read that fails leaves the stored row's answer.
 		if live, lerr := h.backend.LiveState(c, guest); lerr == nil {
-			guest.Status, guest.LockState = live.Status, live.Lock
+			// The node lists a suspended container stopped, and its row keeps
+			// "suspended" (UpsertVM): so does this, or Start would boot it afresh.
+			if guest.Type != "lxc" || guest.Status != "suspended" || live.Status != "stopped" {
+				guest.Status = live.Status
+			}
+			guest.LockState = live.Lock
 			action, err = portalPowerPlan(guest, op, flag)
 		} else {
 			slog.Warn("portal power: reading the guest's state failed", "machine_id", a.MachineID, "error", lerr)
@@ -444,9 +454,10 @@ func (h *PortalPowerHandler) run(c fiber.Ctx, p *apischema.Params, perm portal.P
 	return c.Status(fiber.StatusAccepted).JSON(fiber.Map{"status": "requested"})
 }
 
-// Start handles POST /api/v1/portal/machines/:machine_id/power/start; a paused machine resumes.
+// Start handles POST /api/v1/portal/machines/:machine_id/power/start; a paused machine
+// resumes, and so does a suspended container unless fresh is true.
 func (h *PortalPowerHandler) Start(c fiber.Ctx, p *apischema.Params) error {
-	return h.run(c, p, portal.ControlStart, portalOpStart, "")
+	return h.run(c, p, portal.ControlStart, portalOpStart, "fresh")
 }
 
 // Stop handles POST .../power/stop: a shutdown, or a force off when force is true.

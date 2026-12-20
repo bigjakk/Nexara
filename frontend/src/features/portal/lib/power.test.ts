@@ -24,8 +24,9 @@ describe("offeredActions", () => {
     ["running", "vm", ALL, ["shutdown", "forceOff", "restart", "reset"]],
     // Reset is a VM's only.
     ["running", "container", ALL, ["shutdown", "forceOff", "restart"]],
-    // A suspended container is off, its checkpoint on disk: Start resumes it.
-    ["suspended", "container", ALL, ["start"]],
+    // A suspended container is off, its checkpoint on disk: Start resumes it,
+    // and Start afresh boots it for when that fails.
+    ["suspended", "container", ALL, ["start", "startFresh"]],
     // Only what the person holds.
     ["running", "vm", ["control.restart"], ["restart", "reset"]],
     ["stopped", "vm", ["control.stop"], []],
@@ -43,6 +44,7 @@ describe("isSettled", () => {
   const before = { state: "running", uptime: 500 };
   it.each<[PowerAction, string, number | undefined, boolean, boolean]>([
     ["start", "running", 5, false, true],
+    ["startFresh", "running", 5, false, true],
     ["start", "stopped", undefined, false, false],
     ["shutdown", "stopped", undefined, false, true],
     ["forceOff", "running", 600, false, false],

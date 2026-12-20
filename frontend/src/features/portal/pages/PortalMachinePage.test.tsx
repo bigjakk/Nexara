@@ -406,6 +406,26 @@ describe("PortalMachinePage tabs", () => {
     ).toBeNull();
   });
 
+  // Start afresh boots a suspended container, losing the state it was paused
+  // in: it asks first, then sends fresh.
+  it("asks before starting a suspended container afresh", async () => {
+    const user = userEvent.setup({ delay: null });
+    stub(detail({ kind: "container", state: "suspended" }), {
+      [`POST ${M}/power/start`]: { status: "requested" },
+    });
+    renderAt("/portal/machines/m1");
+    await user.click(
+      await screen.findByRole("button", { name: "Start afresh" }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(
+      within(dialog).getByRole("button", { name: "Start afresh" }),
+    );
+    await waitFor(() => {
+      expect(bodiesOf("POST", `${M}/power/start`)).toEqual([{ fresh: true }]);
+    });
+  });
+
   it("asks once before forcing off", async () => {
     const user = userEvent.setup({ delay: null });
     stub(detail(), { [`POST ${M}/power/stop`]: { status: "requested" } });

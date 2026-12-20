@@ -44,6 +44,8 @@ func TestPortalPowerPlan(t *testing.T) {
 		{"start a paused VM resumes it", vm("suspended", ""), portalOpStart, false, "resume", ""},
 		{"start a hibernated VM", vm("stopped", "suspended"), portalOpStart, false, "start", ""},
 		{"start a running VM", vm("running", ""), portalOpStart, false, "", "already_running"},
+		{"start a suspended container afresh", ct("suspended"), portalOpStart, true, "start", ""},
+		{"start a VM afresh", vm("suspended", ""), portalOpStart, true, "", "not_supported"},
 		{"stop shuts down", vm("running", ""), portalOpStop, false, "shutdown", ""},
 		{"stop with force switches off", vm("running", ""), portalOpStop, true, "stop", ""},
 		{"stop a stopped VM", vm("stopped", ""), portalOpStop, false, "", "already_stopped"},
@@ -138,6 +140,7 @@ func portalPowerApp(t *testing.T, f *portaltest.Directory, b PortalGuestBackend)
 	props := func() apischema.Properties {
 		return apischema.Properties{
 			"machine_id": {Type: apischema.String, Format: "uuid", Source: apischema.SourcePath},
+			"fresh":      {Type: apischema.Boolean, Optional: true},
 			"force":      {Type: apischema.Boolean, Optional: true},
 			"hard":       {Type: apischema.Boolean, Optional: true},
 		}
@@ -285,18 +288,23 @@ func TestPortalForceOffDuringAShutdown(t *testing.T) {
 // A node that can't be read leaves the refusal.
 func TestPortalPowerChecksAStateRefusalOnTheNode(t *testing.T) {
 	t.Parallel()
-	running := proxmox.GuestState{Status: "running"}
+	running, stopped := proxmox.GuestState{Status: "running"}, proxmox.GuestState{Status: "stopped"}
 	tests := []struct {
-		name         string
-		status, lock string // the stored row's
-		back         fakeGuestBackend
-		code         int
-		slug         string
-		want         []string
+		name               string
+		kind, status, lock string // the stored row's; kind "" keeps the machine's
+		back               fakeGuestBackend
+		route              string
+		code               int
+		slug               string
+		want               []string
 	}{
-		{"the row trails the node", "stopped", "", fakeGuestBackend{live: &running}, 202, "", []string{"shutdown"}},
-		{"the row still holds a lock", "running", "backup", fakeGuestBackend{live: &running}, 202, "", []string{"shutdown"}},
-		{"the node can't be read", "stopped", "", fakeGuestBackend{live: &running, liveErr: errors.New("pve-01 timed out")}, 409, "already_stopped", nil},
+		{"the row trails the node", "", "stopped", "", fakeGuestBackend{live: &running}, "stop", 202, "", []string{"shutdown"}},
+		{"the row still holds a lock", "", "running", "backup", fakeGuestBackend{live: &running}, "stop", 202, "", []string{"shutdown"}},
+		{"the node can't be read", "", "stopped", "", fakeGuestBackend{live: &running, liveErr: errors.New("pve-01 timed out")},
+			"stop", 409, "already_stopped", nil},
+		// The node lists a suspended container stopped: Start still resumes it.
+		{"a suspended container the node lists stopped", "lxc", "suspended", "backup", fakeGuestBackend{live: &stopped},
+			"start", 202, "", []string{"resume"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -304,8 +312,11 @@ func TestPortalPowerChecksAStateRefusalOnTheNode(t *testing.T) {
 			f := &portaltest.Directory{On: true}
 			id, m := f.Add()
 			m.VM.Status, m.VM.LockState = tc.status, tc.lock
+			if tc.kind != "" {
+				m.VM.Type, m.Row.GuestType = tc.kind, tc.kind
+			}
 			b := tc.back
-			status, raw := portalPost(t, portalPowerApp(t, f, &b), "/portal/machines/"+id.String()+"/power/stop", `{}`)
+			status, raw := portalPost(t, portalPowerApp(t, f, &b), "/portal/machines/"+id.String()+"/power/"+tc.route, `{}`)
 			if status != tc.code || !strings.Contains(raw, `"slug":"`+tc.slug+`"`) && tc.slug != "" || !slices.Equal(b.actions, tc.want) {
 				t.Fatalf("= %d %s, sent %v; want %d %q, %v", status, raw, b.actions, tc.code, tc.slug, tc.want)
 			}

@@ -26,6 +26,7 @@ import type { PowerStatus } from "../lib/use-power-watch";
 
 const ICONS: Record<PowerAction, typeof Play> = {
   start: Play,
+  startFresh: Play,
   shutdown: Power,
   forceOff: Square,
   restart: RotateCcw,
@@ -176,7 +177,9 @@ export function PowerControls({
         description={(a) => t(`power.confirm.${a}`)}
         confirmLabel={(a) => label(a)}
         cancelLabel={t("power.confirm.cancel")}
-        destructive={(a) => a === "forceOff" || a === "reset"}
+        destructive={(a) =>
+          a === "startFresh" || a === "forceOff" || a === "reset"
+        }
       />
     </div>
   );

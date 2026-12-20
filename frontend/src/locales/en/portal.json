@@ -57,6 +57,7 @@
   "power": {
     "title": "Power",
     "start": "Start",
+    "startFresh": "Start afresh",
     "resume": "Resume",
     "shutdown": "Shut down",
     "forceOff": "Force off",
@@ -66,6 +67,7 @@
     "stillWaiting": "Still waiting for the machine",
     "more": "More power actions",
     "confirm": {
+      "startFresh": "Start this machine afresh? The state it was paused in is lost; Resume keeps it.",
       "shutdown": "Shut down this machine? It is asked to shut down cleanly.",
       "forceOff": "This is like pulling the plug: unsaved work can be lost.",
       "restart": "Restart this machine? It is asked to restart cleanly.",
