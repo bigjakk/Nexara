@@ -447,6 +447,7 @@
     "targetPlaceholder": "Select a target node...",
     "localDisks": "Allow local disk migration",
     "restartWarning": "Running containers are migrated in restart mode.",
+    "suspendedWarning": "Suspended containers boot afresh and lose the state they were suspended in. Resume one from its own menu to keep it.",
     "migrateWarning": "HA-managed guests and templates are moved too, all to the one target, with no HA or DRS placement.",
     "filters": "Filters",
     "filtersCount": "Filters ({{count}})",

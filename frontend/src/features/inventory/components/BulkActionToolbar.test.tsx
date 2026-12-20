@@ -21,10 +21,13 @@ const row = {
     haState: "",
   },
 };
-const table = {
-  getFilteredSelectedRowModel: () => ({ rows: [row] }),
-  resetRowSelection: vi.fn(),
-} as unknown as Table<InventoryRow>;
+function tableOf(rows: { original: object }[]) {
+  return {
+    getFilteredSelectedRowModel: () => ({ rows }),
+    resetRowSelection: vi.fn(),
+  } as unknown as Table<InventoryRow>;
+}
+const table = tableOf([row]);
 
 const PURGE = "Purge from job configurations";
 
@@ -74,18 +77,46 @@ describe("bulk delete", () => {
   });
 });
 
-// Proxmox's own default for parallel jobs: six selected guests start four
-// requests, and the fifth waits for one of them to answer.
 describe("bulk start", () => {
+  beforeEach(() => {
+    vi.mocked(apiClient.post).mockReset();
+  });
+
+  // A suspended guest is resumed: a start would boot a suspended container
+  // afresh and lose the state it was suspended in.
+  it("resumes a suspended guest and starts a stopped one", async () => {
+    grantPermissions(...GUEST_ACTION_PERMISSIONS);
+    const rows = (["stopped", "suspended"] as const).map((status) => ({
+      original: { ...row.original, id: status, type: "ct", status },
+    }));
+    vi.mocked(apiClient.post).mockResolvedValue({ upid: "", status: "OK" });
+    renderWithProviders(<BulkActionToolbar table={tableOf(rows)} />);
+    await setupUser().click(
+      await screen.findByRole("button", { name: /Start/ }),
+    );
+
+    await waitFor(() => {
+      expect(vi.mocked(apiClient.post)).toHaveBeenCalledTimes(2);
+    });
+    for (const [id, action] of [
+      ["stopped", "start"],
+      ["suspended", "resume"],
+    ]) {
+      expect(apiClient.post).toHaveBeenCalledWith(
+        expect.stringContaining(`/containers/${String(id)}/`),
+        { action },
+      );
+    }
+  });
+
+  // Proxmox's own default for parallel jobs: six selected guests start four
+  // requests, and the fifth waits for one of them to answer.
   it("never has more than four requests in flight", async () => {
     grantPermissions(...GUEST_ACTION_PERMISSIONS);
     const rows = Array.from({ length: 6 }, (_, i) => ({
       original: { ...row.original, id: `vm-${String(i)}` },
     }));
-    const sixRows = {
-      getFilteredSelectedRowModel: () => ({ rows }),
-      resetRowSelection: vi.fn(),
-    } as unknown as Table<InventoryRow>;
+    const sixRows = tableOf(rows);
     const releases: (() => void)[] = [];
     let inFlight = 0;
     let peak = 0;

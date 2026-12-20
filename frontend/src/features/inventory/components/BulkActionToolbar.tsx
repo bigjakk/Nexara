@@ -94,7 +94,13 @@ export function BulkActionToolbar({ table }: BulkActionToolbarProps) {
           clusterId: row.original.clusterId,
           resourceId: row.original.id,
           kind: row.original.type as ResourceKind,
-          action,
+          // A suspended guest is resumed: a start would boot a suspended
+          // container afresh and lose the state it was suspended in (its own
+          // menu asks before that), and Proxmox refuses one for a paused VM.
+          action:
+            action === "start" && row.original.status === "suspended"
+              ? "resume"
+              : action,
         })
         .then(() => {
           done++;

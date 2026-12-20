@@ -139,6 +139,11 @@ export function BulkActionDialog({
   const runningCT =
     action === "migrateall" &&
     selected.some((g) => g.type === "lxc" && g.status === "running");
+  // Proxmox's bulk start only starts: a suspended container boots afresh and
+  // loses its checkpoint, which only its own Resume restores.
+  const suspendedCT =
+    action === "startall" &&
+    selected.some((g) => g.type === "lxc" && g.status === "suspended");
 
   const tooMany = selected.length > BULK_MAX_GUESTS;
   const workersValue = Number.parseInt(workers, 10);
@@ -292,6 +297,11 @@ export function BulkActionDialog({
         {runningCT && (
           <p className="text-sm text-muted-foreground">
             {t("bulkActions.restartWarning")}
+          </p>
+        )}
+        {suspendedCT && (
+          <p className="text-sm text-muted-foreground">
+            {t("bulkActions.suspendedWarning")}
           </p>
         )}
         {action === "migrateall" && (

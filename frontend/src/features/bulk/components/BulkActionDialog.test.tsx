@@ -32,7 +32,7 @@ function renderDialog(
   clusterVersion = "9.2",
   nodeVersion = "pve-manager/9.2.1/abc",
   node: string | null = "pve-01",
-  action: "stopall" | "migrateall" = "stopall",
+  action: "startall" | "stopall" | "migrateall" = "stopall",
 ) {
   stubApi(
     {
@@ -41,6 +41,12 @@ function renderDialog(
         makeVM({ vmid: 101, name: "linux01", status: "running" }),
         makeVM({ vmid: 102, name: "linux02", status: "stopped" }),
         makeVM({ vmid: 200, name: "linux03", status: "running", type: "lxc" }),
+        makeVM({
+          vmid: 201,
+          name: "linux05",
+          status: "suspended",
+          type: "lxc",
+        }),
         makeVM({
           vmid: 300,
           name: "linux04",
@@ -132,6 +138,18 @@ describe("BulkActionDialog", () => {
     expect(bodiesOf("POST", CLUSTER_MIGRATE)[0]).not.toHaveProperty(
       "max_workers",
     );
+  });
+
+  // Proxmox's bulk start boots a suspended container afresh, so the window
+  // warns once its filters select one.
+  it("warns that Start boots a selected suspended container afresh", async () => {
+    grantPermissions("execute:vm", "execute:container");
+    renderDialog("9.2", "pve-manager/9.2.1/abc", "pve-01", "startall");
+    const warning = /Suspended containers boot afresh/;
+    await screen.findByRole("button", { name: "Start 1 guest" });
+    expect(screen.queryByText(warning)).toBeNull();
+    await setupUser().selectOptions(screen.getByLabelText("Status"), "");
+    expect(await screen.findByText(warning)).toBeInTheDocument();
   });
 
   // The API takes at most BULK_MAX_GUESTS in vms (lowered here): a larger
