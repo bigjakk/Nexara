@@ -137,32 +137,55 @@ const AlertDialogDescription = React.forwardRef<
 AlertDialogDescription.displayName =
   AlertDialogPrimitive.Description.displayName;
 
+/**
+ * Moves focus to the alert dialog when its focused button is disabled, as a
+ * dialog held open while its request is out disables its buttons. Radix's focus
+ * trap returns focus to the last element inside that had it, which does nothing
+ * once that is a disabled button: focus that then gets out (a click on the
+ * backdrop) stays out, and Tab walks into the page behind the dialog. Run as the
+ * attribute lands, before a browser drops focus from a disabled element.
+ */
+function useHoldFocusWhenDisabled(disabled: boolean | undefined) {
+  React.useLayoutEffect(() => {
+    const focused = document.activeElement;
+    if (!disabled || !(focused instanceof HTMLButtonElement)) return;
+    if (!focused.disabled) return;
+    focused.closest<HTMLElement>('[role="alertdialog"]')?.focus();
+  }, [disabled]);
+}
+
 const AlertDialogAction = React.forwardRef<
   React.ComponentRef<typeof AlertDialogPrimitive.Action>,
   React.ComponentPropsWithoutRef<typeof AlertDialogPrimitive.Action>
->(({ className, ...props }, ref) => (
-  <AlertDialogPrimitive.Action
-    ref={ref}
-    className={cn(buttonVariants(), className)}
-    {...props}
-  />
-));
+>(({ className, ...props }, ref) => {
+  useHoldFocusWhenDisabled(props.disabled);
+  return (
+    <AlertDialogPrimitive.Action
+      ref={ref}
+      className={cn(buttonVariants(), className)}
+      {...props}
+    />
+  );
+});
 AlertDialogAction.displayName = AlertDialogPrimitive.Action.displayName;
 
 const AlertDialogCancel = React.forwardRef<
   React.ComponentRef<typeof AlertDialogPrimitive.Cancel>,
   React.ComponentPropsWithoutRef<typeof AlertDialogPrimitive.Cancel>
->(({ className, ...props }, ref) => (
-  <AlertDialogPrimitive.Cancel
-    ref={ref}
-    className={cn(
-      buttonVariants({ variant: "outline" }),
-      "mt-2 sm:mt-0",
-      className,
-    )}
-    {...props}
-  />
-));
+>(({ className, ...props }, ref) => {
+  useHoldFocusWhenDisabled(props.disabled);
+  return (
+    <AlertDialogPrimitive.Cancel
+      ref={ref}
+      className={cn(
+        buttonVariants({ variant: "outline" }),
+        "mt-2 sm:mt-0",
+        className,
+      )}
+      {...props}
+    />
+  );
+});
 AlertDialogCancel.displayName = AlertDialogPrimitive.Cancel.displayName;
 
 export {

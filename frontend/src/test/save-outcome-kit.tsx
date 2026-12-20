@@ -93,7 +93,7 @@ export function renderOnAppClient(
 
 /**
  * Moves focus to `target` as a keyboard user does, with Tab. A pointer cannot
- * reach what a modal covers, but Tab can leave a modal whose focus was lost (the
+ * reach what a modal covers, but Tab can leave a Dialog whose focus was lost (the
  * button that had it was disabled by the request it sent) and walk to the
  * controls behind it, and Enter on one of them can open another dialog in place
  * of the one that is up: with nothing between the two closed. It is how a test

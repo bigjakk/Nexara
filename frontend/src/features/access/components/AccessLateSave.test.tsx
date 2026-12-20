@@ -233,7 +233,6 @@ async function grantToToken(user: UserEvent): Promise<HTMLElement> {
 
 const FIRST_ENTRY = "Revoke Operator on /";
 const SECOND_ENTRY = "Revoke Auditor on /vms/100";
-const REVOKE_FIRST = "Revoking Operator on / from alice@pve";
 const REVOKE_SECOND = "Revoking Auditor on /vms/100 from operators";
 
 async function revokeEntry(
@@ -408,12 +407,11 @@ async function replacedBy(
   send: (user: UserEvent) => Promise<HTMLElement>,
   opener: () => HTMLElement,
   title: string,
-  role: "dialog" | "alertdialog" = "dialog",
 ): Promise<HTMLElement> {
   await send(user);
   await tabTo(user, opener());
   await user.keyboard("{Enter}");
-  return screen.findByRole(role, { name: title });
+  return screen.findByRole("dialog", { name: title });
 }
 
 const roleEditButton = (roleid: string) => () =>
@@ -494,30 +492,6 @@ const REPLACEMENTS: Replacement[] = [
       expect(
         within(second).getByRole("checkbox", { name: "VM.PowerMgmt" }),
       ).toBeChecked();
-    },
-  },
-  {
-    name: "permission revoke",
-    render: renderACL,
-    request: mockedPut,
-    action: REVOKE_FIRST,
-    replace: async (user) => {
-      const ask = await replacedBy(
-        user,
-        (u) => revokeEntry(u, FIRST_ENTRY),
-        () => screen.getByRole("button", { name: SECOND_ENTRY, hidden: true }),
-        "Revoke access?",
-        "alertdialog",
-      );
-      // The second entry's confirmation names the group, where the first's names the user.
-      await waitFor(() => {
-        expect(within(ask).getByText("operators")).toBeInTheDocument();
-      });
-      expect(within(ask).queryByText("alice@pve")).toBeNull();
-      return ask;
-    },
-    own: (second) => {
-      expect(within(second).getByText("operators")).toBeInTheDocument();
     },
   },
 ];
@@ -771,9 +745,8 @@ describe("a permission revoke that settles", () => {
 
 // The confirmations keep the app's global toast (their section has nowhere to
 // show a delete's error) and close when their request settles, whatever the
-// outcome. They are not held while the request is out, so Tab walks out of one to
-// the Delete buttons behind it and Enter on another's opens that one's
-// confirmation in place of the first's. The first delete settling must not close it.
+// outcome. They are not held while the request is out, so one can be dismissed
+// and another's opened before the first delete settles, which must not close it.
 const DELETES = [
   {
     name: "group",
@@ -798,7 +771,7 @@ const DELETES = [
 ];
 
 describe.each(DELETES)(
-  "a $name delete whose confirmation is replaced by another's from the keyboard",
+  "a $name delete whose confirmation is dismissed for another's",
   (d) => {
     it.each(["fails", "succeeds"])(
       "leaves the confirmation that replaced it open when it %s, and closes each on its own answer",
@@ -816,14 +789,10 @@ describe.each(DELETES)(
         });
         await user.click(within(ask).getByRole("button", { name: d.confirm }));
         await within(ask).findByRole("button", { name: "Deleting..." });
-        await tabTo(
-          user,
-          screen.getByRole("button", {
-            name: `Delete ${d.second}`,
-            hidden: true,
-          }),
+        await dismiss(user, ask);
+        await user.click(
+          screen.getByRole("button", { name: `Delete ${d.second}` }),
         );
-        await user.keyboard("{Enter}");
         const second = await screen.findByRole("alertdialog", {
           name: d.title(d.second),
         });

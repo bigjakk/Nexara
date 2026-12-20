@@ -19,6 +19,10 @@ import type { MouseEvent } from "react";
  * can always return to. On an alert dialog, whose buttons are then all disabled,
  * the trap also blocks Tab and Shift+Tab outright while focus is on the dialog
  * itself, having no tabbable element to move between.
+ *
+ * AlertDialogAction and AlertDialogCancel do this themselves once they render
+ * disabled (components/ui/alert-dialog.tsx). This call holds focus from the
+ * click on, before that render, and is the only hold a Dialog's buttons get.
  */
 export function holdFocusInDialog(e: MouseEvent) {
   e.currentTarget

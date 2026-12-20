@@ -225,12 +225,13 @@ export function describeDialogSaves(saves: DialogSave[]): void {
 }
 
 /**
- * A dialog taken over by another one from the keyboard. Neither is held while
- * its request is out, and the button that sent it is disabled by the request, so
- * focus is lost and Tab walks out of the modal to the controls behind it, which
- * a pointer cannot reach. Enter on one of them opens another dialog in place of
- * the first, with nothing closed between the two: a dialog told apart only by
- * whether one is open would hand the second the first's outcome.
+ * A Dialog taken over by another one from the keyboard (an AlertDialog's buttons
+ * hand focus to it, so Tab stays in). Neither is held while its request is out,
+ * and the button that sent it is disabled by the request, so focus is lost and
+ * Tab walks out of the modal to the controls behind it, which a pointer cannot
+ * reach. Enter on one of them opens another dialog in place of the first, with
+ * nothing closed between the two: a dialog told apart only by whether one is
+ * open would hand the second the first's outcome.
  */
 export interface Replacement {
   name: string;

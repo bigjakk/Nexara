@@ -92,13 +92,13 @@ export interface SaveOutcome<T> {
  * has opened in its place. `false` and `null` are what "closed" is.
  *
  * An open flag tells apart only dialogs that cannot take each other's place. A
- * modal that is not held while its request is out does not hold focus either (the
- * button that had it is disabled), Tab leaves it for the controls behind, which a
- * pointer cannot reach, and Enter on one of them can open another dialog in place
- * of the one that is up, with nothing closed between the two: the flag is true
- * before and after. Where that can happen — several buttons open the same dialog
- * — pass the identity of what is open, and key a dialog that is its own component
- * on it.
+ * Dialog that is not held while its request is out does not hold focus either (the
+ * button that had it is disabled; an AlertDialog's buttons hand focus to it), Tab
+ * leaves it for the controls behind, which a pointer cannot reach, and Enter on
+ * one of them can open another dialog in place of the one that is up, with
+ * nothing closed between the two: the flag is true before and after. Where that
+ * can happen — several buttons open the same dialog — pass the identity of what
+ * is open, and key a dialog that is its own component on it.
  *
  * Both are tracked from LAYOUT effects, so that they change in the commit that
  * removes the dialog, not in the passive flush after it. A navigation runs in a

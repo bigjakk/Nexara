@@ -158,12 +158,9 @@ export function AccessACLSection({
   //
   // The grant's is told apart by whether it is open: it is one dialog, and its
   // trigger closes it before anything can open it again. A revoke's confirmation
-  // is told apart by WHICH entry's is open, because one can take the place of
-  // another with nothing closed between them. The confirmation is not held while
-  // the request is out (nor does it hold focus: holdFocusInDialog is not used
-  // here), so Tab walks out of it to the rows behind the modal, which a pointer
-  // cannot reach, and Enter on another row's Revoke opens that entry's
-  // confirmation in place of this one's.
+  // is told apart by WHICH entry's is open: it is not held while the request is
+  // out, so it can be dismissed and another entry's opened before the revoke
+  // settles, and the answer must not land in that one.
   //
   // A revoke is reported in the banner in the section body as well, but only
   // while its confirmation is still open: the confirmation closes on a failure,
