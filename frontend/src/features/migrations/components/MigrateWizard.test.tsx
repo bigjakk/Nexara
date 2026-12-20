@@ -297,3 +297,78 @@ describe("MigrateWizard, the storage mapping", () => {
     expect(screen.queryByRole("option", { name: /store02/ })).toBeNull();
   });
 });
+
+describe("MigrateWizard, to another cluster", () => {
+  // From a source on 9.2.33 or later the wizard offers Proxmox's allow-new-uid,
+  // off by default, as the guest's Migrate dialog does; on, the start asks for it.
+  it("starts the job with allow_new_uid when the option is on", async () => {
+    let started: unknown;
+    server.routes[`GET /api/v1/clusters/${CLUSTER}/nodes`] = () =>
+      json({
+        items: NODES.map((n) => ({
+          ...n,
+          pve_version: "pve-manager/9.3.1/0123abcd",
+        })),
+        total: NODES.length,
+      });
+    server.routes["GET /api/v1/clusters/cluster02/nodes"] = () =>
+      json({
+        items: [{ id: "node-11", name: "pve-03", status: "online" }],
+        total: 1,
+      });
+    server.routes["GET /api/v1/migrations/job-01"] = () =>
+      json({
+        id: "job-01",
+        status: "pending",
+        progress: 0,
+        check_results: { passed: true, checks: [] },
+      });
+    // Held, so the wizard stays on its checks: the request is what is asserted.
+    server.routes["POST /api/v1/migrations/job-01/execute"] = (init) => {
+      started =
+        typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+      return deferred<Response>().promise;
+    };
+    await signInAs(ADMIN);
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MigrateWizard />
+      </QueryClientProvider>,
+    );
+    await user.click(screen.getByRole("button", { name: "New migration" }));
+    // In order: the migration type, the source and target clusters, the guest's
+    // type and the source node.
+    const pick = async (index: number, option: string) => {
+      await user.click(
+        (await screen.findAllByRole("combobox"))[index] as HTMLElement,
+      );
+      await user.click(await screen.findByRole("option", { name: option }));
+    };
+    await pick(0, "To another cluster");
+    await pick(1, CLUSTER);
+    await pick(2, "cluster02");
+    await pick(4, "pve-01");
+    await user.type(screen.getByPlaceholderText("100"), "101");
+    const option = await screen.findByRole("switch", {
+      name: "Give the guest a new identity if the target cluster already has it",
+    });
+    expect(option).not.toBeChecked();
+    await user.click(option);
+    const create = screen.getByRole("button", {
+      name: "Run pre-flight checks",
+    });
+    await waitFor(() => {
+      expect(create).toBeEnabled();
+    });
+    await user.click(create);
+    created.resolve(json({ id: "job-01", status: "pending" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Execute migration" }),
+    );
+
+    await waitFor(() => {
+      expect(started).toEqual({ allow_new_uid: true });
+    });
+  });
+});

@@ -52,6 +52,7 @@ import { MigrationStatusText } from "@/features/migrations/components/MigrationS
 import { movesStoppedHAGuest } from "@/features/migrations/lib/ha-migrate";
 import {
   identityRefusesTarget,
+  isNodePVEAtLeast,
   nodePVEVersion,
   PVE_NODE_FEATURES,
 } from "@/lib/pve-version";
@@ -105,6 +106,8 @@ export function BulkMigrateDialog({
   >(null);
   const [storageMap, setStorageMap] = useState<Record<string, string>>({});
   const [networkMap, setNetworkMap] = useState<Record<string, string>>({});
+  // Across clusters: Proxmox's allow-new-uid, off by default.
+  const [allowNewUID, setAllowNewUID] = useState(false);
 
   // Job tracking
   const [jobs, setJobs] = useState<JobEntry[]>([]);
@@ -130,6 +133,18 @@ export function BulkMigrateDialog({
   const effectiveTargetClusterId =
     migrationType === "cross-cluster" ? targetClusterId : clusterId;
   const { data: targetNodes } = useClusterNodes(effectiveTargetClusterId);
+  const { data: sourceNodes } = useClusterNodes(clusterId);
+  // allow-new-uid exists only where a guest keeps a uid: from 9.2.33 on. A
+  // source without it is not sent the option (the server leaves it out).
+  const offersNewUID =
+    migrationType === "cross-cluster" &&
+    rows.some((r) =>
+      isNodePVEAtLeast(
+        sourceNodes?.find((n) => n.name === r.original.nodeName)?.pve_version ??
+          "",
+        PVE_NODE_FEATURES.GUEST_IDENTITY,
+      ),
+    );
   const { data: sourceStorage } = useClusterStorage(clusterId);
   const needsStorageList =
     migrationType === "cross-cluster" ||
@@ -310,6 +325,7 @@ export function BulkMigrateDialog({
     setDeleteSourceOverride(null);
     setStorageMap({});
     setNetworkMap({});
+    setAllowNewUID(false);
     setJobs([]);
     setIsCreating(false);
     setIsExecuting(false);
@@ -428,7 +444,12 @@ export function BulkMigrateDialog({
     const executedIds: string[] = [];
 
     const results = await Promise.allSettled(
-      passingJobs.map((job) => executeMutation.mutateAsync({ id: job.jobId })),
+      passingJobs.map((job) =>
+        executeMutation.mutateAsync({
+          id: job.jobId,
+          allowNewUID: offersNewUID && allowNewUID,
+        }),
+      ),
     );
 
     for (let i = 0; i < results.length; i++) {
@@ -559,6 +580,9 @@ export function BulkMigrateDialog({
             deleteSource={deleteSource}
             setDeleteSource={setDeleteSourceOverride}
             showDeleteSource={showDeleteSource}
+            offersNewUID={offersNewUID}
+            allowNewUID={allowNewUID}
+            setAllowNewUID={setAllowNewUID}
             movesStorage={movesStorage}
             storageMap={storageMap}
             setStorageMap={setStorageMap}
@@ -731,6 +755,10 @@ interface ConfigStepProps {
   deleteSource: boolean;
   setDeleteSource: (v: boolean) => void;
   showDeleteSource: boolean;
+  /** Whether to offer allow-new-uid: across clusters, from a source that has it. */
+  offersNewUID: boolean;
+  allowNewUID: boolean;
+  setAllowNewUID: (v: boolean) => void;
   movesStorage: boolean;
   storageMap: Record<string, string>;
   setStorageMap: React.Dispatch<React.SetStateAction<Record<string, string>>>;
@@ -790,6 +818,9 @@ function ConfigStep({
   deleteSource,
   setDeleteSource,
   showDeleteSource,
+  offersNewUID,
+  allowNewUID,
+  setAllowNewUID,
   movesStorage,
   storageMap,
   setStorageMap,
@@ -1071,6 +1102,18 @@ function ConfigStep({
               </p>
             )}
           </>
+        )}
+        {offersNewUID && (
+          <div className="flex items-center justify-between gap-4">
+            <Label htmlFor="bulk-migrate-new-uid">
+              {t("migrateAllowNewUID")}
+            </Label>
+            <Switch
+              id="bulk-migrate-new-uid"
+              checked={allowNewUID}
+              onCheckedChange={setAllowNewUID}
+            />
+          </div>
         )}
         <DiskMoveOptions
           idPrefix="bulk-migrate"

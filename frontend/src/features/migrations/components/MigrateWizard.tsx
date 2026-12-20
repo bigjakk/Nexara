@@ -25,6 +25,7 @@ import { sessionScope } from "@/lib/api-client";
 import { DiskMoveOptions } from "@/features/storage/components/DiskMoveOptions";
 import { contentAllows } from "@/features/storage/lib/content-types";
 import { parseBwlimit } from "@/features/storage/lib/disk-move";
+import { isNodePVEAtLeast, PVE_NODE_FEATURES } from "@/lib/pve-version";
 import { useClusters } from "@/features/dashboard/api/dashboard-queries";
 import {
   useClusterNodes,
@@ -88,6 +89,8 @@ export function MigrateWizard() {
   const [targetVmid, setTargetVmid] = useState("");
   const [storageMap, setStorageMap] = useState<Record<string, string>>({});
   const [networkMap, setNetworkMap] = useState<Record<string, string>>({});
+  // Across clusters: Proxmox's allow-new-uid, off by default.
+  const [allowNewUID, setAllowNewUID] = useState(false);
 
   // Data hooks
   const { data: clusters } = useClusters();
@@ -95,6 +98,13 @@ export function MigrateWizard() {
     migrationType === "cross-cluster" ? targetClusterId : sourceClusterId;
   const { data: sourceNodes } = useClusterNodes(sourceClusterId);
   const { data: targetNodes } = useClusterNodes(targetNodeClusterId);
+  // allow-new-uid exists only where the guest keeps a uid: from 9.2.33 on.
+  const offersNewUID =
+    migrationType === "cross-cluster" &&
+    isNodePVEAtLeast(
+      sourceNodes?.find((n) => n.name === sourceNode)?.pve_version ?? "",
+      PVE_NODE_FEATURES.GUEST_IDENTITY,
+    );
   const { data: sourceStorage } = useClusterStorage(sourceClusterId);
   const { data: targetStorage } = useClusterStorage(
     migrationType === "cross-cluster" ? targetClusterId : "",
@@ -177,6 +187,7 @@ export function MigrateWizard() {
     setTargetVmid("");
     setStorageMap({});
     setNetworkMap({});
+    setAllowNewUID(false);
   }
 
   function handleCreate() {
@@ -224,12 +235,14 @@ export function MigrateWizard() {
   }
 
   function handleExecute() {
-    executeMutation.mutateAsync({ id: jobId }).then(
-      () => {
-        setStep("progress");
-      },
-      () => undefined, // reported by the app's error toast
-    );
+    executeMutation
+      .mutateAsync({ id: jobId, allowNewUID: offersNewUID && allowNewUID })
+      .then(
+        () => {
+          setStep("progress");
+        },
+        () => undefined, // reported by the app's error toast
+      );
   }
 
   function updateStorageMapping(sourcePool: string, targetPool: string) {
@@ -613,6 +626,18 @@ export function MigrateWizard() {
                 <div className="flex items-center justify-between">
                   <Label>Live migration</Label>
                   <Switch checked={online} onCheckedChange={setOnline} />
+                </div>
+              )}
+              {offersNewUID && (
+                <div className="flex items-center justify-between gap-4">
+                  <Label htmlFor="migrate-wizard-new-uid">
+                    {t("migrateAllowNewUID")}
+                  </Label>
+                  <Switch
+                    id="migrate-wizard-new-uid"
+                    checked={allowNewUID}
+                    onCheckedChange={setAllowNewUID}
+                  />
                 </div>
               )}
               {/* Live-only wizard: no disks change storage, so no format. */}

@@ -302,3 +302,78 @@ describe("BulkMigrateDialog, containers", () => {
     ]);
   });
 });
+
+describe("BulkMigrateDialog, to another cluster", () => {
+  // From a source on 9.2.33 or later the dialog offers Proxmox's allow-new-uid,
+  // off by default, as the guest's Migrate dialog does; on, each start asks for it.
+  it("starts the jobs with allow_new_uid when the option is on", async () => {
+    let started: unknown;
+    server.routes["GET /api/v1/clusters"] = () =>
+      json({
+        items: [CLUSTER, "cluster02"].map((id) => ({ id, name: id })),
+        total: 2,
+      });
+    server.routes[`GET /api/v1/clusters/${CLUSTER}/nodes`] = () =>
+      json({
+        items: NODES.map((n) => ({
+          ...n,
+          pve_version: "pve-manager/9.3.1/0123abcd",
+        })),
+        total: NODES.length,
+      });
+    server.routes["GET /api/v1/clusters/cluster02/nodes"] = () =>
+      json({
+        items: [{ id: "node-11", name: "pve-03", status: "online" }],
+        total: 1,
+      });
+    // Held, so the dialog stays on its checks: the request is what is asserted.
+    server.routes["POST /api/v1/migrations/job-01/execute"] = (init) => {
+      started =
+        typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+      return deferred<Response>().promise;
+    };
+    await signInAs(ADMIN);
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <BulkMigrateDialog
+          open
+          onOpenChange={() => undefined}
+          rows={ROWS}
+          onComplete={() => undefined}
+        />
+      </QueryClientProvider>,
+    );
+    // In order: the migration type, then the target cluster.
+    await user.click(
+      (await screen.findAllByRole("combobox"))[0] as HTMLElement,
+    );
+    await user.click(
+      await screen.findByRole("option", { name: "To another cluster" }),
+    );
+    await user.click(
+      (await screen.findAllByRole("combobox"))[1] as HTMLElement,
+    );
+    await user.click(await screen.findByRole("option", { name: "cluster02" }));
+    const option = await screen.findByRole("switch", {
+      name: "Give the guest a new identity if the target cluster already has it",
+    });
+    expect(option).not.toBeChecked();
+    await user.click(option);
+    const create = screen.getByRole("button", {
+      name: "Run pre-flight checks",
+    });
+    await waitFor(() => {
+      expect(create).toBeEnabled();
+    });
+    await user.click(create);
+    created.resolve(json({ id: "job-01", status: "pending" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Execute 1 migration" }),
+    );
+
+    await waitFor(() => {
+      expect(started).toEqual({ allow_new_uid: true });
+    });
+  });
+});
