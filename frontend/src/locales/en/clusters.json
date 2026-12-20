@@ -187,6 +187,8 @@
     "clearSSHTrustAndSave": "Clear SSH trust and save",
     "tokenSecretRequired": "Token secret (required — the address changed)",
     "tokenSecretReenter": "Re-enter the token secret for the new address",
+    "tokenSecretRequiredPin": "Token secret (required — the certificate changed)",
+    "tokenSecretReenterPin": "Re-enter the token secret for the new certificate",
     "tlsCertificate": "TLS certificate",
     "fetching": "Fetching...",
     "refetchCertificate": "Re-fetch certificate",

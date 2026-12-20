@@ -371,6 +371,10 @@ func (h *PBSHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 			"pbs_credential_redirect_refused", redirectDetails)
 		return errCredentialRedirect("server API URL", "API token secret")
 	}
+	// The pin is part of where the secret goes, as pbs_check.go holds it.
+	if credentialRedirected(params.TlsFingerprint, existing.TlsFingerprint, existing.TokenSecretEncrypted, suppliedSecret) {
+		return errCredentialRepinned("API token secret")
+	}
 
 	// A compare-and-swap on what this edit was read with: a token Rotate or a
 	// Trust that landed since changed the secret or the pin, and writing the

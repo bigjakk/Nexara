@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -211,6 +212,32 @@ func TestPBSS3EndpointRedirectNeedsTheSecretKey(t *testing.T) {
 	}
 	if audits := h.dbtx.auditInserts(t); len(audits) != 1 || audits[0].Action != "pbs_credential_redirect_refused" {
 		t.Errorf("audit rows %+v, want one pbs_credential_redirect_refused", audits)
+	}
+}
+
+// A retarget points the datastores on the endpoint at another store, so it needs
+// delete:backup as well as manage:pbs, before PBS is asked to write; a rate limit does not.
+func TestPBSS3EndpointRetargetNeedsDeleteBackup(t *testing.T) {
+	t.Parallel()
+	const retarget = `{"endpoint":"s3.example.net","access-key":"AKIAEXAMPLEKEY04","secret-key":"secret-value-04"}`
+	for _, tt := range []struct {
+		name, body string
+		grants     []string
+		want       int
+	}{
+		{"a retarget, manage:pbs alone", retarget, []string{"manage:pbs"}, http.StatusForbidden},
+		{"a retarget, with delete:backup", retarget, []string{"manage:pbs", "delete:backup"}, http.StatusOK},
+		{"a rate limit, manage:pbs alone", `{"rate-in":"20 MiB"}`, []string{"manage:pbs"}, http.StatusOK},
+	} {
+		h := newPBSHarness(t)
+		h.engine = newGrantEngine(tt.grants...)
+		mountPBSS3Routes(t, h)
+		h.answer(http.MethodPut, "/config/s3/endpoint01", pbsData("null"))
+		status, body := h.call(t, http.MethodPut, "/s3-endpoints/endpoint01", tt.body)
+		wrote := slices.ContainsFunc(h.capture.received(), func(call pbsCall) bool { return call.Method == http.MethodPut })
+		if status != tt.want || wrote != (tt.want == http.StatusOK) {
+			t.Errorf("%s: %d %s, PBS written %v; want %d", tt.name, status, body, wrote, tt.want)
+		}
 	}
 }
 

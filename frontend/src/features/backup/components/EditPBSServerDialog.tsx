@@ -70,6 +70,8 @@ export function EditPBSServerDialog({
   // combination outright (PBSHandler.Update); this makes the field required
   // before the request is worth sending, and says why.
   const addressChanged = apiUrl !== server.api_url;
+  // So does a new pin: the stored secret was saved for the certificate too.
+  const pinChanged = tlsFingerprint !== server.tls_fingerprint;
 
   useEffect(() => {
     if (open) {
@@ -253,7 +255,9 @@ export function EditPBSServerDialog({
                   <span className="text-muted-foreground font-normal">
                     {addressChanged
                       ? t("pbsServerDialog.tokenSecretRequired")
-                      : t("pbsServerDialog.tokenSecretKeep")}
+                      : pinChanged
+                        ? t("pbsServerDialog.tokenSecretRequiredPin")
+                        : t("pbsServerDialog.tokenSecretKeep")}
                   </span>
                 )}
               </Label>
@@ -265,13 +269,15 @@ export function EditPBSServerDialog({
                     ? undefined
                     : addressChanged
                       ? t("pbsServerDialog.tokenSecretReenter")
-                      : t("pbsServerDialog.tokenSecretKeepPlaceholder")
+                      : pinChanged
+                        ? t("pbsServerDialog.tokenSecretReenterPin")
+                        : t("pbsServerDialog.tokenSecretKeepPlaceholder")
                 }
                 value={tokenSecret}
                 onChange={(e) => {
                   setTokenSecret(e.target.value);
                 }}
-                required={addressChanged}
+                required={addressChanged || pinChanged}
               />
             </div>
             <div className="space-y-2">

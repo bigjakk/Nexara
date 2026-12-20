@@ -843,6 +843,8 @@
     "tokenSecretRequired": "(required: the address changed)",
     "tokenSecretKeep": "(leave blank to keep current)",
     "tokenSecretReenter": "Re-enter the token secret for the new address",
+    "tokenSecretRequiredPin": "(required: the certificate fingerprint changed)",
+    "tokenSecretReenterPin": "Re-enter the token secret for the new certificate",
     "tokenSecretKeepPlaceholder": "Leave blank to keep current secret",
     "addressMoved": "This server is moving to a new address, so it needs the API token secret again — the stored one is only ever sent to the address it was saved for.",
     "tlsFingerprint": "TLS fingerprint",

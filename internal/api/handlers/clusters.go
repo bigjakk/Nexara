@@ -588,6 +588,12 @@ func (h *ClusterHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 			"cluster_credential_redirect_refused", redirectDetails)
 		return errCredentialRedirect("cluster API URL", "API token secret")
 	}
+	// The pin is part of where the secret goes: a new certificate at the same
+	// address is a new listener, and testClusterConnectivity below would send it
+	// the stored secret.
+	if credentialRedirected(params.TlsFingerprint, existing.TlsFingerprint, existing.TokenSecretEncrypted, suppliedSecret) {
+		return errCredentialRepinned("API token secret")
+	}
 
 	// Moving the address also re-homes the SSH credential, which the guard
 	// above cannot see: cluster_ssh_credentials stores a password or private

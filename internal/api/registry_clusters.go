@@ -225,8 +225,9 @@ func registerClusterEndpoints(reg *Registry, h *handlers.ClusterHandler,
 		Method: fiber.MethodPut,
 		Path:   clusterByID,
 		Description: "Update a cluster. Every field is optional and omitting one leaves it alone. Moving " +
-			"api_url refuses to re-point the STORED token at a new address unless the secret is re-supplied, " +
-			"and clears the cluster's SSH credential and every pinned host key — which needs " +
+			"api_url, or changing tls_fingerprint, refuses to re-point the STORED token at a new address or " +
+			"certificate unless the secret is re-supplied; moving api_url also " +
+			"clears the cluster's SSH credential and every pinned host key — which needs " +
 			"acknowledge_ssh_trust_reset, and is refused outright while a rolling update is running or its " +
 			"cleanup is still pending.",
 		Group:       "Clusters",

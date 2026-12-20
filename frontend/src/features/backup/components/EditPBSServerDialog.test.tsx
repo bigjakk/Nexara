@@ -83,6 +83,17 @@ describe("EditPBSServerDialog", () => {
     ).toBeInTheDocument();
   });
 
+  // The stored token was saved for the pinned certificate too, as the server holds.
+  it("requires the token secret once the fingerprint changes", async () => {
+    const user = render();
+
+    const fingerprint = screen.getByLabelText(/fingerprint/i);
+    await user.clear(fingerprint);
+    await user.type(fingerprint, "AA:BB:CC:EE");
+
+    expect(screen.getByLabelText(/api token secret/i)).toBeRequired();
+  });
+
   it("submits the re-entered secret alongside the new address", async () => {
     const user = render();
 

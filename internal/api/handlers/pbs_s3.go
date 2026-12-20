@@ -212,6 +212,15 @@ func (h *BackupHandler) UpdatePBSS3Endpoint(c fiber.Ctx, p *apischema.Params) er
 			"resource_name": id, "fields": keys})
 		return errCredentialRedirect("endpoint's address or connection settings", "access key and secret key")
 	}
+	// A retarget points the datastores on the endpoint at another store, whose
+	// backups are not theirs, so it needs delete:backup too (the operator's
+	// decision). Whether one uses it is not asked: PBS lists only the
+	// datastores the token may audit.
+	if len(pbsS3Redirected(form)) > 0 {
+		if err := requirePBSScopePerm(c, scope, "delete", "backup"); err != nil {
+			return err
+		}
+	}
 	client, err := h.createPBSClient(c, pbsID)
 	if err != nil {
 		return err

@@ -162,7 +162,8 @@ func registerPBSS3Endpoints(reg *Registry, h *handlers.BackupHandler) {
 		Path:   pbsBackupScope + "/s3-endpoints/:endpoint_id",
 		Description: "Change an S3 endpoint: only what is named is sent, delete clears settings, and a key left out " +
 			"stays as it is. Changing or clearing endpoint, port, region, path-style, fingerprint or use-node-proxy " +
-			"needs a new access-key and secret-key together (400 otherwise, audited), since the stored keys would go to the new address; " +
+			"needs a new access-key and secret-key together (400 otherwise, audited), since the stored keys would go to the new address, " +
+			"and delete:backup as well, since it points the datastores on the endpoint at another store; " +
 			"a setting cannot be both set and in delete. save_token, from the read, makes the change refuse an s3.cfg that changed since (409). " +
 			"Requires manage:pbs on the server's cluster, or the instance-wide manage:pbs when it is standalone." + pbsS3Need,
 		Group:       "PBS Server",

@@ -49,6 +49,15 @@ func credentialRedirected(newAddress, existingAddress, storedSecret, suppliedSec
 	return newAddress != existingAddress && suppliedSecret == "" && storedSecret != ""
 }
 
+// errCredentialRepinned is the refusal of a change to the pinned certificate
+// fingerprint (checked with credentialRedirected on the old and new pin): a new
+// certificate at the same address is a new listener, which may be anyone's.
+func errCredentialRepinned(credentialNoun string) error {
+	return fiber.NewError(fiber.StatusBadRequest,
+		"Changing the certificate fingerprint requires re-entering the "+credentialNoun+". "+
+			"The stored credential is only ever sent to the certificate it was saved for.")
+}
+
 // errCredentialRedirect is the refusal. It names the field the caller has to
 // fill in, because the alternative reads as an unexplained validation failure
 // on a form where that field is legitimately optional every other time.

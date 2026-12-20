@@ -127,6 +127,11 @@ export function EditClusterDialog({
   // with the stored secret if it gets that far); this makes the field required
   // before the request is worth sending, and says why.
   const addressChanged = apiUrl !== cluster.api_url;
+  // So does a new pin: the stored secret was saved for the certificate too.
+  const pinChanged =
+    fingerprint != null &&
+    fingerprintAccepted &&
+    fingerprint.fingerprint !== cluster.tls_fingerprint;
 
   // Moving the address resets the cluster's SSH trust anchor server-side: node
   // addresses are learned from this API, so a stored SSH credential and its
@@ -373,7 +378,9 @@ export function EditClusterDialog({
             <Label htmlFor="edit-secret">
               {addressChanged
                 ? t("editClusterDialog.tokenSecretRequired")
-                : t("tokenSecret")}
+                : pinChanged
+                  ? t("editClusterDialog.tokenSecretRequiredPin")
+                  : t("tokenSecret")}
             </Label>
             <Input
               id="edit-secret"
@@ -385,9 +392,11 @@ export function EditClusterDialog({
               placeholder={
                 addressChanged
                   ? t("editClusterDialog.tokenSecretReenter")
-                  : t("tokenSecretPlaceholder")
+                  : pinChanged
+                    ? t("editClusterDialog.tokenSecretReenterPin")
+                    : t("tokenSecretPlaceholder")
               }
-              required={addressChanged}
+              required={addressChanged || pinChanged}
             />
           </div>
 

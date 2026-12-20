@@ -252,3 +252,44 @@ func TestPBSServerTokenPairing(t *testing.T) {
 		})
 	}
 }
+
+// A stored token goes only to the certificate it was saved for, as to the address: an
+// Update that changes the pin without the secret is refused before anything is written,
+// on a PBS server and on a cluster, whose Update would then dial with the stored secret.
+func TestUpdateThatChangesThePinNeedsTheSecret(t *testing.T) {
+	t.Parallel()
+	encrypted, err := crypto.Encrypt("CANARY-token-secret", backupRunEncKey)
+	if err != nil {
+		t.Fatalf("Encrypt: %v", err)
+	}
+	const pin, newPin = "AA:BB:CC:DD:01", `{"tls_fingerprint":"AA:BB:CC:DD:02"}`
+	for _, tt := range []struct {
+		name, grant, path, target, write string
+		bind                             func(*db.Queries) func(fiber.Ctx, *apischema.Params) error
+	}{
+		{"a PBS server", "manage:pbs", pbsScope + "/:id", pbsRoute(pbsScope + "/:id"), "UpdatePBSServerIfUnchanged",
+			func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+				return handlers.NewPBSHandler(q, backupRunEncKey, nil).Update
+			}},
+		{"a cluster", "manage:cluster", clusterByID, strings.Replace(clusterByID, ":id", testClusterID, 1), "UpdateCluster",
+			func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+				return handlers.NewClusterHandler(q, backupRunEncKey, nil, nil).Update
+			}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			app, dbtx := newPVEAppAs(t, &backupRunPVE{}, grantsOf(tt.grant), fiber.MethodPut, tt.path, tt.bind)
+			dbtx.lookups = map[string]any{
+				"GetPBSServer": db.PbsServer{ID: uuid.MustParse(testPBSServerID), ApiUrl: "https://192.0.2.10:8007",
+					TokenSecretEncrypted: encrypted, TlsFingerprint: pin},
+				"GetCluster": db.Cluster{ID: uuid.MustParse(testClusterID), ApiUrl: "https://192.0.2.20:8006",
+					TokenSecretEncrypted: encrypted, TlsFingerprint: pin},
+			}
+			status, body := sendAs(t, app, fiber.MethodPut, tt.target, newPin)
+			if status != fiber.StatusBadRequest || !strings.Contains(string(body), "re-entering the API token secret") ||
+				slices.Contains(dbtx.asked, tt.write) {
+				t.Errorf("answered %d %s after asking %v; want 400 asking for the secret, and no %s", status, body, dbtx.asked, tt.write)
+			}
+		})
+	}
+}

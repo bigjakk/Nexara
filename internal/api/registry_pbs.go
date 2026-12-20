@@ -193,7 +193,8 @@ func registerPBSEndpoints(reg *Registry, h *handlers.PBSHandler, checkLimiter fi
 		Method: fiber.MethodPut,
 		Path:   pbsScope + "/:id",
 		Description: "Change a PBS server. Every parameter is optional; the ones omitted are left as they " +
-			"are, and re-pointing the API URL without re-entering the token secret is refused outright. " +
+			"are, and re-pointing the API URL or changing the certificate fingerprint without re-entering the " +
+			"token secret is refused outright. " +
 			"Requires manage:pbs on the server's cluster, or the instance-wide manage:pbs when it is standalone.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: pbsDeferredReason},

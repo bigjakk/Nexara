@@ -16,6 +16,7 @@ vi.mock("sonner", async () => (await import("@/test/mocks")).sonnerMock());
 
 const mockedPut = vi.mocked(apiClient.put);
 const mockedGet = vi.mocked(apiClient.get);
+const mockedPost = vi.mocked(apiClient.post);
 
 const CLUSTER = {
   id: "cluster-1",
@@ -250,4 +251,26 @@ describe("EditClusterDialog Re-fetch certificate", () => {
       ).toBe(!offered);
     },
   );
+
+  // The stored token was saved for the pinned certificate too, as the server holds.
+  it("requires the token secret once a new certificate is accepted", async () => {
+    useAuthStore.setState({
+      user: null,
+      permissions: ["manage:cluster"],
+      globalPermissions: ["manage:cluster"],
+    });
+    mockedPost.mockResolvedValue({
+      fingerprint: "11:22:33:44",
+      self_signed: false,
+    });
+    const user = render();
+
+    await user.click(
+      screen.getByRole("button", { name: "Re-fetch certificate" }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/token secret/i)).toBeRequired();
+    });
+  });
 });
