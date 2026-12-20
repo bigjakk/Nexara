@@ -342,7 +342,10 @@ const SHOWN_AND_TOASTED: Record<string, string> = {};
 let once: ReturnType<typeof scan> | undefined;
 const scanned = () => (once ??= scan());
 
-describe("a failed mutation", () => {
+// The first test pays for the scan, which parses every source file: about 4 s
+// alone and more beside a loaded gate, so 60 s keeps testing budget rule 6's 4x
+// margin, which vitest.config.ts's 15 s default does not.
+describe("a failed mutation", { timeout: 60_000 }, () => {
   it("is never handed an onError at the call by a hook that has none", () => {
     const { findings, callsWithOptions, settled, unjudged, hookCount } =
       scanned();
