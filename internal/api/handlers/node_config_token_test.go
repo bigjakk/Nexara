@@ -270,62 +270,66 @@ func tokenGuardSource(t *testing.T, name string) (*token.FileSet, *ast.File) {
 	return fset, file
 }
 
-// TestNodeConfigTokenIsComparedWithHMACEqual is the guard behind "constant time". A
-// timing difference cannot be asserted from a test, but the way to get one can be
-// forbidden in the source: the check must call hmac.Equal, and must not compare the
-// token or the one it wants with ==, !=, bytes.Equal or strings.EqualFold, each of
-// which stops at the first byte that differs. It reads the function's syntax, so it
-// does not follow a comparison hidden in a helper; a == against a string literal (the
-// empty-string check) tells nothing about the token and is allowed. It is aimed at
-// the realistic edit, someone "simplifying" the check to `token == want`.
-func TestNodeConfigTokenIsComparedWithHMACEqual(t *testing.T) {
-	_, file := tokenGuardSource(t, "node_config_token.go")
+// TestConfigTokensAreComparedWithHMACEqual is the guard behind "constant time", for a
+// node's and a PBS server's save tokens. A timing difference cannot be asserted from a
+// test, but the way to get one can be forbidden in the source: the check must call
+// hmac.Equal, and must not compare the token or the one it wants with ==, !=,
+// bytes.Equal or strings.EqualFold, each of which stops at the first byte that differs.
+// It reads the function's syntax, so it does not follow a comparison hidden in a helper;
+// a == against a string literal (the empty-string check) is allowed.
+func TestConfigTokensAreComparedWithHMACEqual(t *testing.T) {
+	for _, tc := range []struct{ file, name string }{
+		{"node_config_token.go", "nodeConfigTokenMatches"},
+		{"pbs_config_token.go", "pbsConfigTokenMatches"},
+	} {
+		_, file := tokenGuardSource(t, tc.file)
 
-	var fn *ast.FuncDecl
-	for _, decl := range file.Decls {
-		if d, ok := decl.(*ast.FuncDecl); ok && d.Name.Name == "nodeConfigTokenMatches" {
-			fn = d
+		var fn *ast.FuncDecl
+		for _, decl := range file.Decls {
+			if d, ok := decl.(*ast.FuncDecl); ok && d.Name.Name == tc.name {
+				fn = d
+			}
 		}
-	}
-	if fn == nil {
-		t.Fatal("node_config_token.go has no nodeConfigTokenMatches; this guard would pass vacuously")
-	}
+		if fn == nil {
+			t.Fatalf("%s has no %s; this guard would pass vacuously", tc.file, tc.name)
+		}
 
-	sawEqual := false
-	isLiteral := func(e ast.Expr) bool { _, ok := e.(*ast.BasicLit); return ok }
-	mentionsToken := func(e ast.Expr) bool {
-		found := false
-		ast.Inspect(e, func(n ast.Node) bool {
-			if id, ok := n.(*ast.Ident); ok && (id.Name == "token" || id.Name == "want") {
-				found = true
+		sawEqual := false
+		isLiteral := func(e ast.Expr) bool { _, ok := e.(*ast.BasicLit); return ok }
+		mentionsToken := func(e ast.Expr) bool {
+			found := false
+			ast.Inspect(e, func(n ast.Node) bool {
+				if id, ok := n.(*ast.Ident); ok && (id.Name == "token" || id.Name == "want") {
+					found = true
+				}
+				return true
+			})
+			return found
+		}
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			switch x := n.(type) {
+			case *ast.CallExpr:
+				if sel, ok := x.Fun.(*ast.SelectorExpr); ok {
+					if id, ok := sel.X.(*ast.Ident); ok {
+						switch id.Name + "." + sel.Sel.Name {
+						case "hmac.Equal":
+							sawEqual = true
+						case "bytes.Equal", "strings.EqualFold", "strings.Compare", "subtle.ConstantTimeEq":
+							t.Errorf("%s calls %s.%s; compare with hmac.Equal", tc.name, id.Name, sel.Sel.Name)
+						}
+					}
+				}
+			case *ast.BinaryExpr:
+				if (x.Op == token.EQL || x.Op == token.NEQ) &&
+					(mentionsToken(x.X) || mentionsToken(x.Y)) && !isLiteral(x.X) && !isLiteral(x.Y) {
+					t.Errorf("%s compares the token with %s; compare with hmac.Equal, which does not stop at the first byte that differs", tc.name, x.Op)
+				}
 			}
 			return true
 		})
-		return found
-	}
-	ast.Inspect(fn.Body, func(n ast.Node) bool {
-		switch x := n.(type) {
-		case *ast.CallExpr:
-			if sel, ok := x.Fun.(*ast.SelectorExpr); ok {
-				if id, ok := sel.X.(*ast.Ident); ok {
-					switch id.Name + "." + sel.Sel.Name {
-					case "hmac.Equal":
-						sawEqual = true
-					case "bytes.Equal", "strings.EqualFold", "strings.Compare", "subtle.ConstantTimeEq":
-						t.Errorf("nodeConfigTokenMatches calls %s.%s; compare with hmac.Equal", id.Name, sel.Sel.Name)
-					}
-				}
-			}
-		case *ast.BinaryExpr:
-			if (x.Op == token.EQL || x.Op == token.NEQ) &&
-				(mentionsToken(x.X) || mentionsToken(x.Y)) && !isLiteral(x.X) && !isLiteral(x.Y) {
-				t.Errorf("nodeConfigTokenMatches compares the token with %s; compare with hmac.Equal, which does not stop at the first byte that differs", x.Op)
-			}
+		if !sawEqual {
+			t.Errorf("%s does not call hmac.Equal", tc.name)
 		}
-		return true
-	})
-	if !sawEqual {
-		t.Error("nodeConfigTokenMatches does not call hmac.Equal")
 	}
 }
 

@@ -120,7 +120,7 @@ func nodeConfigToken(encryptionKey string, clusterID uuid.UUID, node, digest str
 // The comparison is hmac.Equal over the whole encoded token, in constant time
 // for tokens of the length a real one has. Comparing the strings would not be
 // merely a style choice: == stops at the first byte that differs, and which byte
-// that is leaks how much of a guess was right (TestNodeConfigTokenIsComparedWithHMACEqual).
+// that is leaks how much of a guess was right (TestConfigTokensAreComparedWithHMACEqual).
 // Comparing the encodings rather than decoding the caller's also leaves nothing to
 // canonicalise: only the one spelling of a tag is accepted.
 func nodeConfigTokenMatches(encryptionKey string, clusterID uuid.UUID, node, digest, token string) (bool, error) {
