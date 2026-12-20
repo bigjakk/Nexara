@@ -18,6 +18,9 @@ const SSO_ERRORS: Record<string, string> = {
   provisioning_failed: "ssoErrorProvisioningFailed",
 };
 
+/** The codes that have a sentence: oidc.go's set (sso-error.test.ts). */
+export const SSO_ERROR_CODES: readonly string[] = Object.keys(SSO_ERRORS);
+
 /** The auth-namespace key of the sentence for a refusal code. */
 export function ssoErrorKey(code: string): string {
   return Object.hasOwn(SSO_ERRORS, code)
