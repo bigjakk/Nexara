@@ -29,16 +29,20 @@ export function BackupSchedule({
   machine,
   canEdit,
   readOnly,
+  available,
 }: {
   machine: PortalMachineDetail;
   /** backup.create; without it the schedule is shown and not changed. */
   canEdit: boolean;
   /** The machine can be looked at but not changed (suspended, in review, unavailable, restoring). */
   readOnly: boolean;
+  /** Backups are offered for the machine; while they are not, a schedule left on can only be turned off. */
+  available: boolean;
 }) {
   const { t } = useTranslation("portal");
   const query = usePortalBackupSchedule(machine.id);
   if (query.data === undefined) return null;
+  if (!available && query.data.schedule === "off") return null;
   // Keyed on the saved schedule, so the form restarts from it after a save.
   return (
     <ScheduleForm
@@ -47,6 +51,7 @@ export function BackupSchedule({
       saved={query.data}
       canEdit={canEdit}
       readOnly={readOnly}
+      offOnly={!available}
       title={t("backups.schedule.title")}
     />
   );
@@ -57,12 +62,14 @@ function ScheduleForm({
   saved,
   canEdit,
   readOnly,
+  offOnly,
   title,
 }: {
   id: string;
   saved: PortalBackupSchedule;
   canEdit: boolean;
   readOnly: boolean;
+  offOnly: boolean;
   title: string;
 }) {
   const { t } = useTranslation("portal");
@@ -109,7 +116,9 @@ function ScheduleForm({
               setKind(e.target.value as PortalBackupSchedule["schedule"]);
             }}
           >
-            {KINDS.map((k) => (
+            {KINDS.filter(
+              (k) => !offOnly || k === "off" || k === saved.schedule,
+            ).map((k) => (
               <option key={k} value={k}>
                 {t(`backups.schedule.kind.${k}`)}
               </option>
@@ -124,7 +133,7 @@ function ScheduleForm({
             <select
               id="portal-schedule-weekday"
               className={selectClass}
-              disabled={!canEdit}
+              disabled={!canEdit || offOnly}
               value={weekday}
               onChange={(e) => {
                 setWeekday(Number(e.target.value));
@@ -146,7 +155,7 @@ function ScheduleForm({
             <select
               id="portal-schedule-hour"
               className={selectClass}
-              disabled={!canEdit}
+              disabled={!canEdit || offOnly}
               value={hour}
               onChange={(e) => {
                 setHour(Number(e.target.value));
@@ -183,7 +192,7 @@ function ScheduleForm({
         )}
       </div>
       <p className="pt-2 text-xs text-muted-foreground">
-        {t("backups.schedule.note")}
+        {t(offOnly ? "backups.schedule.offOnly" : "backups.schedule.note")}
       </p>
     </Panel>
   );

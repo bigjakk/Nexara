@@ -234,14 +234,21 @@ SELECT pbs.storage FROM portal_backup_storages pbs
 WHERE pbs.cluster_id = $1::uuid AND pbs.portal_target
   AND EXISTS (SELECT 1 FROM storage_pools sp
               WHERE sp.cluster_id = pbs.cluster_id AND sp.storage = pbs.storage
+                AND sp.node_id = $2::uuid
                 AND 'backup' = ANY (string_to_array(replace(sp.content, ' ', ''), ',')))
 `
 
+type GetLivePortalBackupTargetParams struct {
+	ClusterID uuid.UUID `json:"cluster_id"`
+	NodeID    uuid.UUID `json:"node_id"`
+}
+
 // The target as the Backups tab offers it: only while it is still a backup storage of the cluster
-// (as ListPortalBackupStorageChoices finds one). While it is not, the tab offers neither Back up
+// (as ListPortalBackupStorageChoices finds one) on the guest's node, where a run writes to it: a
+// storage on one node serves only that node's guests. While it is not, the tab offers neither Back up
 // now nor a schedule, and a schedule can't be turned on.
-func (q *Queries) GetLivePortalBackupTarget(ctx context.Context, clusterID uuid.UUID) (string, error) {
-	row := q.db.QueryRow(ctx, getLivePortalBackupTarget, clusterID)
+func (q *Queries) GetLivePortalBackupTarget(ctx context.Context, arg GetLivePortalBackupTargetParams) (string, error) {
+	row := q.db.QueryRow(ctx, getLivePortalBackupTarget, arg.ClusterID, arg.NodeID)
 	var storage string
 	err := row.Scan(&storage)
 	return storage, err

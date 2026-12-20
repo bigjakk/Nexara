@@ -233,11 +233,12 @@ export function BackupsTab({ machine }: { machine: PortalMachineDetail }) {
           />
         )}
       </Panel>
-      {ownOn && (
+      {own !== undefined && (
         <BackupSchedule
           machine={machine}
           canEdit={canCreate}
           readOnly={readOnlyReason(machine) !== null}
+          available={ownOn}
         />
       )}
     </div>

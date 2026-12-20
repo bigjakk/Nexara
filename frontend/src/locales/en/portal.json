@@ -444,6 +444,7 @@
       "save": "Save schedule",
       "next": "Next backup {{time}}",
       "note": "Times are in your time zone and kept in UTC, so daylight saving moves them by an hour. A backup that can't start within six hours of its time is skipped.",
+      "offOnly": "Your provider offers no backups for this machine now, so the schedule can only be turned off.",
       "kind": {
         "off": "Off",
         "daily": "Daily",

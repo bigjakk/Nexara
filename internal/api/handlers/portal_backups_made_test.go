@@ -84,7 +84,7 @@ func newMadeWorld(t *testing.T) *madeWorld {
 	t.Helper()
 	w := &madeWorld{restoreWorld: newRestoreWorld(t), eng: &fakeBackupEngine{rowFound: true, rowState: "present"}, now: time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)}
 	w.store.facts[0].Storage = "store-sentinel"
-	w.store.target = "store-sentinel"
+	w.store.target, w.store.targetNode = "store-sentinel", portaltest.NodeID
 	w.store.state = db.GetPortalMachineBackupStateRow{ID: w.id, ClusterID: portaltest.ClusterID, PveUid: restoreUID, BackupLimit: 3}
 	w.eng.started = portalbackup.Started{ID: uuid.New(), State: "running", StartedAt: w.now}
 	h := &PortalBackupMadeHandler{eng: w.eng, store: &w.store.fakeBackupStore, now: func() time.Time { return w.now },
@@ -269,6 +269,8 @@ func TestPortalBackupSchedule(t *testing.T) {
 		{name: "off", body: `{"schedule":"off"}`, status: 200, schedule: ""},
 		{name: "on while the provider offers no backups", body: `{"schedule":"daily","hour":3}`, status: 409, slug: "backups_off",
 			edit: func(w *madeWorld) { w.store.target = "" }},
+		{name: "on while the target is not on the guest's node", body: `{"schedule":"daily","hour":3}`, status: 409, slug: "backups_off",
+			edit: func(w *madeWorld) { w.store.targetNode = uuid.New() }},
 		{name: "on while the limit is zero", body: `{"schedule":"daily","hour":3}`, status: 409, slug: "backups_off",
 			edit: func(w *madeWorld) { w.store.state.BackupLimit = 0 }},
 		{name: "off while the provider offers none is allowed", body: `{"schedule":"off"}`, status: 200, schedule: "",
@@ -340,6 +342,7 @@ func TestPortalBackupListOwnBackups(t *testing.T) {
 			edit: func(w *madeWorld) { w.m.Row.RestoreAttentionAt = pgtype.Timestamptz{Time: t0Made, Valid: true} }},
 		{name: "no target: not available", origin: "provider", status: "available", edit: func(w *madeWorld) { w.store.target = "" }},
 		{name: "limit zero: not available", origin: "provider", status: "available", edit: func(w *madeWorld) { w.m.Row.BackupLimit = 0 }},
+		{name: "a target not on the guest's node: not available", origin: "provider", status: "available", edit: func(w *madeWorld) { w.store.targetNode = uuid.New() }},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

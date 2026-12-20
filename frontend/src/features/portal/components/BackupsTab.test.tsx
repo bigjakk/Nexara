@@ -420,6 +420,33 @@ describe("customer-made backups", () => {
     expect(screen.queryByText("Schedule")).toBeNull();
   });
 
+  // A schedule left on when backups stopped being offered (the guest moved off the target's node)
+  // keeps its off switch, and only that.
+  it("lets a schedule left on be turned off while backups are not offered", async () => {
+    stubApi(
+      {
+        [LIST]: backups([], { own_backups: ownBackups({ available: false }) }),
+        [SCHEDULE]: { ...saved, schedule: "daily", hour: 3 },
+      },
+      { [`PUT ${SCHEDULE}`]: saved },
+    );
+    const user = userEvent.setup({ delay: null });
+    renderWithProviders(<BackupsTab machine={machine} />);
+    const repeat = await screen.findByLabelText("Repeat");
+    expect(
+      within(repeat)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["Off", "Daily"]);
+    await user.selectOptions(repeat, "off");
+    await user.click(screen.getByRole("button", { name: "Save schedule" }));
+    await waitFor(() => {
+      expect(bodiesOf("PUT", SCHEDULE)).toEqual([
+        { schedule: "off", weekday: 0, hour: 0 },
+      ]);
+    });
+  });
+
   // Delete waits too, so its reason comes first and reaches a member who may only delete.
   it.each<[string, string[], number]>([
     ["every permission", ALL_PERMISSIONS, 3],

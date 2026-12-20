@@ -142,11 +142,11 @@ func TestPortalBackupsMade(t *testing.T) {
 		exec(`DELETE FROM portal_backups WHERE cluster_id = $1`, cluster)
 	})
 
-	// The Backups tab offers the target only while it is still a backup storage of the cluster.
-	t.Run("the tab's target is the chosen one, while it is a backup storage", func(t *testing.T) {
+	// The Backups tab offers the target only while it is still a backup storage of the cluster on the guest's node.
+	t.Run("the tab's target is the chosen one, while it is a backup storage on the node", func(t *testing.T) {
 		live := func(step, want string) {
 			t.Helper()
-			got, err := q.GetLivePortalBackupTarget(ctx, cluster)
+			got, err := q.GetLivePortalBackupTarget(ctx, gen.GetLivePortalBackupTargetParams{ClusterID: cluster, NodeID: node})
 			if errors.Is(err, pgx.ErrNoRows) {
 				got, err = "", nil
 			}
@@ -157,6 +157,9 @@ func TestPortalBackupsMade(t *testing.T) {
 		live("not chosen as the target", "")
 		exec(`UPDATE portal_backup_storages SET portal_target = true WHERE cluster_id = $1 AND storage = 'store01'`, cluster)
 		live("the target", "store01")
+		if got, err := q.GetLivePortalBackupTarget(ctx, gen.GetLivePortalBackupTargetParams{ClusterID: cluster, NodeID: uuid.New()}); !errors.Is(err, pgx.ErrNoRows) {
+			t.Errorf("a guest on a node without the target: %q, %v, want no row", got, err)
+		}
 		exec(`UPDATE storage_pools SET content = 'iso' WHERE cluster_id = $1`, cluster)
 		live("a target that no longer holds backups", "")
 		exec(`UPDATE storage_pools SET content = 'iso,backup' WHERE cluster_id = $1`, cluster)

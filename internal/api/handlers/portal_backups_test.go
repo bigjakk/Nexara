@@ -27,18 +27,19 @@ type fakeBackupStore struct {
 	today    int32 // restores of the machine that reached running in the last day
 
 	// The customer-made backups' side: the machine's schedule row, the target storage ("" for none)
-	// and what the schedule's PUT saved.
-	state    db.GetPortalMachineBackupStateRow
-	target   string
-	schedule []db.SetPortalMachineBackupScheduleParams
+	// and the node it is on, and what the schedule's PUT saved.
+	state      db.GetPortalMachineBackupStateRow
+	target     string
+	targetNode uuid.UUID
+	schedule   []db.SetPortalMachineBackupScheduleParams
 }
 
 func (f *fakeBackupStore) GetPortalMachineBackupState(context.Context, uuid.UUID) (db.GetPortalMachineBackupStateRow, error) {
 	return f.state, nil
 }
 
-func (f *fakeBackupStore) GetLivePortalBackupTarget(context.Context, uuid.UUID) (string, error) {
-	if f.target == "" {
+func (f *fakeBackupStore) GetLivePortalBackupTarget(_ context.Context, a db.GetLivePortalBackupTargetParams) (string, error) {
+	if f.target == "" || a.NodeID != f.targetNode {
 		return "", pgx.ErrNoRows
 	}
 	return f.target, nil
@@ -59,8 +60,8 @@ func (f *fakeBackupStore) GetPortalMachineBackupScope(context.Context, uuid.UUID
 func (f *fakeBackupStore) ListChosenPortalBackupStorages(context.Context, uuid.UUID) ([]string, error) {
 	return f.chosen, nil
 }
-func (f *fakeBackupStore) GetNode(context.Context, uuid.UUID) (db.Node, error) {
-	return db.Node{Name: "pve-01"}, nil
+func (f *fakeBackupStore) GetNode(_ context.Context, id uuid.UUID) (db.Node, error) {
+	return db.Node{ID: id, Name: "pve-01"}, nil
 }
 func (f *fakeBackupStore) ListPortalBackupArchiveCandidates(context.Context, db.ListPortalBackupArchiveCandidatesParams) ([]db.ListPortalBackupArchiveCandidatesRow, error) {
 	return f.archives, nil

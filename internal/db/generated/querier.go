@@ -1441,9 +1441,10 @@ type Querier interface {
 	// holder when the answer is a take (sdn_lock_acquired).
 	GetLatestSDNLockAction(ctx context.Context, clusterID pgtype.UUID) (GetLatestSDNLockActionRow, error)
 	// The target as the Backups tab offers it: only while it is still a backup storage of the cluster
-	// (as ListPortalBackupStorageChoices finds one). While it is not, the tab offers neither Back up
+	// (as ListPortalBackupStorageChoices finds one) on the guest's node, where a run writes to it: a
+	// storage on one node serves only that node's guests. While it is not, the tab offers neither Back up
 	// now nor a schedule, and a schedule can't be turned on.
-	GetLivePortalBackupTarget(ctx context.Context, clusterID uuid.UUID) (string, error)
+	GetLivePortalBackupTarget(ctx context.Context, arg GetLivePortalBackupTargetParams) (string, error)
 	GetMaintenanceWindow(ctx context.Context, id uuid.UUID) (MaintenanceWindow, error)
 	GetMigrationJob(ctx context.Context, id uuid.UUID) (MigrationJob, error)
 	// Pressure stall information (PSI): guests' in vm_metrics, written with the

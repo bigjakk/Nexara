@@ -36,7 +36,7 @@ type portalBackupEngine interface {
 type portalBackupMadeStore interface {
 	portalBackupStore
 	GetPortalMachineBackupState(ctx context.Context, machineID uuid.UUID) (db.GetPortalMachineBackupStateRow, error)
-	GetLivePortalBackupTarget(ctx context.Context, clusterID uuid.UUID) (string, error)
+	GetLivePortalBackupTarget(ctx context.Context, arg db.GetLivePortalBackupTargetParams) (string, error)
 	SetPortalMachineBackupSchedule(ctx context.Context, arg db.SetPortalMachineBackupScheduleParams) (int64, error)
 }
 
@@ -233,8 +233,9 @@ func (h *PortalBackupMadeHandler) PutSchedule(c fiber.Ctx, p *apischema.Params) 
 	var next pgtype.Timestamptz
 	if schedule != portalbackup.ScheduleOff {
 		// Turning a schedule on needs backups to be on for the machine: a target chosen that is still a backup
-		// storage of the cluster, a limit, a known guest.
-		if _, terr := h.store.GetLivePortalBackupTarget(ctx, m.ClusterID); errors.Is(terr, pgx.ErrNoRows) || m.BackupLimit == 0 || m.PveUid == "" {
+		// storage of the cluster on the guest's node, a limit, a known guest.
+		target := db.GetLivePortalBackupTargetParams{ClusterID: m.ClusterID, NodeID: guest.NodeID}
+		if _, terr := h.store.GetLivePortalBackupTarget(ctx, target); errors.Is(terr, pgx.ErrNoRows) || m.BackupLimit == 0 || m.PveUid == "" {
 			return h.refused(c, guest, &portalbackup.Refusal{Code: portalbackup.CodeBackupsOff, Reason: "schedule_while_off"})
 		} else if terr != nil {
 			return portalBackupUnavailable("reading the target storage", terr)
@@ -262,7 +263,8 @@ func ownBackups(ctx context.Context, eng portalBackupEngine, store portalBackupM
 	}
 	available := false
 	if !set.Empty && a.BackupLimit > 0 && set.Scope.PveUid != "" {
-		if _, terr := store.GetLivePortalBackupTarget(ctx, set.Scope.ClusterID); terr == nil {
+		target := db.GetLivePortalBackupTargetParams{ClusterID: set.Scope.ClusterID, NodeID: set.Node.ID}
+		if _, terr := store.GetLivePortalBackupTarget(ctx, target); terr == nil {
 			available = true
 		} else if !errors.Is(terr, pgx.ErrNoRows) {
 			return nil, terr
