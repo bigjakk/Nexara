@@ -655,7 +655,7 @@ func TestPBSTaskTextKeepsNoCredential(t *testing.T) {
 
 	upid := browserEncodeURIComponent(pbsUPIDSample)
 	status, body := h.call(t, http.MethodGet, "/tasks/"+upid+"/log", "")
-	wantLog := `{"items":[{"n":1,"t":"could not notify via target (set)"},` +
+	wantLog := `{"items":[{"n":1,"t":"could not notify via target 'gotify01' (set)"},` +
 		`{"n":2,"t":"fetch https://(set)@s3.example.com/b: 403"},{"n":3,"t":"upload 42.00% of store01:ct/100"}],"total":3}`
 	if status != http.StatusOK || !jsonEqual(body, wantLog) {
 		t.Errorf("log: %d %s, want %s", status, body, wantLog)
