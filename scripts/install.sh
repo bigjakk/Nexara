@@ -141,14 +141,20 @@ fi
 # Check Docker is running (try with $SUDO if direct access fails)
 if ! docker info &>/dev/null; then
     if [ -n "$SUDO" ] && $SUDO docker info &>/dev/null; then
-        # Docker works with sudo but not without — offer to fix
-        warn "Docker requires sudo to run."
-        read -rp "  Add $USER to the docker group for sudoless access? (Y/n): " answer < /dev/tty
-        answer="${answer:-y}"
-        if [[ "$answer" == [yY] ]]; then
-            $SUDO usermod -aG docker "$USER"
-            ok "Added $USER to docker group"
-            warn "Group change takes effect on next login. Using sudo for this session."
+        # Docker works with sudo but not without. A user already in the docker
+        # group (install_docker just added them, or an earlier run did) only
+        # lacks it in this login session: asking again would change nothing.
+        if [[ " $(id -nG "$USER" 2>/dev/null) " == *" docker "* ]]; then
+            warn "$USER joins the docker group at the next login. Using sudo for this session."
+        else
+            warn "Docker requires sudo to run."
+            read -rp "  Add $USER to the docker group for sudoless access? (Y/n): " answer < /dev/tty
+            answer="${answer:-y}"
+            if [[ "$answer" == [yY] ]]; then
+                $SUDO usermod -aG docker "$USER"
+                ok "Added $USER to docker group"
+                warn "Group change takes effect on next login. Using sudo for this session."
+            fi
         fi
         # Use sudo-wrapped docker for the rest of this run
         docker() { $SUDO "$(command -v docker)" "$@"; }
