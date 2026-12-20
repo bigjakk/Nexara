@@ -124,7 +124,8 @@ func TestPoolVNetMember(t *testing.T) {
 }
 
 // Entering maintenance has HA move every guest off the node, so it needs execute on the
-// guests it moves, as Evacuate does; leaving it does not, and an unreadable list refuses.
+// guests it moves, as Evacuate does, and an unreadable list refuses. Leaving it lets HA
+// move guests back, and which ones is HA's choice, so it needs execute on both kinds.
 func TestNodeMaintenanceNeedsExecuteOnTheGuestsItMoves(t *testing.T) {
 	t.Parallel()
 	const path = clusterScope + "/nodes/:node_name/maintenance"
@@ -137,7 +138,9 @@ func TestNodeMaintenanceNeedsExecuteOnTheGuestsItMoves(t *testing.T) {
 	}{
 		{"manage:node alone, entering", `{"enable":true}`, []string{"manage:node"}, true, http.StatusForbidden, nil},
 		{"with execute:vm, entering", `{"enable":true}`, []string{"manage:node", "execute:vm"}, true, http.StatusOK, []string{"maintenance-mode=enable"}},
-		{"manage:node alone, leaving", `{"enable":false}`, []string{"manage:node"}, true, http.StatusOK, []string{"maintenance-mode=disable"}},
+		{"execute:vm alone, leaving", `{"enable":false}`, []string{"manage:node", "execute:vm"}, true, http.StatusForbidden, nil},
+		{"with execute on both kinds, leaving", `{"enable":false}`, []string{"manage:node", "execute:vm", "execute:container"}, true,
+			http.StatusOK, []string{"maintenance-mode=disable"}},
 		{"the guest list cannot be read", `{"enable":true}`, []string{"manage:node"}, false, http.StatusBadGateway, nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

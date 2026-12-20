@@ -427,7 +427,8 @@ func registerNodeEndpoints(reg *Registry, h *handlers.NodeHandler) {
 			"which needs Sys.Modify on / for the token; an older cluster, or a token Proxmox refuses, runs " +
 			"ha-manager over SSH with the cluster's stored credentials. A cluster with neither can use evacuate instead. " +
 			"Entering maintenance has HA migrate the guests away, so it also needs execute:vm and execute:container " +
-			"for the kinds running on the node, as evacuate does; a guest list that cannot be read refuses it.",
+			"for the kinds running on the node, as evacuate does; a guest list that cannot be read refuses it. " +
+			"Leaving it lets HA move guests back onto the node, so it needs execute:vm and execute:container.",
 		Group:       "Nodes",
 		Permissions: clusterCheck("manage", "node"),
 		Parameters: nodeParams(apischema.Properties{

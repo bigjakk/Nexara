@@ -1499,7 +1499,8 @@ func requireBackupStopPerm(c fiber.Ctx, clusterID uuid.UUID) error {
 // requireBackupModePerms holds a backup in stop or suspend mode, which power-cycles
 // each guest it backs up, to execute on the kinds it reaches: the listed
 // guests' own, and both for a pool or all guests. A guest this cluster has no
-// row for counts as both. An omitted mode is vzdump.conf's, not asked here.
+// row for counts as both. An omitted mode is vzdump.conf's, which may be stop
+// or suspend, so it is held the same.
 func (h *BackupHandler) requireBackupModePerms(c fiber.Ctx, clusterID uuid.UUID, req triggerBackupRequest) error {
 	return h.requireModePerms(c, clusterID, req.Mode, req.VMID)
 }
@@ -1507,7 +1508,12 @@ func (h *BackupHandler) requireBackupModePerms(c fiber.Ctx, clusterID uuid.UUID,
 // requireModePerms is requireBackupModePerms for a mode and a VMID list, empty
 // when the backup reaches a pool or every guest.
 func (h *BackupHandler) requireModePerms(c fiber.Ctx, clusterID uuid.UUID, mode, vmids string) error {
-	if mode != "stop" && mode != "suspend" {
+	what := "A backup in " + mode + " mode, which stops or suspends the guests it backs up,"
+	switch mode {
+	case "stop", "suspend":
+	case "":
+		what = "A backup that names no mode takes vzdump.conf's, which may stop or suspend the guests it backs up, and"
+	default:
 		return nil
 	}
 	kinds := map[string]bool{}
@@ -1530,7 +1536,7 @@ func (h *BackupHandler) requireModePerms(c fiber.Ctx, clusterID uuid.UUID, mode,
 	}
 	for _, kind := range []string{"vm", "container"} {
 		if kinds[kind] {
-			if err := requireGuestPowerPerm(c, kind, clusterID, "A backup in "+mode+" mode, which stops or suspends the guests it backs up,"); err != nil {
+			if err := requireGuestPowerPerm(c, kind, clusterID, what); err != nil {
 				return err
 			}
 		}

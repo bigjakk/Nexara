@@ -300,7 +300,7 @@ func registerRollingUpdateEndpoints(reg *Registry, h *handlers.RollingUpdateHand
 		Path:   rollingScope + "/:id/nodes/:node_id/confirm-upgrade",
 		Description: "Confirm that a node awaiting a MANUAL upgrade has been upgraded, so the job moves it " +
 			"on. A node that belongs to a different job answers 400, and a job belonging to another " +
-			"cluster answers 404.",
+			"cluster answers 404. A drained job needs execute:vm and execute:container.",
 		Group:       "Rolling Updates",
 		Permissions: rollingManage(),
 		Parameters: rollingJobParams(apischema.Properties{

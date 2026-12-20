@@ -836,9 +836,9 @@ func TestPackageChangelogsAnswerProxmoxsGroups(t *testing.T) {
 	}
 }
 
-// A job that drains its nodes migrates every guest off each, so creating, starting
-// or resuming it needs execute on both kinds, not manage:rolling_update alone;
-// another user may be the one who starts or resumes a job.
+// A job that drains its nodes migrates every guest off each, so creating, starting,
+// resuming it or confirming a manual upgrade needs execute on both kinds, not
+// manage:rolling_update alone; another user may be the one who moves a job on.
 func TestRollingUpdateDrainNeedsExecuteOnGuests(t *testing.T) {
 	t.Parallel()
 	jobID := "11111111-1111-4111-8111-111111111111"
@@ -852,6 +852,10 @@ func TestRollingUpdateDrainNeedsExecuteOnGuests(t *testing.T) {
 			func(h *handlers.RollingUpdateHandler) func(fiber.Ctx, *apischema.Params) error { return h.StartJob }},
 		{"resume", http.MethodPost, rollingScope + "/:id/resume", ``,
 			func(h *handlers.RollingUpdateHandler) func(fiber.Ctx, *apischema.Params) error { return h.ResumeJob }},
+		{"confirm a manual upgrade", http.MethodPost, rollingScope + "/:id/nodes/:node_id/confirm-upgrade", ``,
+			func(h *handlers.RollingUpdateHandler) func(fiber.Ctx, *apischema.Params) error {
+				return h.ConfirmUpgrade
+			}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -861,7 +865,7 @@ func TestRollingUpdateDrainNeedsExecuteOnGuests(t *testing.T) {
 				})
 			dbtx.lookups = map[string]any{"GetRollingUpdateJob": db.RollingUpdateJob{
 				ID: uuid.MustParse(jobID), ClusterID: uuid.MustParse(testClusterID), Status: "pending", DrainGuests: true}}
-			target := strings.NewReplacer(":cluster_id", testClusterID, ":id", jobID).Replace(backupRoute(tt.path))
+			target := strings.NewReplacer(":cluster_id", testClusterID, ":id", jobID, ":node_id", jobID).Replace(backupRoute(tt.path))
 			status, body := sendAs(t, app, tt.method, target, tt.body)
 			if status != http.StatusForbidden || !strings.Contains(string(body), "execute:container") {
 				t.Errorf("answered %d %s, want 403 naming execute:container", status, body)

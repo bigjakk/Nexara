@@ -94,9 +94,18 @@ func (h *NodeHandler) SetNodeMaintenance(c fiber.Ctx, p *apischema.Params) error
 
 	// Entering maintenance has HA migrate every HA-managed guest off the node, so
 	// it is an Evacuate and holds the caller to the same execute on those guests.
+	// Leaving it lets HA move guests back onto the node; which ones is HA's
+	// choice after the call, so it asks execute on both kinds, as a draining
+	// rolling update does.
 	if enable {
 		if err := h.requireMaintenancePower(ctx, c, clusterID, nodeName); err != nil {
 			return err
+		}
+	} else {
+		for _, kind := range []string{"vm", "container"} {
+			if err := requireGuestPowerPerm(c, kind, clusterID, "Leaving maintenance lets HA move guests back onto the node, which"); err != nil {
+				return err
+			}
 		}
 	}
 

@@ -277,8 +277,8 @@ func (h *RollingUpdateHandler) ListJobs(c fiber.Ctx, p *apischema.Params) error 
 
 // requireDrainPower holds a job that drains its nodes to execute on both kinds
 // of guest: draining migrates every guest off each node, as Evacuate does, and
-// the job's guests are not known until it runs. It is asked again at Start and
-// Resume, which another user may call.
+// the job's guests are not known until it runs. It is asked again at Start,
+// Resume and a manual upgrade's confirm, which another user may call.
 func requireDrainPower(c fiber.Ctx, clusterID uuid.UUID) error {
 	if err := requireGuestPowerPerm(c, "vm", clusterID, "A rolling update that drains its nodes migrates their VMs, which"); err != nil {
 		return err
@@ -710,6 +710,12 @@ func (h *RollingUpdateHandler) ConfirmUpgrade(c fiber.Ctx, p *apischema.Params) 
 	job, err := h.jobInCluster(c, jobID, clusterID)
 	if err != nil {
 		return err
+	}
+	// Confirming moves a draining job on to its next node, as Resume does.
+	if job.DrainGuests {
+		if err := requireDrainPower(c, clusterID); err != nil {
+			return err
+		}
 	}
 
 	node, err := h.queries.GetRollingUpdateNode(c.Context(), nodeID)

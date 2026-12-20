@@ -457,11 +457,13 @@ func newBackupRunApp(t *testing.T, pve *backupRunPVE) (*fiber.App, *backupRunDBT
 }
 
 // newBackupJobApp is newBackupRunApp for any one backup-job declaration and
-// its handler method.
+// its handler method, as a caller who may also stop the guests (a backup with
+// no mode may).
 func newBackupJobApp(t *testing.T, pve *backupRunPVE, method, path string,
 	handler func(*handlers.BackupHandler, fiber.Ctx, *apischema.Params) error) (*fiber.App, *backupRunDBTX) {
 	t.Helper()
-	return newBackupAppAs(t, pve, grantsOf("manage:backup", "delete:backup", "manage:node"), method, path, handler)
+	return newBackupAppAs(t, pve, grantsOf("manage:backup", "delete:backup", "manage:node", "execute:vm", "execute:container"),
+		method, path, handler)
 }
 
 // newBackupAppAs is newBackupJobApp for a caller holding exactly grants.
@@ -979,6 +981,8 @@ func TestRunBackupJobWithNoTaskAnswersByWhatHappened(t *testing.T) {
 			pve := &backupRunPVE{job: tc.job, nodes: tc.nodes, replies: tc.replies, answers: tc.answers,
 				stopListeningAfterNodes: tc.stopListeningAfterNodes}
 			app, dbtx := newBackupRunApp(t, pve)
+			// The jobs name no mode, so the handler reads the kind of the guest they list.
+			dbtx.lookups = map[string]any{"GetVMByClusterAndVmid": db.Vm{Vmid: 101, Type: "qemu"}}
 			status, body := runBackupJob(t, app)
 			if status != tc.wantStatus {
 				t.Fatalf("status = %d (%s), want %d", status, body, tc.wantStatus)

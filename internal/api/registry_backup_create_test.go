@@ -118,7 +118,8 @@ func TestBackupJobChangeRowsNameTheJob(t *testing.T) {
 				return true
 			}}
 			path := clusterScope + "/backup-jobs/:job_id"
-			app, dbtx := newBackupAppAs(t, pve, grantsOf("manage:backup", "delete:backup"), tt.method, path, tt.handler)
+			app, dbtx := newBackupAppAs(t, pve, grantsOf("manage:backup", "delete:backup", "execute:vm", "execute:container"),
+				tt.method, path, tt.handler)
 
 			req := httptest.NewRequest(tt.method, backupRoute(path), strings.NewReader(tt.body))
 			req.Header.Set("Content-Type", "application/json")
@@ -212,7 +213,7 @@ func TestBackupJobPruningIsHeldToThePrunePermission(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			pve := &backupRunPVE{job: `{}`}
-			dbtx, auth := newPVEStack(t, pve, grantsOf("view:backup", "manage:backup"))
+			dbtx, auth := newPVEStack(t, pve, grantsOf("view:backup", "manage:backup", "execute:vm", "execute:container"))
 			e := declaredEndpoint(t, tt.method, tt.path)
 			e.Permissions = clusterCheck("view", "backup")
 			backup := handlers.NewBackupHandler(db.New(dbtx), backupRunEncKey, nil)
@@ -231,16 +232,17 @@ func TestBackupJobPruningIsHeldToThePrunePermission(t *testing.T) {
 }
 
 // Each of these is refused by the handler itself, past a route gate lowered to view:backup, to
-// what the request needs beyond manage:backup: stop needs manage:node, stop or suspend mode
-// execute on the guests' kind, a stored job that prunes (Run now, or any change to it)
-// delete:backup. A stop-only backup prunes nothing, and a pool with exclude is a 400.
+// what the request needs beyond manage:backup: stop needs manage:node, stop or suspend mode,
+// or none (vzdump.conf's may be either), execute on the guests' kind, a stored job that
+// prunes (Run now, or any change to it) delete:backup. A stop-only backup prunes nothing,
+// and a pool with exclude is a 400.
 func TestBackupHandlerHoldsWhatTheRequestNeeds(t *testing.T) {
 	t.Parallel()
 	const (
 		now   = "/backup"
 		jobs  = "/backup-jobs/:job_id"
 		prune = `{"id":"backup-1a2b3c4d","remove":1}`
-		keeps = `{"id":"backup-1a2b3c4d","prune-backups":"keep-all=1"}`
+		keeps = `{"id":"backup-1a2b3c4d","mode":"snapshot","prune-backups":"keep-all=1"}`
 	)
 	tests := []struct {
 		name, method, path, body, job string
@@ -255,7 +257,9 @@ func TestBackupHandlerHoldsWhatTheRequestNeeds(t *testing.T) {
 			(*handlers.BackupHandler).TriggerBackup, []string{"manage:backup", "manage:node"}, fiber.StatusOK, ""},
 		{"stop mode needs execute on the kind", fiber.MethodPost, now, `{"node":"pve-01","pool":"pool01","mode":"stop","remove":false}`, "",
 			(*handlers.BackupHandler).TriggerBackup, []string{"manage:backup"}, fiber.StatusForbidden, "execute:vm"},
-		{"an omitted mode asks no execute", fiber.MethodPost, now, `{"node":"pve-01","pool":"pool01","remove":false}`, "",
+		{"an omitted mode needs execute on the kind", fiber.MethodPost, now, `{"node":"pve-01","pool":"pool01","remove":false}`, "",
+			(*handlers.BackupHandler).TriggerBackup, []string{"manage:backup"}, fiber.StatusForbidden, "execute:vm"},
+		{"snapshot mode asks no execute", fiber.MethodPost, now, `{"node":"pve-01","pool":"pool01","mode":"snapshot","remove":false}`, "",
 			(*handlers.BackupHandler).TriggerBackup, []string{"manage:backup"}, fiber.StatusConflict, ""}, // past the checks: vzdump's "OK"
 		{"a pool with exclude", fiber.MethodPost, now, `{"node":"pve-01","pool":"pool01","exclude":"101"}`, "",
 			(*handlers.BackupHandler).TriggerBackup, []string{"manage:backup", "delete:backup"}, fiber.StatusBadRequest, ""},
