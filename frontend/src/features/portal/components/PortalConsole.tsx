@@ -217,8 +217,8 @@ export function PortalConsole({
             next.scaleViewport = true;
             next.resizeSession = false;
             next.focusOnClick = true;
-            // The desktop's own name (noVNC's "desktopname") can carry the
-            // guest's id on the host, and is never shown: no handler for it.
+            // The desktop's own name (noVNC's "desktopname") arrives blank:
+            // the server strips it, as QEMU's can carry the guest's id.
             next.addEventListener("connect", () => {
               if (!closed && !over) setPhase("connected");
             });

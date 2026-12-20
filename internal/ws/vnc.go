@@ -347,6 +347,12 @@ func (h *VNCHandler) relay(conn *fiberWs.Conn, t vncTarget) {
 	watch := watchRelay(live, t.allowed, h.checkEvery, conn, pxConn, credLogger)
 	defer watch.stop()
 
+	// A portal console's desktop name never reaches the browser: see rfbNameFilter.
+	var names *rfbNameFilter
+	if t.portal {
+		names = &rfbNameFilter{}
+	}
+
 	// Bidirectional proxy: browser WebSocket ↔ Proxmox WebSocket.
 	var wg sync.WaitGroup
 	wg.Add(2)
@@ -359,6 +365,12 @@ func (h *VNCHandler) relay(conn *fiberWs.Conn, t vncTarget) {
 			msgType, msg, readErr := conn.ReadMessage()
 			if readErr != nil {
 				return
+			}
+			if names != nil {
+				if err := names.fromClient(msg); err != nil {
+					logger.Warn("console: ending a portal console over its RFB handshake", "error", err)
+					return
+				}
 			}
 			if writeErr := pxConn.WriteMessage(msgType, msg); writeErr != nil {
 				return
@@ -377,6 +389,16 @@ func (h *VNCHandler) relay(conn *fiberWs.Conn, t vncTarget) {
 			msgType, msg, readErr := pxConn.ReadMessage()
 			if readErr != nil {
 				return
+			}
+			if names != nil {
+				var err error
+				if msg, err = names.fromServer(msg); err != nil {
+					logger.Warn("console: ending a portal console over its RFB handshake", "error", err)
+					return
+				}
+				if len(msg) == 0 {
+					continue
+				}
 			}
 			if writeErr := conn.WriteMessage(msgType, msg); writeErr != nil {
 				return

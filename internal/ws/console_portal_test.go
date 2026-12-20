@@ -127,6 +127,39 @@ func TestPortalConsole(t *testing.T) {
 		}
 	})
 
+	t.Run("ServerInit reaches the browser without the desktop name", func(t *testing.T) {
+		t.Parallel()
+		f, id, _ := newMachine()
+		// QEMU: RFB 3.8, VNC authentication, then a name that carries the VMID.
+		sends := [][]byte{[]byte("RFB 003.008\n"), {1, 2}, make([]byte, 16), {0, 0, 0, 0}, rfbServerInit("QEMU (vm987654321)")}
+		pve := newFakeProxmox(t, func(c *gorillaws.Conn) {
+			for i, send := range sends {
+				if i > 0 {
+					if _, _, err := c.ReadMessage(); err != nil { // the browser's answer to the last
+						return
+					}
+				}
+				_ = c.WriteMessage(gorillaws.BinaryMessage, send)
+			}
+			_, _, _ = c.ReadMessage()
+		})
+		browser := open(t, pve, f, id)
+		readConnected(t, browser)
+		var got []byte
+		for _, answer := range []string{"RFB 003.008\n", "\x02", string(make([]byte, 16)), "\x01"} {
+			_, msg, err := browser.ReadMessage()
+			if err != nil {
+				t.Fatalf("reading the handshake: %v", err)
+			}
+			got = append(got, msg...)
+			_ = browser.WriteMessage(gorillaws.BinaryMessage, []byte(answer))
+		}
+		_, msg, _ := browser.ReadMessage()
+		if want := append(slices.Concat(sends[:4]...), rfbServerInit("")...); string(append(got, msg...)) != string(want) {
+			t.Errorf("the browser was sent %q, want %q", append(got, msg...), want)
+		}
+	})
+
 	for name, remove := range portalRemovals {
 		t.Run("refused at open when "+name, func(t *testing.T) {
 			t.Parallel()

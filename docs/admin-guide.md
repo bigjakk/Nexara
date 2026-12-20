@@ -1169,6 +1169,7 @@ The console opens through a single-use token that expires after 60 seconds and n
 - A person may have 2 consoles open on a machine and 4 in all. A machine may have 4 open at once, for all its people, and takes 120 opens a minute, no more than 30 of them by one person, so no member can spend the owner's. Past a cap the page says *too many consoles are open*.
 - Each connection counts as one console open, the automatic ones included: in Activity, in the guest's History and against these caps. A console that moves to a tab of its own closes on the machine's page first, so it holds one place, not two.
 - Each open is audited.
+- The desktop's name, which for a VM with no name carries its VMID, is blanked before it reaches the browser. A console whose handshake differs from the portal viewer's is closed, and the server's log says why.
 
 ### Activity and What a New Owner Sees
 
