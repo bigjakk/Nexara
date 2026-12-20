@@ -16,7 +16,12 @@ import { formatDateTime } from "@/lib/format";
 import type { StaffPortal, StaffPortalRestore } from "@/types/api";
 import { useResolvePortalRestore } from "../api/portal-admin-queries";
 
-const RESOLVE_ERRORS = ["restore_running", "not_flagged", "before_unreadable"];
+const RESOLVE_ERRORS = [
+  "restore_running",
+  "not_flagged",
+  "before_unreadable",
+  "identity_changed",
+];
 
 /** A restore has ended once it is done or failed; the others are open. */
 const ended = (r: StaffPortalRestore) =>

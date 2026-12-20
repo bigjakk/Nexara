@@ -777,6 +777,31 @@ describe("GuestPortalTab - restores", () => {
       headers: { "Content-Type": "application/json" },
     });
 
+  // Resolve meets a 409 firewall_differs; Put the firewall back, confirmed, is answered by then.
+  async function putFirewallBack(then: () => Response) {
+    let calls = 0;
+    stubApi(
+      { [PORTAL]: flagged([restore()]) },
+      {
+        [`POST ${RESOLVE}`]: () =>
+          calls++ === 0
+            ? answer(409, { error: "firewall_differs", message: "x" })()
+            : then(),
+      },
+    );
+    const user = userEvent.setup();
+    renderTab();
+    await user.click(await screen.findByRole("button", { name: "Resolve" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Put the firewall back" }),
+    );
+    await user.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", {
+        name: "Put the firewall back",
+      }),
+    );
+  }
+
   it("lists the restores and flags the machine that needs attention", async () => {
     stubApi({
       [PORTAL]: flagged([
@@ -799,26 +824,8 @@ describe("GuestPortalTab - restores", () => {
 
   it("resolves the newest restore, and resends with the firewall after a 409", async () => {
     grantPermissions("manage:portal", ...GRANTS, "manage:network");
-    let calls = 0;
-    stubApi(
-      { [PORTAL]: flagged([restore()]) },
-      {
-        [`POST ${RESOLVE}`]: () =>
-          calls++ === 0
-            ? answer(409, { error: "firewall_differs", message: "x" })()
-            : answer(200, { resolved: true, firewall_restored: true })(),
-      },
-    );
-    const user = userEvent.setup();
-    renderTab();
-    await user.click(await screen.findByRole("button", { name: "Resolve" }));
-    await user.click(
-      await screen.findByRole("button", { name: "Put the firewall back" }),
-    );
-    await user.click(
-      within(screen.getByRole("alertdialog")).getByRole("button", {
-        name: "Put the firewall back",
-      }),
+    await putFirewallBack(
+      answer(200, { resolved: true, firewall_restored: true }),
     );
     await waitFor(() => {
       expect(bodiesOf("POST", RESOLVE)).toEqual([
@@ -853,6 +860,17 @@ describe("GuestPortalTab - restores", () => {
     expect(
       screen.queryByRole("button", { name: "Put the firewall back" }),
     ).not.toBeInTheDocument();
+  });
+
+  // The firewall goes back only onto the machine handed over and confirmed (409 identity_changed).
+  it("says so when the guest is not confirmed as the machine handed over", async () => {
+    grantPermissions("manage:portal", ...GRANTS, "manage:network");
+    await putFirewallBack(
+      answer(409, { error: "identity_changed", message: "server words" }),
+    );
+    expect(
+      await screen.findByText(/^The firewall was not put back: the guest/),
+    ).toHaveAttribute("role", "alert");
   });
 
   it("describes the restore that set the flag while a retry is open", async () => {

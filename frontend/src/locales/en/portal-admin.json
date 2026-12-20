@@ -111,7 +111,8 @@
     "resolveErrors": {
       "restore_running": "A restore is running. Resolve it when it has finished.",
       "not_flagged": "Nothing needs attention any more.",
-      "before_unreadable": "The state before the restore could not be read."
+      "before_unreadable": "The state before the restore could not be read.",
+      "identity_changed": "The firewall was not put back: the guest on this VMID is not confirmed as the machine that was handed over. If it is, confirm that first."
     },
     "restoreRunningOwner": "A restore is running on this machine: change the owner when it has finished.",
     "changeOwner": "Change owner",
