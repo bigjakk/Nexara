@@ -128,7 +128,9 @@ export function DiskMoveOptions({
           onChange={(e) => {
             onBwlimitChange(e.target.value);
           }}
-          placeholder="Unlimited"
+          // Blank sends none, and Proxmox then applies the lowest limit the
+          // datacenter and the storages set for the copy (get_bandwidth_limit).
+          placeholder="The cluster's limit"
         />
         {bwlimitInvalid && (
           <p className="text-xs text-destructive">

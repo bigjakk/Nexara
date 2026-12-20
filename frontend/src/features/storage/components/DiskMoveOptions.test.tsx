@@ -46,3 +46,12 @@ describe("DiskMoveOptions delete-source visibility", () => {
     expect(screen.getByLabelText(/bandwidth limit/i)).toBeInTheDocument();
   });
 });
+
+// A blank limit sends none, which leaves the cluster's in place: not unlimited.
+it("says a blank bandwidth limit leaves the cluster's limit", () => {
+  renderWithProviders(<DiskMoveOptions {...baseProps} />);
+  expect(screen.getByLabelText(/bandwidth limit/i)).toHaveAttribute(
+    "placeholder",
+    "The cluster's limit",
+  );
+});
