@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import { renderWithProviders } from "@/test/test-utils";
+import { deferred } from "@/test/fake-server";
 import { bodiesOf, listOf, stubApi } from "@/test/fetch-stub";
 import { fill, setupUser } from "@/test/user";
 import {
@@ -306,9 +307,15 @@ it("destroys a directory storage with both cleanups", async () => {
   });
 });
 
-// The rows' Destroy dialogs share one mutation: the error a destroy left in one
-// row's dialog is not shown in the next row's.
-it("opens a row's Destroy dialog without the error another row's left", async () => {
+const DESTROY_STORE05 = `DELETE ${NODE}/disks/directory/store05?cleanup-disks=true&cleanup-config=true`;
+const umountFailed = () =>
+  new Response(
+    JSON.stringify({ error: "proxmox_error", message: "umount failed" }),
+    { status: 502, headers: { "Content-Type": "application/json" } },
+  );
+
+/** Directory storage store05 and store06, the first answering a destroy so. */
+function twoDirectories(destroyStore05: () => Response | Promise<Response>) {
   const dir = (name: string, device: string) => ({
     path: `/mnt/pve/${name}`,
     device,
@@ -324,18 +331,14 @@ it("opens a row's Destroy dialog without the error another row's left", async ()
       ]),
       [UNUSED]: listOf([]),
     },
-    {
-      [`DELETE ${NODE}/disks/directory/store05?cleanup-disks=true&cleanup-config=true`]:
-        () =>
-          new Response(
-            JSON.stringify({
-              error: "proxmox_error",
-              message: "umount failed",
-            }),
-            { status: 502, headers: { "Content-Type": "application/json" } },
-          ),
-    },
+    { [DESTROY_STORE05]: destroyStore05 },
   );
+}
+
+// The rows' Destroy dialogs share one mutation: the error a destroy left in one
+// row's dialog is not shown in the next row's.
+it("opens a row's Destroy dialog without the error another row's left", async () => {
+  twoDirectories(umountFailed);
   const user = setupUser();
   renderWithProviders(
     <DirectorySection clusterId="c1" nodeName="pve-01" canEdit />,
@@ -352,5 +355,33 @@ it("opens a row's Destroy dialog without the error another row's left", async ()
     screen.getByRole("button", { name: "Destroy directory store06" }),
   );
   const next = await screen.findByRole("alertdialog");
+  expect(within(next).queryByText(/umount failed/)).toBeNull();
+});
+
+// Nor is a destroy's failure that lands after its dialog closed, with another
+// row's open by then.
+it("shows a destroy's late failure in no other row's dialog", async () => {
+  const held = deferred<Response>();
+  twoDirectories(() => held.promise);
+  const user = setupUser();
+  renderWithProviders(
+    <DirectorySection clusterId="c1" nodeName="pve-01" canEdit />,
+  );
+  await user.click(
+    await screen.findByRole("button", { name: "Destroy directory store05" }),
+  );
+  const first = await screen.findByRole("alertdialog");
+  await user.click(within(first).getByRole("button", { name: "Destroy" }));
+  await user.click(within(first).getByRole("button", { name: "Cancel" }));
+  await user.click(
+    screen.getByRole("button", { name: "Destroy directory store06" }),
+  );
+  const next = await screen.findByRole("alertdialog");
+
+  held.resolve(umountFailed());
+  // Enabled again once the other row's destroy has failed.
+  await waitFor(() => {
+    expect(within(next).getByRole("button", { name: "Destroy" })).toBeEnabled();
+  });
   expect(within(next).queryByText(/umount failed/)).toBeNull();
 });

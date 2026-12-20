@@ -241,6 +241,21 @@ function DestroyTrigger({ label }: { label: string }) {
 }
 
 /**
+ * The failure of a section's one destroy mutation, for the dialog of the row it
+ * was sent for: a destroy still out when its dialog closed fails after another
+ * row's may have opened (settle toasts it then).
+ */
+function destroyError(
+  error: unknown,
+  sentFor: string | undefined,
+  open: string | null,
+): string {
+  return error instanceof Error && sentFor !== undefined && sentFor === open
+    ? error.message
+    : "";
+}
+
+/**
  * Proxmox's Create ZFS name check (node/ZFS.js, after libzfs's
  * zpool_name_valid): a letter first, and not a name zpool reserves.
  */
@@ -285,8 +300,11 @@ export function ZFSPoolsSection({
   // mutation, so a failure that lands after it closed is toasted instead.
   const [destroying, setDestroying] = useState<string | null>(null);
   const settle = useSaveOutcome(destroying);
-  const deleteError =
-    deleteZFS.error instanceof Error ? deleteZFS.error.message : "";
+  const deleteError = destroyError(
+    deleteZFS.error,
+    deleteZFS.variables?.poolName,
+    destroying,
+  );
   const [cleanupDisks, setCleanupDisks] = useState(true);
   const [cleanupConfig, setCleanupConfig] = useState(true);
 
@@ -776,8 +794,11 @@ export function LVMSection({
   // mutation, so a failure that lands after it closed is toasted instead.
   const [destroying, setDestroying] = useState<string | null>(null);
   const settle = useSaveOutcome(destroying);
-  const deleteError =
-    deleteLVM.error instanceof Error ? deleteLVM.error.message : "";
+  const deleteError = destroyError(
+    deleteLVM.error,
+    deleteLVM.variables?.name,
+    destroying,
+  );
   const [lvmCleanupDisks, setLvmCleanupDisks] = useState(true);
   const [lvmCleanupConfig, setLvmCleanupConfig] = useState(true);
   const unusedDisks = liveDisks ?? [];
@@ -989,8 +1010,12 @@ export function LVMThinSection({
   // mutation, so a failure that lands after it closed is toasted instead.
   const [destroying, setDestroying] = useState<string | null>(null);
   const settle = useSaveOutcome(destroying);
-  const thinDeleteError =
-    deleteThin.error instanceof Error ? deleteThin.error.message : "";
+  const thinDeleteError = destroyError(
+    deleteThin.error,
+    deleteThin.variables &&
+      `${deleteThin.variables.vg}/${deleteThin.variables.lv}`,
+    destroying,
+  );
   const [thinCleanupDisks, setThinCleanupDisks] = useState(true);
   const [thinCleanupConfig, setThinCleanupConfig] = useState(true);
   const unusedDisks = liveDisks ?? [];
@@ -1182,8 +1207,11 @@ export function DirectorySection({
   // mutation, so a failure that lands after it closed is toasted instead.
   const [destroying, setDestroying] = useState<string | null>(null);
   const settle = useSaveOutcome(destroying);
-  const deleteError =
-    deleteDir.error instanceof Error ? deleteDir.error.message : "";
+  const deleteError = destroyError(
+    deleteDir.error,
+    deleteDir.variables?.name,
+    destroying,
+  );
   const [dirCleanupDisks, setDirCleanupDisks] = useState(true);
   const [dirCleanupConfig, setDirCleanupConfig] = useState(true);
   const unusedDisks = liveDisks ?? [];
