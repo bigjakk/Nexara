@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -218,6 +219,7 @@ func TestIntegrationPortalSocket(t *testing.T) {
 	port := startTestServer(t, server)
 
 	user := uuid.New()
+	var extensions string // what the last handshake agreed
 	dial := func() (*gorillaws.Conn, error) {
 		token, _, err := jwtSvc.GeneratePortalSocketToken(user, "", "", uuid.New(), time.Minute)
 		if err != nil {
@@ -225,12 +227,19 @@ func TestIntegrationPortalSocket(t *testing.T) {
 		}
 		dialer := *gorillaws.DefaultDialer
 		dialer.Subprotocols = []string{"nexara.token", "nexara.token." + token}
-		conn, _, err := dialer.Dial(fmt.Sprintf("ws://127.0.0.1:%d/ws/portal", port), nil)
+		dialer.EnableCompression = true
+		conn, resp, err := dialer.Dial(fmt.Sprintf("ws://127.0.0.1:%d/ws/portal", port), nil)
+		if resp != nil {
+			extensions = resp.Header.Get("Sec-WebSocket-Extensions")
+		}
 		return conn, err
 	}
 	conn, err := dial()
 	if err != nil {
 		t.Fatalf("dial: %v", err)
+	}
+	if !strings.Contains(extensions, "permessage-deflate") {
+		t.Errorf("the portal socket did not agree to compression: Sec-WebSocket-Extensions %q", extensions)
 	}
 	if msg := readMsg(t, conn, 2*time.Second); msg.Type != MsgTypeWelcome {
 		t.Fatalf("first message %+v, want welcome", msg)

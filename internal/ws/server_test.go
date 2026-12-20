@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -159,18 +160,23 @@ func (e *testEnv) dialWS(t *testing.T, token string) *gorillaws.Conn {
 
 // dialWSSubprotocol exercises the Sec-WebSocket-Protocol auth path —
 // `nexara.token, nexara.token.<jwt>`. The server must echo back
-// `nexara.token` for the connection to open.
+// `nexara.token` for the connection to open, and agree to the per-message
+// compression a browser offers.
 func (e *testEnv) dialWSSubprotocol(t *testing.T, token string) *gorillaws.Conn {
 	t.Helper()
 	url := fmt.Sprintf("ws://127.0.0.1:%d/ws", e.port)
 	dialer := *gorillaws.DefaultDialer
 	dialer.Subprotocols = []string{"nexara.token", "nexara.token." + token}
+	dialer.EnableCompression = true
 	conn, resp, err := dialer.Dial(url, nil)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
 	if got := resp.Header.Get("Sec-WebSocket-Protocol"); got != "nexara.token" {
 		t.Errorf("expected echo Sec-WebSocket-Protocol=nexara.token, got %q", got)
+	}
+	if got := resp.Header.Get("Sec-WebSocket-Extensions"); !strings.Contains(got, "permessage-deflate") {
+		t.Errorf("the hub did not agree to compression: Sec-WebSocket-Extensions %q", got)
 	}
 	return conn
 }

@@ -218,6 +218,14 @@ func (s *Server) RegisterRoutes(app *fiber.App) {
 // and the unified binary cannot mount them differently.
 func (s *Server) mountRoutes(app *fiber.App) {
 	cfg := wsConfigWithSubprotocol(s.allowedOrigins)
+	// The two hubs send JSON that repeats itself (a portal machine's frame is mostly
+	// its hour of history), so they offer per-message compression: about a quarter
+	// of the bytes. The library compresses each message on its own (no context
+	// takeover). A client's message is held to maxMessageSize after inflating
+	// because readPump reads with ReadMessage; a NextReader there would not be.
+	// Console and VNC relay terminal and RFB streams as they are.
+	hubCfg := cfg
+	hubCfg.EnableCompression = true
 	var console, vnc, portalSocket fiber.Handler
 	if s.consoleHandler != nil {
 		console = websocket.New(s.consoleHandler.HandleConsole, cfg)
@@ -226,9 +234,9 @@ func (s *Server) mountRoutes(app *fiber.App) {
 		vnc = websocket.New(s.vncHandler.HandleVNC, cfg)
 	}
 	if s.portalHub != nil {
-		portalSocket = websocket.New(s.handlePortalWS, cfg)
+		portalSocket = websocket.New(s.handlePortalWS, hubCfg)
 	}
-	s.mountGated(app, console, vnc, websocket.New(s.handleWS, cfg), portalSocket)
+	s.mountGated(app, console, vnc, websocket.New(s.handleWS, hubCfg), portalSocket)
 }
 
 // mountGated attaches each route with its gate IN the route's own handler
