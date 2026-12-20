@@ -184,6 +184,22 @@ describe("checkBackupJobOptions", () => {
     );
     expect(Object.keys(errors)).toEqual(want);
   });
+
+  // Its messages come from backup.json: a key that does not resolve shows as the key.
+  it("words its messages from the locale", () => {
+    const draft = {
+      ...draftFromJob(undefined),
+      notes: "x".repeat(513),
+      jobId: "1nightly",
+      fleecing: true,
+    };
+    expect(checkBackupJobOptions(draft, true)).toEqual({
+      notes: "Up to 512 characters.",
+      jobId:
+        "Start with a letter, then letters, digits, - or _: 2 to 50 characters.",
+      fleecingStorage: "Choose the storage fleecing writes to.",
+    });
+  });
 });
 
 it("escapes the notes for the API and back, as Proxmox's GUI does", () => {

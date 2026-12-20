@@ -1,5 +1,6 @@
 import { checkInteger } from "@/features/clusters/lib/node-options";
 import { serializePropString } from "@/features/clusters/lib/prop-string";
+import i18n from "@/lib/i18n";
 import {
   isNodePVEAtLeast,
   isPVEAtLeast,
@@ -254,12 +255,13 @@ export function checkBackupJobOptions(
   const keep = checkRetention(draft);
   if (keep !== undefined) errors.keep = keep;
   if (draft.notes.length > NOTES_TEMPLATE_MAX) {
-    errors.notes = `Up to ${String(NOTES_TEMPLATE_MAX)} characters.`;
+    errors.notes = i18n.t("backup:backupJobDialog.errors.notes", {
+      max: NOTES_TEMPLATE_MAX,
+    });
   }
   const jobId = draft.jobId.trim();
   if (isCreate && jobId !== "" && !JOB_ID.test(jobId)) {
-    errors.jobId =
-      "Start with a letter, then letters, digits, - or _: 2 to 50 characters.";
+    errors.jobId = i18n.t("backup:backupJobDialog.errors.jobId");
   }
   const bwlimit = integer(draft.bwlimit, 0, Infinity);
   if (bwlimit !== null) errors.bwlimit = bwlimit;
@@ -268,7 +270,9 @@ export function checkBackupJobOptions(
   const maxWorkers = integer(draft.maxWorkers, 1, 256);
   if (maxWorkers !== null) errors.maxWorkers = maxWorkers;
   if (draft.fleecing && draft.fleecingStorage === "") {
-    errors.fleecingStorage = "Choose the storage fleecing writes to.";
+    errors.fleecingStorage = i18n.t(
+      "backup:backupJobDialog.errors.fleecingStorage",
+    );
   }
   return errors;
 }

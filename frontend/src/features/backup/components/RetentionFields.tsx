@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { CheckField, Field, FieldGrid } from "@/components/page/Field";
 import { Input } from "@/components/ui/input";
 import { RETENTION_KEYS } from "../lib/prune-summary";
@@ -23,13 +24,14 @@ export function RetentionFields({
   disabled = false,
   hideKeepAll = false,
 }: RetentionFieldsProps) {
+  const { t } = useTranslation("backup");
   const keepAll = !hideKeepAll && draft.keepAll;
   return (
     <>
       {!hideKeepAll && (
         <CheckField
           id={`${idPrefix}-keep-all`}
-          label="Keep all backups"
+          label={t("retentionFields.keepAll")}
           checked={draft.keepAll}
           disabled={disabled}
           onCheckedChange={(checked) => {
@@ -38,10 +40,10 @@ export function RetentionFields({
         />
       )}
       <FieldGrid className="sm:grid-cols-3">
-        {RETENTION_KEYS.map(([key, word]) => (
+        {RETENTION_KEYS.map(([key]) => (
           <Field
             key={key}
-            label={`Keep ${word}`}
+            label={t(`retentionFields.${key}`)}
             htmlFor={`${idPrefix}-${key}`}
             error={keepAll ? undefined : errors?.[key]}
           >

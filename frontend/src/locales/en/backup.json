@@ -736,7 +736,21 @@
     },
     "advancedHint": "Empty fields use the node's vzdump.conf or Proxmox's default.",
     "savingAction": "Saving backup job {{id}}",
-    "creatingAction": "Creating the backup job"
+    "creatingAction": "Creating the backup job",
+    "errors": {
+      "notes": "Up to {{max}} characters.",
+      "jobId": "Start with a letter, then letters, digits, - or _: 2 to 50 characters.",
+      "fleecingStorage": "Choose the storage fleecing writes to."
+    }
+  },
+  "retentionFields": {
+    "keepAll": "Keep all backups",
+    "keep-last": "Keep last",
+    "keep-hourly": "Keep hourly",
+    "keep-daily": "Keep daily",
+    "keep-weekly": "Keep weekly",
+    "keep-monthly": "Keep monthly",
+    "keep-yearly": "Keep yearly"
   },
   "scheduleSimulator": {
     "open": "Schedule simulator",

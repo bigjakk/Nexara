@@ -195,5 +195,41 @@
       "days_one": "{{count}} day",
       "days_other": "{{count}} days"
     }
+  },
+  "scheduleBuilder": {
+    "howOften": "How often",
+    "frequency": {
+      "hourly": "Hourly",
+      "daily": "Daily",
+      "weekly": "Weekly",
+      "monthly": "Monthly",
+      "custom": "Custom"
+    },
+    "time": "Time",
+    "hour": "Hour",
+    "minute": "Minute",
+    "every": "Every",
+    "everyHour": "Hour",
+    "everyHours_one": "{{count}} hour",
+    "everyHours_other": "{{count}} hours",
+    "atMinute": "At minute",
+    "days": "Days",
+    "weekdays": {
+      "mon": "Mon",
+      "tue": "Tue",
+      "wed": "Wed",
+      "thu": "Thu",
+      "fri": "Fri",
+      "sat": "Sat",
+      "sun": "Sun"
+    },
+    "dayOfMonth": "Day of month",
+    "monthsSkipped_ordinal_one": "Months without a {{count}}st are skipped.",
+    "monthsSkipped_ordinal_other": "Months without a {{count}}th are skipped.",
+    "calendarEvent": "Calendar event",
+    "calendarHint": "systemd calendar syntax, e.g. <code>mon..fri 02:00</code>, <code>*-*-1,15 04:00</code>, <code>*/4:30</code>.",
+    "pickDay": "Pick at least one day",
+    "enterSchedule": "Enter a schedule",
+    "customSchedule": "Custom schedule"
   }
 }

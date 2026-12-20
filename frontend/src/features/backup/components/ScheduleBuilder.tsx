@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { Clock, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,18 +18,17 @@ import {
   WEEKDAYS,
   describeSchedule,
   formatSchedule,
-  ordinal,
   parseSchedule,
   type ScheduleFrequency,
   type ScheduleSpec,
 } from "../lib/schedule";
 
-const FREQUENCIES: { value: ScheduleFrequency; label: string }[] = [
-  { value: "hourly", label: "Hourly" },
-  { value: "daily", label: "Daily" },
-  { value: "weekly", label: "Weekly" },
-  { value: "monthly", label: "Monthly" },
-  { value: "custom", label: "Custom" },
+const FREQUENCIES: readonly ScheduleFrequency[] = [
+  "hourly",
+  "daily",
+  "weekly",
+  "monthly",
+  "custom",
 ];
 
 const EVERY_HOURS = [2, 3, 4, 6, 8, 12];
@@ -47,6 +47,8 @@ interface ScheduleBuilderProps {
  * calendar syntax, with a Custom mode that still accepts the raw string.
  */
 export function ScheduleBuilder({ value, onChange }: ScheduleBuilderProps) {
+  // common, not backup: realm sync and replication jobs use this builder too.
+  const { t } = useTranslation("common");
   const [spec, setSpec] = useState<ScheduleSpec>(() => parseSchedule(value));
   // Tracks what this component last pushed up, so a value changed elsewhere
   // (opening the dialog on another job, resetting after create) re-seeds the
@@ -97,7 +99,7 @@ export function ScheduleBuilder({ value, onChange }: ScheduleBuilderProps) {
 
   const timeFields = (
     <div className="space-y-2">
-      <Label>Time</Label>
+      <Label>{t("scheduleBuilder.time")}</Label>
       <div className="flex items-center gap-2">
         <Select
           value={String(spec.hour)}
@@ -105,7 +107,10 @@ export function ScheduleBuilder({ value, onChange }: ScheduleBuilderProps) {
             update({ hour: Number(v) });
           }}
         >
-          <SelectTrigger className="w-20" aria-label="Hour">
+          <SelectTrigger
+            className="w-20"
+            aria-label={t("scheduleBuilder.hour")}
+          >
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -123,7 +128,10 @@ export function ScheduleBuilder({ value, onChange }: ScheduleBuilderProps) {
             update({ minute: Number(v) });
           }}
         >
-          <SelectTrigger className="w-20" aria-label="Minute">
+          <SelectTrigger
+            className="w-20"
+            aria-label={t("scheduleBuilder.minute")}
+          >
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -144,17 +152,20 @@ export function ScheduleBuilder({ value, onChange }: ScheduleBuilderProps) {
   return (
     <div className="space-y-3">
       <Segmented
-        aria-label="How often"
+        aria-label={t("scheduleBuilder.howOften")}
         size="md"
         value={spec.frequency}
         onValueChange={selectFrequency}
-        options={FREQUENCIES}
+        options={FREQUENCIES.map((frequency) => ({
+          value: frequency,
+          label: t(`scheduleBuilder.frequency.${frequency}`),
+        }))}
       />
 
       {spec.frequency === "hourly" && (
         <div className="grid grid-cols-2 gap-4">
           <div className="space-y-2">
-            <Label>Every</Label>
+            <Label>{t("scheduleBuilder.every")}</Label>
             <Select
               value={String(spec.everyHours)}
               onValueChange={(v) => {
@@ -165,17 +176,19 @@ export function ScheduleBuilder({ value, onChange }: ScheduleBuilderProps) {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="1">Hour</SelectItem>
+                <SelectItem value="1">
+                  {t("scheduleBuilder.everyHour")}
+                </SelectItem>
                 {everyHours.map((h) => (
                   <SelectItem key={h} value={String(h)}>
-                    {String(h)} hours
+                    {t("scheduleBuilder.everyHours", { count: h })}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
           </div>
           <div className="space-y-2">
-            <Label>At minute</Label>
+            <Label>{t("scheduleBuilder.atMinute")}</Label>
             <Select
               value={String(spec.minute)}
               onValueChange={(v) => {
@@ -202,7 +215,7 @@ export function ScheduleBuilder({ value, onChange }: ScheduleBuilderProps) {
       {spec.frequency === "weekly" && (
         <div className="space-y-3">
           <div className="space-y-2">
-            <Label>Days</Label>
+            <Label>{t("scheduleBuilder.days")}</Label>
             <div className="flex flex-wrap gap-1">
               {WEEKDAYS.map((day) => {
                 const active = spec.weekdays.includes(day.value);
@@ -218,7 +231,7 @@ export function ScheduleBuilder({ value, onChange }: ScheduleBuilderProps) {
                       toggleWeekday(day.value);
                     }}
                   >
-                    {day.short}
+                    {t(`scheduleBuilder.weekdays.${day.value}`)}
                   </Button>
                 );
               })}
@@ -231,7 +244,7 @@ export function ScheduleBuilder({ value, onChange }: ScheduleBuilderProps) {
       {spec.frequency === "monthly" && (
         <div className="space-y-3">
           <div className="space-y-2">
-            <Label>Day of month</Label>
+            <Label>{t("scheduleBuilder.dayOfMonth")}</Label>
             <Select
               value={String(spec.dayOfMonth)}
               onValueChange={(v) => {
@@ -251,7 +264,10 @@ export function ScheduleBuilder({ value, onChange }: ScheduleBuilderProps) {
             </Select>
             {spec.dayOfMonth > 28 && (
               <p className="text-xs text-muted-foreground">
-                Months without a {ordinal(spec.dayOfMonth)} are skipped.
+                {t("scheduleBuilder.monthsSkipped", {
+                  count: spec.dayOfMonth,
+                  ordinal: true,
+                })}
               </p>
             )}
           </div>
@@ -261,7 +277,9 @@ export function ScheduleBuilder({ value, onChange }: ScheduleBuilderProps) {
 
       {spec.frequency === "custom" && (
         <div className="space-y-2">
-          <Label htmlFor="schedule-custom">Calendar event</Label>
+          <Label htmlFor="schedule-custom">
+            {t("scheduleBuilder.calendarEvent")}
+          </Label>
           <Input
             id="schedule-custom"
             value={spec.custom}
@@ -272,10 +290,11 @@ export function ScheduleBuilder({ value, onChange }: ScheduleBuilderProps) {
             className="font-mono"
           />
           <p className="text-xs text-muted-foreground">
-            systemd calendar syntax, e.g.{" "}
-            <span className="font-mono">mon..fri 02:00</span>,{" "}
-            <span className="font-mono">*-*-1,15 04:00</span>,{" "}
-            <span className="font-mono">*/4:30</span>.
+            <Trans
+              t={t}
+              i18nKey="scheduleBuilder.calendarHint"
+              components={{ code: <span className="font-mono" /> }}
+            />
           </p>
         </div>
       )}
@@ -294,9 +313,9 @@ export function ScheduleBuilder({ value, onChange }: ScheduleBuilderProps) {
         <span className="min-w-0 truncate">
           {invalid
             ? spec.frequency === "weekly"
-              ? "Pick at least one day"
-              : "Enter a schedule"
-            : (description ?? "Custom schedule")}
+              ? t("scheduleBuilder.pickDay")
+              : t("scheduleBuilder.enterSchedule")
+            : (description ?? t("scheduleBuilder.customSchedule"))}
         </span>
         {!invalid && (
           <code className="ml-auto shrink-0 font-mono text-xs text-muted-foreground">
