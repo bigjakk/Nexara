@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { clearTokens } from "@/lib/api-client";
 import {
@@ -105,11 +105,21 @@ describe("LoginPage, after a sign-out the server did not confirm", () => {
 });
 
 describe("LoginPage, after a refused single sign-on", () => {
-  it("says what the refusal's code means", async () => {
-    renderLoginAt("/login?error=email_not_verified");
+  it("says what the refusal's code means, and drops the code from the address", async () => {
+    const router = renderLoginAt(
+      "/login?error=email_not_verified&returnTo=%2Fclusters",
+    );
 
     expect(
       await screen.findByText(/has not verified your email address/),
+    ).toBeInTheDocument();
+    // A reload or a shared link would show it again; the rest of the URL stays.
+    await waitFor(() => {
+      const { pathname, search } = router.state.location;
+      expect(pathname + search).toBe("/login?returnTo=%2Fclusters");
+    });
+    expect(
+      screen.getByText(/has not verified your email address/),
     ).toBeInTheDocument();
   });
 

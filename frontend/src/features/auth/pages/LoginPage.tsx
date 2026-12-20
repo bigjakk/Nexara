@@ -37,7 +37,7 @@ export function LoginPage() {
   const { t } = useTranslation("auth");
   const { t: tc } = useTranslation("common");
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const {
     login,
     isLoading,
@@ -116,13 +116,23 @@ export function LoginPage() {
     };
   }, []);
 
-  // A refused single sign-on comes back with a code: shown in our words only.
+  // A refused single sign-on comes back with a code: shown in our words only,
+  // then taken out of the address, so a reload or a shared link does not show
+  // it again.
   useEffect(() => {
     const errorCode = searchParams.get("error");
     if (errorCode) {
       setError(t(ssoErrorKey(errorCode)));
+      setSearchParams(
+        (current) => {
+          const next = new URLSearchParams(current);
+          next.delete("error");
+          return next;
+        },
+        { replace: true },
+      );
     }
-  }, [searchParams, t]);
+  }, [searchParams, setSearchParams, t]);
 
   const handleSSOLogin = async () => {
     setSSOLoading(true);
