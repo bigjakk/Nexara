@@ -319,6 +319,39 @@ func TestPortalSettings(t *testing.T) {
 	})
 }
 
+// A restore bandwidth limit above 0 rides on every portal restore and can lift a cluster's own, so a
+// new one needs manage:storage install-wide; saving the stored one back, or 0, needs manage:portal only.
+func TestPortalRestoreBandwidthNeedsManageStorage(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		stored, sent string
+		grants       []string
+		want         int
+	}{
+		"a new limit without manage:storage": {"0", "2048", []string{"manage:portal"}, http.StatusForbidden},
+		"the stored limit saved back":        {"2048", "2048", []string{"manage:portal"}, http.StatusOK},
+		"no limit":                           {"2048", "0", []string{"manage:portal"}, http.StatusOK},
+		"a new limit with manage:storage":    {"0", "2048", []string{"manage:portal", "manage:storage"}, http.StatusOK},
+		"manage:storage on one cluster only": {"0", "2048", []string{"manage:portal", "manage:storage@" + uuid.NewString()}, http.StatusForbidden},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			store := newEpochStore()
+			seed := `{"restore_bwlimit":` + tc.stored + `}`
+			store.putSetting("portal.defaults", seed)
+			a := newEpochApp(t, store, epochOptions{engine: newGrantEngine(tc.grants...)})
+			resp := a.send(t, http.MethodPut, "/portal-admin/settings", `{"defaults":{"invite_days":14,"restore_bwlimit":`+tc.sent+`}}`,
+				map[string]string{"X-Test-Acting-User": uuid.NewString()}, 20*time.Second)
+			body := decodeObject(t, resp)
+			stored, _ := store.setting("portal.defaults")
+			refused := tc.want == http.StatusForbidden
+			if resp.StatusCode != tc.want || refused && (string(stored) != seed || !strings.Contains(messageOf(body), "manage:storage")) {
+				t.Errorf("PUT = %d %v, stored %s; want %d", resp.StatusCode, body, stored, tc.want)
+			}
+		})
+	}
+}
+
 // A role for a portal customer needs the acknowledgement; one who already has a role, or no
 // machines, does not.
 func TestAssignRoleAcknowledgesAPortalAccount(t *testing.T) {

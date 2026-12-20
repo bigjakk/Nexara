@@ -32,6 +32,7 @@ import {
 } from "@/components/page/Settings";
 import { useNotificationChannels } from "@/features/alerts/api/alert-queries";
 import { AdminNav } from "@/features/admin/components/AdminNav";
+import { usePermissions } from "@/hooks/usePermissions";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { ApiClientError } from "@/lib/api-client";
 import { describeError } from "@/lib/api-error";
@@ -296,6 +297,10 @@ function DefaultsSection({ settings }: { settings: PortalSettings }) {
   const { t } = useTranslation("portal-admin");
   const update = useUpdatePortalSettings();
   const settle = useSaveOutcome();
+  const { hasGlobalPermission } = usePermissions();
+  // A restore limit above 0 can lift the clusters' own, so the server asks manage:storage
+  // install-wide to change it; without it the field is held and left out of a save.
+  const canSetBw = hasGlobalPermission("manage", "storage");
   const d = settings.defaults;
   const [limit, setLimit] = useState(String(d.snapshot_limit));
   const [people, setPeople] = useState(String(d.people_limit));
@@ -358,7 +363,7 @@ function DefaultsSection({ settings }: { settings: PortalSettings }) {
           invite_days: numbers[2] ?? 0,
           restore_limit: numbers[4] ?? 0,
           restore_concurrency: numbers[5] ?? 1,
-          restore_bwlimit: numbers[6] ?? 0,
+          ...(canSetBw ? { restore_bwlimit: numbers[6] ?? 0 } : {}),
           backup_limit: numbers[7] ?? 0,
           backup_concurrency: numbers[8] ?? 1,
         },
@@ -391,6 +396,8 @@ function DefaultsSection({ settings }: { settings: PortalSettings }) {
     hint?: string,
     min = 0,
     max?: number,
+    /** Why the field is held, when it is. */
+    held?: string,
   ) => (
     <SettingRow label={label} description={hint} htmlFor={id}>
       <Input
@@ -400,10 +407,16 @@ function DefaultsSection({ settings }: { settings: PortalSettings }) {
         max={max}
         className="w-28"
         value={value}
+        disabled={held !== undefined}
         onChange={(e) => {
           set(e.target.value);
         }}
       />
+      {held !== undefined && (
+        <p className="w-full text-[13px] text-muted-foreground sm:text-right">
+          {held}
+        </p>
+      )}
       <FieldError message={fields[`defaults.${field}`]} />
     </SettingRow>
   );
@@ -475,6 +488,9 @@ function DefaultsSection({ settings }: { settings: PortalSettings }) {
         setRestoreBw,
         "restore_bwlimit",
         t("page.restoreBwlimitHint"),
+        0,
+        undefined,
+        canSetBw ? undefined : t("page.restoreBwlimitHeld"),
       )}
       {number(
         "portal-def-backups",

@@ -3,7 +3,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/test-utils";
 import { bodiesOf, listOf, stubApi } from "@/test/fetch-stub";
-import { grantPermissions } from "@/test/permissions";
+import { grantPermissions, grantScopedPermissions } from "@/test/permissions";
 import { useAuthStore } from "@/stores/auth-store";
 import type { PortalSettings } from "@/types/api";
 import { AdminPortalPage } from "./AdminPortalPage";
@@ -248,6 +248,7 @@ describe("AdminPortalPage", () => {
   });
 
   it("saves the defaults as a group", async () => {
+    grantPermissions("manage:portal", "manage:storage");
     stub({ [`PUT ${SETTINGS}`]: settings });
     const user = userEvent.setup();
     renderWithProviders(<AdminPortalPage />);
@@ -295,6 +296,41 @@ describe("AdminPortalPage", () => {
         },
       ]);
     });
+  });
+
+  // The server asks manage:storage install-wide for a new limit: without it the
+  // field is held, and a save of the other defaults leaves it out.
+  it("holds the restore bandwidth limit without manage:storage on the whole install", async () => {
+    grantScopedPermissions({
+      installWide: ["manage:portal"],
+      onCluster: ["manage:storage"],
+    });
+    stub({ [`PUT ${SETTINGS}`]: settings });
+    const user = userEvent.setup();
+    renderWithProviders(<AdminPortalPage />);
+    expect(
+      await screen.findByLabelText("Restore bandwidth limit"),
+    ).toBeDisabled();
+    expect(
+      screen.getByText(
+        "Changing it needs manage:storage across the whole install.",
+      ),
+    ).toBeInTheDocument();
+    const days = screen.getByLabelText("Invite lifetime (days)");
+    await user.clear(days);
+    await user.type(days, "14");
+    await user.click(
+      screen.getAllByRole("button", { name: "Save" }).at(1) as HTMLElement,
+    );
+    await waitFor(() => {
+      expect(bodiesOf("PUT", SETTINGS)[0]).toHaveProperty(
+        "defaults.invite_days",
+        14,
+      );
+    });
+    expect(bodiesOf("PUT", SETTINGS)[0]).not.toHaveProperty(
+      "defaults.restore_bwlimit",
+    );
   });
 
   it("lists a cluster's backup storages, warns about a missing one and saves the ticks", async () => {

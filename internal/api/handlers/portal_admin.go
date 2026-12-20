@@ -256,6 +256,20 @@ func (h *PortalAdminHandler) UpdateSettings(c fiber.Ctx, p *apischema.Params) er
 	if len(errs) > 0 {
 		return portalFieldErrors(c, errs)
 	}
+	// A restore bandwidth limit above 0 rides on every portal restore on every cluster and can lift the
+	// limits configured there, which a staff restore may do only with manage:storage (bwlimit.go): so a
+	// new one needs it install-wide. 0 sends none, and the stored limit can be saved back unchanged.
+	if upd.Defaults != nil && upd.Defaults.RestoreBWLimit > 0 && upd.Defaults.RestoreBWLimit != current.Defaults.RestoreBWLimit {
+		allowed, err := hasGlobalPerm(c, "manage", "storage")
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			return fiber.NewError(fiber.StatusForbidden, "A restore bandwidth limit of "+strconv.Itoa(upd.Defaults.RestoreBWLimit)+
+				" KiB/s can lift the restore limits configured on the clusters, which requires manage:storage across "+
+				"the whole install. Keep the stored one, or send 0 for none.")
+		}
+	}
 	// Plain http puts the set-password link, which is a credential, in mail that points at
 	// an unencrypted page: asked for deliberately, as the virtio-win mirror asks.
 	// An address already stored is not asked about again; one that was confirmed is recorded.

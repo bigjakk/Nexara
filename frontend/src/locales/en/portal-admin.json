@@ -166,6 +166,7 @@
     "restoreConcurrency": "Restores at once per cluster",
     "restoreBwlimit": "Restore bandwidth limit",
     "restoreBwlimitHint": "KiB/s. Slows restores from a file storage; a PBS restore ignores it. 0: Proxmox's own limit.",
+    "restoreBwlimitHeld": "Changing it needs manage:storage across the whole install.",
     "machines": "Handed-over guests",
     "machinesEmpty": "No guest has been handed over yet.",
     "guest": "Guest",
