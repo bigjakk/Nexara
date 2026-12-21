@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -741,6 +742,7 @@ func (s *Syncer) SyncCluster(ctx context.Context, cluster db.Cluster) (*ClusterM
 	// The node rows as they stood before this pass writes any: what a node
 	// removal is planned against (pruneRemovedNodes).
 	knownNodes, knownErr := s.queries.ListNodesByCluster(ctx, cluster.ID)
+	notAnswering := map[string]bool{}
 	for _, node := range nodes {
 		nr, err := s.syncNode(ctx, client, cluster.ID, node, vmExtra, nodeHAState)
 		if err != nil {
@@ -764,6 +766,12 @@ func (s *Syncer) SyncCluster(ctx context.Context, cluster db.Cluster) (*ClusterM
 		if s.healthMonitor != nil {
 			s.healthMonitor.RecordSuccess(ctx, nr.Node)
 		}
+		if nr.NotAnswering {
+			s.logger.Warn("a node is not answering; this pass asks it nothing more",
+				"cluster_id", cluster.ID, "node", node.Node)
+			delete(askable, node.Node)
+			notAnswering[node.Node] = true
+		}
 
 		result.NodeMetrics = append(result.NodeMetrics, nr.NodeMetric)
 		result.VMMetrics = append(result.VMMetrics, nr.VMMetrics...)
@@ -782,7 +790,8 @@ func (s *Syncer) SyncCluster(ctx context.Context, cluster db.Cluster) (*ClusterM
 	nodesRemoved := s.pruneRemovedNodes(ctx, cluster, knownNodes, knownErr, nodes, clusterStatus, statusErr)
 
 	// Collect storage-replication job status.
-	s.syncReplication(ctx, client, cluster.ID, proxmox.AskableNodeNames(nodes))
+	s.syncReplication(ctx, client, cluster.ID, slices.DeleteFunc(proxmox.AskableNodeNames(nodes),
+		func(n string) bool { return notAnswering[n] }))
 
 	// Sync Ceph data once per cluster, asking the nodes not offline in order
 	// until one runs Ceph.
@@ -926,7 +935,7 @@ func (s *Syncer) SyncCluster(ctx context.Context, cluster db.Cluster) (*ClusterM
 
 	// Ingest completed Proxmox tasks into the audit log (deduplicating
 	// against tasks that Nexara itself initiated).
-	listedNodes, offlineNodes := s.syncTasks(ctx, client, cluster)
+	listedNodes, offlineNodes := s.syncTasksSkipping(ctx, client, cluster, notAnswering)
 
 	// Reconcile Nexara-dispatched tasks still marked "running": poll each UPID
 	// and flip to completed/failed. Kept separate from syncTasks because
@@ -984,12 +993,105 @@ func parseNodeHAState(raw map[string]json.RawMessage) map[string]string {
 	return out
 }
 
+// errNodeNotAnswering is a read of a node the pass did not send: the node
+// stopped answering earlier in it (nodeClient).
+var errNodeNotAnswering = errors.New("the node is not answering this pass")
+
+// readUnanswered reports whether the endpoint could not get a read of a node
+// answered: pveproxy's 595 while connecting or 596 during the request
+// (AnyEvent::HTTP's own codes), or a read sent and never answered in time. Not
+// once the pass itself is ending.
+func readUnanswered(ctx context.Context, err error) bool {
+	if ctx.Err() != nil {
+		return false
+	}
+	var apiErr *proxmox.APIError
+	return (errors.As(err, &apiErr) && (apiErr.StatusCode == 595 || apiErr.StatusCode == 596)) ||
+		errors.Is(err, proxmox.ErrNoAnswerInTime)
+}
+
+// nodeClient is the client syncNode reads one node through. A hung node (its
+// pvedaemon or pveproxy stopped) is still listed online, and each read of it
+// waits about 30 s, until the pass runs out of time for every node. So once
+// its first read goes unanswered, or a second does after it answered another,
+// its further reads fail at once with errNodeNotAnswering. One slow read of a
+// node that answers otherwise (a disk list waiting on smartctl) is still
+// waited for, as before.
+type nodeClient struct {
+	ProxmoxClient
+	answered   bool
+	unanswered int
+}
+
+// stopped reports whether the pass reads the node no further.
+func (c *nodeClient) stopped() bool {
+	return c.unanswered >= 2 || (c.unanswered == 1 && !c.answered)
+}
+
+// nodeRead is read, unless c has stopped reading its node; any answer, an
+// error's too, shows the node answers.
+func nodeRead[T any](ctx context.Context, c *nodeClient, read func() (T, error)) (T, error) {
+	if c.stopped() {
+		var zero T
+		return zero, errNodeNotAnswering
+	}
+	v, err := read()
+	if readUnanswered(ctx, err) {
+		c.unanswered++
+	} else {
+		c.answered = true
+	}
+	return v, err
+}
+
+func (c *nodeClient) GetNodeStatus(ctx context.Context, node string) (*proxmox.NodeStatus, error) {
+	return nodeRead(ctx, c, func() (*proxmox.NodeStatus, error) { return c.ProxmoxClient.GetNodeStatus(ctx, node) })
+}
+
+func (c *nodeClient) GetNodeDNS(ctx context.Context, node string) (*proxmox.NodeDNS, error) {
+	return nodeRead(ctx, c, func() (*proxmox.NodeDNS, error) { return c.ProxmoxClient.GetNodeDNS(ctx, node) })
+}
+
+func (c *nodeClient) GetNodeTime(ctx context.Context, node string) (*proxmox.NodeTime, error) {
+	return nodeRead(ctx, c, func() (*proxmox.NodeTime, error) { return c.ProxmoxClient.GetNodeTime(ctx, node) })
+}
+
+func (c *nodeClient) GetNodeSubscription(ctx context.Context, node string) (*proxmox.NodeSubscription, error) {
+	return nodeRead(ctx, c, func() (*proxmox.NodeSubscription, error) { return c.ProxmoxClient.GetNodeSubscription(ctx, node) })
+}
+
+func (c *nodeClient) GetVMs(ctx context.Context, node string) ([]proxmox.VirtualMachine, error) {
+	return nodeRead(ctx, c, func() ([]proxmox.VirtualMachine, error) { return c.ProxmoxClient.GetVMs(ctx, node) })
+}
+
+func (c *nodeClient) GetContainers(ctx context.Context, node string) ([]proxmox.Container, error) {
+	return nodeRead(ctx, c, func() ([]proxmox.Container, error) { return c.ProxmoxClient.GetContainers(ctx, node) })
+}
+
+func (c *nodeClient) GetStoragePools(ctx context.Context, node string) ([]proxmox.StoragePool, error) {
+	return nodeRead(ctx, c, func() ([]proxmox.StoragePool, error) { return c.ProxmoxClient.GetStoragePools(ctx, node) })
+}
+
+func (c *nodeClient) GetNodeDisks(ctx context.Context, node string) ([]proxmox.NodeDisk, error) {
+	return nodeRead(ctx, c, func() ([]proxmox.NodeDisk, error) { return c.ProxmoxClient.GetNodeDisks(ctx, node) })
+}
+
+func (c *nodeClient) GetNetworkInterfaces(ctx context.Context, node string) ([]proxmox.NetworkInterface, error) {
+	return nodeRead(ctx, c, func() ([]proxmox.NetworkInterface, error) { return c.ProxmoxClient.GetNetworkInterfaces(ctx, node) })
+}
+
+func (c *nodeClient) GetNodePCIDevices(ctx context.Context, node string) ([]proxmox.NodePCIDevice, error) {
+	return nodeRead(ctx, c, func() ([]proxmox.NodePCIDevice, error) { return c.ProxmoxClient.GetNodePCIDevices(ctx, node) })
+}
+
 // syncNode syncs a single node and all its resources (VMs, containers, storage)
 // and returns collected metric snapshots.
 func (s *Syncer) syncNode(ctx context.Context, client ProxmoxClient, clusterID uuid.UUID, node proxmox.NodeListEntry, vmExtra map[int32]vmExtraFields, nodeHAState map[string]string) (*nodeCollectionResult, error) {
 	if node.Status == "offline" {
 		return s.syncListedNode(ctx, clusterID, node, nodeHAState)
 	}
+	reads := &nodeClient{ProxmoxClient: client}
+	client = reads
 
 	// Fetch detailed node status for PVE version, CPU info, and metrics.
 	var pveVersion string
@@ -1283,6 +1385,7 @@ func (s *Syncer) syncNode(ctx context.Context, client ProxmoxClient, clusterID u
 		VMMetrics:    allVMSnapshots,
 		StorageAdded: storageAdded,
 		SyncOK:       vmErr == nil && ctErr == nil,
+		NotAnswering: reads.stopped(),
 	}, nil
 }
 

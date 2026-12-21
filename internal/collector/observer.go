@@ -1755,13 +1755,25 @@ func (p *observePass) readWithError(ctx context.Context, target proxmox.ObserveT
 	case !observeUnanswered(err):
 		p.connFails.Store(0)
 		if node != "" {
-			p.nodeAnswered(node)
+			if readUnanswered(ctx, err) {
+				// The endpoint answered that its node did not (595, 596).
+				p.nodeUnanswered(node)
+			} else {
+				p.nodeAnswered(node)
+			}
 		}
 	case node != "" && !errors.Is(err, proxmox.ErrConnectionFailed):
 		// The endpoint took the read, and the node it proxies to did not
 		// answer: that node's reads stop, the pass goes on.
 		p.nodeUnanswered(node)
 	default:
+		if node != "" && errors.Is(err, proxmox.ErrNoAnswerInTime) {
+			// Sent, and its node never answered: pveproxy can wait on a hung
+			// node past observeCallTimeout, and the client then reports the
+			// endpoint. The node stops for the pass; the endpoint's count goes
+			// on too, so an endpoint that hangs itself still ends the pass.
+			p.nodeUnanswered(node)
+		}
 		if p.connFails.Add(1) >= observeAbortAfter && p.aborted.CompareAndSwap(false, true) {
 			p.o.logger.Debug("object observer: cluster stopped answering, pass ended",
 				"cluster_id", p.cluster.ID)

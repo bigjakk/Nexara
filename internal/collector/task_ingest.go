@@ -38,6 +38,13 @@ import (
 // watermark back, as before.) A task that failed to ingest holds the watermark
 // back too, so the next pass lists it again; its node's status changes are not held.
 func (s *Syncer) syncTasks(ctx context.Context, client ProxmoxClient, cluster db.Cluster) (listed, offline []string) {
+	return s.syncTasksSkipping(ctx, client, cluster, nil)
+}
+
+// syncTasksSkipping is syncTasks, leaving out the nodes in skip (the pass's
+// nodes not answering, nodeClient): their tasks wait for a later pass, as
+// after a failed read.
+func (s *Syncer) syncTasksSkipping(ctx context.Context, client ProxmoxClient, cluster db.Cluster, skip map[string]bool) (listed, offline []string) {
 	// Load high-water mark (default: 24h ago on first run).
 	since, err := s.queries.GetTaskSyncState(ctx, cluster.ID)
 	if err != nil {
@@ -69,6 +76,10 @@ func (s *Syncer) syncTasks(ctx context.Context, client ProxmoxClient, cluster db
 		if node.Status == "offline" {
 			fetchFailed = true
 			offline = append(offline, node.Node)
+			continue
+		}
+		if skip[node.Node] {
+			fetchFailed = true
 			continue
 		}
 		tasks, err := client.GetNodeTasks(ctx, node.Node, since, 500)

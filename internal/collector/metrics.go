@@ -80,6 +80,9 @@ type nodeCollectionResult struct {
 	// for this node. Used to gate stale-VM pruning so a transient Proxmox
 	// API failure on one node doesn't briefly wipe its inventory.
 	SyncOK bool
+	// NotAnswering is true when the node stopped answering during the pass
+	// (nodeClient): the pass asks it nothing more.
+	NotAnswering bool
 }
 
 // cephClusterMetricSnapshot holds cluster-wide Ceph metrics.
