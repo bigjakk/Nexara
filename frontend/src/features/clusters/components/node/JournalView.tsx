@@ -32,6 +32,7 @@ import {
   journalPriorityClass,
   journalQuery,
   keepNewest,
+  spanEntries,
   type JournalFilters,
   type JournalRecords,
 } from "../../lib/journal";
@@ -302,6 +303,7 @@ export function JournalView({
           key={JSON.stringify(readKey)}
           records={base.data}
           live={mode === "live"}
+          since={shown?.since}
           filters={filters}
           read={read}
         />
@@ -331,21 +333,27 @@ export function JournalView({
 function JournalLines({
   records,
   live,
+  since,
   filters,
   read,
 }: {
   records: JournalRecords;
   live: boolean;
+  /** A span's start, in seconds; its read is its newest JOURNAL_MAX_LINES. */
+  since?: number | undefined;
   filters: JournalFilters;
   read: (query: URLSearchParams) => Promise<JournalRecords>;
 }) {
   const { t } = useTranslation("clusters");
-  // Only live mode is kept to JOURNAL_MAX_LINES: a span is read from the top,
-  // and its days alone bound it.
-  const [buffer, setBuffer] = useState(() => {
-    const read = { lines: records.entries, key0: 0, trimmed: false };
-    return live ? keepNewest(read) : read;
+  // Live mode keeps the newest JOURNAL_MAX_LINES as it pages and follows; a
+  // span keeps the lines of its own days, shown from the top.
+  const [start] = useState(() => {
+    const page = { lines: records.entries, key0: 0, trimmed: false };
+    if (since === undefined) return { buffer: keepNewest(page), more: false };
+    const span = spanEntries(records.entries, since);
+    return { buffer: { ...page, lines: span.entries }, more: span.more };
   });
+  const [buffer, setBuffer] = useState(start.buffer);
   const [first, setFirst] = useState(records.first_cursor);
   const [olderState, setOlderState] = useState<
     "idle" | "loading" | "failed" | "none"
@@ -448,6 +456,11 @@ function JournalLines({
       {trimmed && (
         <p className="mb-2 text-xs text-muted-foreground">
           {t("journalView.trimmed", { max: String(JOURNAL_MAX_LINES) })}
+        </p>
+      )}
+      {start.more && (
+        <p className="mb-2 text-xs text-muted-foreground">
+          {t("journalView.spanMore", { max: String(JOURNAL_MAX_LINES) })}
         </p>
       )}
       {live && first !== "" && !trimmed && olderState !== "none" && (

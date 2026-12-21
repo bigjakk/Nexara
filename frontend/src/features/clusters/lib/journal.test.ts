@@ -5,6 +5,8 @@ import {
   journalQuery,
   keepNewest,
   NO_JOURNAL_FILTERS,
+  spanEntries,
+  type JournalEntry,
   type JournalFilters,
   type JournalRead,
 } from "./journal";
@@ -41,16 +43,43 @@ describe("journalQuery", () => {
       "structured=1&startcursor=c2&priority=3&kernel=1",
     ],
     [
-      "a span",
+      "a span, as its newest lines before until",
       { kind: "span", since: 100, until: 200 },
       NO_JOURNAL_FILTERS,
       false,
-      "structured=1&since=100&until=200",
+      "structured=1&until=200&lastentries=5000",
     ],
   ])("%s", (_, read, f, withChoices, want) => {
     expect(
       decodeURIComponent(journalQuery(read, f, withChoices).toString()),
     ).toBe(want);
+  });
+});
+
+// A span is read as its newest lines, so the read can reach back before the
+// span (dropped), and only a full read wholly inside it may hide earlier lines.
+describe("spanEntries", () => {
+  const at = (sec: number, reboot = false): JournalEntry => ({
+    time_us: sec * 1_000_000,
+    ...(reboot ? { reboot: true } : {}),
+  });
+  const full = (from: number) =>
+    Array.from({ length: JOURNAL_MAX_LINES }, (_, i) => at(from + i));
+  it.each<[string, JournalEntry[], number, boolean]>([
+    ["drops the lines before the span", [at(99), at(100), at(150)], 2, false],
+    ["nothing in the span", [at(50), at(60)], 0, false],
+    ["a full read inside the span", full(100), JOURNAL_MAX_LINES, true],
+    ["a full read reaching before it", full(99), JOURNAL_MAX_LINES - 1, false],
+    [
+      "a reboot mark is not a line",
+      full(100).map((e, i) => (i === 2500 ? at(2600, true) : e)),
+      JOURNAL_MAX_LINES,
+      false,
+    ],
+  ])("%s", (_, entries, kept, more) => {
+    const got = spanEntries(entries, 100);
+    expect(got.entries).toHaveLength(kept);
+    expect(got.more).toBe(more);
   });
 });
 

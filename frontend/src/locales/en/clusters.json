@@ -331,6 +331,7 @@
     "older": "Load older entries",
     "olderFailed": "Could not read the older entries.",
     "trimmed": "Only the newest {{max}} lines are kept.",
+    "spanMore": "Showing the newest {{max}} lines of this span. Move Until earlier or filter to see older ones.",
     "subject": "this node's system log",
     "empty": "Nothing logged."
   },

@@ -1318,7 +1318,7 @@ other's common case.
 
 | Parameter | Description |
 |-----------|-------------|
-| `lastentries` | The newest N lines, 1 to 5000. The common case, and the one `syslog` cannot express. A value above 5000 is a 400, not clamped; defaults to 500 when no other bound is given. |
+| `lastentries` | The newest N lines, 1 to 5000; with `until`, the newest N before it (it conflicts with `since` and `startcursor`). The common case, and the one `syslog` cannot express. A value above 5000 is a 400, not clamped; defaults to 500 when no other bound is given. |
 | `since`, `until` | Same accepted forms as above, but sent to Proxmox as **unix timestamps**, so no wall clock — and no node timezone — is involved at any point. A wall-clock string given here is read as UTC. |
 | `startcursor`, `endcursor` | Opaque journal cursors, for resuming a read: `startcursor` reads the entries after the last cursor of a previous read, `endcursor` those before its first. |
 | `priority` | A syslog level, `0` (emerg) to `7` (debug), with every more severe one, or a `LOW..HIGH` range. Empty is no filter. |

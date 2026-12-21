@@ -191,9 +191,10 @@ func journalParams() apischema.Properties {
 			// The ceiling the handler clamped to with min(), read from its
 			// own constant; declared as a bound so an over-large ask is a
 			// 400 rather than a quiet substitution.
-			Maximum:     apischema.Ptr(float64(handlers.MaxJournalEntries)),
-			Typetext:    "<integer>",
-			Description: "Return the newest N lines. Omitted with no window and no cursor reads the last 500.",
+			Maximum:  apischema.Ptr(float64(handlers.MaxJournalEntries)),
+			Typetext: "<integer>",
+			Description: "Return the newest N lines, those before until when it is given. Conflicts with since and " +
+				"startcursor. Omitted with no window and no cursor reads the last 500.",
 		},
 		"startcursor": optString(1024, "<cursor>",
 			"Read the entries after this journald cursor, as the last cursor of a previous read reports "+

@@ -21,14 +21,15 @@ const PAGE = {
   entries: [LINE],
 };
 
-// The default span: from the local midnight 3 days back to tomorrow's.
+// The default span: from the local midnight 3 days back to tomorrow's, read as
+// its newest lines before its end.
 const midnight = (days: number) => {
   const d = new Date();
   d.setHours(0, 0, 0, 0);
   d.setDate(d.getDate() + days);
   return String(Math.floor(d.getTime() / 1000));
 };
-const SPAN = `${JOURNAL}?structured=1&since=${midnight(-3)}&until=${midnight(1)}&identifiers=1&units=1`;
+const SPAN = `${JOURNAL}?structured=1&until=${midnight(1)}&lastentries=5000&identifiers=1&units=1`;
 
 afterEach(() => {
   vi.useRealTimers();
@@ -84,11 +85,12 @@ it("reads the newest page again until a read carries a cursor", async () => {
   ).toBeInTheDocument();
 });
 
-// A span is read from the top and only its days bound it, so none of its lines
-// is dropped: only live mode keeps the newest JOURNAL_MAX_LINES.
-it("keeps every line of a time span read", async () => {
-  const entries = Array.from({ length: 5003 }, (_, i) => ({
-    time_us: 1764100000000000 + i,
+// A full read inside the span says the span holds more: a busy node's few
+// days pass what one answer may carry.
+it("says when a time span holds more than its newest lines", async () => {
+  const since = Number(midnight(-3));
+  const entries = Array.from({ length: 5000 }, (_, i) => ({
+    time_us: (since + i) * 1_000_000,
     identifier: "pveproxy",
     message: `line ${String(i)}`,
   }));
@@ -100,5 +102,7 @@ it("keeps every line of a time span read", async () => {
   renderWithProviders(<JournalView host={HOST} />);
   await user.click(screen.getByRole("button", { name: "Time span" }));
   expect(await screen.findByText(/pveproxy: line 0$/)).toBeInTheDocument();
-  expect(screen.queryByText(/Only the newest/)).not.toBeInTheDocument();
+  expect(
+    screen.getByText(/Showing the newest 5000 lines of this span/),
+  ).toBeInTheDocument();
 });

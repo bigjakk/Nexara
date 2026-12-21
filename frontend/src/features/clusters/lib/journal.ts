@@ -61,7 +61,10 @@ export const JOURNAL_PRIORITIES = [
 /** How many lines a live read starts with, and pages back by. */
 export const JOURNAL_PAGE = 500;
 
-/** The most lines the view keeps; past it the oldest go. */
+/**
+ * The most lines the view keeps; past it the oldest go. Also a span read's
+ * lastentries, which the route caps at the same 5000 (MaxJournalEntries).
+ */
 export const JOURNAL_MAX_LINES = 5000;
 
 /**
@@ -97,7 +100,10 @@ export type JournalRead =
 /**
  * The query of one read, as JournalView's doLoad builds it: kernel-only
  * leaves out the unit and identifier, and the first read also asks for the
- * identifiers and units present, for the filters' choices.
+ * identifiers and units present, for the filters' choices. A span is read as
+ * its newest JOURNAL_MAX_LINES (spanEntries): a whole span can pass what one
+ * answer may carry, and Proxmox caps a read only back from an end (its reader
+ * refuses lastentries beside since).
  */
 export function journalQuery(
   read: JournalRead,
@@ -111,8 +117,8 @@ export function journalQuery(
   if (read.kind === "before") q.set("endcursor", read.cursor);
   if (read.kind === "after") q.set("startcursor", read.cursor);
   if (read.kind === "span") {
-    q.set("since", String(read.since));
     q.set("until", String(read.until));
+    q.set("lastentries", String(JOURNAL_MAX_LINES));
   }
   if (filters.priority !== "") q.set("priority", filters.priority);
   if (filters.kernel) {
@@ -126,6 +132,25 @@ export function journalQuery(
     q.set("units", "1");
   }
   return q;
+}
+
+/**
+ * A span's lines from the read of its newest JOURNAL_MAX_LINES, which can
+ * reach back before since (seconds): those are dropped. more says the span
+ * may hold earlier lines than these: the read came back full and none of it
+ * was before the span.
+ */
+export function spanEntries(
+  entries: JournalEntry[],
+  since: number,
+): { entries: JournalEntry[]; more: boolean } {
+  const start = entries.findIndex((e) => e.time_us >= since * 1_000_000);
+  if (start === -1) return { entries: [], more: false };
+  const lines = entries.filter((e) => !e.reboot).length;
+  return {
+    entries: entries.slice(start),
+    more: start === 0 && lines >= JOURNAL_MAX_LINES,
+  };
 }
 
 /**
