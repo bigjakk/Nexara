@@ -1206,9 +1206,9 @@ It is only for customer accounts: a local account that holds no role and is an o
 
 ### Password Reset
 
-**Settings** on a VM sets a guest user's password through the **QEMU guest agent**. It needs the agent installed and running in the guest. There is no cloud-init fallback in this build, and a container has no password reset.
+**Settings** on a VM sets a guest user's password through the **QEMU guest agent**, on Linux and Windows guests alike. It needs the agent installed and running in the guest (on Windows, the QEMU Guest Agent service from the VirtIO drivers) and the VM's guest agent option on; otherwise the tab says what is missing, or that the machine must be started first. The user name starts as `Administrator` on a Windows guest and `root` on any other, from the OS the agent reported or else the VM's Proxmox OS type. On Windows it sets a local account (on a domain controller, the domain's), and the password must meet Windows' password rules; on Windows 10 and 11 the built-in Administrator is off unless someone turned it on, so a customer there enters their own account. When the guest itself refuses, for an unknown user or a password its rules reject, the customer is told so rather than asked to try again. There is no cloud-init fallback in this build, and a container has no password reset.
 
-- The user name is 1 to 32 letters, digits, dots, dashes or underscores; the password 5 to 1024 characters.
+- The user name is 1 to 32 letters, digits, dots, dashes or underscores, so an account whose name has a space or a letter outside ASCII cannot be reset here; the password is 5 to 1024 characters.
 - A machine takes 5 resets an hour.
 - Nexara never logs or stores the password. The audit row records that a reset happened, for which user, and by whom.
 

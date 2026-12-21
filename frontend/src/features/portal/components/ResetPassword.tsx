@@ -22,16 +22,20 @@ const validPassword = (p: string) =>
 /** Settings: reset a user's password on a VM, by the way the machine allows. */
 export function ResetPassword({
   machineId,
+  state,
   disabled = false,
 }: {
   machineId: string;
+  /** The machine's live state: a start or stop asks again how a reset would work. */
+  state: string;
   /** A restore is running: the server would refuse it. */
   disabled?: boolean;
 }) {
   const { t } = useTranslation("portal");
-  const method = usePortalPasswordMethod(machineId);
+  const method = usePortalPasswordMethod(machineId, state);
   const reset = usePortalPasswordReset(machineId);
-  const [username, setUsername] = useState("root");
+  // null until the customer types: the default follows the machine's OS.
+  const [typed, setTyped] = useState<string | null>(null);
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
 
@@ -43,13 +47,21 @@ export function ResetPassword({
       </p>
     );
   }
+  const windows = method.data.os === "windows";
   if (method.data.method === "none") {
+    const why =
+      method.data.reason === "not_running"
+        ? t("settings.notRunning")
+        : windows
+          ? t("settings.noneWindows")
+          : t("settings.none");
     return (
       <Panel title={t("settings.title")}>
-        <p className="text-sm text-muted-foreground">{t("settings.none")}</p>
+        <p className="text-sm text-muted-foreground">{why}</p>
       </Panel>
     );
   }
+  const username = typed ?? (windows ? "Administrator" : "root");
 
   const userOk = USERNAME.test(username);
   const passOk = validPassword(password);
@@ -65,7 +77,12 @@ export function ResetPassword({
   };
 
   return (
-    <Panel title={t("settings.title")} aside={t("settings.description")}>
+    <Panel
+      title={t("settings.title")}
+      aside={
+        windows ? t("settings.descriptionWindows") : t("settings.description")
+      }
+    >
       <form
         className="max-w-sm space-y-3"
         onSubmit={(e) => {
@@ -81,7 +98,7 @@ export function ResetPassword({
             spellCheck={false}
             value={username}
             onChange={(e) => {
-              setUsername(e.target.value);
+              setTyped(e.target.value);
             }}
           />
           {!userOk && (

@@ -1936,3 +1936,12 @@ export interface PortalActivity {
 }
 
 export type PortalPasswordMethod = "agent" | "none";
+
+/** What a portal password reset would use, and what it adapts to. */
+export interface PortalPasswordAnswer {
+  method: PortalPasswordMethod;
+  /** From the OS the guest agent reported, else the VM's Proxmox OS type. */
+  os?: "windows" | "linux" | "other";
+  /** Why no reset is possible, when method is none. */
+  reason?: "not_running" | "no_agent";
+}

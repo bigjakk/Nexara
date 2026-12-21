@@ -288,7 +288,11 @@ export function PortalMachinePage({ tab = "overview" }: { tab?: MachineTab }) {
           <ActivityTab machineId={m.id} />
         </TabsContent>
         <TabsContent value="settings">
-          <ResetPassword machineId={m.id} disabled={restoreIsOpen(m.restore)} />
+          <ResetPassword
+            machineId={m.id}
+            state={m.state}
+            disabled={restoreIsOpen(m.restore)}
+          />
         </TabsContent>
       </Tabs>
     </div>

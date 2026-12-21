@@ -141,6 +141,9 @@ export function usePortalPower(id: string) {
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: portalKeys.machine(id) });
       void qc.invalidateQueries({ queryKey: portalKeys.machines });
+      // A reboot is too short to change the machine's state, so the password form's
+      // answer is reset too: it asks again, and its recheck for the agent starts over.
+      void qc.resetQueries({ queryKey: ["portal", "password", id] });
     },
   });
 }

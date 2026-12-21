@@ -35,6 +35,43 @@ const (
 	portalMethodNone  = "none"
 )
 
+// portalGuestOS is the OS family a reset form adapts to (Administrator on Windows): from the
+// OS the guest agent last reported, else the VM's Proxmox ostype. An agent's id other than
+// mswindows is a Linux distribution's (ubuntu, debian, ...), except the BSDs.
+func portalGuestOS(g db.Vm) string {
+	v := strings.ToLower(strings.TrimSpace(g.Ostype))
+	if v == "" {
+		v = strings.ToLower(strings.TrimSpace(g.ConfigOstype))
+	}
+	switch {
+	case v == "mswindows" || strings.HasPrefix(v, "win") || strings.HasPrefix(v, "w2k") || v == "wxp" || v == "wvista":
+		return "windows"
+	case v == "" || v == "other" || v == "solaris" || v == "illumos" || v == "macos" || v == "darwin" ||
+		v == "freebsd" || v == "openbsd" || v == "netbsd" || v == "dragonfly":
+		return "other"
+	}
+	return "linux" // l24, l26, or a Linux distribution's id from the agent
+}
+
+// portalNoneReason says why no reset is possible: the machine is not running, or its guest
+// agent did not answer (not installed, not started, or the VM's agent option is off).
+func portalNoneReason(g db.Vm) string {
+	if g.Status != "running" {
+		return "not_running"
+	}
+	return "no_agent"
+}
+
+// portalAgentRefused reports whether the guest itself turned the reset down: an unknown user, a
+// password its rules reject, or a failure inside the guest. Proxmox prefixes "Agent error:" only
+// once the agent has answered (check_agent_error; a Windows guest: "failed to set password: The
+// user name could not be found."); an agent that is off, absent or silent fails without it. A
+// refusal inside a 200 (AgentRefusedError) is what other agent commands send.
+func portalAgentRefused(err error) bool {
+	var apiErr *proxmox.APIError
+	return proxmox.IsAgentRefused(err) || errors.As(err, &apiErr) && strings.Contains(apiErr.Message, "Agent error:")
+}
+
 // There is no cloud-init fallback on purpose: qemu-server writes cipassword into the guest's
 // user-data unquoted (a crafted value can inject cloud-config), the setting outlives the
 // person's access, and a Windows guest keeps it in plain text.
@@ -250,7 +287,11 @@ func (h *PortalPasswordHandler) Method(c fiber.Ctx, _ *apischema.Params) error {
 		slog.Warn("portal password: reading the method failed", "machine_id", a.MachineID, "error", err)
 		return portalUnavailable()
 	}
-	return c.JSON(fiber.Map{"method": method})
+	answer := fiber.Map{"method": method, "os": portalGuestOS(guest)}
+	if method == portalMethodNone {
+		answer["reason"] = portalNoneReason(guest)
+	}
+	return c.JSON(answer)
 }
 
 func portalUnavailable() error {
@@ -301,6 +342,9 @@ func (h *PortalPasswordHandler) Reset(c fiber.Ctx, p *apischema.Params) error {
 		return portalUnavailable()
 	}
 	if method != portalMethodAgent {
+		if portalNoneReason(guest) == "not_running" {
+			return portalConflict("not_running", "Start the machine to reset a password")
+		}
 		return portalConflict("agent_unavailable", "Install the QEMU guest agent to reset passwords here")
 	}
 	ok, err := h.backend.Reserve(c, guest, a.MachineID, h.clock().Add(-portalPasswordWindow), portalPasswordResets)
@@ -318,6 +362,9 @@ func (h *PortalPasswordHandler) Reset(c fiber.Ctx, p *apischema.Params) error {
 		details["outcome"] = "failed"
 		raw, _ := json.Marshal(details)
 		h.backend.Audit(c, guest, a.MachineID, "portal_password_reset_failed", raw)
+		if portalAgentRefused(err) {
+			return portalUnprocessable("password_refused", "The machine refused the change. Check the user name and that the password meets its rules; if both are right, ask your provider")
+		}
 		return slugError{err: fiber.NewError(fiber.StatusBadGateway, "The password could not be changed: try again in a minute"), slug: "password_failed"}
 	}
 	raw, _ := json.Marshal(details)

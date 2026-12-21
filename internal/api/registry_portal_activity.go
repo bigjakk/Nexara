@@ -44,8 +44,9 @@ func registerPortalActivityEndpoints(reg *Registry, activity *handlers.PortalAct
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
 		Path:   pathPrefix + "portal/machines/:machine_id/password",
-		Description: "How a password reset would work now: agent (the machine is running and its guest agent answers) or none. " +
-			"A VM only: 409 not_supported for a container. Pings the guest agent for up to 5 seconds; a ping that fails " +
+		Description: "How a password reset would work now: agent (the machine is running and its guest agent answers) or none, " +
+			"with reason not_running or no_agent; and os, windows, linux or other, from the OS the guest agent reported or else " +
+			"the VM's Proxmox OS type (the form offers Administrator on windows, root otherwise). A VM only: 409 not_supported for a container. Pings the guest agent for up to 5 seconds; a ping that fails " +
 			"in any other way (a timeout, a node error) is 503 unavailable, not none. Limited per user. An interactive " +
 			"session only: an API key gets 403.",
 		Group:       "Portal",
@@ -60,8 +61,9 @@ func registerPortalActivityEndpoints(reg *Registry, activity *handlers.PortalAct
 		Description: "Set a guest user's password. The password is write-only: it is never answered, audited or logged. " +
 			"Answers 200 {\"method\": \"agent\"}. 422 invalid_username (1 to 32 of " +
 			"letters, digits, dot, dash, underscore, not starting with a dash) or invalid_password (5 to 1024 characters, " +
-			"no control characters, U+2028 and U+2029 included); 409 not_supported (a container), agent_unavailable " +
-			"(the machine is not running or has no guest agent); 503 unavailable (the agent could not be asked); 429 " +
+			"no control characters, U+2028 and U+2029 included), or password_refused (the guest turned it down: an unknown user, " +
+			"a password its rules reject, or another failure inside it); 409 not_supported (a container), not_running (the machine is not running) or " +
+			"agent_unavailable (no guest agent answers); 503 unavailable (the agent could not be asked); 429 " +
 			"too_many_resets (5 attempts an hour per machine, failed ones counted); 502 password_failed. An " +
 			"interactive session only: an API key gets 403.",
 		Group:       "Portal",

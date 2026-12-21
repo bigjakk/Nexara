@@ -18,6 +18,7 @@ import (
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/portal"
 	"github.com/bigjakk/nexara/internal/portal/portaltest"
+	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
 type fakePasswordBackend struct {
@@ -94,6 +95,7 @@ func TestPortalPasswordRoutes(t *testing.T) {
 		{"a ping that failed on the method read", true, "", nil, fakePasswordBackend{methodErr: errors.New("500")}, 503, "unavailable", nil},
 		{"a restore is open", false, good, func(m *portaltest.Machine) { m.Restore = openRestoreRow() }, fakePasswordBackend{method: "agent"}, 409, "restore_running", nil},
 		{"nothing to use", false, good, nil, fakePasswordBackend{method: "none"}, 409, "agent_unavailable", nil},
+		{"a stopped machine", false, good, func(m *portaltest.Machine) { m.VM.Status = "stopped" }, fakePasswordBackend{method: "none"}, 409, "not_running", nil},
 		{"a container", false, good, func(m *portaltest.Machine) { m.VM.Type = "lxc"; m.Row.GuestType = "lxc" }, fakePasswordBackend{method: "agent"}, 409, "not_supported", nil},
 		{"a container's method", true, "", func(m *portaltest.Machine) { m.VM.Type = "lxc"; m.Row.GuestType = "lxc" }, fakePasswordBackend{}, 409, "not_supported", nil},
 		{"without the permission", false, good, func(m *portaltest.Machine) {
@@ -110,6 +112,10 @@ func TestPortalPasswordRoutes(t *testing.T) {
 		{"a password of 1025", false, `{"username": "root", "password": "` + strings.Repeat("a", 1025) + `"}`, nil, fakePasswordBackend{method: "agent"}, 422, "invalid_password", nil},
 		{"the sixth reset in an hour", false, good, nil, fakePasswordBackend{method: "agent", resets: 5}, 429, "too_many_resets", nil},
 		{"Proxmox refuses", false, good, nil, fakePasswordBackend{method: "agent", setErr: errors.New("500 on pve-01 192.0.2.5")}, 502, "password_failed", []string{"reserve", "set:root"}},
+		{"the guest refuses", false, good, nil, fakePasswordBackend{method: "agent", setErr: &proxmox.APIError{StatusCode: 500,
+			Message: "Agent error: failed to set password: The user name could not be found."}}, 422, "password_refused", []string{"reserve", "set:root"}},
+		{"the agent refuses inside a 200", false, good, nil, fakePasswordBackend{method: "agent", setErr: &proxmox.AgentRefusedError{
+			Command: "set-user-password", Desc: "denied"}}, 422, "password_refused", []string{"reserve", "set:root"}},
 		{"the reservation cannot be filed", false, good, nil, fakePasswordBackend{method: "agent", reserveErr: errors.New("db down")}, 503, "", nil},
 		{"the method cannot be read", false, good, nil, fakePasswordBackend{methodErr: errors.New("db down")}, 503, "unavailable", nil},
 	}
@@ -137,12 +143,51 @@ func TestPortalPasswordRoutes(t *testing.T) {
 			if strings.Join(b.log, ",") != strings.Join(tc.want, ",") {
 				t.Errorf("did %v, want %v", b.log, tc.want)
 			}
-			for _, leak := range []string{"pve-01", "192.0.2.5", "987654321", "correct-horse"} {
+			for _, leak := range []string{"pve-01", "192.0.2.5", "987654321", "correct-horse", "could not be found"} {
 				if strings.Contains(raw, leak) {
 					t.Errorf("body %s carries %q", raw, leak)
 				}
 			}
 		})
+	}
+}
+
+// The method's answer names the machine's OS family, which the form's default user follows,
+// and, when no reset is possible, why.
+func TestPortalPasswordMethodAnswer(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ status, ostype, method, os, reason string }{
+		{"running", "mswindows", "agent", "windows", ""},
+		{"stopped", "l26", "none", "linux", "not_running"},
+		{"running", "", "none", "other", "no_agent"},
+	} {
+		f := &portaltest.Directory{On: true}
+		id, m := f.Add()
+		m.VM.Status, m.VM.Ostype = tc.status, tc.ostype
+		app := portalPasswordApp(t, f, &fakePasswordBackend{method: tc.method})
+		status, _, raw := portalGet(t, app, "/portal/machines/"+id.String()+"/password")
+		wantReason := tc.reason == "" && !strings.Contains(raw, `"reason"`) || tc.reason != "" && strings.Contains(raw, `"reason":"`+tc.reason+`"`)
+		if status != 200 || !strings.Contains(raw, `"os":"`+tc.os+`"`) || !wantReason {
+			t.Errorf("%s %q: %d %s, want os %s and reason %q", tc.status, tc.ostype, status, raw, tc.os, tc.reason)
+		}
+	}
+}
+
+// The OS family comes from the agent's report when there is one, else the Proxmox ostype.
+func TestPortalGuestOS(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ ostype, config, want string }{
+		{"mswindows", "win11", "windows"},
+		{"", "w2k8", "windows"},
+		{"l26", "l26", "linux"},
+		{"ubuntu", "", "linux"},
+		{"ubuntu", "win11", "linux"}, // the running OS wins over a wrong setting
+		{"freebsd", "other", "other"},
+		{"", "", "other"},
+	} {
+		if got := portalGuestOS(db.Vm{Ostype: tc.ostype, ConfigOstype: tc.config}); got != tc.want {
+			t.Errorf("ostype %q, config %q: %s, want %s", tc.ostype, tc.config, got, tc.want)
+		}
 	}
 }
 

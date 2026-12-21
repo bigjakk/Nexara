@@ -22,20 +22,57 @@ async function fill(user: ReturnType<typeof userEvent.setup>, again = SECRET) {
 }
 
 describe("ResetPassword", () => {
-  it("says to install the guest agent when there is no way to reset", async () => {
-    stubApi({ [URL]: { method: "none" } });
-    renderWithProviders(<ResetPassword machineId="m1" />);
-    expect(
-      await screen.findByText(
-        "Install the QEMU guest agent to reset passwords here.",
-      ),
-    ).toBeInTheDocument();
+  it.each([
+    [{}, /^Install and start the QEMU guest agent in this machine/],
+    [
+      { os: "windows", reason: "no_agent" },
+      /^Install the QEMU Guest Agent from the VirtIO drivers/,
+    ],
+    [
+      { os: "windows", reason: "not_running" },
+      /^Start the machine to reset a password here/,
+    ],
+  ])("says why there is no way to reset (%o)", async (answer, why) => {
+    stubApi({ [URL]: { method: "none", ...answer } });
+    renderWithProviders(<ResetPassword machineId="m1" state="running" />);
+    expect(await screen.findByText(why)).toBeInTheDocument();
     expect(screen.queryByLabelText("New password")).toBeNull();
+  });
+
+  it("asks again when the machine starts", async () => {
+    let started = false;
+    const answer = () =>
+      new Response(
+        JSON.stringify(
+          started
+            ? { method: "agent", os: "linux" }
+            : { method: "none", os: "linux", reason: "not_running" },
+        ),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    stubApi({ [URL]: answer });
+    const { rerender } = renderWithProviders(
+      <ResetPassword machineId="m1" state="stopped" />,
+    );
+    expect(await screen.findByText(/^Start the machine/)).toBeInTheDocument();
+    started = true;
+    rerender(<ResetPassword machineId="m1" state="running" />);
+    expect(await screen.findByLabelText("User name")).toHaveValue("root");
+  });
+
+  it.each([
+    ["windows", "Administrator", /local Windows account/],
+    ["linux", "root", /a user on this machine/],
+  ])("offers the %s machine's own administrator", async (os, name, aside) => {
+    stubApi({ [URL]: { method: "agent", os } });
+    renderWithProviders(<ResetPassword machineId="m1" state="running" />);
+    expect(await screen.findByLabelText("User name")).toHaveValue(name);
+    expect(screen.getByText(aside)).toBeInTheDocument();
   });
 
   it("shows the plain form by the guest agent, with no start-time or SSH warning", async () => {
     stubApi({ [URL]: { method: "agent" } });
-    renderWithProviders(<ResetPassword machineId="m1" />);
+    renderWithProviders(<ResetPassword machineId="m1" state="running" />);
     await screen.findByLabelText("New password");
     expect(
       screen.queryByText(/SSH host keys|next time the machine starts/),
@@ -49,7 +86,7 @@ describe("ResetPassword", () => {
     );
     const user = userEvent.setup({ delay: null });
     const { queryClient } = renderWithProviders(
-      <ResetPassword machineId="m1" />,
+      <ResetPassword machineId="m1" state="running" />,
     );
     await fill(user);
     await user.click(screen.getByRole("button", { name: "Reset password" }));
@@ -80,7 +117,7 @@ describe("ResetPassword", () => {
   it("holds the button shut for a mismatch or an invalid user name", async () => {
     stubApi({ [URL]: { method: "agent" } });
     const user = userEvent.setup({ delay: null });
-    renderWithProviders(<ResetPassword machineId="m1" />);
+    renderWithProviders(<ResetPassword machineId="m1" state="running" />);
     await fill(user, "other-pass");
     expect(screen.getByText("The passwords don't match.")).toBeInTheDocument();
     expect(
@@ -111,6 +148,11 @@ describe("ResetPassword", () => {
       "Password reset is unavailable right now. Try again later.",
     ],
     [422, "invalid_password", "That password isn't valid."],
+    [
+      422,
+      "password_refused",
+      "The machine refused the change. Check the user name and that the password meets its rules; if both are right, ask your provider.",
+    ],
   ])(
     "reports %i %s by its code, never with the password",
     async (status, code, sentence) => {
@@ -125,7 +167,7 @@ describe("ResetPassword", () => {
         },
       );
       const user = userEvent.setup({ delay: null });
-      renderWithProviders(<ResetPassword machineId="m1" />);
+      renderWithProviders(<ResetPassword machineId="m1" state="running" />);
       await fill(user);
       await user.click(screen.getByRole("button", { name: "Reset password" }));
       await vi.waitFor(() => {
