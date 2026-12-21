@@ -17,7 +17,7 @@
   </p>
 </p>
 
-Manage multiple Proxmox clusters from a single pane of glass. Real-time dashboards, a full history of every object, granular RBAC, automated operations and enterprise security — all from one Docker Compose stack.
+Manage multiple Proxmox clusters from a single pane of glass. Real-time dashboards, a full history of every object, granular RBAC, a self-service portal for your customers, automated operations and enterprise security — all from one Docker Compose stack.
 
 <p align="center">
   <img src="docs/screenshots/dashboard.png" alt="Dashboard" width="80%">
@@ -180,6 +180,8 @@ Either way, Proxmox's default self-signed certificate means you'll be shown its 
 - **OIDC/SSO** — Google, Okta, Keycloak, etc.
 - **2FA** — TOTP with recovery codes
 - **Sessions and API keys** — see and revoke your own sign-ins; API keys that act with their owner's permissions and cannot change the owner's credentials
+- **Self-service portal** — hand a VM or container to a customer by email: they sign in to their own page to start and stop it, open its console, take snapshots and invite others, within limits you set and without seeing a node, cluster or storage; on Proxmox VE 9.2.33 or later they can also back up a VM and restore it from its own backups, on storages you choose
+- **Account recovery** — portal customers reset a forgotten password themselves or from a link staff send; any local account, an administrator's included, gets a new password from the container's `reset-password` command
 - **Firewall** — cluster and node rules, templates, SDN
 
 </td>
