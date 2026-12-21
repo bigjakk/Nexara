@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -160,18 +161,35 @@ func TestCORS_Preflight(t *testing.T) {
 }
 
 // CORS headers go only to the origins CORS_ALLOW_ORIGINS names, any origin only for "*",
-// and none at all by default: the SPA is served from the API's own origin.
+// and none at all by default: the SPA is served from the API's own origin. A browser's
+// call from another origin that gets none is logged; the SPA's own calls never are.
 func TestCORS_OnlyTheNamedOrigins(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct{ setting, origin, want string }{
-		{"", "https://app.example.com", ""},
-		{"*", "https://app.example.com", "*"},
-		{"https://app.example.com, https://ops.example.com", "https://ops.example.com", "https://ops.example.com"},
-		{"https://app.example.com", "https://elsewhere.example.com", ""},
-		{"https://app.example.com, *", "https://elsewhere.example.com", "*"}, // Fiber reads any "*" as any origin
+	for _, tc := range []struct {
+		setting, origin, site, want string // site: Sec-Fetch-Site, "" for a preflight without it
+		logged                      bool
+	}{
+		{"", "https://app.example.com", "cross-site", "", true},
+		{"", "https://nexara.example.com", "same-origin", "", false}, // the SPA itself
+		{"", "https://app.example.com", "", "", true},                // an older browser's preflight
+		{"", "null", "cross-site", "", false},                        // a local file: only "*" admits it
+		{"*", "https://app.example.com", "cross-site", "*", false},
+		{"https://app.example.com, https://ops.example.com", "https://ops.example.com", "cross-site", "https://ops.example.com", false},
+		{"https://app.example.com", "https://elsewhere.example.com", "same-site", "", true},
+		{"https://app.example.com, *", "https://elsewhere.example.com", "cross-site", "*", false},                                  // Fiber reads any "*" as any origin
+		{"nexara.example.com, https://app.example.com", "https://app.example.com", "cross-site", "https://app.example.com", false}, // a bare host is skipped, not a panic
 	} {
 		s := newTestServerOn(t, nil, func(c *config.Config) { c.CORSAllowOrigins = tc.setting })
+		seen := make(chan string, 4)
+		s.corsRefusals.warn = func(origin, _ string) { seen <- origin }
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/version", nil)
+		if tc.site == "" {
+			req = httptest.NewRequest(http.MethodOptions, "/api/v1/version", nil)
+			req.Header.Set("Access-Control-Request-Method", "GET")
+		} else {
+			req.Header.Set("Sec-Fetch-Mode", "cors")
+			req.Header.Set("Sec-Fetch-Site", tc.site)
+		}
 		req.Header.Set("Origin", tc.origin)
 		resp, err := s.App().Test(req)
 		if err != nil {
@@ -180,6 +198,57 @@ func TestCORS_OnlyTheNamedOrigins(t *testing.T) {
 		_ = resp.Body.Close()
 		if got := resp.Header.Get("Access-Control-Allow-Origin"); got != tc.want {
 			t.Errorf("CORS_ALLOW_ORIGINS %q, Origin %s: Access-Control-Allow-Origin %q, want %q", tc.setting, tc.origin, got, tc.want)
+		}
+		var logged, want []string
+		for len(seen) > 0 {
+			logged = append(logged, <-seen)
+		}
+		if tc.logged {
+			want = []string{tc.origin}
+		}
+		if !slices.Equal(logged, want) {
+			t.Errorf("CORS_ALLOW_ORIGINS %q, Origin %s (%q): logged %q, want %q", tc.setting, tc.origin, tc.site, logged, want)
+		}
+	}
+}
+
+// An entry Fiber's cors would refuse is skipped and reported, never passed on: cors.New
+// panics on one, and Nexara would not start.
+func TestCORSAllowOrigins_SkipsWhatCORSRefuses(t *testing.T) {
+	t.Parallel()
+	origins, skipped := corsAllowOrigins(" https://app.example.com/ ,nexara.example.com, null,https://app.example.com/app, https://*.example.com,")
+	if want := []string{"https://app.example.com/", "https://*.example.com"}; !slices.Equal(origins, want) {
+		t.Errorf("origins %q, want %q", origins, want)
+	}
+	if want := []string{"nexara.example.com", "null", "https://app.example.com/app"}; !slices.Equal(skipped, want) {
+		t.Errorf("skipped %q, want %q", skipped, want)
+	}
+}
+
+// The refusal log names an origin at most once an hour and remembers at most max
+// origins at once, so a page sending many origins cannot grow it without bound.
+func TestCORSRefusalLog_OncePerOriginPerHour(t *testing.T) {
+	t.Parallel()
+	start := time.Unix(0, 0)
+	now := start
+	l := newCORSRefusalLog()
+	l.now = func() time.Time { return now }
+	l.max = 2
+	for _, step := range []struct {
+		advance time.Duration
+		origin  string
+		want    bool
+	}{
+		{0, "https://a.example.com", true},
+		{time.Minute, "https://a.example.com", false}, // within the hour
+		{0, "https://b.example.com", true},
+		{30 * time.Minute, "https://c.example.com", false}, // two remembered, both within the hour: no room
+		{30 * time.Minute, "https://a.example.com", true},  // an hour after a was logged, not after the full map was seen
+		{0, "https://c.example.com", true},                 // a and b aged out, so c has room
+	} {
+		now = now.Add(step.advance)
+		if got := l.due(step.origin); got != step.want {
+			t.Errorf("at +%v, %s: due %t, want %t", now.Sub(start), step.origin, got, step.want)
 		}
 	}
 }

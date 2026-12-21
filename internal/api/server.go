@@ -56,6 +56,10 @@ type Server struct {
 	// them (sharedLimiter, ratelimit.go).
 	sharedLimits sharedLimitState
 
+	// corsRefusals logs a browser's cross-origin call that got no CORS headers
+	// (corsRefusalLog, cors.go). setupMiddleware sets it.
+	corsRefusals *corsRefusalLog
+
 	config                 *config.Config
 	db                     *pgxpool.Pool
 	queries                *db.Queries

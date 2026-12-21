@@ -57,27 +57,6 @@ const contentSecurityPolicy = "default-src 'self'; " +
 	"form-action 'self'; " +
 	"object-src 'none'"
 
-// corsAllowOrigins converts the comma-separated CORS_ALLOW_ORIGINS config value
-// into the []string that Fiber v3's cors middleware expects (v2 accepted a raw
-// comma-string): the origins it names, "*" when it names "*", and none when it
-// names none, the default, under which no CORS headers are sent at all: the SPA is
-// served from the API's own origin and needs none. The cors middleware sets no
-// credentials here, so a wildcard origin is valid and does not trip v3's
-// AllowCredentials+"*" guard.
-func corsAllowOrigins(raw string) []string {
-	var out []string
-	for _, o := range strings.Split(raw, ",") {
-		switch o = strings.TrimSpace(o); o {
-		case "":
-		case "*": // Fiber reads a "*" among others as any origin: say so
-			return []string{"*"}
-		default:
-			out = append(out, o)
-		}
-	}
-	return out
-}
-
 // isAPIPath reports whether path is under /api/v1, as the router matches it:
 // case-insensitively.
 func isAPIPath(path string) bool {
@@ -170,7 +149,7 @@ func (s *Server) setupMiddleware() {
 	// mounts the /ws upgraders and the embedded-SPA handler after New, and
 	// Fiber runs app-level handlers in the order they were registered — so the
 	// registry routes, the legacy ones in router.go, the WebSocket upgrades and
-	// the SPA handler all sit behind it. The chunked-body refusal, CORS, the
+	// the SPA handler all sit behind it. The chunked-body refusal, the cross-origin log, CORS, the
 	// body-size guard, the limiters and compression happen to come after it
 	// too; none of them reads a body, so its place among them carries no
 	// weight.
@@ -198,10 +177,21 @@ func (s *Server) setupMiddleware() {
 	// both.
 	s.app.Use(refuseChunkedRequestBodies)
 
+	// A browser's call from another origin that leaves without CORS headers is
+	// logged, once an hour per origin (corsRefusalLog). It sits outside cors, so it
+	// sees what cors answered, and is mounted whatever CORS_ALLOW_ORIGINS says.
+	s.corsRefusals = newCORSRefusalLog()
+	s.app.Use(s.corsRefusals.handle)
+
 	// CORS, only for the origins CORS_ALLOW_ORIGINS names (corsAllowOrigins): with
 	// none it is not mounted, since Fiber's cors would read an empty list as "*".
 	// Fiber v3 takes []string for the allow-lists (v2 took comma-strings).
-	if origins := corsAllowOrigins(s.config.CORSAllowOrigins); len(origins) > 0 {
+	origins, skipped := corsAllowOrigins(s.config.CORSAllowOrigins)
+	for _, entry := range skipped {
+		slog.Warn("CORS_ALLOW_ORIGINS: ignoring an entry that is not an origin; write it as scheme://host[:port], with no path",
+			"entry", entry)
+	}
+	if len(origins) > 0 {
 		s.app.Use(cors.New(cors.Config{
 			AllowOrigins: origins,
 			AllowHeaders: []string{"Origin", "Content-Type", "Accept", "Authorization"},
