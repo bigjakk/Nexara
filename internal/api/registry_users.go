@@ -53,8 +53,9 @@ var userIDParam = apischema.Property{
 // walks a Deferred route's handler and fails unless it reaches a permission
 // leaf, which a Check installs no obligation to do.
 const userUpdateReason = "the gate is CONDITIONAL on the body: the handler requires manage:user for any " +
-	"edit and an ADDITIONAL manage:role when `role` is present, which middleware cannot decide because " +
-	"it runs before the body is read — and a static Check would document only the first of the two"
+	"edit, an ADDITIONAL manage:role when `role` is present, and what the account holds decides what a " +
+	"changed `email` needs, which middleware cannot decide because it runs before the body is read — and a " +
+	"static Check would document only the first of them"
 
 // registerUserEndpoints declares UserHandler's routes: the four account routes
 // — three a plain global Check (two view:user, one manage:user) and the fourth
@@ -103,7 +104,17 @@ func registerUserEndpoints(reg *Registry, h *handlers.UserHandler) {
 			"account stays active and the answer (503, or 500) says it was NOT changed; an answer that " +
 			"says the change could not be confirmed means it may have taken effect, and repeating it is " +
 			"safe. Only the fields in the request are written, so an edit never undoes another edit's " +
-			"change to a field it did not mention.",
+			"change to a field it did not mention.\n\n" +
+			"`email` changes a local account's sign-in address and where its password links go. 422 not_local " +
+			"for a directory or single sign-on account, 422 invalid_email (a plain ASCII address is needed), 409 email_taken (any account, ignoring " +
+			"case). Changing another account's needs manage:role as well when it holds any role assignment or " +
+			"the admin tier; and for a portal account (on an active portal machine, or invited and without a " +
+			"password yet) global manage:portal, plus view, execute, console, manage and delete on the kind of " +
+			"each of its machines at that cluster (403 otherwise). The address, the spending of every unused " +
+			"set-password and reset link and the end of every session of the account (the caller's too, for " +
+			"their own) are one transaction with the other fields; an API key cannot change its own owner's; the password and 2FA stay. invite_needed is " +
+			"true when the account has no password yet: send it a new invite. An unchanged address is not a " +
+			"change. Audited as user_email_changed, with the old and new address.",
 		Group:       "User Management",
 		Permissions: Permissions{Deferred: userUpdateReason},
 		Parameters:  updateUserParams(),
@@ -188,7 +199,7 @@ func registerUserEndpoints(reg *Registry, h *handlers.UserHandler) {
 
 // updateUserParams is the body of PUT /api/v1/users/:id.
 //
-// All three are TRISTATE — the request struct's fields were pointers — so
+// All four are TRISTATE — the request struct's fields were pointers — so
 // none carries a Default: an omitted key leaves the stored value alone. The
 // handler reads each through an Opt accessor and acts, its "cannot change
 // your own active status" refusal included, only on a field that was
@@ -207,6 +218,8 @@ func updateUserParams() apischema.Properties {
 		"id": userIDParam,
 		"display_name": optString(200, "<string>",
 			"New display name. Omitted, the stored one is kept."),
+		"email": optString(320, "<email>",
+			"New sign-in address of a local account, trimmed. Omitted, or the same as now, nothing changes."),
 		"is_active": {
 			Type:     apischema.Boolean,
 			Optional: true,

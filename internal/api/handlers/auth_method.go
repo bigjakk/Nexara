@@ -47,9 +47,10 @@ const (
 // (registry.go), and it is an ALLOWLIST on purpose: the gate admits a session and
 // nothing else, so a principal type added tomorrow — a service token, a delegated
 // credential — is refused on these routes until somebody decides it belongs there,
-// instead of admitted until somebody remembers to refuse it. A handler has no
-// business asking: "this route is not for a key" is declared on the route, in one
-// place, and enforced ahead of the handler.
+// instead of admitted until somebody remembers to refuse it. A route that is not for
+// a key at all says so where it is declared, enforced ahead of the handler; a handler
+// asks only where one route serves both and one case is not for a key (changing the
+// caller's own address).
 func AuthenticatedWithSession(c fiber.Ctx) bool {
 	method, _ := c.Locals(LocalsAuthMethod).(string)
 	return method == AuthMethodSession

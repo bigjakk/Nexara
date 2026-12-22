@@ -193,6 +193,17 @@ func TestInviteRetriesLostRaces(t *testing.T) {
 	}
 }
 
+// A resend names its account: once the address is someone else's or nobody's, nothing is made.
+func TestInviteResendOfAChangedAddress(t *testing.T) {
+	t.Parallel()
+	w := newInviteWorld()
+	_, err := Invite(context.Background(), w.Deps(), InviteRequest{InviterID: uuid.New(), InviterIsStaff: true,
+		MachineID: w.Machine, Email: "old@example.com", Role: RoleOwner, InviteeID: uuid.New()})
+	if !errors.Is(err, ErrInviteeChanged) || len(w.Users) != 0 || len(w.Sent) != 0 {
+		t.Errorf("err = %v, %d accounts, %d mails; want refused with nothing made", err, len(w.Users), len(w.Sent))
+	}
+}
+
 func TestInviteUnknownMachineAndOwnerRole(t *testing.T) {
 	t.Parallel()
 	w := newInviteWorld()

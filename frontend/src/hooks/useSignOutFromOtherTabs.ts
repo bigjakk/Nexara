@@ -65,12 +65,13 @@ export function useSignOutFromOtherTabs(): void {
       if (note.revoked === true) {
         // Over at the server, and the sign-out removes the stored user itself:
         // one that names this user here is on its way out, or a newer session's.
-        // A password change is said here too, not just "signed out".
+        // A password or email change is said here too, not just "signed out".
         clearAuth({
           byUser: true,
           keepStoredUser: true,
-          ...(note.notice === "passwordChanged"
-            ? { notice: "passwordChanged" as const }
+          ...(note.notice === "passwordChanged" ||
+          note.notice === "emailChanged"
+            ? { notice: note.notice }
             : {}),
         });
         return;

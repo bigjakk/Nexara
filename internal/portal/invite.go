@@ -46,6 +46,8 @@ var (
 	// ErrInvalidInvite: the address, role or permissions cannot be invited. It
 	// never says whether an account holds the address.
 	ErrInvalidInvite = errors.New("portal: invalid invite")
+	// ErrInviteeChanged is a resend whose address no longer names the person.
+	ErrInviteeChanged = errors.New("portal: the person's address changed")
 )
 
 // InviteRole is the part a person is invited into.
@@ -83,6 +85,10 @@ type InviteRequest struct {
 	// they may grant only what they hold. Ignored for staff.
 	InviterIsOwner     bool
 	InviterPermissions []Permission
+
+	// InviteeID, set by a resend, is the account the address must still name: its address
+	// can change while the request runs, and the old one must then get nothing.
+	InviteeID uuid.UUID
 }
 
 // InviteResult is the same whether the address already had an account or not.
@@ -277,11 +283,14 @@ func Invite(ctx context.Context, deps InviteDeps, req InviteRequest) (InviteResu
 				if onMachineDay >= MaxInvitesPerDayMachine {
 					return ErrInviteRateLimited
 				}
-				// One lock per normalised address (after the inviter's, always in that order), so
-				// two invites of one address cannot both read the count below the cap.
-				if err := tx.LockPortalInviter(ctx, "address:"+strings.ToLower(email)); err != nil {
-					return fmt.Errorf("lock address: %w", err)
-				}
+			}
+			// One lock per normalised address (after the inviter's, always in that order), so
+			// two invites of one address cannot both read the count below the cap, and a change
+			// of an account's address (auth.LockEmailChange) is seen or sees this invite.
+			if err := tx.LockPortalInviter(ctx, "address:"+strings.ToLower(email)); err != nil {
+				return fmt.Errorf("lock address: %w", err)
+			}
+			if !req.InviterIsStaff {
 				toAddress, err := tx.CountPortalAddressInvitesSince(ctx, db.CountPortalAddressInvitesSinceParams{Email: email, Since: now().Add(-24 * time.Hour)})
 				if err != nil {
 					return fmt.Errorf("count address invites: %w", err)
@@ -294,6 +303,9 @@ func Invite(ctx context.Context, deps InviteDeps, req InviteRequest) (InviteResu
 			found, err := tx.FindInviteeAccounts(ctx, email)
 			if err != nil {
 				return fmt.Errorf("find account: %w", err)
+			}
+			if req.InviteeID != uuid.Nil && (len(found) == 0 || found[0].ID != req.InviteeID) {
+				return ErrInviteeChanged
 			}
 			needsLink := false
 			switch {

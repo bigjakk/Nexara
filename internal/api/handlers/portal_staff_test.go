@@ -1422,3 +1422,61 @@ func TestPortalStaffRiskOrderAndGuestRow(t *testing.T) {
 		}
 	})
 }
+
+// readdressedStaff changes the account's address while the invite waits on the address lock.
+type readdressedStaff struct {
+	*staffWorld
+	id uuid.UUID
+}
+
+func (w readdressedStaff) LockPortalInviter(_ context.Context, key string) error {
+	readdress(w.InviteWorld, w.id, key)
+	return nil
+}
+
+func readdress(w *portaltest.InviteWorld, id uuid.UUID, key string) {
+	for i := range w.Users {
+		if w.Users[i].ID == id && strings.HasPrefix(key, "address:") {
+			w.Users[i].Email = "moved@example.com"
+		}
+	}
+}
+
+// A resend whose account changes its address meanwhile makes no account for the old one
+// and mails nobody.
+func TestPortalStaffResendOfAChangedAddress(t *testing.T) {
+	t.Parallel()
+	for _, person := range []bool{false, true} {
+		w := newStaffWorld()
+		id := w.handedOver()
+		if person {
+			id = w.AddUser("amy@example.com", true)
+			w.Members[id] = []string{pStart}
+		}
+		h := w.handler()
+		h.begin = func(_ context.Context, fn func(portalStaffTx) error) error {
+			return fn(readdressedStaff{w, id})
+		}
+		app := fiber.New(fiber.Config{ErrorHandler: portalErrorHandler})
+		app.Use(func(c fiber.Ctx) error {
+			c.Locals("user_id", w.caller)
+			c.Locals("rbac_engine", &permsEngine{perms: staffGrants("")})
+			return c.Next()
+		})
+		props := apischema.Properties{
+			"cluster_id": {Type: apischema.String, Format: "uuid", Source: apischema.SourcePath},
+			"vmid":       {Type: apischema.Integer, Source: apischema.SourcePath},
+			"user_id":    {Type: apischema.String, Format: "uuid", Source: apischema.SourcePath},
+		}
+		app.Post("/:cluster_id/:vmid/:user_id", withRequestParams(t, props, []string{"cluster_id", "vmid", "user_id"}, h.Resend))
+		users := len(w.Users)
+		resp, err := app.Test(httptest.NewRequest(http.MethodPost, fmt.Sprintf("/%s/%d/%s", w.Cluster, staffVmid, id), nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusConflict || len(w.Users) != users || len(w.Sent) != 0 {
+			t.Errorf("person=%t: status %d, %d accounts (want %d), %d mails", person, resp.StatusCode, len(w.Users), users, len(w.Sent))
+		}
+	}
+}

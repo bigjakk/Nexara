@@ -67,6 +67,8 @@ type epochStore struct {
 	roleUsers map[uuid.UUID][]db.ListDirectoryConfigsUsingRoleRow
 	// userRoles are the user_roles rows ListUserRoles answers, by user.
 	userRoles map[uuid.UUID][]db.ListUserRolesRow
+	// places are what ListPortalPlacesOf answers, by user.
+	places map[uuid.UUID][]db.ListPortalPlacesOfRow
 	// portal is what the portal's account and settings statements read and write.
 	portal portalFakeState
 	// stepUpProofs are totp_step_up_proofs: the expiry of each, by session and purpose,
@@ -233,6 +235,17 @@ func (s *epochStore) doExec(name string, args []any, remember func(func())) (pgc
 	switch name {
 	case "SELECT": // pg_advisory_xact_lock
 		return pgconn.NewCommandTag("SELECT 1"), nil
+	case "LockAccountCreation", "LockPortalInviter":
+		return pgconn.NewCommandTag("SELECT 1"), nil
+	case "SetLocalUserEmail": // email, id
+		email, u := args[0].(string), s.users[args[1].(uuid.UUID)]
+		if other := s.byEmail(email); u == nil || u.AuthSource != "local" || other != nil && other.ID != u.ID {
+			return pgconn.NewCommandTag("UPDATE 0"), nil
+		}
+		was := u.Email
+		remember(func() { u.Email = was })
+		u.Email = email
+		return pgconn.NewCommandTag("UPDATE 1"), nil
 	case "BumpUserAuthEpoch":
 		u, ok := s.users[args[0].(uuid.UUID)]
 		if !ok {
@@ -728,6 +741,12 @@ func (s *epochStore) doQuery(name string, args []any, remember func(func())) (pg
 		return &authFakeRows{items: items}, nil
 	case "ListUserIDsByRole":
 		return &authFakeRows{}, nil
+	case "ListPortalPlacesOf":
+		var items []any
+		for _, p := range s.places[args[0].(uuid.UUID)] {
+			items = append(items, p)
+		}
+		return &authFakeRows{items: items}, nil
 	case "GetUserScopedPermissions":
 		var items []any
 		for _, g := range s.grants[args[0].(uuid.UUID)] {
@@ -965,6 +984,7 @@ func epochOIDCExchangeMirror() apischema.Properties {
 
 func epochUserUpdateMirror() apischema.Properties {
 	return apischema.Properties{
+		"email":        {Type: apischema.String, Optional: true},
 		"id":           {Type: apischema.String, Format: "uuid", Source: apischema.SourcePath},
 		"display_name": {Type: apischema.String, Optional: true},
 		"is_active":    {Type: apischema.Boolean, Optional: true},

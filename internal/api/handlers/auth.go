@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/mail"
 	"strconv"
 	"strings"
 	"sync"
@@ -26,6 +25,7 @@ import (
 	"github.com/bigjakk/nexara/internal/auth"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/events"
+	"github.com/bigjakk/nexara/internal/portal"
 )
 
 // firstUserAdvisoryLockKey is the constant passed to pg_advisory_xact_lock so
@@ -550,9 +550,12 @@ func (h *AuthHandler) Register(c fiber.Ctx) error {
 		return fiber.NewError(fiber.StatusBadRequest, "Email and password are required")
 	}
 
-	if _, err := mail.ParseAddress(req.Email); err != nil {
+	// The invite's rule, as a change of address: plain ASCII, no display name.
+	email, err := portal.ParseInviteAddress(req.Email)
+	if err != nil {
 		return fiber.NewError(fiber.StatusBadRequest, "Invalid email address")
 	}
+	req.Email = email
 	if req.RBACRole != "" && req.RBACRole != "viewer" && req.RBACRole != "none" {
 		return fiber.NewError(fiber.StatusBadRequest, "rbac_role must be viewer or none")
 	}

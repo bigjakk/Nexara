@@ -128,7 +128,7 @@ func peopleError(c fiber.Ctx, err error) error {
 		return portalFail(c, fiber.StatusForbidden, "not_grantable", "You can only give permissions you hold", nil)
 	case errors.Is(err, errPeopleLostRight):
 		return fiber.NewError(fiber.StatusForbidden, "You do not have permission to do this")
-	case errors.Is(err, errPeopleNoPerson):
+	case errors.Is(err, errPeopleNoPerson), errors.Is(err, portal.ErrInviteeChanged):
 		return portalFail(c, fiber.StatusNotFound, "person_not_found", "That person isn't on this machine.", nil)
 	case errors.Is(err, errPeopleAlready):
 		return portalFail(c, fiber.StatusConflict, "already_member", "That person already has access to this machine.", nil)
@@ -654,7 +654,7 @@ func (h *PortalPeopleHandler) Resend(c fiber.Ctx, p *apischema.Params) error {
 	}
 	res, err := portal.Invite(c.Context(), h.inviteDeps(pre), portal.InviteRequest{
 		InviterID: caller, MachineID: a.MachineID, Email: person.Email, Role: portal.RoleMember,
-		InviterIsOwner: a.IsOwner, InviterPermissions: a.Effective(),
+		InviterIsOwner: a.IsOwner, InviterPermissions: a.Effective(), InviteeID: target,
 	})
 	if err != nil {
 		return peopleError(c, err)

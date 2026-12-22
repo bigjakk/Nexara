@@ -33,6 +33,8 @@ func TestAuthRoutes_RefuseABadRequest(t *testing.T) {
 		{"register: missing password", "/auth/register", `{"email":"test@example.com"}`, http.StatusBadRequest},
 		{"register: missing email", "/auth/register", `{"password":"Str0ng!Pass"}`, http.StatusBadRequest},
 		{"register: invalid email", "/auth/register", `{"email":"not-an-email","password":"Str0ng!Pass"}`, http.StatusBadRequest},
+		{"register: a display name", "/auth/register", `{"email":"A <a@example.com>","password":"Str0ng!Pass"}`, http.StatusBadRequest},
+		{"register: a full-width look-alike", "/auth/register", `{"email":"ａlice@example.com","password":"Str0ng!Pass"}`, http.StatusBadRequest},
 		{"register: password too short", "/auth/register", `{"email":"test@example.com","password":"S1!a"}`, http.StatusBadRequest},
 		{"register: password with no uppercase", "/auth/register", `{"email":"test@example.com","password":"str0ng!pass"}`, http.StatusBadRequest},
 		{"register: password with no digit", "/auth/register", `{"email":"test@example.com","password":"Strong!Pass"}`, http.StatusBadRequest},

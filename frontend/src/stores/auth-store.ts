@@ -67,6 +67,7 @@ export type SignOutNotice =
   | "signOutUnconfirmed"
   | "signOutAllUnconfirmed"
   | "passwordChanged"
+  | "emailChanged"
   | "sessionExpired";
 
 interface AuthActions {
@@ -170,8 +171,8 @@ export interface SignedOutNote {
   user: string;
   revoked: boolean;
   at: number;
-  /** Why, when the other tabs' login pages say so too: a password change. */
-  notice?: "passwordChanged";
+  /** Why, when the other tabs' login pages say so too: a password or email change. */
+  notice?: "passwordChanged" | "emailChanged";
 }
 
 function noteSignOut(
@@ -184,7 +185,9 @@ function noteSignOut(
     user: held.id,
     revoked,
     at: Date.now(),
-    ...(notice === "passwordChanged" ? { notice } : {}),
+    ...(notice === "passwordChanged" || notice === "emailChanged"
+      ? { notice }
+      : {}),
   };
   try {
     localStorage.setItem(SIGNED_OUT_KEY, JSON.stringify(note));

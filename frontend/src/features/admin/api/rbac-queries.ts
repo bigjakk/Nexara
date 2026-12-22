@@ -199,6 +199,26 @@ export function useUpdateUser() {
 }
 
 /**
+ * Changes a local account's sign-in address. The server ends its sessions and
+ * spends its password links. The dialog shows a failure on the field.
+ */
+export function useChangeUserEmail() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, email }: { id: string; email: string }) =>
+      apiClient.put<UserListItem>(apiPath`/api/v1/users/${id}`, { email }),
+    // Read again whatever the answer: a lost one may follow a change that was made.
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ["admin", "users"] });
+      // The portal's staff lists show the address too.
+      void qc.invalidateQueries({ queryKey: ["portal-admin", "machines"] });
+      void qc.invalidateQueries({ queryKey: ["guest-portal"] });
+    },
+    ...errorsHandledLocally,
+  });
+}
+
+/**
  * Clears an SSO account's link to its provider identity and ends its sessions;
  * its next sign-in links again by address. A failure is the global toast's.
  */

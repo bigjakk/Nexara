@@ -2961,6 +2961,9 @@ type Querier interface {
 	ListPortalMachinesOwnedBy(ctx context.Context, ownerID pgtype.UUID) ([]ListPortalMachinesOwnedByRow, error)
 	// The members of a machine by address. first_opened_at says whether they have opened it yet.
 	ListPortalPeople(ctx context.Context, machineID uuid.UUID) ([]ListPortalPeopleRow, error)
+	// The clusters and guest types of the active portal machines an account owns or is a person
+	// on: what a change of its address hands to whoever reads the new one.
+	ListPortalPlacesOf(ctx context.Context, userID uuid.UUID) ([]ListPortalPlacesOfRow, error)
 	// The machine's portal snapshots. created_by_email is the address of the account that took one
 	// only while that account is the machine's owner or one of its people; otherwise ''. settling is
 	// whether the row changed state within the last minute, by the database's clock: such a row is not
@@ -3463,6 +3466,9 @@ type Querier interface {
 	ListVirtioWinDownloadsByCluster(ctx context.Context, arg ListVirtioWinDownloadsByClusterParams) ([]VirtioWinDownload, error)
 	ListVirtioWinReleases(ctx context.Context) ([]VirtioWinRelease, error)
 	ListVulnsBySSVCInScan(ctx context.Context, arg ListVulnsBySSVCInScanParams) ([]ListVulnsBySSVCInScanRow, error)
+	// The lock Register holds around its "is this address taken" check and its insert, so a
+	// change of address and a new account cannot both pass it.
+	LockAccountCreation(ctx context.Context, key int64) error
 	// The same row, locked for the transaction: two staff changing one machine queue.
 	LockActivePortalMachineByGuest(ctx context.Context, arg LockActivePortalMachineByGuestParams) (PortalMachine, error)
 	// LockClusterFolders takes the cluster's folder lock until the transaction
@@ -3986,6 +3992,10 @@ type Querier interface {
 	// LockClusterFolders' among them — so requests queued behind a long change to
 	// a cluster's tree give their connections back instead of holding the pool.
 	SetLocalLockTimeout(ctx context.Context, timeout string) error
+	// A local account's new address, unless another account of any source has it in any case
+	// (lower() alone, so it over-matches rather than under-matches GetUserByEmail). 0 rows:
+	// taken, or not a local account. users.email's unique constraint backs the exact spelling.
+	SetLocalUserEmail(ctx context.Context, arg SetLocalUserEmailParams) (int64, error)
 	// Gives up the rotation of every present backup of the machine (a rotation delete's task failed).
 	SetMachinePortalBackupsRotated(ctx context.Context, machineID uuid.UUID) (int64, error)
 	SetMigrationJobStarted(ctx context.Context, arg SetMigrationJobStartedParams) error
@@ -4182,6 +4192,8 @@ type Querier interface {
 	SkipRollingUpdateNodeAny(ctx context.Context, arg SkipRollingUpdateNodeAnyParams) error
 	// The one statement that spends a link: of two requests presenting it, one
 	// gets the row and the other none. A reset link is not a set-password link.
+	// The account is locked before the link, the order every change of an account
+	// takes: the other way round, the two deadlock.
 	SpendAccountSetupToken(ctx context.Context, tokenHash string) (uuid.UUID, error)
 	// The one statement that spends a reset link: of two requests presenting it, one
 	// gets the row and the other none.

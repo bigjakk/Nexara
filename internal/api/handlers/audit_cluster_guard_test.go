@@ -74,6 +74,7 @@ var auditClusterExempt = map[string]string{
 	"users.go.ResetSSOLink":                 "users is install-global; no cluster column",
 	"users.go.ResetDirectoryLink":           "users is install-global; no cluster column",
 	"users.go.ResetAllSSOLinks":             "users is install-global; no cluster column",
+	"users_email.go.auditEmailChange":       "users is install-global; no cluster column",
 
 	// Roles and their assignments. An assignment may target one cluster via
 	// scope_id, but that is the grant's reach, not the audit row's cluster:

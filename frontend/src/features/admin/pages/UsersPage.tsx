@@ -31,6 +31,7 @@ import { useAdminResetTOTP } from "@/features/settings/api/totp-queries";
 import { RoleAssignDialog } from "../components/RoleAssignDialog";
 import { CreateUserDialog } from "../components/CreateUserDialog";
 import { DeleteUserDialog } from "../components/DeleteUserDialog";
+import { EditUserDialog } from "../components/EditUserDialog";
 import { AdminNav } from "../components/AdminNav";
 import { SYSTEM_USER_ID } from "@/lib/constants";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -61,6 +62,7 @@ export function UsersPage() {
   const [roleDialogUserId, setRoleDialogUserId] = useState<string | null>(null);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<UserListItem | null>(null);
+  const [editTarget, setEditTarget] = useState<UserListItem | null>(null);
 
   if (isLoading) {
     return (
@@ -186,6 +188,18 @@ export function UsersPage() {
                   </TableCell>
                   <TableCell>
                     <div className="flex items-center justify-end gap-1">
+                      <Button
+                        aria-label={t("usersPage.editFor", {
+                          email: user.email,
+                        })}
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setEditTarget(user);
+                        }}
+                      >
+                        {t("usersPage.edit")}
+                      </Button>
                       {canManageRoles && (
                         <Button
                           variant="ghost"
@@ -291,6 +305,16 @@ export function UsersPage() {
           open={createDialogOpen}
           onOpenChange={setCreateDialogOpen}
         />
+
+        {editTarget && (
+          <EditUserDialog
+            key={editTarget.id}
+            user={editTarget}
+            onClose={() => {
+              setEditTarget(null);
+            }}
+          />
+        )}
 
         {deleteTarget && (
           <DeleteUserDialog

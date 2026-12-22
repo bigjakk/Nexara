@@ -56,6 +56,8 @@ export interface UserListItem {
   roles: string[];
   /** Active portal machines the account owns or belongs to. */
   portal_machines?: number;
+  /** Only in the answer to an address change: no password yet, send a new invite. */
+  invite_needed?: boolean;
   is_active: boolean;
   auth_source: "local" | "ldap" | "oidc";
   totp_enabled: boolean;

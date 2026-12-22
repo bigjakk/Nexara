@@ -661,13 +661,19 @@ func (q *Queries) SetPortalMachineOwner(ctx context.Context, arg SetPortalMachin
 }
 
 const spendAccountSetupToken = `-- name: SpendAccountSetupToken :one
-UPDATE account_setup_tokens SET used_at = now()
-WHERE token_hash = $1 AND purpose = 'invite' AND used_at IS NULL AND expires_at > now()
-RETURNING user_id
+WITH account AS (
+  SELECT u.id FROM users u JOIN account_setup_tokens t ON t.user_id = u.id
+  WHERE t.token_hash = $1 FOR NO KEY UPDATE OF u
+)
+UPDATE account_setup_tokens s SET used_at = now() FROM account
+WHERE s.token_hash = $1 AND s.user_id = account.id AND s.purpose = 'invite' AND s.used_at IS NULL AND s.expires_at > now()
+RETURNING s.user_id
 `
 
 // The one statement that spends a link: of two requests presenting it, one
 // gets the row and the other none. A reset link is not a set-password link.
+// The account is locked before the link, the order every change of an account
+// takes: the other way round, the two deadlock.
 func (q *Queries) SpendAccountSetupToken(ctx context.Context, tokenHash string) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, spendAccountSetupToken, tokenHash)
 	var user_id uuid.UUID
@@ -676,9 +682,13 @@ func (q *Queries) SpendAccountSetupToken(ctx context.Context, tokenHash string) 
 }
 
 const spendPasswordResetToken = `-- name: SpendPasswordResetToken :one
-UPDATE account_setup_tokens SET used_at = now()
-WHERE token_hash = $1 AND purpose = 'reset' AND used_at IS NULL AND expires_at > now()
-RETURNING user_id, auth_epoch
+WITH account AS (
+  SELECT u.id FROM users u JOIN account_setup_tokens t ON t.user_id = u.id
+  WHERE t.token_hash = $1 FOR NO KEY UPDATE OF u
+)
+UPDATE account_setup_tokens s SET used_at = now() FROM account
+WHERE s.token_hash = $1 AND s.user_id = account.id AND s.purpose = 'reset' AND s.used_at IS NULL AND s.expires_at > now()
+RETURNING s.user_id, s.auth_epoch
 `
 
 type SpendPasswordResetTokenRow struct {

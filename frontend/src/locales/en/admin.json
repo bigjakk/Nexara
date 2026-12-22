@@ -48,7 +48,20 @@
     "resetSSOLinkConfirm": "Reset the SSO link of {{email}}? Their sessions end now, and their next SSO sign-in links the account to whichever identity presents this address, so make sure it is the address the provider sends now. A provider that does not verify addresses (Microsoft Entra ID, for one) cannot link it again.",
     "resetSSOLink": "Reset SSO link",
     "resetDirectoryLinkConfirm": "Reset the directory link of {{email}}? Their sessions end now, and their next sign-in or sync binds the account to whichever directory entry presents this address, so make sure it is the address the directory has now.",
-    "resetDirectoryLink": "Reset directory link"
+    "resetDirectoryLink": "Reset directory link",
+    "edit": "Edit",
+    "editFor": "Edit {{email}}"
+  },
+  "editUser": {
+    "title": "Edit user",
+    "email": "Email",
+    "warning": "They sign in with the new address. Their sessions end and any password link sent before stops working.",
+    "warningSelf": "You are signed out and sign in with the new address. Any password link sent before stops working.",
+    "notLocal": "Its directory or single sign-on provider sets this address.",
+    "needsRoles": "This account holds a role, so changing its address needs permission to manage roles.",
+    "needsPortal": "This is a portal account, so changing its address needs permission to manage the portal everywhere.",
+    "inviteAgain": "They have not set a password yet. Send them a new invite from the machine's Portal tab.",
+    "saving": "Changing the email address of {{email}}"
   },
   "custom": "Custom",
   "deleteRoleConfirm": "Delete role \"{{name}}\"?",

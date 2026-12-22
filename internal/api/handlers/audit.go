@@ -894,7 +894,7 @@ func syslogSeverity(action string) int {
 		return 3 // error
 	case strings.Contains(action, "delete") || strings.Contains(action, "destroy") ||
 		strings.Contains(action, "disable") || strings.Contains(action, "revoke") ||
-		strings.Contains(action, "reset"):
+		strings.Contains(action, "reset") || action == userEmailChangedAction:
 		return 4 // warning
 	default:
 		return 6 // informational

@@ -96,6 +96,9 @@ type userListResponse struct {
 	// PortalMachines is how many active portal machines the account owns or belongs to: the list
 	// only, and only for a caller who holds manage:portal somewhere.
 	PortalMachines *int64 `json:"portal_machines,omitempty"`
+	// InviteNeeded answers only a change of address of an account that has no password
+	// yet: its links stopped working, so staff send a new invite.
+	InviteNeeded bool `json:"invite_needed,omitempty"`
 }
 
 // ssoLinkedFor is sso_linked as a caller may see it: whether an SSO account is bound
@@ -306,9 +309,34 @@ func (h *UserHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 		profile.Role = pgtype.Text{String: v, Valid: true}
 	}
 
+	var change *emailChange
+	if v, supplied := p.OptString("email"); supplied {
+		if change, err = h.prepareEmailChange(c, existing, strings.TrimSpace(v)); err != nil {
+			return renderEmailError(c, err)
+		}
+	}
+
 	var user db.User
 	var revoked []uuid.UUID
-	if deactivating {
+	// An address sent unchanged, with nothing else, writes and records nothing.
+	unchanged := p.Has("email") && change == nil &&
+		!profile.DisplayName.Valid && !profile.IsActive.Valid && !profile.Role.Valid
+	switch {
+	case unchanged:
+		user = existing
+	case change != nil:
+		var unconfirmed bool
+		user, revoked, unconfirmed, err = h.changeEmail(c, profile, change)
+		if err != nil {
+			if unconfirmed {
+				h.withFollowUp(c, func() {
+					h.rbac.InvalidateUser(c.Context(), id)
+				})
+				h.auditEmailChange(c, profile, change, true)
+			}
+			return renderEmailError(c, err)
+		}
+	case deactivating:
 		// The change and the end of every session of the account are ONE
 		// transaction; see deactivate for what that buys and what its answers mean.
 		var unconfirmed bool
@@ -332,7 +360,7 @@ func (h *UserHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 			}
 			return err
 		}
-	} else {
+	default:
 		user, err = h.queries.UpdateUserProfile(c.Context(), profile)
 		if err != nil {
 			return fiber.NewError(fiber.StatusInternalServerError, "Failed to update user")
@@ -345,14 +373,22 @@ func (h *UserHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 	// still records the change and cleans up after it. The RBAC cache and the audit
 	// row come first; the Redis rows of the revoked sessions are a cache nothing
 	// reads, may take their whole deadline, and so go last.
-	h.withFollowUp(c, func() {
-		h.rbac.InvalidateUser(c.Context(), id)
-	})
-
-	details, _ := json.Marshal(map[string]string{"email": user.Email})
-	h.withFollowUp(c, func() {
-		AuditLog(c, h.queries, h.eventPub, pgtype.UUID{}, "user", id.String(), "user_updated", details)
-	})
+	if !unchanged {
+		h.withFollowUp(c, func() {
+			h.rbac.InvalidateUser(c.Context(), id)
+		})
+		if change != nil {
+			h.auditEmailChange(c, profile, change, false)
+		} else {
+			details, _ := json.Marshal(map[string]string{"email": user.Email})
+			h.withFollowUp(c, func() {
+				AuditLog(c, h.queries, h.eventPub, pgtype.UUID{}, "user", id.String(), "user_updated", details)
+			})
+		}
+	}
+	if change != nil && callerID == id {
+		clearRefreshCookie(c) // the caller's own session ended with the rest
+	}
 
 	if h.sessions != nil && len(revoked) > 0 {
 		fctx, cancel := h.followUp(c.Context())
@@ -381,6 +417,9 @@ func (h *UserHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 		DirectoryLinked: ssoLinkedFor(callerManagesUsers(c), user.LdapConfigID.Valid),
 		CreatedAt:       user.CreatedAt.Format(time.RFC3339Nano),
 		UpdatedAt:       user.UpdatedAt.Format(time.RFC3339Nano),
+		// Asked of the account, not of this request's change: a repeat after a lost
+		// answer changes nothing and must still say it.
+		InviteNeeded: p.Has("email") && pendingAccount(user),
 	})
 }
 

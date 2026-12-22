@@ -653,3 +653,46 @@ func TestPortalPeopleResend(t *testing.T) {
 		})
 	}
 }
+
+type readdressedPeople struct {
+	*peopleWorld
+	id uuid.UUID
+}
+
+func (w readdressedPeople) LockPortalInviter(_ context.Context, key string) error {
+	readdress(w.InviteWorld, w.id, key)
+	return nil
+}
+
+// The customer's resend: as TestPortalStaffResendOfAChangedAddress.
+func TestPortalPeopleResendOfAChangedAddress(t *testing.T) {
+	t.Parallel()
+	w := newPeopleWorld(nil)
+	id := w.AddUser("amy@example.com", true)
+	w.Members[id] = []string{pStart}
+	h := w.handler()
+	h.begin = func(_ context.Context, fn func(portalPeopleTx) error) error { return fn(readdressedPeople{w, id}) }
+	app := fiber.New(fiber.Config{ErrorHandler: portalErrorHandler})
+	app.Use(func(c fiber.Ctx) error {
+		c.Locals(LocalsAuthMethod, AuthMethodSession)
+		c.Locals("user_id", w.caller)
+		c.Locals(LocalsPortalLoader, PortalDirectory(w.dir))
+		return c.Next()
+	})
+	props := apischema.Properties{
+		"machine_id": {Type: apischema.String, Format: "uuid", Source: apischema.SourcePath},
+		"user_id":    {Type: apischema.String, Format: "uuid", Source: apischema.SourcePath},
+	}
+	app.Post("/:machine_id/:user_id", RequirePortalPermission(portal.UserCreate),
+		withRequestParams(t, props, []string{"machine_id", "user_id"}, h.Resend))
+	users := len(w.Users)
+	resp, err := app.Test(httptest.NewRequest("POST", "/"+w.id.String()+"/"+id.String(), nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != 404 || peopleSlug(string(raw)) != "person_not_found" || len(w.Users) != users || len(w.Sent) != 0 {
+		t.Errorf("status %d %s, %d accounts (want %d), %d mails", resp.StatusCode, raw, len(w.Users), users, len(w.Sent))
+	}
+}

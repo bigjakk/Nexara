@@ -459,7 +459,7 @@ func staffError(c fiber.Ctx, err error) error {
 		return fiber.NewError(fiber.StatusNotFound, "That person is not on this machine")
 	case errors.Is(err, errStaffTemplate):
 		return portalFail(c, fiber.StatusConflict, "guest_is_template", "A template cannot be handed over.", nil)
-	case errors.Is(err, errStaffConflict), errors.Is(err, portal.ErrNoAccess):
+	case errors.Is(err, errStaffConflict), errors.Is(err, portal.ErrNoAccess), errors.Is(err, portal.ErrInviteeChanged):
 		return portalFail(c, fiber.StatusConflict, "conflict", "The machine changed while this request ran. Reload and try again.", nil)
 	case errors.Is(err, errStaffRestoreRunning):
 		return portalFail(c, fiber.StatusConflict, "restore_running", "A restore is running on this machine: change the owner when it has finished.", nil)
@@ -1424,7 +1424,7 @@ func (h *PortalStaffHandler) Resend(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return staffError(c, err)
 	}
-	req := portal.InviteRequest{InviterID: sc.caller, InviterIsStaff: true, MachineID: rec.ID, Email: target.Email, Role: portal.RoleOwner}
+	req := portal.InviteRequest{InviterID: sc.caller, InviterIsStaff: true, MachineID: rec.ID, Email: target.Email, Role: portal.RoleOwner, InviteeID: userID}
 	isOwner := rec.OwnerID.Valid && uuid.UUID(rec.OwnerID.Bytes) == userID
 	if !isOwner {
 		req.Role = portal.RoleMember

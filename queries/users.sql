@@ -142,3 +142,28 @@ SELECT id FROM users WHERE id = $1 FOR UPDATE;
 
 -- name: DeleteUser :execrows
 DELETE FROM users WHERE id = $1;
+
+-- name: LockAccountCreation :exec
+-- The lock Register holds around its "is this address taken" check and its insert, so a
+-- change of address and a new account cannot both pass it.
+SELECT pg_advisory_xact_lock(sqlc.arg(key)::bigint);
+
+-- name: SetLocalUserEmail :execrows
+-- A local account's new address, unless another account of any source has it in any case
+-- (lower() alone, so it over-matches rather than under-matches GetUserByEmail). 0 rows:
+-- taken, or not a local account. users.email's unique constraint backs the exact spelling.
+UPDATE users SET email = sqlc.arg(email)::text,
+  -- an invite and a registration without a name use the address as the name
+  display_name = CASE WHEN display_name = email THEN sqlc.arg(email)::text ELSE display_name END
+WHERE users.id = sqlc.arg(id) AND users.auth_source = 'local'
+  AND users.id <> '00000000-0000-0000-0000-000000000001'
+  AND NOT EXISTS (SELECT 1 FROM users y WHERE y.id <> users.id AND lower(y.email) = lower(sqlc.arg(email)::text));
+
+-- name: ListPortalPlacesOf :many
+-- The clusters and guest types of the active portal machines an account owns or is a person
+-- on: what a change of its address hands to whoever reads the new one.
+SELECT DISTINCT m.cluster_id, m.guest_type FROM portal_machines m
+WHERE m.detached_at IS NULL
+  AND (m.owner_id = sqlc.arg(user_id)::uuid
+       OR EXISTS (SELECT 1 FROM portal_machine_users mu WHERE mu.machine_id = m.id AND mu.user_id = sqlc.arg(user_id)::uuid))
+ORDER BY m.cluster_id, m.guest_type;

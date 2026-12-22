@@ -234,6 +234,41 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 	return i, err
 }
 
+const listPortalPlacesOf = `-- name: ListPortalPlacesOf :many
+SELECT DISTINCT m.cluster_id, m.guest_type FROM portal_machines m
+WHERE m.detached_at IS NULL
+  AND (m.owner_id = $1::uuid
+       OR EXISTS (SELECT 1 FROM portal_machine_users mu WHERE mu.machine_id = m.id AND mu.user_id = $1::uuid))
+ORDER BY m.cluster_id, m.guest_type
+`
+
+type ListPortalPlacesOfRow struct {
+	ClusterID uuid.UUID `json:"cluster_id"`
+	GuestType string    `json:"guest_type"`
+}
+
+// The clusters and guest types of the active portal machines an account owns or is a person
+// on: what a change of its address hands to whoever reads the new one.
+func (q *Queries) ListPortalPlacesOf(ctx context.Context, userID uuid.UUID) ([]ListPortalPlacesOfRow, error) {
+	rows, err := q.db.Query(ctx, listPortalPlacesOf, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPortalPlacesOfRow{}
+	for rows.Next() {
+		var i ListPortalPlacesOfRow
+		if err := rows.Scan(&i.ClusterID, &i.GuestType); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUsers = `-- name: ListUsers :many
 SELECT id, email, password_hash, display_name, is_active, totp_secret, created_at, updated_at, role, auth_source, auth_epoch, deactivated_by_directory, ldap_login_name, oidc_issuer, oidc_subject, ldap_config_id, ldap_entry_id FROM users ORDER BY created_at DESC
 `
@@ -274,6 +309,17 @@ func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockAccountCreation = `-- name: LockAccountCreation :exec
+SELECT pg_advisory_xact_lock($1::bigint)
+`
+
+// The lock Register holds around its "is this address taken" check and its insert, so a
+// change of address and a new account cannot both pass it.
+func (q *Queries) LockAccountCreation(ctx context.Context, key int64) error {
+	_, err := q.db.Exec(ctx, lockAccountCreation, key)
+	return err
 }
 
 const lockUserForDelete = `-- name: LockUserForDelete :one
@@ -328,6 +374,31 @@ func (q *Queries) ResetLocalPassword(ctx context.Context, arg ResetLocalPassword
 		arg.ExpectedHash,
 		arg.WasActive,
 	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setLocalUserEmail = `-- name: SetLocalUserEmail :execrows
+UPDATE users SET email = $1::text,
+  -- an invite and a registration without a name use the address as the name
+  display_name = CASE WHEN display_name = email THEN $1::text ELSE display_name END
+WHERE users.id = $2 AND users.auth_source = 'local'
+  AND users.id <> '00000000-0000-0000-0000-000000000001'
+  AND NOT EXISTS (SELECT 1 FROM users y WHERE y.id <> users.id AND lower(y.email) = lower($1::text))
+`
+
+type SetLocalUserEmailParams struct {
+	Email string    `json:"email"`
+	ID    uuid.UUID `json:"id"`
+}
+
+// A local account's new address, unless another account of any source has it in any case
+// (lower() alone, so it over-matches rather than under-matches GetUserByEmail). 0 rows:
+// taken, or not a local account. users.email's unique constraint backs the exact spelling.
+func (q *Queries) SetLocalUserEmail(ctx context.Context, arg SetLocalUserEmailParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setLocalUserEmail, arg.Email, arg.ID)
 	if err != nil {
 		return 0, err
 	}
