@@ -79,7 +79,8 @@ export function deriveSeverity(
     a.includes("stop") ||
     a.includes("shutdown") ||
     a.includes("suspend") ||
-    a.includes("cancel")
+    a.includes("cancel") ||
+    a.includes("refused")
   )
     return "warning";
   return "info";
@@ -239,9 +240,17 @@ export function decorateActivity(
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** What a refused request (request_refused) asked for, "PUT /api/v1/…"; "" on any other row. */
+export function refusedRoute(details: ParsedDetails): string {
+  return typeof details["route"] === "string" &&
+    typeof details["method"] === "string"
+    ? `${details["method"]} ${details["route"]}`
+    : "";
+}
+
 /**
  * What a row is about: the guest's name and VMID where the server resolved
- * one, else the name the details carry, a node shell's node, or the VMID. A
+ * one, else the name the details carry, a refused request's route, a node shell's node, or the VMID. A
  * bare id says nothing ("Signed in — 00000000-…"), so a user's id is left off
  * and another kind's is named by its kind ("Deleted — Report").
  */
@@ -261,6 +270,8 @@ function deriveResourceLabel(
   const ri =
     typeof details["resource_id"] === "string" ? details["resource_id"] : "";
   if (rn) return ri ? `${rn} (${ri})` : rn;
+  const refused = refusedRoute(details);
+  if (refused) return refused;
   if (details["type"] === "node_shell" && typeof details["node"] === "string") {
     return details["node"];
   }

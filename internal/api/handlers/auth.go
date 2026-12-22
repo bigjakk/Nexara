@@ -1848,6 +1848,7 @@ func (h *AuthHandler) ConsoleToken(c fiber.Ctx, p *apischema.Params) error {
 		// A refusal for the permission is audited, in the row shape the WebSocket
 		// gate writes for a token used on another console (audit.ConsoleOpenRefused).
 		if fe := (*fiber.Error)(nil); errors.As(err, &fe) && fe.Code == fiber.StatusForbidden {
+			c.Locals(audit.LocalRefusalAudited, true)
 			if cluster, details, write := audit.ConsoleOpenRefusal(c.Context(), h.queries, h.rdb, userID, clusterID,
 				audit.ConsoleRefusedPermission, consoleType); write {
 				AuditLogAs(c, h.queries, h.eventPub, userID, cluster, audit.ConsoleRefusalResource, userID.String(),
@@ -1981,9 +1982,9 @@ type wsTokenResponse struct {
 // it on console paths, and refuses regular access tokens on the hub.
 //
 // The point is to keep the long-lived access token out of the WebSocket
-// upgrade entirely. The hub token can be carried in `?token=` or in the
-// `Sec-WebSocket-Protocol: nexara.token, nexara.token.<jwt>` subprotocol
-// header (preferred — keeps the JWT out of proxy access logs and Referer).
+// upgrade entirely. The hub token is carried in the `Sec-WebSocket-Protocol:
+// nexara.token, nexara.token.<jwt>` subprotocol header, never in the URL, which
+// keeps the JWT out of proxy access logs and Referer.
 //
 // The route is InteractiveOnly (registry_auth.go): the gate in front refuses an API
 // key with 403 and a session that has ended with 401, before this runs. The checks

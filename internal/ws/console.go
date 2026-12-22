@@ -156,8 +156,9 @@ func (h *ConsoleHandler) HandleConsole(conn *fiberWs.Conn) {
 	if !admitted {
 		return
 	}
+	logger = logger.With("user_id", userID)
 	if !stillAllowed(conn, consolePermitted(h.checkPermission, userID, scope), credLogger, func() {
-		auditConsolePermissionRefusal(h.queries, h.auditPub, h.rdb, credLogger, userID, scope)
+		auditConsolePermissionRefusal(h.queries, h.auditPub, h.rdb, credLogger, userID, scope, conn.IP())
 	}) {
 		return
 	}

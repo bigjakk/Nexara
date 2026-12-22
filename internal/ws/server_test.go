@@ -148,10 +148,17 @@ func mintHubToken(t *testing.T, jwtSvc *auth.JWTService) string {
 	return token
 }
 
+// tokenDialer offers the token as a client does, in the WebSocket subprotocol.
+func tokenDialer(token string) *gorillaws.Dialer {
+	d := *gorillaws.DefaultDialer
+	d.Subprotocols = []string{subprotocolNegotiationName, subprotocolTokenPrefix + token}
+	return &d
+}
+
 func (e *testEnv) dialWS(t *testing.T, token string) *gorillaws.Conn {
 	t.Helper()
-	url := fmt.Sprintf("ws://127.0.0.1:%d/ws?token=%s", e.port, token)
-	conn, _, err := gorillaws.DefaultDialer.Dial(url, nil)
+	url := fmt.Sprintf("ws://127.0.0.1:%d/ws", e.port)
+	conn, _, err := tokenDialer(token).Dial(url, nil)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
@@ -265,8 +272,8 @@ func TestIntegrationWSAccessTokenRejected(t *testing.T) {
 		t.Fatalf("generate access token: %v", err)
 	}
 
-	url := fmt.Sprintf("ws://127.0.0.1:%d/ws?token=%s", env.port, accessToken)
-	_, resp, err := gorillaws.DefaultDialer.Dial(url, nil)
+	url := fmt.Sprintf("ws://127.0.0.1:%d/ws", env.port)
+	_, resp, err := tokenDialer(accessToken).Dial(url, nil)
 	if err == nil {
 		t.Fatal("expected error: access token must not be accepted on /ws")
 	}

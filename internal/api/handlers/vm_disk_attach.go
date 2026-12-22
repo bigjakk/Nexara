@@ -288,7 +288,7 @@ func describeUnverifiable(err error, what string) error {
 	mapped := mapProxmoxError(err)
 	var fe *fiber.Error
 	if errors.As(mapped, &fe) {
-		return fiber.NewError(fe.Code, what+": "+fe.Message)
+		return reworded(mapped, fe.Code, what+": "+fe.Message)
 	}
 	return mapped
 }

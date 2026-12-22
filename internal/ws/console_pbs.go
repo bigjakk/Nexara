@@ -43,9 +43,10 @@ func (h *ConsoleHandler) handlePBSShell(conn *fiberWs.Conn, scope *auth.ConsoleS
 	if !admitted {
 		return
 	}
+	logger = logger.With("user_id", userID)
 	allowed := pbsShellAllowed(h.checkPermission, h.queries, userID, pbsID)
 	if !stillAllowed(conn, allowed, credLogger, func() {
-		auditConsolePermissionRefusal(h.queries, h.auditPub, h.rdb, credLogger, userID, scope)
+		auditConsolePermissionRefusal(h.queries, h.auditPub, h.rdb, credLogger, userID, scope, conn.IP())
 	}) {
 		return
 	}

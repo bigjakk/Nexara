@@ -382,7 +382,7 @@ func (h *PortalPeopleHandler) Add(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return peopleError(c, err)
 	}
-	h.audit(c, guest.ClusterID, a.MachineID, "portal_member_add", map[string]any{
+	h.audit(c, guest, a.MachineID, "portal_member_add", map[string]any{
 		"target_user_id": res.UserID.String(), "permissions": portalStrings(perms),
 	})
 	st := standing{isOwner: a.IsOwner, perms: a.Effective()}
@@ -392,10 +392,10 @@ func (h *PortalPeopleHandler) Add(c fiber.Ctx, p *apischema.Params) error {
 	})
 }
 
-// audit writes an action's row after its commit: the machine, the target and how it was done,
-// never an address.
-func (h *PortalPeopleHandler) audit(c fiber.Ctx, clusterID, machineID uuid.UUID, action string, extra map[string]any) {
-	details := map[string]any{"machine_id": machineID.String(), "via": "portal"}
+// audit writes an action's row after its commit: the machine, its VMID (which is what puts the
+// row in the guest's History), the target and how it was done, never an address.
+func (h *PortalPeopleHandler) audit(c fiber.Ctx, guest db.Vm, machineID uuid.UUID, action string, extra map[string]any) {
+	details := map[string]any{"machine_id": machineID.String(), "vmid": guest.Vmid, "via": "portal"}
 	for k, v := range extra {
 		details[k] = v
 	}
@@ -404,13 +404,13 @@ func (h *PortalPeopleHandler) audit(c fiber.Ctx, clusterID, machineID uuid.UUID,
 		slog.Error("portal people audit: encoding the details failed", "action", action, "error", err)
 		return
 	}
-	h.record(c, clusterID, machineID, action, raw)
+	h.record(c, guest.ClusterID, machineID, action, raw)
 }
 
 // auditTx writes the row inside the change's transaction; the returned func announces it after
 // the commit.
 func (h *PortalPeopleHandler) auditTx(ctx context.Context, tx portalPeopleTx, m db.GetPortalMachineForInviteRow, caller uuid.UUID, action string, extra map[string]any) (func(), error) {
-	details := map[string]any{"machine_id": m.ID.String(), "via": "portal"}
+	details := map[string]any{"machine_id": m.ID.String(), "vmid": m.Vmid, "via": "portal"}
 	for k, v := range extra {
 		details[k] = v
 	}
@@ -659,7 +659,7 @@ func (h *PortalPeopleHandler) Resend(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return peopleError(c, err)
 	}
-	h.audit(c, guest.ClusterID, a.MachineID, "portal_invite_resend", map[string]any{"target_user_id": target.String()})
+	h.audit(c, guest, a.MachineID, "portal_invite_resend", map[string]any{"target_user_id": target.String()})
 	return c.JSON(fiber.Map{"mail": mailWord(res.Mail)})
 }
 

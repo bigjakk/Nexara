@@ -1,7 +1,10 @@
 package ws
 
 import (
+	"bytes"
+	"log/slog"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,8 +18,8 @@ import (
 
 // TestAuthMiddleware_ConsolePathScopeEnforcement: /ws/console and /ws/vnc require a ConsoleScope
 // matching the upgrade's query parameters; /ws requires WSScope "hub" and refuses access and
-// console tokens. On either path the token may come in `?token=` or in Sec-WebSocket-Protocol
-// (nexara.token, nexara.token.<jwt>).
+// console tokens. The token comes in Sec-WebSocket-Protocol (nexara.token, nexara.token.<jwt>);
+// one in the URL is refused, however good it is.
 func TestAuthMiddleware_ConsolePathScopeEnforcement(t *testing.T) {
 	logger := testLogger()
 	jwtSvc := auth.NewJWTService("test-secret-key-for-testing-only", 15*time.Minute, 168*time.Hour)
@@ -130,15 +133,13 @@ func TestAuthMiddleware_ConsolePathScopeEnforcement(t *testing.T) {
 	}
 
 	tests := []struct {
-		name  string
-		path  string
-		token string
-		extra string // query string fragment appended after token=...
-		// useSubprotocol — when true, send the token via Sec-WebSocket-Protocol
-		// instead of as a query param. Both paths should accept the same tokens.
-		useSubprotocol bool
-		wantStatus     int
-		wantReach      bool
+		name       string
+		path       string
+		token      string
+		extra      string // query string fragment
+		inURL      bool   // send the token as ?token=, which is refused whatever it is
+		wantStatus int
+		wantReach  bool
 	}{
 		{
 			name:       "regular access token rejected on /ws/console",
@@ -173,36 +174,33 @@ func TestAuthMiddleware_ConsolePathScopeEnforcement(t *testing.T) {
 			wantReach:  false,
 		},
 		{
-			name:       "hub-scoped token allowed on /ws (URL token path)",
+			name:       "hub-scoped token in the URL rejected on /ws",
 			path:       "/ws",
 			token:      hubToken,
-			extra:      "",
-			wantStatus: fiber.StatusOK,
-			wantReach:  true,
+			inURL:      true,
+			wantStatus: fiber.StatusUnauthorized,
 		},
 		{
-			name:           "hub-scoped token allowed on /ws (subprotocol path)",
-			path:           "/ws",
-			token:          hubToken,
-			extra:          "",
-			useSubprotocol: true,
-			wantStatus:     fiber.StatusOK,
-			wantReach:      true,
+			name:       "hub-scoped token allowed on /ws",
+			path:       "/ws",
+			token:      hubToken,
+			wantStatus: fiber.StatusOK,
+			wantReach:  true,
 		},
 		// /ws/portal takes only a portal socket token, and only from the subprotocol;
 		// a portal socket token opens nothing else.
 		{name: "portal socket token allowed on /ws/portal", path: "/ws/portal", token: portalSocketToken,
-			useSubprotocol: true, wantStatus: fiber.StatusOK, wantReach: true},
+			wantStatus: fiber.StatusOK, wantReach: true},
 		{name: "portal socket token in the URL rejected on /ws/portal", path: "/ws/portal", token: portalSocketToken,
-			wantStatus: fiber.StatusUnauthorized},
+			inURL: true, wantStatus: fiber.StatusUnauthorized},
 		{name: "hub token rejected on /ws/portal", path: "/ws/portal", token: hubToken,
-			useSubprotocol: true, wantStatus: fiber.StatusForbidden},
+			wantStatus: fiber.StatusForbidden},
 		{name: "access token rejected on /ws/portal", path: "/ws/portal", token: accessToken,
-			useSubprotocol: true, wantStatus: fiber.StatusForbidden},
+			wantStatus: fiber.StatusForbidden},
 		{name: "portal console token rejected on /ws/portal", path: "/ws/portal", token: portalVNC,
-			useSubprotocol: true, wantStatus: fiber.StatusForbidden},
+			wantStatus: fiber.StatusForbidden},
 		{name: "portal socket token rejected on /ws", path: "/ws", token: portalSocketToken,
-			useSubprotocol: true, wantStatus: fiber.StatusForbidden},
+			wantStatus: fiber.StatusForbidden},
 		{name: "portal socket token rejected on /ws/vnc", path: "/ws/vnc", token: portalSocketToken,
 			extra: "&portal_machine_id=" + portalMachine + "&type=vm_vnc", wantStatus: fiber.StatusForbidden},
 		{
@@ -230,13 +228,12 @@ func TestAuthMiddleware_ConsolePathScopeEnforcement(t *testing.T) {
 			wantReach:  true,
 		},
 		{
-			name:           "scoped node_shell token allowed on /ws/console via subprotocol",
-			path:           "/ws/console",
-			token:          consoleToken,
-			extra:          "&cluster_id=" + targetCluster + "&node=pve1&type=node_shell",
-			useSubprotocol: true,
-			wantStatus:     fiber.StatusOK,
-			wantReach:      true,
+			name:       "scoped node_shell token in the URL rejected on /ws/console",
+			path:       "/ws/console",
+			token:      consoleToken,
+			extra:      "&cluster_id=" + targetCluster + "&node=pve1&type=node_shell",
+			inURL:      true,
+			wantStatus: fiber.StatusUnauthorized,
 		},
 		{
 			name:       "scoped vm_vnc token allowed on /ws/vnc with matching params",
@@ -426,13 +423,9 @@ func TestAuthMiddleware_ConsolePathScopeEnforcement(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			reached = false
 
-			var url string
-			if tt.useSubprotocol {
-				// No query token; everything except the token rides in the
-				// query string for scope validation.
-				url = tt.path + "?_=1" + tt.extra
-			} else {
-				url = tt.path + "?token=" + tt.token + tt.extra
+			url := tt.path + "?_=1" + tt.extra // the scope is checked against the query
+			if tt.inURL {
+				url += "&token=" + tt.token
 			}
 			req := httptest.NewRequest(fiber.MethodGet, url, nil)
 			// authMiddleware short-circuits with 426 when the request isn't a
@@ -444,7 +437,7 @@ func TestAuthMiddleware_ConsolePathScopeEnforcement(t *testing.T) {
 			req.Header.Set("Upgrade", "websocket")
 			req.Header.Set("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ==")
 			req.Header.Set("Sec-WebSocket-Version", "13")
-			if tt.useSubprotocol && tt.token != "" {
+			if !tt.inURL && tt.token != "" {
 				req.Header.Set(
 					"Sec-WebSocket-Protocol",
 					"nexara.token, nexara.token."+tt.token,
@@ -536,5 +529,43 @@ func TestTokenFromSubprotocolHeader_MultiLine(t *testing.T) {
 
 	if got != "abc.def.ghi" {
 		t.Errorf("multi-line subprotocol parse = %q, want %q", got, "abc.def.ghi")
+	}
+}
+
+// A refused upgrade is logged with the address it came from and, once the token says,
+// the account; a token in the URL is never logged, or read.
+func TestRefusedUpgradeIsLoggedWithItsAddress(t *testing.T) {
+	t.Parallel()
+	jwtSvc := auth.NewJWTService("test-secret-key-for-testing-only", 15*time.Minute, 168*time.Hour)
+	userID := uuid.New()
+	token, _, err := jwtSvc.GenerateAccessToken(userID, "user@example.com", "admin", uuid.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct{ name, query, protocol, want string }{
+		{"no token", "", "", "missing token"},
+		{"a token in the URL", "?token=" + token, "", "a token in the URL is refused"},
+		{"a bad token", "", "nexara.token, nexara.token.bad", "token validation failed"},
+		{"an access token", "", "nexara.token, nexara.token." + token, "user_id=" + userID.String()},
+	} {
+		var out bytes.Buffer
+		server := &Server{jwt: jwtSvc, logger: slog.New(slog.NewTextHandler(&out, nil))}
+		app := fiber.New()
+		unreached := func(fiber.Ctx) error { t.Errorf("%s: let through", tt.name); return nil }
+		server.mountGated(app, unreached, unreached, unreached, unreached)
+		req := httptest.NewRequest(fiber.MethodGet, "/ws"+tt.query, nil)
+		req.Header.Set("Connection", "Upgrade")
+		req.Header.Set("Upgrade", "websocket")
+		if tt.protocol != "" {
+			req.Header.Set("Sec-WebSocket-Protocol", tt.protocol)
+		}
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if line := out.String(); !strings.Contains(line, "ip=0.0.0.0") || !strings.Contains(line, tt.want) || strings.Contains(line, token) {
+			t.Errorf("%s: logged %q, want the address and %q, never the token", tt.name, line, tt.want)
+		}
 	}
 }

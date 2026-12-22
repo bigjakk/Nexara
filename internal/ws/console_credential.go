@@ -184,8 +184,8 @@ func stillAllowed(conn *fiberWs.Conn, allowed liveCheck, logger *slog.Logger, re
 // PBS tokens don't. Written on its own bounded context, so a socket already gone
 // does not lose the row. A failed write is logged; the refusal stands either way.
 func auditConsolePermissionRefusal(q *db.Queries, pub audit.Publisher, rdb *redis.Client, logger *slog.Logger,
-	userID uuid.UUID, scope *auth.ConsoleScope) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(context.Background()), portalAuditTimeout)
+	userID uuid.UUID, scope *auth.ConsoleScope, ip string) {
+	ctx, cancel := context.WithTimeout(audit.WithClientIP(context.Background(), ip), portalAuditTimeout)
 	defer cancel()
 	cluster, details, write := audit.ConsoleOpenRefusal(ctx, q, rdb, userID, scope.ClusterID,
 		audit.ConsoleRefusedPermissionAtOpen, scope.Type)

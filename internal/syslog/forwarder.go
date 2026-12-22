@@ -577,7 +577,7 @@ func actionSeverity(action string) int {
 		return 3 // error
 	case strings.Contains(a, "delete") || strings.Contains(a, "destroy") ||
 		strings.Contains(a, "disable") || strings.Contains(a, "revoke") ||
-		strings.Contains(a, "reset"):
+		strings.Contains(a, "reset") || strings.Contains(a, "refused"):
 		return 4 // warning
 	default:
 		return 6 // informational

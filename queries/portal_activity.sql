@@ -50,7 +50,7 @@ WITH feed AS (
             (a.details->>'via' = 'portal')::boolean,
             false, ''::text, ''::text
      FROM audit_log a
-     WHERE a.resource_type = 'portal_machine' AND a.resource_id = (sqlc.arg('machine_id')::uuid)::text AND a.vmid IS NULL
+     WHERE a.resource_type = 'portal_machine' AND a.resource_id = (sqlc.arg('machine_id')::uuid)::text
        AND a.action = ANY(sqlc.arg('machine_actions')::text[])
        AND (a.created_at > sqlc.arg('machine_after') OR (sqlc.arg('machine_inclusive')::boolean AND a.created_at = sqlc.arg('machine_after')))
        AND (sqlc.narg('before')::timestamptz IS NULL OR (a.created_at <= sqlc.narg('before') AND (a.created_at < sqlc.narg('before')

@@ -121,7 +121,7 @@ func mapPBSHostError(err error, needID string) error {
 	if need, ok := pbsNeedByID(needID); ok {
 		msg += fmt.Sprintf(" Nexara's token needs %s on %s for %s.", need.Privilege, need.Path, need.For)
 	}
-	return fiber.NewError(fiber.StatusForbidden, msg)
+	return upstreamForbidden(msg)
 }
 
 // pbsProbeNeed is one need and whether the token holds it. Held is null when

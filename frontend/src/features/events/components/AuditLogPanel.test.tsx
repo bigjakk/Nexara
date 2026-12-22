@@ -123,6 +123,22 @@ describe("AuditLogPanel", () => {
     expect(screen.getByText("cluster01 (removed)")).toBeInTheDocument();
   });
 
+  it("names the route a refused request asked for", () => {
+    renderFor(
+      ["view:audit"],
+      [
+        {
+          ...removedClusterEntry,
+          action: "request_refused",
+          resource_type: "auth",
+          resource_name: "",
+          details: JSON.stringify({ method: "PUT", route: "/api/v1/vms/:id" }),
+        },
+      ],
+    );
+    expect(screen.getByText("PUT /api/v1/vms/:id")).toBeInTheDocument();
+  });
+
   it("marks an HA request and the HA manager's task, and says who asked for it", () => {
     renderFor(["view:audit"], haStartEntries);
 

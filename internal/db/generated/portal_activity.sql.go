@@ -75,7 +75,7 @@ WITH feed AS (
             (a.details->>'via' = 'portal')::boolean,
             false, ''::text, ''::text
      FROM audit_log a
-     WHERE a.resource_type = 'portal_machine' AND a.resource_id = ($2::uuid)::text AND a.vmid IS NULL
+     WHERE a.resource_type = 'portal_machine' AND a.resource_id = ($2::uuid)::text
        AND a.action = ANY($12::text[])
        AND (a.created_at > $13 OR ($14::boolean AND a.created_at = $13))
        AND ($9::timestamptz IS NULL OR (a.created_at <= $9 AND (a.created_at < $9

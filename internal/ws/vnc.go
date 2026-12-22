@@ -75,6 +75,7 @@ type vncTarget struct {
 	portal     bool // allowed is the portal re-check, asked once more before the console is announced
 	userID     uuid.UUID
 	machineID  uuid.UUID
+	clientIP   string       // of a portal console: its rows are written once the request is gone
 	slots      *portalSlots // the portal console's entries in the open-console sets
 	logger     *slog.Logger
 	credLogger *slog.Logger
@@ -164,8 +165,9 @@ func (h *VNCHandler) scopeTarget(conn *fiberWs.Conn, scope *auth.ConsoleScope) (
 	if !admitted {
 		return vncTarget{}, false
 	}
+	logger = logger.With("user_id", userID)
 	if !stillAllowed(conn, consolePermitted(h.checkPermission, userID, scope), credLogger, func() {
-		auditConsolePermissionRefusal(h.queries, h.auditPub, h.rdb, credLogger, userID, scope)
+		auditConsolePermissionRefusal(h.queries, h.auditPub, h.rdb, credLogger, userID, scope, conn.IP())
 	}) {
 		return vncTarget{}, false
 	}
@@ -189,6 +191,7 @@ func (h *VNCHandler) portalTarget(conn *fiberWs.Conn, scope *auth.ConsoleScope) 
 	if !admitted {
 		return vncTarget{}, false
 	}
+	logger = logger.With("user_id", userID)
 	p := h.portalAccess()
 	ctx, cancel := context.WithTimeout(context.Background(), portalResolveTimeout)
 	defer cancel()
@@ -196,7 +199,7 @@ func (h *VNCHandler) portalTarget(conn *fiberWs.Conn, scope *auth.ConsoleScope) 
 	switch {
 	case errors.Is(err, errPortalRefused):
 		credLogger.Info("console: refusing a portal console, as the access is gone")
-		h.auditPortalRefusal(userID, machineID, scope.Type, pgtype.UUID{}, audit.ConsoleRefusedAccess)
+		h.auditPortalRefusal(userID, machineID, scope.Type, conn.IP(), pgtype.UUID{}, audit.ConsoleRefusedAccess)
 		writeAccessRemoved(conn)
 		return vncTarget{}, false
 	case err != nil:
@@ -213,7 +216,7 @@ func (h *VNCHandler) portalTarget(conn *fiberWs.Conn, scope *auth.ConsoleScope) 
 	slots, err := acquirePortalSlots(ctx, h.rdb, userID, machineID)
 	switch {
 	case errors.Is(err, errPortalTooMany):
-		h.auditPortalRefusal(userID, machineID, scope.Type, pgtype.UUID{Bytes: g.ClusterID, Valid: true}, audit.ConsoleRefusedLimit)
+		h.auditPortalRefusal(userID, machineID, scope.Type, conn.IP(), pgtype.UUID{Bytes: g.ClusterID, Valid: true}, audit.ConsoleRefusedLimit)
 		credLogger.Info("console: refusing a portal console, as too many are open")
 		h.writeErrorCode(conn, "too_many_consoles", "Too many consoles are open. Close one and try again.")
 		return vncTarget{}, false
@@ -237,7 +240,7 @@ func (h *VNCHandler) portalTarget(conn *fiberWs.Conn, scope *auth.ConsoleScope) 
 			return err == nil, err
 		}
 	}
-	return vncTarget{userID: userID, machineID: machineID, slots: slots,
+	return vncTarget{userID: userID, machineID: machineID, clientIP: conn.IP(), slots: slots,
 		clusterID: g.ClusterID, node: node, vmid: int(g.Vmid), guestType: g.Type, live: live,
 		allowed: counted, portal: true,
 		logger: logger, credLogger: credLogger.With("cluster_id", g.ClusterID, "vmid", g.Vmid),
@@ -333,7 +336,7 @@ func (h *VNCHandler) relay(conn *fiberWs.Conn, t vncTarget) {
 			writeRefusal(conn, checkFailedReason)
 			return
 		case !held:
-			h.auditPortalRefusal(t.userID, t.machineID, portalScopeType(t.guestType), pgtype.UUID{Bytes: t.clusterID, Valid: true}, audit.ConsoleRefusedAccess)
+			h.auditPortalRefusal(t.userID, t.machineID, portalScopeType(t.guestType), t.clientIP, pgtype.UUID{Bytes: t.clusterID, Valid: true}, audit.ConsoleRefusedAccess)
 			writeAccessRemoved(conn)
 			return
 		}
@@ -437,7 +440,7 @@ func (h *VNCHandler) auditPortal(t vncTarget, action string) {
 	details, _ := json.Marshal(map[string]any{
 		"vmid": t.vmid, "type": portalScopeType(t.guestType), "via": "portal", "portal_machine_id": t.machineID.String(),
 	})
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(context.Background()), portalAuditTimeout)
+	ctx, cancel := context.WithTimeout(audit.WithClientIP(context.Background(), t.clientIP), portalAuditTimeout)
 	defer cancel()
 	if err := audit.Write(ctx, h.queries, h.auditPub, db.InsertAuditLogParams{
 		ClusterID:    pgtype.UUID{Bytes: t.clusterID, Valid: true},
@@ -454,8 +457,8 @@ func (h *VNCHandler) auditPortal(t vncTarget, action string) {
 // auditPortalRefusal files a portal console the handler refused (its access gone at open or
 // before the password, or the caps), as the gate files its own: reason, type, via "portal"
 // and the machine, once a minute per user, machine and reason.
-func (h *VNCHandler) auditPortalRefusal(userID, machineID uuid.UUID, consoleType string, cluster pgtype.UUID, reason string) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(context.Background()), portalAuditTimeout)
+func (h *VNCHandler) auditPortalRefusal(userID, machineID uuid.UUID, consoleType, ip string, cluster pgtype.UUID, reason string) {
+	ctx, cancel := context.WithTimeout(audit.WithClientIP(context.Background(), ip), portalAuditTimeout)
 	defer cancel()
 	details, write := audit.PortalConsoleRefusal(ctx, h.rdb, userID, machineID.String(), reason, consoleType)
 	if !write {

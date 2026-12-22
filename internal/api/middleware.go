@@ -22,6 +22,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/bigjakk/nexara/internal/api/handlers"
+	"github.com/bigjakk/nexara/internal/audit"
 	"github.com/bigjakk/nexara/internal/auth"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 )
@@ -115,13 +116,32 @@ func (s *Server) setupMiddleware() {
 	// ${requestid} — the v2 ${locals:requestid} no longer resolves because
 	// requestid stores the value in the request context, not c.Locals.
 	s.app.Use(logger.New(logger.Config{
-		Format: "${time} | ${status} | ${latency} | ${ip} | ${requestid} | ${method} ${path}${wirepath}\n",
+		Format: "${time} | ${status} | ${latency} | ${ip} | ${requestid} | ${account} | ${method} ${path}${wirepath}\n",
 		CustomTags: map[string]logger.LogFunc{
+			// The account the request was authenticated as, "-" for none. The line is
+			// written once the chain returns, so the gates have set it by then.
+			"account": func(output logger.Buffer, c fiber.Ctx, _ *logger.Data, _ string) (int, error) {
+				if id, ok := c.Locals("user_id").(uuid.UUID); ok {
+					return output.WriteString(id.String())
+				}
+				return output.WriteString("-")
+			},
 			"wirepath": func(output logger.Buffer, c fiber.Ctx, _ *logger.Data, _ string) (int, error) {
 				return output.WriteString(wirePathSuffix(c.Request().URI().PathOriginal(), c.Path()))
 			},
 		},
 	}))
+
+	// Every audit row a request writes records the address it came from.
+	s.app.Use(func(c fiber.Ctx) error {
+		c.SetContext(audit.WithClientIP(c.Context(), strings.Clone(c.IP())))
+		return c.Next()
+	})
+
+	// A signed-in account's request answered 403 leaves an audit row.
+	if s.queries != nil {
+		s.app.Use(handlers.RecordRefusals(s.queries, s.redis, s.eventPub))
+	}
 
 	// Refuse (400) a request whose head frames its body ambiguously — an
 	// obs-fold line, or Transfer-Encoding: identity — before anything reads

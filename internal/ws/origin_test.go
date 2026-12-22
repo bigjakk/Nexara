@@ -108,17 +108,13 @@ func TestIntegrationOriginRejection(t *testing.T) {
 
 	dial := func(t *testing.T, origin string) (*gorillaws.Conn, *http.Response, error) {
 		t.Helper()
-		token := mintHubToken(t, jwtSvc)
-		dialer := *gorillaws.DefaultDialer
+		dialer := tokenDialer(mintHubToken(t, jwtSvc))
 		dialer.HandshakeTimeout = 3 * time.Second
 		hdr := http.Header{}
 		if origin != "" {
 			hdr.Set("Origin", origin)
 		}
 		u := url.URL{Scheme: "ws", Host: fmt.Sprintf("127.0.0.1:%d", port), Path: "/ws"}
-		q := u.Query()
-		q.Set("token", token)
-		u.RawQuery = q.Encode()
 		return dialer.Dial(u.String(), hdr)
 	}
 
@@ -186,10 +182,10 @@ func TestIntegrationOriginPermissiveDefault(t *testing.T) {
 
 	tok := mintHubToken(t, jwtSvc)
 
-	dialer := *gorillaws.DefaultDialer
+	dialer := tokenDialer(tok)
 	dialer.HandshakeTimeout = 3 * time.Second
 	hdr := http.Header{"Origin": []string{"https://anything.example"}}
-	u := fmt.Sprintf("ws://127.0.0.1:%d/ws?token=%s", port, tok)
+	u := fmt.Sprintf("ws://127.0.0.1:%d/ws", port)
 	conn, _, err := dialer.Dial(u, hdr)
 	if err != nil {
 		t.Fatalf("dial with permissive default failed: %v", err)

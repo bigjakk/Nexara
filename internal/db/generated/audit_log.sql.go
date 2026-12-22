@@ -32,7 +32,7 @@ WHERE ($1::uuid IS NULL OR cluster_id = $1)
                    OR (jsonb_typeof(audit_log.details->'outcome') = 'string' AND audit_log.details->>'outcome' = 'failed'))
            THEN 'error'
          WHEN lower(audit_log.action) LIKE '%error%' OR lower(audit_log.action) LIKE '%fail%' THEN 'error'
-         WHEN lower(audit_log.action) ~ '(delete|destroy|disable|revoke|reset|stop|shutdown|suspend|cancel)' THEN 'warning'
+         WHEN lower(audit_log.action) ~ '(delete|destroy|disable|revoke|reset|stop|shutdown|suspend|cancel|refused)' THEN 'warning'
          ELSE 'info'
        END)
   AND ($11::uuid[] IS NULL
@@ -280,7 +280,7 @@ WHERE ($3::uuid IS NULL OR a.cluster_id = $3)
                    OR (jsonb_typeof(a.details->'outcome') = 'string' AND a.details->>'outcome' = 'failed'))
            THEN 'error'
          WHEN lower(a.action) LIKE '%error%' OR lower(a.action) LIKE '%fail%' THEN 'error'
-         WHEN lower(a.action) ~ '(delete|destroy|disable|revoke|reset|stop|shutdown|suspend|cancel)' THEN 'warning'
+         WHEN lower(a.action) ~ '(delete|destroy|disable|revoke|reset|stop|shutdown|suspend|cancel|refused)' THEN 'warning'
          ELSE 'info'
        END)
   AND ($13::uuid[] IS NULL

@@ -121,9 +121,8 @@ var statusesFiberSendsThroughErrorHandler = map[int]string{
 // chose from the named constants above, so the named constants cover what
 // they can send. A new site is refused until someone decides the same of it.
 var dynamicStatusSites = map[string]string{
-	"mapNamedOpError":      "keeps the status mapProxmoxError chose",
-	"mapProxmoxDieError":   "sends the status its caller names: fiber.StatusNotFound or fiber.StatusConflict",
-	"describeUnverifiable": "keeps the status mapProxmoxError chose",
+	"reworded":           "keeps the status mapProxmoxError chose, for its two callers",
+	"mapProxmoxDieError": "sends the status its caller names: fiber.StatusNotFound or fiber.StatusConflict",
 }
 
 // statusRef is one place the source names or passes a status.

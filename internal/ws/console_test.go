@@ -45,8 +45,8 @@ func TestConsoleEndpointRequiresAuth(t *testing.T) {
 	}
 
 	// Test: invalid token should be rejected.
-	url = fmt.Sprintf("ws://127.0.0.1:%d/ws/console?token=bad-token", port)
-	_, resp, err = gorillaws.DefaultDialer.Dial(url, nil)
+	url = fmt.Sprintf("ws://127.0.0.1:%d/ws/console", port)
+	_, resp, err = tokenDialer("bad-token").Dial(url, nil)
 	if err == nil {
 		t.Fatal("expected error for bad token on /ws/console")
 	}
@@ -75,7 +75,7 @@ func TestConsoleRouteRegistered(t *testing.T) {
 	defer server.Shutdown()
 
 	// HTTP GET to /ws/console (not WS upgrade) should return 426 Upgrade Required.
-	url := fmt.Sprintf("http://127.0.0.1:%d/ws/console?token=test", port)
+	url := fmt.Sprintf("http://127.0.0.1:%d/ws/console", port)
 	resp, err := http.Get(url) //nolint:gosec // test
 	if err != nil {
 		t.Fatalf("request failed: %v", err)

@@ -904,8 +904,8 @@ func (h *VMHandler) StopTask(c fiber.Ctx, p *apischema.Params) error {
 
 	if err := pxClient.StopNodeTask(c.Context(), nodeName, upid); err != nil {
 		if taskStopRefused(err, nodeName) {
-			return fiber.NewError(fiber.StatusForbidden, "Proxmox refused to stop this task: Nexara's API token "+
-				"can stop only the tasks it started, and any other needs Sys.Modify on /nodes/"+nodeName+".")
+			return upstreamForbidden("Proxmox refused to stop this task: Nexara's API token " +
+				"can stop only the tasks it started, and any other needs Sys.Modify on /nodes/" + nodeName + ".")
 		}
 		return mapProxmoxError(err)
 	}

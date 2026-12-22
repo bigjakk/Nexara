@@ -14,7 +14,7 @@ import (
 )
 
 // The SQL-only rules of the portal's Activity and reset count: the tenure bound and the inclusive
-// cutoff, which audit rows count (guest rows by VMID, people rows only with no VMID, Proxmox's
+// cutoff, which audit rows count (guest rows by VMID, people rows by machine, Proxmox's
 // own only for the power actions, silent previews never), the actor columns, the status-change
 // filter, the composite cursor, the per-machine reset count and the owner change's tenure.
 // Skipped without NEXARA_TEST_DB_URL.
@@ -134,11 +134,11 @@ func TestPortalActivityQueries(t *testing.T) {
 	}
 
 	all := feed(at(0), false, time.Time{}, "")
-	// 31 is the one unexplained, known state; 10 the one people row with no VMID; 11 and 12 are
-	// the VMID's duplicate and another machine's; 02 is Proxmox's own start; 03, 04, 06, 07, 13 are out.
-	check("after the tenure", all, "31", "10", "09", "05", "02", "01")
-	check("a cutoff included", feed(at(0), true, time.Time{}, ""), "31", "10", "09", "05", "02", "01", "08")
-	check("a later tenure", feed(at(2), false, time.Time{}, ""), "31", "10", "09", "05")
+	// 31 is the one unexplained, known state; 10 and 11 the machine's people rows, as filed before
+	// they carried the VMID and since; 12 is another machine's; 02 is Proxmox's own start; 03, 04, 06, 07, 13 are out.
+	check("after the tenure", all, "31", "11", "10", "09", "05", "02", "01")
+	check("a cutoff included", feed(at(0), true, time.Time{}, ""), "31", "11", "10", "09", "05", "02", "01", "08")
+	check("a later tenure", feed(at(2), false, time.Time{}, ""), "31", "11", "10", "09", "05")
 	check("a cursor at a shared time", feed(at(0), false, at(5), id("09").String()), "05", "02", "01")
 	check("a bare time cursor", feed(at(0), false, at(5), ""), "02", "01")
 

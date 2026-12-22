@@ -25,6 +25,7 @@ import type { ApiPath } from "@/lib/api-path";
 import {
   deriveActor,
   deriveSeverity,
+  refusedRoute,
   formatAction,
   userLabel,
   type Severity,
@@ -187,6 +188,8 @@ function ResourceFallback({ entry }: { entry: AuditLogEntry }) {
         </span>
       );
     }
+    const refused = refusedRoute(d);
+    if (refused) return <span className="break-all">{refused}</span>;
     // A node's shell names no guest (its details carry vmid 0): its node does.
     if (d["type"] === "node_shell" && typeof d["node"] === "string") {
       return <span>{d["node"]}</span>;

@@ -53,12 +53,12 @@ func mapProxmoxError(err error) error {
 		// Methods that declare no permissions (ACME accounts, wipe disk) pass
 		// only root@pam, and a token is never root@pam.
 		if strings.Contains(err.Error(), proxmoxRootOnlyMarker) {
-			return fiber.NewError(fiber.StatusForbidden, proxmoxRootOnlyMessage)
+			return upstreamForbidden(proxmoxRootOnlyMessage)
 		}
 		if unwrapped := err.Error(); unwrapped != "" && unwrapped != "forbidden" {
-			return fiber.NewError(fiber.StatusForbidden, "Proxmox API: "+unwrapped)
+			return upstreamForbidden("Proxmox API: " + unwrapped)
 		}
-		return fiber.NewError(fiber.StatusForbidden, "Proxmox API permission denied")
+		return upstreamForbidden("Proxmox API permission denied")
 	}
 	if errors.Is(err, proxmox.ErrConnectionFailed) {
 		return fiber.NewError(fiber.StatusBadGateway, "Failed to connect to Proxmox")
@@ -132,7 +132,7 @@ func mapNamedOpError(op string, err error) error {
 	if !errors.As(mapped, &fe) {
 		return mapped
 	}
-	return fiber.NewError(fe.Code, op+": "+fe.Message)
+	return reworded(mapped, fe.Code, op+": "+fe.Message)
 }
 
 // mapDuplicateNameError answers a duplicate object with 409 rather than the
@@ -227,6 +227,9 @@ func mapProxmoxDieError(status int, message string, phrases []string, err error)
 	msg := strings.ToLower(apiErr.Message)
 	for _, phrase := range phrases {
 		if strings.Contains(msg, phrase) {
+			if status == fiber.StatusForbidden {
+				return upstreamForbidden(message)
+			}
 			return fiber.NewError(status, message)
 		}
 	}

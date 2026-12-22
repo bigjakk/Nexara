@@ -319,7 +319,7 @@ func TestPortalPeopleAdd(t *testing.T) {
 				t.Errorf("answer = %s", raw)
 			}
 			if len(w.rows) != 1 || w.rows[0].action != "portal_member_add" ||
-				!strings.Contains(w.rows[0].details, `"via":"portal"`) || !strings.Contains(w.rows[0].details, `"target_user_id":"`+got.Person.ID.String()+`"`) ||
+				!strings.Contains(w.rows[0].details, `"via":"portal","vmid":`) || !strings.Contains(w.rows[0].details, `"target_user_id":"`+got.Person.ID.String()+`"`) ||
 				strings.Contains(w.rows[0].details, "amy@") {
 				t.Errorf("audit = %+v", w.rows)
 			}
@@ -535,7 +535,7 @@ func TestPortalPeopleUpdateAndRemove(t *testing.T) {
 			if wantAudit {
 				action := map[string]string{"PUT": "portal_member_update", "DELETE": "portal_member_remove"}[tc.method]
 				d := string(last.Details)
-				if last.Action != action || !strings.Contains(d, `"via":"portal"`) || !strings.Contains(d, `"target_user_id":"`+id.String()+`"`) || strings.Contains(d, "@example.com") {
+				if last.Action != action || !strings.Contains(d, `"via":"portal","vmid":`) || !strings.Contains(d, `"target_user_id":"`+id.String()+`"`) || strings.Contains(d, "@example.com") {
 					t.Errorf("audit = %s %s", last.Action, d)
 				}
 				if tc.method == "PUT" && (!strings.Contains(d, `"old_permissions"`) || !strings.Contains(d, `"new_permissions"`)) {
@@ -582,7 +582,7 @@ func TestPortalPeopleLeave(t *testing.T) {
 			if tc.status == 204 && there {
 				t.Errorf("caller still on the machine: %v", there)
 			}
-			if tc.status == 204 && (len(w.Audits) != 1 || w.Audits[0].Action != "portal_member_leave" || !strings.Contains(string(w.Audits[0].Details), `"via":"portal"`)) {
+			if tc.status == 204 && (len(w.Audits) != 1 || w.Audits[0].Action != "portal_member_leave" || !strings.Contains(string(w.Audits[0].Details), `"via":"portal","vmid":`)) {
 				t.Errorf("audit = %+v", w.Audits)
 			}
 		})

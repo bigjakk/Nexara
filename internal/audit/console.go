@@ -10,7 +10,6 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	db "github.com/bigjakk/nexara/internal/db/generated"
-	"github.com/bigjakk/nexara/pkg/redisutil"
 )
 
 // ConsoleOpenRefused is the action of the one row a refused console open
@@ -40,8 +39,8 @@ const (
 // reason write a row: any signed-in user can ask for a refusal at will.
 const consoleRefusalEvery = time.Minute
 
-// consoleRefusalWait bounds the cluster lookup and the Redis claim.
-const consoleRefusalWait = time.Second
+// refusalWait bounds a refusal row's cluster lookup and its Redis claim, each.
+const refusalWait = time.Second
 
 // ClusterGetter is the lookup ConsoleOpenRefusal names the row's cluster with.
 type ClusterGetter interface {
@@ -59,24 +58,18 @@ type ClusterGetter interface {
 // no query value): view:audit is held by every built-in Viewer.
 func ConsoleOpenRefusal(ctx context.Context, clusters ClusterGetter, rdb *redis.Client, userID uuid.UUID,
 	clusterID, reason, consoleType string) (pgtype.UUID, json.RawMessage, bool) {
-	ctx, cancel := context.WithTimeout(ctx, consoleRefusalWait)
+	lookup, cancel := context.WithTimeout(ctx, refusalWait)
 	defer cancel()
 	var cluster pgtype.UUID
 	scope := "none"
 	if id, err := uuid.Parse(clusterID); err == nil {
-		if _, err := clusters.GetCluster(ctx, id); err == nil {
+		if _, err := clusters.GetCluster(lookup, id); err == nil {
 			cluster, scope = pgtype.UUID{Bytes: id, Valid: true}, id.String()
 		}
 	}
 	details, _ := json.Marshal(map[string]string{"reason": reason, "type": consoleType})
-	if rdb == nil {
-		return cluster, details, true
-	}
 	key := "console:refused-audit:" + userID.String() + ":" + scope + ":" + reason
-	first, err := redisutil.BoundedByContext(ctx, func(ctx context.Context) (bool, error) {
-		return rdb.SetNX(ctx, key, "1", consoleRefusalEvery).Result()
-	})
-	return cluster, details, err != nil || first
+	return cluster, details, firstIn(ctx, rdb, key, consoleRefusalEvery)
 }
 
 // PortalConsoleRefusal is ConsoleOpenRefusal for a portal console token: the same
@@ -85,17 +78,9 @@ func ConsoleOpenRefusal(ctx context.Context, clusters ClusterGetter, rdb *redis.
 // cluster, which only the portal's own access check resolves; the dedupe is per
 // user, machine and reason.
 func PortalConsoleRefusal(ctx context.Context, rdb *redis.Client, userID uuid.UUID, machineID, reason, consoleType string) (json.RawMessage, bool) {
-	ctx, cancel := context.WithTimeout(ctx, consoleRefusalWait)
-	defer cancel()
 	details, _ := json.Marshal(map[string]string{
 		"reason": reason, "type": consoleType, "via": "portal", "portal_machine_id": machineID,
 	})
-	if rdb == nil {
-		return details, true
-	}
 	key := "console:refused-audit:" + userID.String() + ":portal:" + machineID + ":" + reason
-	first, err := redisutil.BoundedByContext(ctx, func(ctx context.Context) (bool, error) {
-		return rdb.SetNX(ctx, key, "1", consoleRefusalEvery).Result()
-	})
-	return details, err != nil || first
+	return details, firstIn(ctx, rdb, key, consoleRefusalEvery)
 }

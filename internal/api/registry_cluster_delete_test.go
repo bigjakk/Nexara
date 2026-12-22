@@ -272,7 +272,7 @@ func TestClusterDeleteRequiresTheClusterName(t *testing.T) {
 			if status != fiber.StatusBadRequest || env.Error != "bad_request" || env.Message != tt.wantMessage {
 				t.Errorf("DELETE %s answered %d %+v, want 400 %q", tt.query, status, env, tt.wantMessage)
 			}
-			// The handler's refusal is audited, by its reason alone; the schema's
+			// The handler's refusal is audited, by its reason and the client address alone; the schema's
 			// (no confirm) comes before the handler and is not.
 			wantAudits := 0
 			if tt.wantMessage == clusterDeleteWrong {
@@ -283,8 +283,8 @@ func TestClusterDeleteRequiresTheClusterName(t *testing.T) {
 					tt.query, deleted, audits, wantAudits)
 			}
 			if wantAudits == 1 {
-				if got := store.auditDetails(t); len(got) != 1 || got["reason"] != "confirm_mismatch" {
-					t.Errorf("the refusal's audit row carries %v, want only reason confirm_mismatch", got)
+				if got := store.auditDetails(t); len(got) != 2 || got["reason"] != "confirm_mismatch" || got["ip"] != "0.0.0.0" {
+					t.Errorf("the refusal's audit row carries %v, want only reason confirm_mismatch and the address", got)
 				}
 			}
 			if got := pve.lines(); len(got) != 0 {

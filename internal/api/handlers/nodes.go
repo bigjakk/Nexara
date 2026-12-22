@@ -175,8 +175,8 @@ func (h *NodeHandler) requireMaintenancePower(ctx context.Context, c fiber.Ctx, 
 // errMaintenanceNotImplemented answers a 501 from the node that took the call
 // when the cluster has no SSH credential to fall back on. It is the status of a
 // refusal, and not logged as an error.
-var errMaintenanceNotImplemented = fiber.NewError(fiber.StatusForbidden,
-	"Proxmox VE node maintenance through the API needs pve-manager 9.2.33 on the node that takes the call; "+
+var errMaintenanceNotImplemented = upstreamForbidden(
+	"Proxmox VE node maintenance through the API needs pve-manager 9.2.33 on the node that takes the call; " +
 		"update it, or add SSH credentials for this cluster")
 
 // setNodeMaintenanceViaAPI sends the request through Proxmox's API when the

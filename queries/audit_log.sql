@@ -294,7 +294,7 @@ WHERE (sqlc.narg('cluster_id')::uuid IS NULL OR a.cluster_id = sqlc.narg('cluste
                    OR (jsonb_typeof(a.details->'outcome') = 'string' AND a.details->>'outcome' = 'failed'))
            THEN 'error'
          WHEN lower(a.action) LIKE '%error%' OR lower(a.action) LIKE '%fail%' THEN 'error'
-         WHEN lower(a.action) ~ '(delete|destroy|disable|revoke|reset|stop|shutdown|suspend|cancel)' THEN 'warning'
+         WHEN lower(a.action) ~ '(delete|destroy|disable|revoke|reset|stop|shutdown|suspend|cancel|refused)' THEN 'warning'
          ELSE 'info'
        END)
   AND (sqlc.narg('accessible_cluster_ids')::uuid[] IS NULL
@@ -345,7 +345,7 @@ WHERE (sqlc.narg('cluster_id')::uuid IS NULL OR cluster_id = sqlc.narg('cluster_
                    OR (jsonb_typeof(audit_log.details->'outcome') = 'string' AND audit_log.details->>'outcome' = 'failed'))
            THEN 'error'
          WHEN lower(audit_log.action) LIKE '%error%' OR lower(audit_log.action) LIKE '%fail%' THEN 'error'
-         WHEN lower(audit_log.action) ~ '(delete|destroy|disable|revoke|reset|stop|shutdown|suspend|cancel)' THEN 'warning'
+         WHEN lower(audit_log.action) ~ '(delete|destroy|disable|revoke|reset|stop|shutdown|suspend|cancel|refused)' THEN 'warning'
          ELSE 'info'
        END)
   AND (sqlc.narg('accessible_cluster_ids')::uuid[] IS NULL

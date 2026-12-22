@@ -499,6 +499,19 @@ describe("resourceLabel", () => {
       "pve-01",
     ],
     [
+      "a refused request",
+      {
+        action: "request_refused",
+        resource_type: "auth",
+        resource_id: uuid,
+        details: JSON.stringify({
+          method: "PUT",
+          route: "/api/v1/clusters/:cluster_id",
+        }),
+      },
+      "PUT /api/v1/clusters/:cluster_id",
+    ],
+    [
       "a restore of a guest that no longer exists",
       {
         action: "backup_restored",

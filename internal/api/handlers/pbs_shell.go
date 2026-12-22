@@ -10,6 +10,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
+	"github.com/bigjakk/nexara/internal/audit"
 	"github.com/bigjakk/nexara/internal/auth"
 )
 
@@ -63,6 +64,7 @@ func (h *BackupHandler) MintPBSShellToken(c fiber.Ctx, p *apischema.Params) erro
 	scope, err := h.requirePBSHostPerm(c, pbsID, "console")
 	if err != nil {
 		if fe := (*fiber.Error)(nil); errors.As(err, &fe) && fe.Code == fiber.StatusForbidden {
+			c.Locals(audit.LocalRefusalAudited, true)
 			if h.firstShellRefusal(c, userID, pbsID) {
 				h.auditPBS(c, scope, pbsID, "", "pbs_shell_refused", map[string]any{"reason": "permission"})
 			}

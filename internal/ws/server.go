@@ -366,14 +366,11 @@ func (s *Server) portalAuthMiddleware(c fiber.Ctx) error { return s.authenticate
 
 // authenticate validates a short-lived scoped JWT before WebSocket upgrade.
 //
-// Two locations are accepted (in order of preference):
-//
-//  1. `Sec-WebSocket-Protocol: nexara.token, nexara.token.<jwt>` — the JWT
-//     rides in the second protocol entry. The first (static) entry is what
-//     the upgrader echoes back. Keeps the token out of the URL — and
-//     therefore out of access logs, browser history, and Referer headers.
-//  2. `?token=<jwt>` — legacy fallback for clients that can't set
-//     subprotocols at upgrade time.
+// The token is taken from one place, `Sec-WebSocket-Protocol: nexara.token,
+// nexara.token.<jwt>`: the JWT rides in the second protocol entry, and the first
+// (static) one is what the upgrader echoes back. That keeps it out of the URL — and
+// therefore out of access logs, browser history, and Referer headers. A `?token=`,
+// accepted through v1.24.0, is refused.
 //
 // Three token kinds are recognised by their scope claims:
 //
@@ -392,29 +389,24 @@ func (s *Server) portalAuthMiddleware(c fiber.Ctx) error { return s.authenticate
 // (stillAllowed) and every 5 seconds while it is open (watchCredential).
 //
 // route says which shape the ROUTE demands. It is decided by where the gate is
-// mounted (mountGated), never by re-reading the path. /ws/portal (WSScope ==
-// "portal") takes the token from the subprotocol only: no URL fallback.
+// mounted (mountGated), never by re-reading the path.
 func (s *Server) authenticate(c fiber.Ctx, route gatedRoute) error {
 	if !websocket.IsWebSocketUpgrade(c) {
 		return fiber.ErrUpgradeRequired
 	}
 
+	logger := s.logger.With("path", c.Path(), "ip", c.IP())
+
 	token := tokenFromSubprotocolHeader(c)
-	if token == "" && route != routePortal {
-		// Legacy URL-token fallback. The frontend always sends via
-		// subprotocol after remediation 2.7, so any hit here is from a
-		// stale browser, mobile, or third-party integration. Log loudly
-		// so we can spot it in ops and decommission the fallback.
-		token = c.Query("token")
-		if token != "" {
-			s.logger.Warn("ws auth: token via URL fallback (decommission target)",
-				"path", c.Path(),
-				"ip", c.IP(),
-			)
-		}
-	}
 	if token == "" {
-		s.logger.Warn("ws auth: missing token", "path", c.Path())
+		if c.Query("token") != "" {
+			// Never read: a proxy's access log keeps the whole URL, token included.
+			logger.Warn("ws auth: a token in the URL is refused")
+			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
+				"error": "send the token as the nexara.token.<jwt> WebSocket subprotocol, not in the URL",
+			})
+		}
+		logger.Warn("ws auth: missing token")
 		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "missing token"})
 	}
 
@@ -425,27 +417,23 @@ func (s *Server) authenticate(c fiber.Ctx, route gatedRoute) error {
 		// (first/last 8 bytes of the JWT) — removed per security
 		// review Z1 because the signature tail leaks bits of the
 		// HMAC and is being written to stdout unconditionally.
-		s.logger.Warn("ws auth: token validation failed",
-			"path", c.Path(),
-			"error", err.Error(),
-		)
+		logger.Warn("ws auth: token validation failed", "error", err.Error())
 		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "invalid token"})
 	}
+	// Whose token it is, for the access log and for the audit row of a refusal below
+	// (handlers.RecordRefusals); nothing in this package reads it.
+	c.Locals("user_id", claims.UserID)
+	logger = logger.With("user_id", claims.UserID)
 
 	// Which token shape to demand comes from the route this gate is mounted
 	// on, not from c.Path(). Deriving it from the path is what let
 	// "/ws/console/" — routed to the console handler, but not EqualFold to
 	// "/ws/console" — fall into the hub branch; an EqualFold had already been
 	// added for the case variants and could not see the slash. See mountGated.
-	path := c.Path()
-
 	switch route {
 	case routeConsole:
 		if claims.ConsoleScope == nil {
-			s.logger.Warn("ws auth: scoped token required on console path",
-				"path", path,
-				"user_id", claims.UserID,
-			)
+			logger.Warn("ws auth: scoped token required on console path")
 			return c.Status(fiber.StatusForbidden).JSON(fiber.Map{
 				"error": "scoped console token required",
 			})
@@ -477,7 +465,7 @@ func (s *Server) authenticate(c fiber.Ctx, route gatedRoute) error {
 		if claims.ConsoleScope.PortalMachineID != "" {
 			// One socket per portal token: each costs a vncproxy process on a node.
 			if err := s.claimPortalToken(c.Context(), claims); err != nil {
-				s.logger.Warn("ws auth: a portal console token was refused", "user_id", claims.UserID, "error", err)
+				logger.Warn("ws auth: a portal console token was refused", "error", err)
 				s.auditScopeRefusal(c, claims.UserID, claims.ConsoleScope, audit.ConsoleRefusedReplay)
 				if errors.Is(err, errPortalTokenUsed) {
 					return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "console token already used"})
@@ -496,10 +484,7 @@ func (s *Server) authenticate(c fiber.Ctx, route gatedRoute) error {
 	case routePortal:
 		// The portal's live socket: a portal-scoped token, minted by a session only.
 		if claims.Kind() != auth.TokenKindWSPortal || claims.SessionID == uuid.Nil || claims.APIKeyID != uuid.Nil {
-			s.logger.Warn("ws auth: portal-scoped session token required on /ws/portal",
-				"path", path,
-				"user_id", claims.UserID,
-			)
+			logger.Warn("ws auth: portal-scoped session token required on /ws/portal")
 			return c.Status(fiber.StatusForbidden).JSON(fiber.Map{
 				"error": "portal-scoped token required",
 			})
@@ -516,10 +501,7 @@ func (s *Server) authenticate(c fiber.Ctx, route gatedRoute) error {
 			})
 		}
 		if claims.WSScope != auth.WSScopeHub {
-			s.logger.Warn("ws auth: hub-scoped token required on /ws",
-				"path", path,
-				"user_id", claims.UserID,
-			)
+			logger.Warn("ws auth: hub-scoped token required on /ws")
 			return c.Status(fiber.StatusForbidden).JSON(fiber.Map{
 				"error": "ws-scoped token required",
 			})
@@ -547,6 +529,7 @@ func (s *Server) authenticate(c fiber.Ctx, route gatedRoute) error {
 // reason). The cluster and type are the signed token's, never the query's. A
 // failed write is logged; the refusal stands either way.
 func (s *Server) auditScopeRefusal(c fiber.Ctx, userID uuid.UUID, scope *auth.ConsoleScope, why string) {
+	c.Locals(audit.LocalRefusalAudited, true)
 	if s.queries == nil { // NewServer refuses that; a test's bare Server has none
 		s.logger.Warn("ws auth: no database to audit a console token refused for another console", "user_id", userID)
 		return

@@ -107,6 +107,7 @@ func WriteDeferred(ctx context.Context, q Inserter, pub Publisher, p db.InsertAu
 func writeDeferred(ctx context.Context, q Inserter, pub Publisher, p db.InsertAuditLogParams, apiKeyID uuid.UUID) (func(), error) {
 	var m map[string]any
 	p.Details, m = prepare(p.Details, apiKeyID)
+	p.Details = addClientIP(ctx, p.Details, m)
 
 	err := q.InsertAuditLog(ctx, p)
 

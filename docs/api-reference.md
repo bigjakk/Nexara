@@ -3405,7 +3405,7 @@ ended, or that names no session, gets `401` ("Session has ended") from both, as 
 every route. `503` means the session could not be checked.
 
 The token rides in the WebSocket subprotocol so it never appears in URLs,
-proxy logs, or `Referer` headers:
+proxy logs, or `Referer` headers. One sent as `?token=` is refused with `401`:
 
 ```
 Sec-WebSocket-Protocol: nexara.token, nexara.token.<jwt>
@@ -3514,7 +3514,7 @@ or a password change.
   RBAC cache's lifetime (about five minutes) to be seen.
 - A refused console open is audited as `console_open_refused`, at most once a
   minute per user, cluster and reason, on the console's cluster (none when no
-  cluster has that id), with `reason` and the console `type` and nothing else: `permission` when
+  cluster has that id), with `reason`, the console `type` and the client address (`ip`): `permission` when
   the mint is refused for want of `console:*` (`403`), `scope` when `/ws/console` or
   `/ws/vnc` is opened with a token minted for another console (`403`). An expired
   or invalid token is not audited.
