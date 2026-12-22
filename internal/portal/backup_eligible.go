@@ -62,6 +62,7 @@ type BackupCandidate struct {
 type EligibleInput struct {
 	PVEUID         string
 	TenureStarted  time.Time
+	MovedAt        time.Time       // zero unless the machine moved between clusters
 	MachineNode    string          // the guest's current node
 	ChosenStorages map[string]bool // the cluster's chosen backup storages
 	Candidates     []BackupCandidate
@@ -106,7 +107,11 @@ func EligibleBackups(in EligibleInput) EligibleResult {
 		seen[c.Key] = true
 		f := c.Facts
 		if f == nil {
-			res.CheckingCount++
+			// The VMID on this cluster was another guest's before the move: what is unread
+			// from then is not counted as the customer's.
+			if !c.Time.Before(in.MovedAt.Add(BackupClockSkew)) {
+				res.CheckingCount++
+			}
 			continue
 		}
 		if f.State != FactsOK || f.UID == "" || f.UID != in.PVEUID || f.GuestType != GuestQemu || f.Template {

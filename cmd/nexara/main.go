@@ -30,6 +30,7 @@ import (
 	"github.com/bigjakk/nexara/internal/debug"
 	"github.com/bigjakk/nexara/internal/migration"
 	"github.com/bigjakk/nexara/internal/portal"
+	"github.com/bigjakk/nexara/internal/portalmove"
 	"github.com/bigjakk/nexara/internal/portalnotice"
 	"github.com/bigjakk/nexara/internal/portalrestore"
 	"github.com/bigjakk/nexara/internal/scheduler"
@@ -1105,6 +1106,8 @@ func runScheduler(ctx context.Context, cfg *config.Config, application *app.App,
 			{name: "rolling_updates", every: 15 * time.Second, run: sched.RunRollingUpdates},
 			{name: "vm_import_reconcile", every: 15 * time.Second, run: sched.RunVMImportReconcile, perCluster: true},
 			{name: "portal_restore_finalize", every: 5 * time.Second, run: restoreEngine.Run},
+			// A customer's handover follows a guest a migration took to another cluster.
+			{name: "portal_move", every: 15 * time.Second, run: portalmove.New(application.Pool, queries, restorePub, logger).Run},
 			{name: "migration_job_reconcile", every: 60 * time.Second, run: func(ctx context.Context) {
 				if err := migrationSweep.ReconcileLapsed(ctx); err != nil {
 					logger.Warn("migration: could not end the jobs no instance follows", "error", err)

@@ -279,7 +279,7 @@ func (q *Queries) ListRecentPortalRestores(ctx context.Context, arg ListRecentPo
 }
 
 const lockPortalMachineForRestore = `-- name: LockPortalMachineForRestore :one
-SELECT id, cluster_id, owner_id, restore_limit,
+SELECT id, cluster_id, vmid, owner_id, restore_limit,
        (restore_attention_at IS NOT NULL AND NOT COALESCE((
             SELECT l.outcome = 'failed_empty' AND l.firewall_ok FROM portal_restores l
             WHERE l.machine_id = portal_machines.id AND l.state IN ('done', 'failed')
@@ -292,6 +292,7 @@ FOR UPDATE
 type LockPortalMachineForRestoreRow struct {
 	ID            uuid.UUID   `json:"id"`
 	ClusterID     uuid.UUID   `json:"cluster_id"`
+	Vmid          int32       `json:"vmid"`
 	OwnerID       pgtype.UUID `json:"owner_id"`
 	RestoreLimit  int32       `json:"restore_limit"`
 	NeedsProvider bool        `json:"needs_provider"`
@@ -304,6 +305,7 @@ func (q *Queries) LockPortalMachineForRestore(ctx context.Context, machineID uui
 	err := row.Scan(
 		&i.ID,
 		&i.ClusterID,
+		&i.Vmid,
 		&i.OwnerID,
 		&i.RestoreLimit,
 		&i.NeedsProvider,

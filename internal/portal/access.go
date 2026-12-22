@@ -59,7 +59,8 @@ type Access struct {
 	Suspended   bool
 	State       State
 
-	HandedOverAt time.Time // when the current owner's tenure began: no metric or activity older than this is shown
+	HandedOverAt time.Time // when the current owner's tenure began
+	MovedAt      time.Time // when the handover last followed the guest to another cluster; zero: never
 
 	SnapshotLimit   int  // the record's own limit
 	PeopleLimit     int  // the most people besides the owner
@@ -89,6 +90,16 @@ func (a Access) RestoreNeedsProvider() bool {
 // RestoreOpen reports whether a restore of the machine is open: every action that would collide
 // with it answers restore_running.
 func (a Access) RestoreOpen() bool { return a.Restore != nil && a.Restore.Open }
+
+// HistoryFrom is the earliest time of anything read by the guest's VMID or row that the
+// portal shows: the tenure, or the move that gave the machine a VMID another guest may
+// have held during it.
+func (a Access) HistoryFrom() time.Time {
+	if a.MovedAt.After(a.HandedOverAt) {
+		return a.MovedAt
+	}
+	return a.HandedOverAt
+}
 
 // Guest returns the guest's row, only once its identity is confirmed.
 func (a Access) Guest() (*db.Vm, error) {
@@ -127,6 +138,14 @@ func Load(ctx context.Context, q Querier, userID, machineID uuid.UUID) (Access, 
 		GuestType:      row.GuestType,
 		ReviewNeeded:   row.ReviewNeededAt.Valid,
 	}, guest)
+	// While the guest is on its way to another cluster the record is not settled against the
+	// old place, and once the job is over whatever is listed there is not the customer's.
+	if moving := row.MoveJobStatus; moving != "" {
+		if d.Detach || moving == "completed" || moving == "failed" {
+			d = Decision{State: Unavailable}
+		}
+		d = Decision{State: d.State}
+	}
 
 	switch {
 	case d.Detach:
@@ -166,6 +185,7 @@ func Load(ctx context.Context, q Querier, userID, machineID uuid.UUID) (Access, 
 		State:       d.State,
 
 		HandedOverAt: row.TenureStartedAt,
+		MovedAt:      row.MovedAt.Time,
 
 		SnapshotLimit:    int(row.SnapshotLimit),
 		PeopleLimit:      int(row.PeopleLimit),

@@ -87,39 +87,52 @@ func (s *Syncer) portalGuestTaskFinished(ctx context.Context, q SyncQueries, clu
 			"cluster_id", cluster.ID, "upid", upid)
 	}
 	var (
-		machine uuid.UUID
-		action  string
-		reason  string
+		machines []uuid.UUID
+		action   string
+		reason   string
 	)
 	if taskType != "qmrestore" && taskType != "vzrestore" {
+		var machine uuid.UUID
 		machine, err = q.DetachPortalMachineOfDestroyedGuest(ctx, db.DetachPortalMachineOfDestroyedGuestParams{
 			ClusterID: cluster.ID, Vmid: int32(vmid), StartedAt: startedAt.Add(portalClockSkew)}) //nolint:gosec // parsed as int32
+		if err == nil {
+			machines = []uuid.UUID{machine}
+		}
 		action, reason = "portal_machine_detached", "destroyed"
 		if strings.HasSuffix(taskType, "template") {
 			reason = "template"
 		}
 	} else {
-		machine, err = q.MarkPortalMachineRestored(ctx, db.MarkPortalMachineRestoredParams{
+		// Two records at once while one is on its way to this place.
+		machines, err = q.MarkPortalMachineRestored(ctx, db.MarkPortalMachineRestoredParams{
 			ClusterID: cluster.ID, Vmid: int32(vmid), FinishedAt: finishedAt.Add(portalClockSkew)}) //nolint:gosec // parsed as int32
 		action, reason = "portal_machine_review_needed", "restored"
 	}
-	if errors.Is(err, pgx.ErrNoRows) {
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return announce, fmt.Errorf("%w: update the portal record of vmid %d after %s: %w", errPortalHook, vmid, taskType, err)
+	}
+	if len(machines) == 0 {
 		s.logger.Debug("task: no portal record is affected by a finished destroy or restore",
 			"cluster_id", cluster.ID, "vmid", vmid, "task_type", taskType)
 		return announce, nil
 	}
-	if err != nil {
-		return announce, fmt.Errorf("%w: update the portal record of vmid %d after %s: %w", errPortalHook, vmid, taskType, err)
-	}
 	details, _ := json.Marshal(map[string]any{"vmid": vmid, "reason": reason, "task_type": taskType})
-	announce, err = audit.WriteDeferred(ctx, q, s.eventPub, db.InsertAuditLogParams{
-		ClusterID: pgtype.UUID{Bytes: cluster.ID, Valid: true}, UserID: pgtype.UUID{Bytes: auth.SystemUserID, Valid: true},
-		ResourceType: "portal_machine", ResourceID: machine.String(), Action: action, Details: details,
-	})
-	if err != nil {
-		return func() {}, fmt.Errorf("%w: audit the portal record change of vmid %d: %w", errPortalHook, vmid, err)
+	announces := []func(){announce}
+	for _, machine := range machines {
+		next, err := audit.WriteDeferred(ctx, q, s.eventPub, db.InsertAuditLogParams{
+			ClusterID: pgtype.UUID{Bytes: cluster.ID, Valid: true}, UserID: pgtype.UUID{Bytes: auth.SystemUserID, Valid: true},
+			ResourceType: "portal_machine", ResourceID: machine.String(), Action: action, Details: details,
+		})
+		if err != nil {
+			return func() {}, fmt.Errorf("%w: audit the portal record change of vmid %d: %w", errPortalHook, vmid, err)
+		}
+		announces = append(announces, next)
 	}
-	return announce, nil
+	return func() {
+		for _, a := range announces {
+			a()
+		}
+	}, nil
 }
 
 // txBeginner is the pool's Begin.

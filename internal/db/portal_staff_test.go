@@ -222,25 +222,32 @@ func TestPortalStaffQueries(t *testing.T) {
 		rec := uuid.New()
 		insert(rec, c1, vm, "linux04")
 		past, future := time.Now().Add(-time.Hour), time.Now().Add(time.Hour)
+		restored := func(finished time.Time) int {
+			ids, err := q.MarkPortalMachineRestored(ctx, gen.MarkPortalMachineRestoredParams{ClusterID: c1, Vmid: vm, FinishedAt: finished})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return len(ids)
+		}
 		if _, err := q.DetachPortalMachineOfDestroyedGuest(ctx, gen.DetachPortalMachineOfDestroyedGuestParams{ClusterID: c1, Vmid: vm, StartedAt: past}); !errors.Is(err, pgx.ErrNoRows) {
 			t.Errorf("a destroy that began before the handover detached it: %v", err)
 		}
-		if _, err := q.MarkPortalMachineRestored(ctx, gen.MarkPortalMachineRestoredParams{ClusterID: c1, Vmid: vm, FinishedAt: past}); !errors.Is(err, pgx.ErrNoRows) {
-			t.Errorf("a restore that ended before the handover marked it: %v", err)
+		if n := restored(past); n != 0 {
+			t.Errorf("a restore that ended before the handover marked it: marked %d", n)
 		}
 		// Staff's confirmation stamps the record; a restore that ended before it was seen by it.
 		if n := rows(q.ConfirmPortalMachineIdentity(ctx, gen.ConfirmPortalMachineIdentityParams{ID: rec, PveUid: "u1", GuestFirstSeen: past})); n != 1 {
 			t.Fatalf("confirm changed %d rows, want 1", n)
 		}
 		confirmed := time.Now().Add(-time.Minute)
-		if _, err := q.MarkPortalMachineRestored(ctx, gen.MarkPortalMachineRestoredParams{ClusterID: c1, Vmid: vm, FinishedAt: confirmed.Add(-time.Minute)}); !errors.Is(err, pgx.ErrNoRows) {
-			t.Errorf("a restore that ended before the confirmation marked it: %v", err)
+		if n := restored(confirmed.Add(-time.Minute)); n != 0 {
+			t.Errorf("a restore that ended before the confirmation marked it: marked %d", n)
 		}
-		if _, err := q.MarkPortalMachineRestored(ctx, gen.MarkPortalMachineRestoredParams{ClusterID: c1, Vmid: vm, FinishedAt: future}); err != nil {
-			t.Errorf("restore ending after the handover and the confirmation: %v", err)
+		if n := restored(future); n != 1 {
+			t.Errorf("restore ending after the handover and the confirmation: marked %d", n)
 		}
-		if _, err := q.MarkPortalMachineRestored(ctx, gen.MarkPortalMachineRestoredParams{ClusterID: c1, Vmid: vm, FinishedAt: future}); !errors.Is(err, pgx.ErrNoRows) {
-			t.Errorf("a second restore marked it again: %v", err)
+		if n := restored(future); n != 0 {
+			t.Errorf("a second restore marked it again: marked %d", n)
 		}
 		if _, err := q.DetachPortalMachineOfDestroyedGuest(ctx, gen.DetachPortalMachineOfDestroyedGuestParams{ClusterID: c1, Vmid: vm, StartedAt: future}); err != nil {
 			t.Errorf("destroy after the handover: %v", err)

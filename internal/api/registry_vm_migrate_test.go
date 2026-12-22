@@ -356,7 +356,7 @@ func TestMigrationCreate_RefusesATargetTooOldForTheSourcesTunnel(t *testing.T) {
 	path := migrationScope
 	app, dbtx := newPVEAppAs(t, &backupRunPVE{}, grantsOf("manage:migration"), fiber.MethodPost, path,
 		func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
-			return handlers.NewMigrationHandler(context.Background(), q, backupRunEncKey, nil).Create
+			return handlers.NewMigrationHandler(context.Background(), q, backupRunEncKey, nil, nil).Create
 		})
 	// One list stands for both clusters' nodes: the source is pve-01; the
 	// target's API address is pve-02's, whatever node the job names.
@@ -401,7 +401,7 @@ func TestMigrationCreate_HoldsABandwidthLimitAboveTheClusters(t *testing.T) {
 		}}
 		app, dbtx := newPVEAppAs(t, pve, grantsOf("manage:migration"), fiber.MethodPost, migrationScope,
 			func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
-				return handlers.NewMigrationHandler(context.Background(), q, backupRunEncKey, nil).Create
+				return handlers.NewMigrationHandler(context.Background(), q, backupRunEncKey, nil, nil).Create
 			})
 		dbtx.lookups = map[string]any{"GetNodeByClusterAndName": db.Node{Name: "pve-01"}}
 		body := `{"source_cluster_id":"` + testClusterID + `","target_cluster_id":"` + testClusterID + `",` +
@@ -425,7 +425,7 @@ func TestCrossClusterMigrationHoldsTheTargetsBandwidthLimit(t *testing.T) {
 	}
 	dbtx, auth := newPVEStack(t, limits(`{}`), grantsOf("manage:migration"), limits(`{"migration":"5000"}`))
 	e := declaredEndpoint(t, fiber.MethodPost, migrationScope)
-	e.Handler = handlers.NewMigrationHandler(context.Background(), db.New(dbtx), backupRunEncKey, nil).Create
+	e.Handler = handlers.NewMigrationHandler(context.Background(), db.New(dbtx), backupRunEncKey, nil, nil).Create
 	e.RateLimiter = nil
 	app := newRegistryApp(t, auth, e)
 	dbtx.lookups = map[string]any{"GetNodeByClusterAndName": db.Node{Name: "pve-01"}}

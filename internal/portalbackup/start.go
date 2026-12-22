@@ -59,7 +59,7 @@ func (e *Engine) Start(ctx context.Context, req StartRequest, track Tracker) (St
 	if m.PveUid != "" && vm.Uid != m.PveUid { // another guest on the VMID: nothing is backed up under this record
 		return Started{}, refuse(CodeNeedsProvider, "identity_changed")
 	}
-	row, target, err := e.Claim(ctx, req, node.Name)
+	row, target, err := e.Claim(ctx, req, Found{ClusterID: m.ClusterID, VMID: m.Vmid, Node: node.Name})
 	if err != nil {
 		return Started{}, err
 	}
@@ -175,11 +175,18 @@ func vzdumpParams(vmid int32, storage, storageType, nodeVersion string) proxmox.
 	return p
 }
 
+// Found is where Start found the machine's guest, which the claim holds the record to.
+type Found struct {
+	ClusterID uuid.UUID
+	VMID      int32
+	Node      string // the call goes to it
+}
+
 // Claim is the claim step of Start, exported for the database test: under the machine's row lock and
 // the cluster's advisory lock it checks the caps in order, the first refusal winning, and inserts the
-// 'starting' row that holds the machine's one open slot. node is the node the call will go to; the
+// 'starting' row that holds the machine's one open slot. The
 // returned string is the target storage.
-func (e *Engine) Claim(ctx context.Context, req StartRequest, node string) (db.PortalBackup, string, error) {
+func (e *Engine) Claim(ctx context.Context, req StartRequest, at Found) (db.PortalBackup, string, error) {
 	concurrency, _, err := e.settings.BackupLimits(ctx)
 	if err != nil {
 		return db.PortalBackup{}, "", fmt.Errorf("read the backup limits: %w", err)
@@ -194,6 +201,15 @@ func (e *Engine) Claim(ctx context.Context, req StartRequest, node string) (db.P
 				return refuse(CodeBackupsOff, "no_machine")
 			}
 			return fmt.Errorf("lock the machine: %w", err)
+		}
+		// Asked after the lock, in its own statement: a claim that waited behind a
+		// migration's start sees the move it wrote.
+		moving, err := q.HasPendingPortalMove(ctx, lm.ID)
+		if err != nil {
+			return fmt.Errorf("read the move: %w", err)
+		}
+		if moving || lm.ClusterID != at.ClusterID || lm.Vmid != at.VMID {
+			return refuse(CodeMachineBusy, "machine_moving")
 		}
 		if err := q.LockPortalBackupCluster(ctx, lm.ClusterID.String()); err != nil {
 			return fmt.Errorf("lock the cluster: %w", err)
@@ -263,7 +279,7 @@ func (e *Engine) Claim(ctx context.Context, req StartRequest, node string) (db.P
 		} else if n >= int64(concurrency) {
 			return refuse(CodeBackupsBusy, "cluster_concurrency")
 		}
-		p := db.InsertPortalBackupClaimParams{MachineID: lm.ID, ClusterID: lm.ClusterID, Vmid: lm.Vmid, Node: node, Storage: target,
+		p := db.InsertPortalBackupClaimParams{MachineID: lm.ID, ClusterID: lm.ClusterID, Vmid: lm.Vmid, Node: at.Node, Storage: target,
 			Scheduled: scheduled}
 		if scheduled {
 			p.DueAt = pgtype.Timestamptz{Time: *req.DueAt, Valid: true}

@@ -159,7 +159,9 @@ func registerMigrationEndpoints(reg *Registry, h *handlers.MigrationHandler) {
 		Description: "Run the pre-flight checks of a job not yet started and store the report on it, which leaves " +
 			"the job pending, or failed when a check failed. 409 for a job that has started, failed, completed or " +
 			"been cancelled, and for one started, or checked by another request, while this check ran, whose report " +
-			"is then not saved. A check that could not run at all, because a cluster's record or credentials " +
+			"is then not saved. A cross-cluster check of a guest handed over to a customer adds a warning " +
+			"saying whether the handover would move with it, which the caller's portal permissions decide; only a " +
+			"caller who may see the handover is told. A check that could not run at all, because a cluster's record or credentials " +
 			"could not be read, answers 500 and leaves the job pending; a cluster that does not answer fails its checks. " +
 			"Requires manage:migration on the job's source cluster, and on its target cluster as well when the two differ.",
 		Group:       "Migrations",
@@ -175,7 +177,11 @@ func registerMigrationEndpoints(reg *Registry, h *handlers.MigrationHandler) {
 			"included. A cross-cluster job Proxmox would refuse as a remote tunnel endpoint too old (see the " +
 			"create) still answers 200, then fails with that reason, nothing sent. The instance running a job " +
 			"keeps a heartbeat on it; one whose heartbeat stops for ten minutes ends as failed, its " +
-			"error_message saying Nexara stopped following it. Requires " +
+			"error_message saying Nexara stopped following it. 409 too, and nothing started, while an earlier " +
+			"move of the guest's handover has not finished. A cross-cluster job of a guest handed over to a " +
+			"customer takes the handover with it once the guest has arrived, if the caller of this request holds " +
+			"manage:portal on both clusters and could hand the guest over on the target; without them the job " +
+			"runs all the same and the handover stays. Requires " +
 			"manage:migration on the job's source cluster, and on its target cluster as well when the two differ.",
 		Group:       "Migrations",
 		Permissions: Permissions{Deferred: migrationJobReason},

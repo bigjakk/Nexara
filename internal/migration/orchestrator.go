@@ -307,7 +307,7 @@ var ErrChangedWhileChecked = errors.New("migration job changed while it was bein
 // RunPreFlight runs a pending job's pre-flight checks and saves the report,
 // which moves the job to pending, or to failed when it did not pass. A check
 // that could not run leaves the job pending.
-func (o *Orchestrator) RunPreFlight(ctx context.Context, jobID uuid.UUID) (*PreFlightReport, error) {
+func (o *Orchestrator) RunPreFlight(ctx context.Context, jobID uuid.UUID, extra ...CheckResult) (*PreFlightReport, error) {
 	job, err := o.queries.GetMigrationJob(ctx, jobID)
 	if err != nil {
 		return nil, fmt.Errorf("get migration job: %w", err)
@@ -329,6 +329,9 @@ func (o *Orchestrator) RunPreFlight(ctx context.Context, jobID uuid.UUID) (*PreF
 			o.logger.Warn("migration: could not end a pre-flight check that did not run", "job_id", jobID, "error", err)
 		}
 		return nil, err
+	}
+	for _, check := range extra { // the caller's own, which need the caller's permissions
+		report.addCheck(check)
 	}
 	return o.saveCheckResults(ctx, jobID, report)
 }
@@ -1236,6 +1239,16 @@ func (o *Orchestrator) executeCrossCluster(ctx context.Context, srcClient *proxm
 		if err == nil {
 			targetVMID = findFreeVMID(ctx, tgtClient, int(job.Vmid))
 		}
+	}
+
+	// A handover's move looks for the guest at this VMID; recorded before the call, so an
+	// ended job has it. Proxmox uses the source VMID when none is sent. No row, no move.
+	sent := job.Vmid
+	if targetVMID > 0 {
+		sent = int32(targetVMID) //nolint:gosec // a VMID
+	}
+	if err := o.queries.SetPortalMoveTargetVMID(ctx, db.SetPortalMoveTargetVMIDParams{JobID: job.ID, Vmid: sent}); err != nil {
+		o.logger.Warn("migration: could not record the VMID a handover moves to", "job_id", job.ID, "error", err)
 	}
 
 	var upid string

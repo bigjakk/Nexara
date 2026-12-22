@@ -459,7 +459,7 @@ func TestNoRoleCallerIsRefusedRowsOfOtherClusters(t *testing.T) {
 		return handlers.NewReportHandler(q, backupRunEncKey, nil, nil)
 	}
 	migration := func(q *db.Queries) *handlers.MigrationHandler {
-		return handlers.NewMigrationHandler(context.Background(), q, backupRunEncKey, nil)
+		return handlers.NewMigrationHandler(context.Background(), q, backupRunEncKey, nil, nil)
 	}
 	// rule and history rows may belong to no cluster, so run over both scopes.
 	scoped := func(cluster pgtype.UUID) map[string]map[string]any {

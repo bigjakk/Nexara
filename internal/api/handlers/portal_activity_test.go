@@ -212,6 +212,13 @@ func TestPortalActivityRoute(t *testing.T) {
 	if status, _, raw := portalGet(t, app, "/portal/machines/"+id.String()+"/activity?before=2026-03-05T00:00:00Z%7Cabc"); status != 200 || s.got.BeforeID.String != "abc" {
 		t.Errorf("a composite cursor = %d %s, before_id %+v", status, raw, s.got.BeforeID)
 	}
+	// A move bounds the guest's rows at the move and leaves the machine's own on the tenure.
+	moved := tenure.Add(time.Hour)
+	m.Row.MovedAt = pgtype.Timestamptz{Time: moved, Valid: true}
+	portalGet(t, app, "/portal/machines/"+id.String()+"/activity")
+	if !s.got.After.Equal(moved) || !s.got.MachineAfter.Equal(tenure) {
+		t.Errorf("after a move the feed asks after %v and %v, want %v and %v", s.got.After, s.got.MachineAfter, moved, tenure)
+	}
 	for _, backend := range []string{"migrate", "config", "ha_", "disk"} {
 		for _, a := range append(slices.Clone(s.got.Actions), s.got.MachineActions...) {
 			if strings.Contains(a, backend) {

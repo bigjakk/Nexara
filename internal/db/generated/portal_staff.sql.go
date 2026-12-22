@@ -94,6 +94,7 @@ func (q *Queries) CountPortalMachinesByUser(ctx context.Context, arg CountPortal
 const detachPortalMachineByGuest = `-- name: DetachPortalMachineByGuest :one
 UPDATE portal_machines SET detached_at = now()
 WHERE cluster_id = $1 AND vmid = $2 AND detached_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM portal_moves pm WHERE pm.machine_id = portal_machines.id AND pm.state = 'pending')
 RETURNING id
 `
 
@@ -103,7 +104,8 @@ type DetachPortalMachineByGuestParams struct {
 }
 
 // The destroy hook: the active record of a guest that was just destroyed. No row when
-// the guest was not handed over.
+// the guest was not handed over, or a migration is taking the handover elsewhere: what was
+// destroyed is then the copy left behind.
 func (q *Queries) DetachPortalMachineByGuest(ctx context.Context, arg DetachPortalMachineByGuestParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, detachPortalMachineByGuest, arg.ClusterID, arg.Vmid)
 	var id uuid.UUID
@@ -127,7 +129,9 @@ func (q *Queries) DetachPortalMachineByID(ctx context.Context, id uuid.UUID) (in
 
 const detachPortalMachineOfDestroyedGuest = `-- name: DetachPortalMachineOfDestroyedGuest :one
 UPDATE portal_machines SET detached_at = now()
-WHERE cluster_id = $1 AND vmid = $2 AND detached_at IS NULL AND created_at <= $3::timestamptz
+WHERE cluster_id = $1 AND vmid = $2 AND detached_at IS NULL
+  AND GREATEST(created_at, moved_at) <= $3::timestamptz
+  AND NOT EXISTS (SELECT 1 FROM portal_moves pm WHERE pm.machine_id = portal_machines.id AND pm.state = 'pending')
 RETURNING id
 `
 
@@ -183,7 +187,7 @@ func (q *Queries) DetachPortalMachinesOwnedBy(ctx context.Context, ownerID pgtyp
 
 const getActivePortalMachineByGuest = `-- name: GetActivePortalMachineByGuest :one
 
-SELECT id, cluster_id, vmid, guest_type, pve_uid, guest_first_seen, owner_id, snapshot_limit, memory_snapshots, suspended_at, review_needed_at, detached_at, created_by, created_at, updated_at, display_name, identity_confirmed_at, tenure_started_at, people_limit, restore_limit, restore_attention_at, backup_limit, backup_schedule, backup_weekday, backup_hour, backup_next_at, restore_attention_notified_at, review_notified_at FROM portal_machines
+SELECT id, cluster_id, vmid, guest_type, pve_uid, guest_first_seen, owner_id, snapshot_limit, memory_snapshots, suspended_at, review_needed_at, detached_at, created_by, created_at, updated_at, display_name, identity_confirmed_at, tenure_started_at, people_limit, restore_limit, restore_attention_at, backup_limit, backup_schedule, backup_weekday, backup_hour, backup_next_at, restore_attention_notified_at, review_notified_at, moved_at FROM portal_machines
 WHERE cluster_id = $1 AND vmid = $2 AND detached_at IS NULL
 `
 
@@ -225,6 +229,7 @@ func (q *Queries) GetActivePortalMachineByGuest(ctx context.Context, arg GetActi
 		&i.BackupNextAt,
 		&i.RestoreAttentionNotifiedAt,
 		&i.ReviewNotifiedAt,
+		&i.MovedAt,
 	)
 	return i, err
 }
@@ -447,7 +452,7 @@ func (q *Queries) ListPortalMachinesOwnedBy(ctx context.Context, ownerID pgtype.
 }
 
 const lockActivePortalMachineByGuest = `-- name: LockActivePortalMachineByGuest :one
-SELECT id, cluster_id, vmid, guest_type, pve_uid, guest_first_seen, owner_id, snapshot_limit, memory_snapshots, suspended_at, review_needed_at, detached_at, created_by, created_at, updated_at, display_name, identity_confirmed_at, tenure_started_at, people_limit, restore_limit, restore_attention_at, backup_limit, backup_schedule, backup_weekday, backup_hour, backup_next_at, restore_attention_notified_at, review_notified_at FROM portal_machines
+SELECT id, cluster_id, vmid, guest_type, pve_uid, guest_first_seen, owner_id, snapshot_limit, memory_snapshots, suspended_at, review_needed_at, detached_at, created_by, created_at, updated_at, display_name, identity_confirmed_at, tenure_started_at, people_limit, restore_limit, restore_attention_at, backup_limit, backup_schedule, backup_weekday, backup_hour, backup_next_at, restore_attention_notified_at, review_notified_at, moved_at FROM portal_machines
 WHERE cluster_id = $1 AND vmid = $2 AND detached_at IS NULL
 FOR UPDATE
 `
@@ -490,15 +495,20 @@ func (q *Queries) LockActivePortalMachineByGuest(ctx context.Context, arg LockAc
 		&i.BackupNextAt,
 		&i.RestoreAttentionNotifiedAt,
 		&i.ReviewNotifiedAt,
+		&i.MovedAt,
 	)
 	return i, err
 }
 
-const markPortalMachineRestored = `-- name: MarkPortalMachineRestored :one
-UPDATE portal_machines SET review_needed_at = now()
-WHERE cluster_id = $1 AND vmid = $2 AND detached_at IS NULL AND review_needed_at IS NULL
-  AND created_at <= $3::timestamptz
-  AND (identity_confirmed_at IS NULL OR identity_confirmed_at < $3::timestamptz)
+const markPortalMachineRestored = `-- name: MarkPortalMachineRestored :many
+UPDATE portal_machines m SET review_needed_at = now()
+WHERE m.detached_at IS NULL AND m.review_needed_at IS NULL
+  AND ((m.cluster_id = $1 AND m.vmid = $2
+        AND GREATEST(m.created_at, m.moved_at) <= $3::timestamptz
+        AND (m.identity_confirmed_at IS NULL OR m.identity_confirmed_at < $3::timestamptz))
+    OR EXISTS (SELECT 1 FROM portal_moves pm
+               WHERE pm.machine_id = m.id AND pm.state = 'pending' AND pm.target_cluster_id = $1
+                 AND pm.target_vmid = $2 AND pm.created_at <= $3::timestamptz))
 RETURNING id
 `
 
@@ -511,11 +521,25 @@ type MarkPortalMachineRestoredParams struct {
 // The collector's: a restore that ended at finished_at (the caller adds its clock-skew margin)
 // replaced what sat on the VMID, so the active record, if handed over before it ended, waits for
 // staff to confirm it. A restore that ended before staff's latest confirmation was seen by that check.
-func (q *Queries) MarkPortalMachineRestored(ctx context.Context, arg MarkPortalMachineRestoredParams) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, markPortalMachineRestored, arg.ClusterID, arg.Vmid, arg.FinishedAt)
-	var id uuid.UUID
-	err := row.Scan(&id)
-	return id, err
+// A record a migration is still taking to that VMID is marked too: nothing would look again.
+func (q *Queries) MarkPortalMachineRestored(ctx context.Context, arg MarkPortalMachineRestoredParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, markPortalMachineRestored, arg.ClusterID, arg.Vmid, arg.FinishedAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const markPortalMemberOpened = `-- name: MarkPortalMemberOpened :execrows

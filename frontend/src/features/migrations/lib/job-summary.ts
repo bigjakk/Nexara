@@ -40,6 +40,7 @@ const CHECK_LABELS = new Map([
   ["cpu_compatibility", "CPU compatibility"],
   ["storage_mappings", "Storage mappings"],
   ["network_mappings", "Network mappings"],
+  ["portal_machine", "Customer access"],
 ]);
 
 /**

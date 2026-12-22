@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -538,6 +539,7 @@ type fakeClaimTx struct {
 	insertEr error
 	log      []string
 	blocks   db.GetPortalBackupBlocksRestoreRow // a portal backup open on the machine, or the chosen one deleting
+	asked    int32                              // the VMID the request resolved, where not the record's
 }
 
 func (f *fakeClaimTx) GetPortalBackupBlocksRestore(context.Context, db.GetPortalBackupBlocksRestoreParams) (db.GetPortalBackupBlocksRestoreRow, error) {
@@ -550,7 +552,7 @@ func (f *fakeClaimTx) LockPortalMachineForRestore(context.Context, uuid.UUID) (d
 		return db.LockPortalMachineForRestoreRow{}, pgx.ErrNoRows
 	}
 	f.log = append(f.log, "machine")
-	return db.LockPortalMachineForRestoreRow{ID: uuid.New(), ClusterID: portaltest.ClusterID, OwnerID: f.owner, RestoreLimit: f.limit, NeedsProvider: f.flagged}, nil
+	return db.LockPortalMachineForRestoreRow{ID: uuid.New(), ClusterID: portaltest.ClusterID, Vmid: portaltest.Vmid, OwnerID: f.owner, RestoreLimit: f.limit, NeedsProvider: f.flagged}, nil
 }
 func (f *fakeClaimTx) LockPortalRestoreOwner(context.Context, string) error {
 	f.log = append(f.log, "owner")
@@ -599,19 +601,21 @@ func TestClaimPortalRestore(t *testing.T) {
 		{"the cluster's cap", fakeClaimTx{limit: 3, slots: db.CountPortalRestoreSlotsRow{ClusterOpen: 2}}, codeRestoresBusy, reasonClusterBusy},
 		{"the one-open index says no", fakeClaimTx{limit: 3, insertEr: &pgconn.PgError{Code: "23505"}}, codeRestoreRunning, reasonOpenRestore},
 		{"the record was detached", fakeClaimTx{gone: true}, portal.CodeMachineBusy, "record_detached"},
+		{"the record moved since the request resolved it", fakeClaimTx{limit: 3, asked: portaltest.Vmid + 1}, portal.CodeMachineBusy, reasonMoved},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			tc.tx.owner = owner
-			got, err := claimPortalRestore(context.Background(), &tc.tx, portalRestoreClaim{Concurrency: 2})
+			got, err := claimPortalRestore(context.Background(), &tc.tx, portalRestoreClaim{Concurrency: 2,
+				ClusterID: portaltest.ClusterID, Vmid: cmp.Or(tc.tx.asked, portaltest.Vmid)})
 			if err != nil || got.Code != tc.want || got.Reason != tc.reason || (tc.want == "") != (got.ID != uuid.Nil) {
 				t.Fatalf("claim = %+v, %v; want %q %q", got, err, tc.want, tc.reason)
 			}
 			if inserted := slices.Contains(tc.tx.log, "insert"); inserted != (tc.want == "" || tc.tx.insertEr != nil) {
 				t.Errorf("insert ran = %v for %q: %v", inserted, tc.want, tc.tx.log)
 			}
-			if !tc.tx.gone && !slices.Equal(tc.tx.log[:4], []string{"machine", "owner", "cluster", "stale"}) {
+			if !tc.tx.gone && tc.tx.asked == 0 && !slices.Equal(tc.tx.log[:4], []string{"machine", "owner", "cluster", "stale"}) {
 				t.Errorf("order = %v, want the locks (machine, owner, cluster) then the stale claims", tc.tx.log)
 			}
 		})

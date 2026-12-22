@@ -45,7 +45,7 @@ func registerPortalStaffEndpoints(reg *Registry, h *handlers.PortalStaffHandler)
 		"record, the owner and the invite are one transaction: when the invite cannot be made, the record and the "+
 		"account are not written, and the email itself is sent after it commits. A handover, a new owner and "+
 		"confirm-identity also need view, execute, console, manage and delete on the guest's kind (vm or container) "+
-		"at the cluster: nobody hands over what they do not hold. A new owner is refused with 409 restore_running while an own-backup restore of the machine is open. Any change needs view on the record's kind as well, "+
+		"at the cluster: nobody hands over what they do not hold. A new owner is refused with 409 restore_running while an own-backup restore of the machine is open. While a migration is taking the machine to another cluster, a new owner, an added person and confirm-identity are refused with 409 machine_moving; confirm-identity is also refused, with 409 guest_migrating, for a guest a migration holds locked. Any change needs view on the record's kind as well, "+
 		"when a guest of the other kind now holds the VMID. The answer is the handover plus mail: sent, failed (the person is added, use Resend), skipped "+
 		"(the address already had a password and mail is not set up) or none (no email was involved). 404 when the "+
 		"guest is not in the cluster; 409 guest_is_template, or invites_not_set_up when a new address needs an "+

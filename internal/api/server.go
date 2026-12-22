@@ -22,6 +22,7 @@ import (
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/events"
 	"github.com/bigjakk/nexara/internal/portal"
+	"github.com/bigjakk/nexara/internal/portalmove"
 	"github.com/bigjakk/nexara/internal/proxmox"
 	proxsyslog "github.com/bigjakk/nexara/internal/syslog"
 )
@@ -491,7 +492,11 @@ func (s *Server) registerInventory(d *serverDeps) {
 func (s *Server) registerOps(d *serverDeps) {
 	if d.hasCrypto() {
 		s.drsHandler = handlers.NewDRSHandler(d.queries, d.encryptionKey, d.eventPub, d.app.DRSEngine)
-		s.migrationHandler = handlers.NewMigrationHandler(d.shutdownCtx, d.queries, d.encryptionKey, d.eventPub)
+		var moves handlers.PortalMoveSettler
+		if d.pool != nil {
+			moves = portalmove.New(d.pool, d.queries, d.eventPub, slog.Default())
+		}
+		s.migrationHandler = handlers.NewMigrationHandler(d.shutdownCtx, d.queries, d.encryptionKey, d.eventPub, moves)
 		s.networkHandler = handlers.NewNetworkHandler(d.queries, d.encryptionKey, d.eventPub)
 	}
 	if d.hasRBAC() {

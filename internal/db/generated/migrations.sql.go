@@ -72,21 +72,49 @@ func (q *Queries) CancelMigrationJob(ctx context.Context, id uuid.UUID) (int64, 
 	return result.RowsAffected(), nil
 }
 
-const claimMigrationJob = `-- name: ClaimMigrationJob :execrows
-UPDATE migration_jobs
-SET status = 'migrating', heartbeat_at = now()
-WHERE id = $1 AND status IN ('pending', 'checking')
+const claimMigrationJob = `-- name: ClaimMigrationJob :one
+WITH claimed AS (
+    UPDATE migration_jobs SET status = 'migrating', heartbeat_at = now()
+    WHERE migration_jobs.id = $1::uuid AND status IN ('pending', 'checking')
+    RETURNING migration_jobs.id
+), superseded AS (
+    UPDATE portal_moves pm SET state = 'dropped', reason = 'superseded', settled_at = now()
+    FROM migration_jobs old, claimed
+    WHERE pm.machine_id = $2::uuid AND pm.state = 'pending'
+      AND old.id = pm.job_id AND old.status IN ('failed', 'cancelled')
+    RETURNING pm.id
+), planned AS (
+    INSERT INTO portal_moves (job_id, machine_id, owner_id, pve_uid, target_cluster_id, decided_by)
+    SELECT claimed.id, m.id, m.owner_id, m.pve_uid, j.target_cluster_id, $3::uuid
+    FROM claimed
+    JOIN migration_jobs j ON j.id = claimed.id
+    JOIN portal_machines m ON m.id = $2::uuid AND m.detached_at IS NULL
+      AND m.cluster_id = j.source_cluster_id AND m.vmid = j.vmid
+    CROSS JOIN (SELECT count(*) FROM superseded) AS ran
+    ON CONFLICT (machine_id) WHERE state = 'pending' DO NOTHING
+    RETURNING id
+)
+SELECT count(*) FROM claimed
 `
+
+type ClaimMigrationJobParams struct {
+	ID                  uuid.UUID   `json:"id"`
+	PortalMoveMachineID pgtype.UUID `json:"portal_move_machine_id"`
+	DecidedBy           uuid.UUID   `json:"decided_by"`
+}
 
 // Execute's claim: only one request starts a job, and from here a cancel finds
 // it started, although the orchestrator records the task only once Proxmox
 // has answered. Its heartbeat starts here (BeatMigrationJob).
-func (q *Queries) ClaimMigrationJob(ctx context.Context, id uuid.UUID) (int64, error) {
-	result, err := q.db.Exec(ctx, claimMigrationJob, id)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+// One statement with the handover's move, when the claim decided one (portal_move_machine_id):
+// an older move of the machine whose job failed or was cancelled is dropped first (superseded
+// is counted so that it runs before the insert), one running or completed keeps the machine,
+// and none is planned for a record that is no longer at the job's source.
+func (q *Queries) ClaimMigrationJob(ctx context.Context, arg ClaimMigrationJobParams) (int64, error) {
+	row := q.db.QueryRow(ctx, claimMigrationJob, arg.ID, arg.PortalMoveMachineID, arg.DecidedBy)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const completeMigrationJob = `-- name: CompleteMigrationJob :exec

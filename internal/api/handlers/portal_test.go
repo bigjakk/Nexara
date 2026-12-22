@@ -464,11 +464,13 @@ func TestPortalHistory(t *testing.T) {
 		{BucketTime: t1.Add(30 * time.Second), Cpu: 0.2, MemUsed: 2e9},
 		{BucketTime: t1, Cpu: 0.1, MemUsed: 1e9},
 	}}
+	moved := t1.Add(time.Minute)
 	m.Row.TenureStartedAt = t1
+	m.Row.MovedAt = pgtype.Timestamptz{Time: moved, Valid: true}
 	app := portalApp(f, true, true, false, portal.MachineRead)
 	_, _, raw := portalGet(t, app, "/portal/machines/"+id.String())
-	if !f.HistoryNotBefore.Equal(t1) {
-		t.Errorf("history was bounded by %v, want the handover %v", f.HistoryNotBefore, t1)
+	if !f.HistoryNotBefore.Equal(moved) {
+		t.Errorf("history was bounded by %v, want the move %v", f.HistoryNotBefore, moved)
 	}
 	var got struct{ History []map[string]any }
 	if err := json.Unmarshal([]byte(strings.ReplaceAll(raw, `"history"`, `"History"`)), &got); err != nil {

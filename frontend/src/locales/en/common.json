@@ -129,6 +129,8 @@
     "migrate_running": "Migration",
     "migrate_failed": "Migration failed",
     "migrate_cancelled": "Migration cancelled",
+    "portal_machine_moved": "Customer access moved",
+    "portal_machine_move_failed": "Customer access not moved",
     "drs_migrate_running": "DRS migration",
     "drs_migrate": "DRS migration done",
     "drs_migrate_failed": "DRS migration failed",

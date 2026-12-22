@@ -223,7 +223,7 @@ func (h *VNCHandler) portalTarget(conn *fiberWs.Conn, scope *auth.ConsoleScope) 
 		return vncTarget{}, false
 	}
 	logger = logger.With("cluster_id", g.ClusterID, "node", node, "vmid", g.Vmid)
-	allowed := portalConsoleAllowed(p, userID, machineID, scope.Type)
+	allowed := portalConsoleAllowed(p, userID, machineID, scope.Type, g.ClusterID, g.Vmid)
 	// The watcher's tick that finds the access held also keeps the entry counting.
 	counted := func(ctx context.Context) (bool, error) {
 		if ok, err := allowed(ctx); err != nil || !ok {

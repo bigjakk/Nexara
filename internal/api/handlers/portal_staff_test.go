@@ -45,6 +45,7 @@ type staffWorld struct {
 	ctReads     int
 	beforeTx    func() // runs as a transaction starts: a change that lands after the handler's reads
 	restoreOpen bool   // an own-backup restore of the machine is open
+	moving      bool   // to another cluster
 	restores    []db.ListRecentPortalRestoresRow
 }
 
@@ -151,6 +152,9 @@ func (w *staffWorld) ListRecentPortalRestores(_ context.Context, a db.ListRecent
 	return w.restores[:min(len(w.restores), int(a.MaxRows))], nil
 }
 
+func (w *staffWorld) HasPendingPortalMove(context.Context, uuid.UUID) (bool, error) {
+	return w.moving, nil
+}
 func (w *staffWorld) HasOpenPortalRestore(context.Context, uuid.UUID) (bool, error) {
 	return w.restoreOpen, nil
 }
@@ -440,6 +444,10 @@ func TestPortalStaffPut(t *testing.T) {
 				t.Errorf("members %d, owner %s: want the machine as it was and nothing sent", len(w.Members), w.ownerEmail())
 			}
 		}},
+		{name: "a new owner while the machine is moving", prep: func(w *staffWorld) { w.handedOver(); w.moving = true },
+			body: `{"owner_email":"alice@example.com"}`, want: 409, wantError: "machine_moving"},
+		{name: "a limit while the machine is moving", prep: func(w *staffWorld) { w.handedOver(); w.moving = true },
+			body: `{"restore_limit":1}`, want: 200, wantMail: "none", wantAudit: []string{"portal_limits_update"}},
 		{name: "the same owner while a restore is open", prep: func(w *staffWorld) { w.handedOver(); w.restoreOpen = true },
 			body: `{"owner_email":"owner@example.com","restore_limit":1}`, want: 200, wantMail: "none"},
 		{name: "an address that is not one", body: `{"owner_email":"not an address"}`, want: 422, wantError: "invalid_request", wantDetail: "owner_email"},
@@ -576,6 +584,13 @@ func TestPortalStaffActions(t *testing.T) {
 			}, want: 204, wantAudit: "portal_identity_confirmed"},
 		{name: "confirm after the guest changed", method: "POST", suffix: "/confirm-identity", body: confirmBody("uid-2"), prep: inReview,
 			want: 409, wantError: "identity_changed"},
+		{name: "confirm the copy a migration left behind", method: "POST", suffix: "/confirm-identity", body: confirmBody("uid-1"), prep: func(w *staffWorld) string {
+			inReview(w)
+			vm := w.vms[staffVmid]
+			vm.LockState = "migrate"
+			w.vms[staffVmid] = vm
+			return ""
+		}, want: 409, wantError: "guest_migrating"},
 		{name: "confirm a template", method: "POST", suffix: "/confirm-identity", body: confirmBody("uid-1"), prep: func(w *staffWorld) string {
 			inReview(w)
 			vm := w.vms[staffVmid]
@@ -595,6 +610,10 @@ func TestPortalStaffActions(t *testing.T) {
 			return ""
 		}, want: 409, wantError: "identity_changed"},
 		{name: "confirm a machine not in review", method: "POST", suffix: "/confirm-identity", body: confirmBody("uid-1"), want: 409, wantError: "not_in_review"},
+		{name: "add a person while the machine is moving", method: "POST", suffix: "/users", body: `{"email":"bob@example.com","permissions":[],"expected_owner_id":"$OWNER"}`,
+			prep: func(w *staffWorld) string { w.moving = true; return "" }, want: 409, wantError: "machine_moving"},
+		{name: "confirm while the machine is moving", method: "POST", suffix: "/confirm-identity", body: confirmBody("uid-1"),
+			prep: func(w *staffWorld) string { w.moving = true; return inReview(w) }, want: 409, wantError: "machine_moving"},
 		{name: "remove a member", method: "DELETE", prep: func(w *staffWorld) string {
 			id := w.AddUser("bob@example.com", false)
 			w.Members[id] = []string{"control.start"}

@@ -1101,6 +1101,7 @@ type PortalMachine struct {
 	BackupNextAt               pgtype.Timestamptz `json:"backup_next_at"`
 	RestoreAttentionNotifiedAt pgtype.Timestamptz `json:"restore_attention_notified_at"`
 	ReviewNotifiedAt           pgtype.Timestamptz `json:"review_notified_at"`
+	MovedAt                    pgtype.Timestamptz `json:"moved_at"`
 }
 
 type PortalMachineUser struct {
@@ -1111,6 +1112,21 @@ type PortalMachineUser struct {
 	CreatedAt     time.Time          `json:"created_at"`
 	UpdatedAt     time.Time          `json:"updated_at"`
 	FirstOpenedAt pgtype.Timestamptz `json:"first_opened_at"`
+}
+
+type PortalMove struct {
+	ID              uuid.UUID          `json:"id"`
+	JobID           uuid.UUID          `json:"job_id"`
+	MachineID       uuid.UUID          `json:"machine_id"`
+	OwnerID         uuid.UUID          `json:"owner_id"`
+	PveUid          string             `json:"pve_uid"`
+	TargetClusterID uuid.UUID          `json:"target_cluster_id"`
+	TargetVmid      pgtype.Int4        `json:"target_vmid"`
+	DecidedBy       uuid.UUID          `json:"decided_by"`
+	State           string             `json:"state"`
+	Reason          string             `json:"reason"`
+	CreatedAt       time.Time          `json:"created_at"`
+	SettledAt       pgtype.Timestamptz `json:"settled_at"`
 }
 
 type PortalRestore struct {

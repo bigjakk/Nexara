@@ -98,7 +98,7 @@ func newListScopeTestApp(t *testing.T) *fiber.App {
 	t.Helper()
 
 	alerts := NewAlertHandler(nil, "", nil, nil)
-	migrations := NewMigrationHandler(context.TODO(), nil, "", nil)
+	migrations := NewMigrationHandler(context.TODO(), nil, "", nil, nil)
 	reports := NewReportHandler(nil, "", nil, nil)
 
 	app := fiber.New(fiber.Config{ErrorHandler: testErrorHandler})

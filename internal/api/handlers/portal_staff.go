@@ -54,6 +54,7 @@ type portalStaffTx interface {
 	SetPortalMachineRestoreLimit(ctx context.Context, arg db.SetPortalMachineRestoreLimitParams) (int64, error)
 	SetPortalMachineBackupLimit(ctx context.Context, arg db.SetPortalMachineBackupLimitParams) (int64, error)
 	HasOpenPortalRestore(ctx context.Context, machineID uuid.UUID) (bool, error)
+	HasPendingPortalMove(ctx context.Context, machineID uuid.UUID) (bool, error)
 	RemoveAllPortalMachineMembers(ctx context.Context, machineID uuid.UUID) (int64, error)
 	RemovePortalMachineMember(ctx context.Context, arg db.RemovePortalMachineMemberParams) (int64, error)
 	PortalAddressIsOnMachine(ctx context.Context, arg db.PortalAddressIsOnMachineParams) (bool, error)
@@ -439,6 +440,8 @@ var (
 	errStaffBadExpectedTime = errors.New("portal: expected_created_at is not a time")
 	errStaffConfigUnread    = errors.New("portal: the container's configuration could not be read")
 	errStaffRestoreRunning  = errors.New("portal: a restore is running on the machine")
+	errStaffMoving          = errors.New("portal: the machine is moving to another cluster")
+	errStaffLeftBehind      = errors.New("portal: the guest is locked by a migration")
 )
 
 // containerRiskError is a handover refused until the staff member acknowledges what the container
@@ -463,6 +466,10 @@ func staffError(c fiber.Ctx, err error) error {
 		return portalFail(c, fiber.StatusConflict, "conflict", "The machine changed while this request ran. Reload and try again.", nil)
 	case errors.Is(err, errStaffRestoreRunning):
 		return portalFail(c, fiber.StatusConflict, "restore_running", "A restore is running on this machine: change the owner when it has finished.", nil)
+	case errors.Is(err, errStaffMoving):
+		return portalFail(c, fiber.StatusConflict, "machine_moving", "This machine is moving to another cluster. Try again when the move is done.", nil)
+	case errors.Is(err, errStaffLeftBehind):
+		return portalFail(c, fiber.StatusConflict, "guest_migrating", "This guest is locked by a migration: it may be the copy a migration left behind. Confirm it when the lock is gone, or hand the machine over where it runs now.", nil)
 	case errors.Is(err, errStaffNotInReview):
 		return portalFail(c, fiber.StatusConflict, "not_in_review", "This machine is not waiting for a confirmation.", nil)
 	case errors.Is(err, errStaffIdentityChanged):
@@ -856,6 +863,9 @@ func (h *PortalStaffHandler) prelude(ctx context.Context, tx portalStaffTx, sc *
 			return false, err
 		}
 		if change {
+			if err := refuseWhileMoving(ctx, tx, rec.ID); err != nil {
+				return false, err
+			}
 			if ho.kind == "container" && !ho.riskRead {
 				return false, errStaffConflict // the owner changed since the risks were read
 			}
@@ -931,6 +941,19 @@ func withAcknowledged(extra map[string]any, acked []string) {
 	if len(acked) > 0 {
 		extra["acknowledged_risks"] = acked
 	}
+}
+
+// refuseWhileMoving: who is on a machine is not changed while it moves to another cluster.
+// Asked under the record's lock.
+func refuseWhileMoving(ctx context.Context, tx portalStaffTx, machineID uuid.UUID) error {
+	moving, err := tx.HasPendingPortalMove(ctx, machineID)
+	if err != nil {
+		return fmt.Errorf("read the move: %w", err)
+	}
+	if moving {
+		return errStaffMoving
+	}
+	return nil
 }
 
 // ownerDiffers: the address names someone other than the record's owner (ignoring case, as
@@ -1241,10 +1264,17 @@ func (h *PortalStaffHandler) ConfirmIdentity(c fiber.Ctx, p *apischema.Params) e
 		if err != nil {
 			return fmt.Errorf("read guest: %w", err)
 		}
+		if err := refuseWhileMoving(ctx, tx, rec.ID); err != nil {
+			return err
+		}
 		// The kind is read again here: the guest may have been replaced by one of the other
 		// kind since the permission check, and the caller was checked for the first only.
 		if vm.Template || vm.Type != rec.GuestType || guestKind(vm.Type) != checkedKind || vm.Uid != expectedUID || !vm.CreatedAt.Equal(expectedAt) {
 			return errStaffIdentityChanged
+		}
+		// The copy a migration left behind keeps its lock: it is not the customer's machine.
+		if vm.LockState == "migrate" {
+			return errStaffLeftBehind
 		}
 		// The decided state, not the stored review time: the check marks a record on its next use.
 		state := portal.Decide(portal.Record{PveUID: rec.PveUid, GuestFirstSeen: rec.GuestFirstSeen, GuestType: rec.GuestType,
@@ -1374,6 +1404,9 @@ func (h *PortalStaffHandler) AddPerson(c fiber.Ctx, p *apischema.Params) error {
 		}
 		if on {
 			return false, errStaffAlreadyOn
+		}
+		if err := refuseWhileMoving(ctx, tx, rec.ID); err != nil {
+			return false, err
 		}
 		return true, nil
 	}), portal.InviteRequest{

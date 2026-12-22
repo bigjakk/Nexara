@@ -418,3 +418,21 @@ describe("BulkMigrateDialog, a failed check", () => {
     ).toBeInTheDocument();
   });
 });
+
+describe("BulkMigrateDialog, a handed over guest", () => {
+  it("shows what happens to the customer's access on a guest that passed", async () => {
+    const message =
+      "This machine is handed over to a customer. Their access moves with it.";
+    server.routes[CHECK] = () =>
+      json({
+        passed: true,
+        checks: [{ name: "portal_machine", severity: "warn", message }],
+      });
+    await signInAs(ADMIN);
+    await pressCreate();
+
+    created.resolve(json({ id: "job-01", status: "pending" }));
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+  });
+});

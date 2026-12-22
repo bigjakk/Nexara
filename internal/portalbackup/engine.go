@@ -87,6 +87,7 @@ type Queries interface {
 	backuparchive.CandidateQueries
 
 	LockPortalMachineForBackup(ctx context.Context, machineID uuid.UUID) (db.LockPortalMachineForBackupRow, error)
+	HasPendingPortalMove(ctx context.Context, machineID uuid.UUID) (bool, error)
 	GetPortalMachineBackupState(ctx context.Context, machineID uuid.UUID) (db.GetPortalMachineBackupStateRow, error)
 	LockPortalBackupCluster(ctx context.Context, clusterID string) error
 	GetPortalBackupTarget(ctx context.Context, clusterID uuid.UUID) (string, error)

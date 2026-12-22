@@ -95,7 +95,7 @@ func loadPortalBackups(ctx context.Context, q portalBackupStore, machineID uuid.
 	if err != nil {
 		return set, portalBackupUnavailable("reading the candidates", err)
 	}
-	in := portal.EligibleInput{PVEUID: scope.PveUid, TenureStarted: scope.TenureStartedAt, MachineNode: set.Node.Name,
+	in := portal.EligibleInput{PVEUID: scope.PveUid, TenureStarted: scope.TenureStartedAt, MovedAt: scope.MovedAt.Time, MachineNode: set.Node.Name,
 		ChosenStorages: make(map[string]bool, len(chosen))}
 	for _, s := range chosen {
 		in.ChosenStorages[s] = true

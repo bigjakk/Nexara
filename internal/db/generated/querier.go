@@ -138,7 +138,11 @@ type Querier interface {
 	// Execute's claim: only one request starts a job, and from here a cancel finds
 	// it started, although the orchestrator records the task only once Proxmox
 	// has answered. Its heartbeat starts here (BeatMigrationJob).
-	ClaimMigrationJob(ctx context.Context, id uuid.UUID) (int64, error)
+	// One statement with the handover's move, when the claim decided one (portal_move_machine_id):
+	// an older move of the machine whose job failed or was cancelled is dropped first (superseded
+	// is counted so that it runs before the insert), one running or completed keeps the machine,
+	// and none is planned for a record that is no longer at the job's source.
+	ClaimMigrationJob(ctx context.Context, arg ClaimMigrationJobParams) (int64, error)
 	// A replay claims its entry before it sends, so two replays of one entry never
 	// both send. An entry left "retrying" by a replay that never finished (the
 	// process died) can be claimed again after 5 minutes; ReplayDLQ bounds a
@@ -1106,7 +1110,8 @@ type Querier interface {
 	// re-anchored it in between is not undone by a stale request.
 	DetachPortalMachine(ctx context.Context, arg DetachPortalMachineParams) (int64, error)
 	// The destroy hook: the active record of a guest that was just destroyed. No row when
-	// the guest was not handed over.
+	// the guest was not handed over, or a migration is taking the handover elsewhere: what was
+	// destroyed is then the copy left behind.
 	DetachPortalMachineByGuest(ctx context.Context, arg DetachPortalMachineByGuestParams) (uuid.UUID, error)
 	// Staff's detach: access ends, the record and its history stay.
 	DetachPortalMachineByID(ctx context.Context, id uuid.UUID) (int64, error)
@@ -1789,8 +1794,16 @@ type Querier interface {
 	GetVeeamSessionWatermark(ctx context.Context, veeamServerID uuid.UUID) (time.Time, error)
 	GetVirtioWinConfig(ctx context.Context, clusterID uuid.UUID) (VirtioWinConfig, error)
 	GetVirtioWinRelease(ctx context.Context, version string) (VirtioWinRelease, error)
+	// Whether the cluster's guests have been read since then; a cluster with none, its nodes. The
+	// guests of an offline node do not count: their rows are no longer stamped.
+	HasClusterBeenReadSince(ctx context.Context, arg HasClusterBeenReadSinceParams) (bool, error)
 	HasClusterSSHCredentials(ctx context.Context, clusterID uuid.UUID) (bool, error)
+	// Whether a pending move stands in the way of planning another for this guest: one bringing
+	// its identity here, or the own one of the machine here while its job has not failed (a
+	// failed one gives way to the next claim).
+	HasHeldPortalMove(ctx context.Context, arg HasHeldPortalMoveParams) (bool, error)
 	HasOpenPortalRestore(ctx context.Context, machineID uuid.UUID) (bool, error)
+	HasPendingPortalMove(ctx context.Context, machineID uuid.UUID) (bool, error)
 	HasRunningJobForCluster(ctx context.Context, clusterID uuid.UUID) (bool, error)
 	// The active Nexara clusters that may BE this Veeam cluster: the corosync name
 	// matches, and every node Veeam lists is one of its nodes — by address, or by
@@ -2471,6 +2484,8 @@ type Querier interface {
 	// with view:vm, a container with view:container — when the guests are the
 	// kind's own choice rather than the one the path names (viewableGuests).
 	ListGuestTypes(ctx context.Context, arg ListGuestTypesParams) ([]ListGuestTypesRow, error)
+	// A cluster's guests of one kind with a Proxmox identity.
+	ListGuestsByUID(ctx context.Context, arg ListGuestsByUIDParams) ([]Vm, error)
 	// Guests whose HA resource state is "error" (needs manual intervention).
 	ListHAErrorGuests(ctx context.Context) ([]ListHAErrorGuestsRow, error)
 	// The History timeline every kind of object shares: one page of an object's
@@ -2906,13 +2921,19 @@ type Querier interface {
 	// The Proxmox VE storages that read a PBS server, as the last archive pass tied them (a registered pbs
 	// listing), with their cluster's name: what a power action on the server takes away from Proxmox VE.
 	ListPVEStoragesOfPBSServer(ctx context.Context, pbsServerID uuid.UUID) ([]ListPVEStoragesOfPBSServerRow, error)
+	// A customer's handover follows a guest that a migration takes to another cluster
+	// (internal/portalmove). A portal_moves row is written with the job's claim (ClaimMigrationJob).
+	ListPendingPortalMoves(ctx context.Context) ([]uuid.UUID, error)
+	// The pending moves into this guest, and the own one of the machine handed over there.
+	ListPendingPortalMovesFor(ctx context.Context, arg ListPendingPortalMovesForParams) ([]uuid.UUID, error)
 	ListPermissions(ctx context.Context) ([]Permission, error)
 	// ListPinnedVirtioWinVersions returns every version any cluster has pinned.
 	// The prune keep-set is built from this plus the newest release, so a pin held
 	// by one cluster protects that ISO on every cluster.
 	ListPinnedVirtioWinVersions(ctx context.Context) ([]string, error)
 	// The portal's Activity feed and password reset limit (PORTAL-PLAN 7.6, 7.9).
-	// One machine's feed, newest first, from @after (exclusive unless @inclusive) up to the
+	// One machine's feed, newest first, from @after (exclusive unless @inclusive; the machine's
+	// own people rows from @machine_after, which a move to another cluster leaves alone) up to the
 	// cursor (@before and @before_id: rows older than that time, or at it with a smaller id; a
 	// NULL @before_id makes the time alone the bound). Three bounded branches: the audit rows
 	// of the guest by (cluster_id, vmid) for the actions the caller lists (Nexara's own, and
@@ -3487,6 +3508,8 @@ type Querier interface {
 	// "NXFL").
 	LockClusterFolders(ctx context.Context, clusterID uuid.UUID) error
 	LockPBSServerForUpdate(ctx context.Context, id uuid.UUID) (PbsServer, error)
+	// The move with its job, locked for the settling transaction; no row once another pass did it.
+	LockPendingPortalMove(ctx context.Context, id uuid.UUID) (LockPendingPortalMoveRow, error)
 	// Serializes the concurrency check of one cluster's claims (released at commit).
 	LockPortalBackupCluster(ctx context.Context, clusterID string) error
 	// Serializes two changes of one cluster's set (released at commit).
@@ -3506,6 +3529,7 @@ type Querier interface {
 	// A row is the provenance of one snapshot and holds a slot of the machine's limit.
 	// The row lock that serializes the limit check and the insert of two requests for one machine.
 	LockPortalMachineForSnapshot(ctx context.Context, machineID uuid.UUID) (uuid.UUID, error)
+	LockPortalMoveMachine(ctx context.Context, id uuid.UUID) (PortalMachine, error)
 	// Serialises one machine's reset reservations across replicas until the transaction ends:
 	// the count that follows and the attempt row written after it are one step.
 	LockPortalPasswordResets(ctx context.Context, machineID uuid.UUID) error
@@ -3548,11 +3572,14 @@ type Querier interface {
 	// The collector's: a restore that ended at finished_at (the caller adds its clock-skew margin)
 	// replaced what sat on the VMID, so the active record, if handed over before it ended, waits for
 	// staff to confirm it. A restore that ended before staff's latest confirmation was seen by that check.
-	MarkPortalMachineRestored(ctx context.Context, arg MarkPortalMachineRestoredParams) (uuid.UUID, error)
+	// A record a migration is still taking to that VMID is marked too: nothing would look again.
+	MarkPortalMachineRestored(ctx context.Context, arg MarkPortalMachineRestoredParams) ([]uuid.UUID, error)
 	// Conditional on what Load read, like DetachPortalMachine.
 	MarkPortalMachineReviewNeeded(ctx context.Context, arg MarkPortalMachineReviewNeededParams) (int64, error)
 	// The first time a member opens a machine; later opens change nothing.
 	MarkPortalMemberOpened(ctx context.Context, arg MarkPortalMemberOpenedParams) (int64, error)
+	// A handover that could not follow its guest waits for staff.
+	MarkPortalMoveFailed(ctx context.Context, id uuid.UUID) error
 	// Compare-and-set on the flag that was told, so a newer one is told too.
 	MarkPortalRestoreNotified(ctx context.Context, arg MarkPortalRestoreNotifiedParams) (int64, error)
 	MarkPortalReviewNotified(ctx context.Context, arg MarkPortalReviewNotifiedParams) (int64, error)
@@ -3601,6 +3628,8 @@ type Querier interface {
 	// too: a rollback to a release that reads veeam_platforms then finds the
 	// operator's latest decision, not the one in force at the upgrade.
 	MirrorVeeamPlaceholderMapping(ctx context.Context, id uuid.UUID) error
+	// Takes the record to the guest's new place. People, limits, schedule, tenure and notes stay.
+	MovePortalMachine(ctx context.Context, arg MovePortalMachineParams) (int64, error)
 	// MoveVMFolder moves the folder under parent_id (null for the top level),
 	// unless that is the folder itself or below it, or the tree above it runs past
 	// 1,024 levels (handlers.folderDepthCap): then no row. Run under
@@ -4098,9 +4127,14 @@ type Querier interface {
 	SetPortalMachineBackupLimit(ctx context.Context, arg SetPortalMachineBackupLimitParams) (int64, error)
 	// The customer's schedule and its next run (NULL when off).
 	SetPortalMachineBackupSchedule(ctx context.Context, arg SetPortalMachineBackupScheduleParams) (int64, error)
+	// The guest is back where it was: what the portal reads by VMID starts again from its return,
+	// since another guest may have held the VMID meanwhile.
+	SetPortalMachineMovedAt(ctx context.Context, arg SetPortalMachineMovedAtParams) error
 	// A different owner starts a new tenure: activity and usage history begin there.
 	SetPortalMachineOwner(ctx context.Context, arg SetPortalMachineOwnerParams) (int64, error)
 	SetPortalMachineRestoreLimit(ctx context.Context, arg SetPortalMachineRestoreLimitParams) (int64, error)
+	// The VMID the job sends the guest to, recorded before the call.
+	SetPortalMoveTargetVMID(ctx context.Context, arg SetPortalMoveTargetVMIDParams) error
 	// The row owns the call from here: the engine settles it if this request never records the outcome.
 	SetPortalRestoreDispatching(ctx context.Context, arg SetPortalRestoreDispatchingParams) (int64, error)
 	SetPortalRestoreRunning(ctx context.Context, arg SetPortalRestoreRunningParams) (int64, error)
@@ -4183,6 +4217,7 @@ type Querier interface {
 	SetVirtioWinDownloadUPID(ctx context.Context, arg SetVirtioWinDownloadUPIDParams) error
 	// deleting -> deleted: its task finished, or the backup is gone (failure 'gone').
 	SettlePortalBackupDeleted(ctx context.Context, arg SettlePortalBackupDeletedParams) (int64, error)
+	SettlePortalMove(ctx context.Context, arg SettlePortalMoveParams) error
 	// Ends a restore: its final state ('done' or 'failed') and outcome, by the same compare-and-set.
 	SettlePortalRestore(ctx context.Context, arg SettlePortalRestoreParams) (uuid.UUID, error)
 	// SettlePortalRestore and the machine's flag in one statement, so nothing can lose the flag between them.

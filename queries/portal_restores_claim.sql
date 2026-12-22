@@ -24,7 +24,7 @@ WHERE machine_id = sqlc.arg(machine_id)::uuid AND upid <> '' AND created_at > no
 
 -- name: LockPortalMachineForRestore :one
 -- The claim's first step: the active record, locked until the claim commits.
-SELECT id, cluster_id, owner_id, restore_limit,
+SELECT id, cluster_id, vmid, owner_id, restore_limit,
        (restore_attention_at IS NOT NULL AND NOT COALESCE((
             SELECT l.outcome = 'failed_empty' AND l.firewall_ok FROM portal_restores l
             WHERE l.machine_id = portal_machines.id AND l.state IN ('done', 'failed')

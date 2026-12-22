@@ -51,9 +51,10 @@ func (q *Queries) CountPortalMachinesForUser(ctx context.Context, userID uuid.UU
 }
 
 const detachPortalMachine = `-- name: DetachPortalMachine :execrows
-UPDATE portal_machines SET detached_at = now()
-WHERE id = $1 AND detached_at IS NULL
-  AND pve_uid = $2 AND guest_first_seen = $3
+UPDATE portal_machines m SET detached_at = now()
+WHERE m.id = $1 AND m.detached_at IS NULL
+  AND m.pve_uid = $2 AND m.guest_first_seen = $3
+  AND NOT EXISTS (SELECT 1 FROM portal_moves pm WHERE pm.machine_id = m.id AND pm.state = 'pending')
 `
 
 type DetachPortalMachineParams struct {
@@ -103,7 +104,13 @@ func (q *Queries) FillBlankPortalMachineNames(ctx context.Context, arg FillBlank
 
 const getPortalAccess = `-- name: GetPortalAccess :one
 
-SELECT m.id, m.cluster_id, m.vmid, m.guest_type, m.pve_uid, m.guest_first_seen, m.owner_id, m.snapshot_limit, m.memory_snapshots, m.suspended_at, m.review_needed_at, m.detached_at, m.created_by, m.created_at, m.updated_at, m.display_name, m.identity_confirmed_at, m.tenure_started_at, m.people_limit, m.restore_limit, m.restore_attention_at, m.backup_limit, m.backup_schedule, m.backup_weekday, m.backup_hour, m.backup_next_at, m.restore_attention_notified_at, m.review_notified_at, COALESCE(m.owner_id = $1::uuid, false)::boolean AS is_owner, mu.permissions AS member_permissions
+SELECT m.id, m.cluster_id, m.vmid, m.guest_type, m.pve_uid, m.guest_first_seen, m.owner_id, m.snapshot_limit, m.memory_snapshots, m.suspended_at, m.review_needed_at, m.detached_at, m.created_by, m.created_at, m.updated_at, m.display_name, m.identity_confirmed_at, m.tenure_started_at, m.people_limit, m.restore_limit, m.restore_attention_at, m.backup_limit, m.backup_schedule, m.backup_weekday, m.backup_hour, m.backup_next_at, m.restore_attention_notified_at, m.review_notified_at, m.moved_at, COALESCE(m.owner_id = $1::uuid, false)::boolean AS is_owner, mu.permissions AS member_permissions,
+       -- The job of a pending move to another cluster, '' when there is none.
+       -- A running job whose instance has stopped beating reads as failed already.
+       COALESCE((SELECT CASE WHEN j.status = 'migrating' AND j.heartbeat_at < now() - interval '2 minutes'
+                             THEN 'failed' ELSE j.status END
+                 FROM portal_moves pm JOIN migration_jobs j ON j.id = pm.job_id
+                 WHERE pm.machine_id = m.id AND pm.state = 'pending'), '')::text AS move_job_status
 FROM portal_machines m
 LEFT JOIN portal_machine_users mu ON mu.machine_id = m.id AND mu.user_id = $1::uuid
 WHERE m.id = $2::uuid
@@ -145,8 +152,10 @@ type GetPortalAccessRow struct {
 	BackupNextAt               pgtype.Timestamptz `json:"backup_next_at"`
 	RestoreAttentionNotifiedAt pgtype.Timestamptz `json:"restore_attention_notified_at"`
 	ReviewNotifiedAt           pgtype.Timestamptz `json:"review_notified_at"`
+	MovedAt                    pgtype.Timestamptz `json:"moved_at"`
 	IsOwner                    bool               `json:"is_owner"`
 	MemberPermissions          []string           `json:"member_permissions"`
+	MoveJobStatus              string             `json:"move_job_status"`
 }
 
 // Self-service portal (migrations/000177). A machine is keyed on (cluster_id,
@@ -186,14 +195,16 @@ func (q *Queries) GetPortalAccess(ctx context.Context, arg GetPortalAccessParams
 		&i.BackupNextAt,
 		&i.RestoreAttentionNotifiedAt,
 		&i.ReviewNotifiedAt,
+		&i.MovedAt,
 		&i.IsOwner,
 		&i.MemberPermissions,
+		&i.MoveJobStatus,
 	)
 	return i, err
 }
 
 const listPortalMachinesForUser = `-- name: ListPortalMachinesForUser :many
-SELECT m.id, m.cluster_id, m.vmid, m.guest_type, m.pve_uid, m.guest_first_seen, m.owner_id, m.snapshot_limit, m.memory_snapshots, m.suspended_at, m.review_needed_at, m.detached_at, m.created_by, m.created_at, m.updated_at, m.display_name, m.identity_confirmed_at, m.tenure_started_at, m.people_limit, m.restore_limit, m.restore_attention_at, m.backup_limit, m.backup_schedule, m.backup_weekday, m.backup_hour, m.backup_next_at, m.restore_attention_notified_at, m.review_notified_at, COALESCE(m.owner_id = $1::uuid, false)::boolean AS is_owner, mu.permissions AS member_permissions
+SELECT m.id, m.cluster_id, m.vmid, m.guest_type, m.pve_uid, m.guest_first_seen, m.owner_id, m.snapshot_limit, m.memory_snapshots, m.suspended_at, m.review_needed_at, m.detached_at, m.created_by, m.created_at, m.updated_at, m.display_name, m.identity_confirmed_at, m.tenure_started_at, m.people_limit, m.restore_limit, m.restore_attention_at, m.backup_limit, m.backup_schedule, m.backup_weekday, m.backup_hour, m.backup_next_at, m.restore_attention_notified_at, m.review_notified_at, m.moved_at, COALESCE(m.owner_id = $1::uuid, false)::boolean AS is_owner, mu.permissions AS member_permissions
 FROM portal_machines m
 LEFT JOIN portal_machine_users mu ON mu.machine_id = m.id AND mu.user_id = $1::uuid
 WHERE m.detached_at IS NULL
@@ -230,6 +241,7 @@ type ListPortalMachinesForUserRow struct {
 	BackupNextAt               pgtype.Timestamptz `json:"backup_next_at"`
 	RestoreAttentionNotifiedAt pgtype.Timestamptz `json:"restore_attention_notified_at"`
 	ReviewNotifiedAt           pgtype.Timestamptz `json:"review_notified_at"`
+	MovedAt                    pgtype.Timestamptz `json:"moved_at"`
 	IsOwner                    bool               `json:"is_owner"`
 	MemberPermissions          []string           `json:"member_permissions"`
 }
@@ -272,6 +284,7 @@ func (q *Queries) ListPortalMachinesForUser(ctx context.Context, userID uuid.UUI
 			&i.BackupNextAt,
 			&i.RestoreAttentionNotifiedAt,
 			&i.ReviewNotifiedAt,
+			&i.MovedAt,
 			&i.IsOwner,
 			&i.MemberPermissions,
 		); err != nil {

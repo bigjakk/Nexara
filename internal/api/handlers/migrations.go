@@ -39,12 +39,20 @@ type MigrationHandler struct {
 	// concurrent in-flight migration goroutines. A non-blocking send on
 	// Execute reserves a slot; the goroutine releases on exit.
 	slots chan struct{}
+	// moves settles a handover still on its way to the guest a job is about to move; nil
+	// without a pool.
+	moves PortalMoveSettler
+}
+
+// PortalMoveSettler is portalmove.Mover's part in starting a job.
+type PortalMoveSettler interface {
+	SettleFor(ctx context.Context, clusterID uuid.UUID, vmid int32) (held bool, err error)
 }
 
 // NewMigrationHandler creates a new MigrationHandler. shutdownCtx should be
 // the per-server context cancelled on SIGTERM; nil falls back to
-// context.Background().
-func NewMigrationHandler(shutdownCtx context.Context, queries *db.Queries, encryptionKey string, eventPub *events.Publisher) *MigrationHandler {
+// context.Background(). moves may be nil.
+func NewMigrationHandler(shutdownCtx context.Context, queries *db.Queries, encryptionKey string, eventPub *events.Publisher, moves PortalMoveSettler) *MigrationHandler {
 	if shutdownCtx == nil {
 		shutdownCtx = context.Background()
 	}
@@ -54,6 +62,7 @@ func NewMigrationHandler(shutdownCtx context.Context, queries *db.Queries, encry
 		eventPub:      eventPub,
 		shutdownCtx:   shutdownCtx,
 		slots:         make(chan struct{}, MigrationConcurrencyLimit),
+		moves:         moves,
 	}
 }
 
@@ -158,7 +167,7 @@ func toMigrationJobResponse(j db.MigrationJob) migrationJobResponse {
 		Status:          j.Status,
 		UPID:            j.Upid,
 		Progress:        j.Progress,
-		CheckResults:    j.CheckResults,
+		CheckResults:    encodeChecks(j.CheckResults, ""),
 		ErrorMessage:    j.ErrorMessage,
 		CreatedAt:       j.CreatedAt.Format(time.RFC3339Nano),
 		UpdatedAt:       j.UpdatedAt.Format(time.RFC3339Nano),
@@ -453,7 +462,11 @@ func (h *MigrationHandler) List(c fiber.Ctx, p *apischema.Params) error {
 		if !access.PermitsCluster(j.SourceClusterID) && !access.PermitsCluster(j.TargetClusterID) {
 			continue
 		}
-		resp = append(resp, toMigrationJobResponse(j))
+		item := toMigrationJobResponse(j)
+		if err := hidePortalCheck(c, j, &item); err != nil {
+			return err
+		}
+		resp = append(resp, item)
 	}
 
 	return RespondItems(c, resp)
@@ -482,7 +495,11 @@ func (h *MigrationHandler) Get(c fiber.Ctx, p *apischema.Params) error {
 		}
 	}
 
-	return c.JSON(toMigrationJobResponse(job))
+	resp := toMigrationJobResponse(job)
+	if err := hidePortalCheck(c, job, &resp); err != nil {
+		return err
+	}
+	return c.JSON(resp)
 }
 
 // RunCheck handles POST /api/v1/migrations/:id/check.
@@ -507,8 +524,13 @@ func (h *MigrationHandler) RunCheck(c fiber.Ctx, p *apischema.Params) error {
 		}
 	}
 
+	plan, err := planPortalMove(c, h.queries, job)
+	if err != nil {
+		slog.Error("migration pre-flight: reading the handover failed", "job_id", jobID, "error", err)
+		return fiber.NewError(fiber.StatusInternalServerError, "Pre-flight check failed")
+	}
 	orch := h.newOrchestrator(c)
-	report, err := orch.RunPreFlight(c.Context(), jobID)
+	report, err := orch.RunPreFlight(c.Context(), jobID, plan.checks()...)
 	switch {
 	case errors.Is(err, migration.ErrNotCheckable):
 		return fiber.NewError(fiber.StatusConflict,
@@ -568,6 +590,23 @@ func (h *MigrationHandler) Execute(c fiber.Ctx, p *apischema.Params) error {
 	allowNewUID, _ := p.OptBool("allow_new_uid")
 	opts := migration.ExecuteOptions{AllowNewUID: allowNewUID && job.MigrationType == migration.TypeCrossCluster}
 
+	// Decided before the claim, so the job never runs with another caller's answer. A guest
+	// moved on, or straight back, first has the earlier move of its handover settled.
+	if h.moves != nil && job.MigrationType == migration.TypeCrossCluster {
+		held, err := h.moves.SettleFor(c.Context(), job.SourceClusterID, job.Vmid)
+		if err != nil {
+			slog.Warn("migration: settling an earlier handover move failed", "job_id", jobID, "error", err)
+		}
+		if held || err != nil {
+			return fiber.NewError(fiber.StatusConflict, portalMoveUnfinished)
+		}
+	}
+	plan, err := planPortalMove(c, h.queries, job)
+	if err != nil {
+		slog.Error("migration: reading the handover failed", "job_id", jobID, "error", err)
+		return fiber.NewError(fiber.StatusInternalServerError, "Failed to start migration job")
+	}
+
 	// Reserve a concurrency slot up-front. Non-blocking — if the cap is
 	// already saturated we reject with 429 rather than queue indefinitely.
 	select {
@@ -579,7 +618,9 @@ func (h *MigrationHandler) Execute(c fiber.Ctx, p *apischema.Params) error {
 
 	// Claim the job: the status read above is not a lock, and two requests
 	// that both passed it would start it twice.
-	claimed, err := h.queries.ClaimMigrationJob(c.Context(), jobID)
+	claimed, err := h.queries.ClaimMigrationJob(c.Context(), db.ClaimMigrationJobParams{
+		ID: jobID, PortalMoveMachineID: plan.machine, DecidedBy: userID,
+	})
 	if err != nil || claimed == 0 {
 		<-h.slots
 		if err != nil {
@@ -693,6 +734,9 @@ func (h *MigrationHandler) ListByCluster(c fiber.Ctx, p *apischema.Params) error
 	resp := make([]migrationJobResponse, len(jobs))
 	for i, j := range jobs {
 		resp[i] = toMigrationJobResponse(j)
+		if err := hidePortalCheck(c, j, &resp[i]); err != nil {
+			return err
+		}
 	}
 
 	return RespondItems(c, resp)

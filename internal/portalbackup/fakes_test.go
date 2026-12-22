@@ -53,6 +53,8 @@ func (f *fakeDB) get(id uuid.UUID) *db.PortalBackup {
 
 func (f *fakeDB) touch(b *db.PortalBackup) { b.UpdatedAt = f.now() }
 
+func (f *fakeDB) HasPendingPortalMove(context.Context, uuid.UUID) (bool, error) { return false, nil }
+
 func (f *fakeDB) LockPortalMachineForBackup(_ context.Context, id uuid.UUID) (db.LockPortalMachineForBackupRow, error) {
 	m := f.machines[id]
 	if m == nil {

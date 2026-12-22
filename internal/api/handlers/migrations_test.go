@@ -21,7 +21,7 @@ import (
 // expected capacity. Constructor wiring this wrong (e.g. unbuffered chan)
 // would silently deadlock or pass everything through.
 func TestNewMigrationHandler_SlotCapacity(t *testing.T) {
-	h := NewMigrationHandler(context.Background(), nil, "", nil)
+	h := NewMigrationHandler(context.Background(), nil, "", nil, nil)
 	if cap(h.slots) != MigrationConcurrencyLimit {
 		t.Fatalf("slots capacity = %d, want %d", cap(h.slots), MigrationConcurrencyLimit)
 	}
@@ -33,7 +33,7 @@ func TestNewMigrationHandler_SlotCapacity(t *testing.T) {
 // TestNewMigrationHandler_NilShutdownCtxFallback ensures partial construction
 // (e.g. tests passing nil) doesn't nil-panic when h.shutdownCtx is read later.
 func TestNewMigrationHandler_NilShutdownCtxFallback(t *testing.T) {
-	h := NewMigrationHandler(nil, nil, "", nil) //nolint:staticcheck // nil ctx is the path under test
+	h := NewMigrationHandler(nil, nil, "", nil, nil) //nolint:staticcheck // nil ctx is the path under test
 	if h.shutdownCtx == nil {
 		t.Fatal("shutdownCtx is nil; constructor must fall back to context.Background()")
 	}
@@ -50,7 +50,7 @@ func TestNewMigrationHandler_NilShutdownCtxFallback(t *testing.T) {
 // slots channel is saturated, the non-blocking send must fail (so the
 // handler returns 429) — not block the request goroutine indefinitely.
 func TestMigrationSlots_NonBlockingSendRejectsWhenFull(t *testing.T) {
-	h := NewMigrationHandler(context.Background(), nil, "", nil)
+	h := NewMigrationHandler(context.Background(), nil, "", nil, nil)
 
 	// Fill every slot.
 	for i := 0; i < MigrationConcurrencyLimit; i++ {
@@ -100,7 +100,7 @@ func (d *migrationJobDBTX) Exec(_ context.Context, sql string, _ ...any) (pgconn
 	switch {
 	case strings.Contains(sql, "-- name: CancelMigrationJob "):
 		return rows(d.status == migration.StatusPending)
-	case strings.Contains(sql, "-- name: ClaimMigrationJob "), strings.Contains(sql, "-- name: BeginMigrationJobCheck "):
+	case strings.Contains(sql, "-- name: BeginMigrationJobCheck "):
 		return rows(d.status == migration.StatusPending || d.status == migration.StatusChecking)
 	case strings.Contains(sql, "-- name: InsertAuditLog "):
 		d.audited = true
@@ -116,6 +116,13 @@ func (d *migrationJobDBTX) QueryRow(_ context.Context, sql string, _ ...any) pgx
 	if strings.Contains(sql, "-- name: GetMigrationJob ") {
 		return replayRow{row: db.MigrationJob{SourceClusterID: d.cluster, TargetClusterID: d.cluster,
 			Status: d.status, Vmid: 100}}
+	}
+	if strings.Contains(sql, "-- name: ClaimMigrationJob ") { // the claim counts what it took
+		n := int64(0)
+		if !d.taken && (d.status == migration.StatusPending || d.status == migration.StatusChecking) {
+			n = 1
+		}
+		return replayRow{row: struct{ Count int64 }{n}}
 	}
 	return failRow{err: pgx.ErrNoRows}
 }
@@ -140,7 +147,7 @@ func TestMigrationJob_RefusesAJobThatHasStarted(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			d := &migrationJobDBTX{cluster: uuid.New(), status: tt.status, taken: tt.taken}
-			h := NewMigrationHandler(context.Background(), db.New(d), "", nil)
+			h := NewMigrationHandler(context.Background(), db.New(d), "", nil, nil)
 			app := fiber.New(fiber.Config{ErrorHandler: testErrorHandler})
 			app.Use(func(c fiber.Ctx) error {
 				c.Locals("user_id", uuid.New())

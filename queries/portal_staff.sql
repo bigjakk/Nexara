@@ -57,9 +57,11 @@ WHERE id = $1 AND detached_at IS NULL;
 
 -- name: DetachPortalMachineByGuest :one
 -- The destroy hook: the active record of a guest that was just destroyed. No row when
--- the guest was not handed over.
+-- the guest was not handed over, or a migration is taking the handover elsewhere: what was
+-- destroyed is then the copy left behind.
 UPDATE portal_machines SET detached_at = now()
 WHERE cluster_id = $1 AND vmid = $2 AND detached_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM portal_moves pm WHERE pm.machine_id = portal_machines.id AND pm.state = 'pending')
 RETURNING id;
 
 -- name: ListPortalMachinesOwnedBy :many
@@ -148,15 +150,22 @@ WHERE machine_id = $1 AND user_id = $2 AND first_opened_at IS NULL;
 -- margin) ended the guest, so the active record of that VMID, if handed over before, ends too. A
 -- conversion to a template ends it the same way: a template cannot be handed over.
 UPDATE portal_machines SET detached_at = now()
-WHERE cluster_id = $1 AND vmid = $2 AND detached_at IS NULL AND created_at <= sqlc.arg(started_at)::timestamptz
+WHERE cluster_id = $1 AND vmid = $2 AND detached_at IS NULL
+  AND GREATEST(created_at, moved_at) <= sqlc.arg(started_at)::timestamptz
+  AND NOT EXISTS (SELECT 1 FROM portal_moves pm WHERE pm.machine_id = portal_machines.id AND pm.state = 'pending')
 RETURNING id;
 
--- name: MarkPortalMachineRestored :one
+-- name: MarkPortalMachineRestored :many
 -- The collector's: a restore that ended at finished_at (the caller adds its clock-skew margin)
 -- replaced what sat on the VMID, so the active record, if handed over before it ended, waits for
 -- staff to confirm it. A restore that ended before staff's latest confirmation was seen by that check.
-UPDATE portal_machines SET review_needed_at = now()
-WHERE cluster_id = $1 AND vmid = $2 AND detached_at IS NULL AND review_needed_at IS NULL
-  AND created_at <= sqlc.arg(finished_at)::timestamptz
-  AND (identity_confirmed_at IS NULL OR identity_confirmed_at < sqlc.arg(finished_at)::timestamptz)
+-- A record a migration is still taking to that VMID is marked too: nothing would look again.
+UPDATE portal_machines m SET review_needed_at = now()
+WHERE m.detached_at IS NULL AND m.review_needed_at IS NULL
+  AND ((m.cluster_id = $1 AND m.vmid = $2
+        AND GREATEST(m.created_at, m.moved_at) <= sqlc.arg(finished_at)::timestamptz
+        AND (m.identity_confirmed_at IS NULL OR m.identity_confirmed_at < sqlc.arg(finished_at)::timestamptz))
+    OR EXISTS (SELECT 1 FROM portal_moves pm
+               WHERE pm.machine_id = m.id AND pm.state = 'pending' AND pm.target_cluster_id = $1
+                 AND pm.target_vmid = $2 AND pm.created_at <= sqlc.arg(finished_at)::timestamptz))
 RETURNING id;

@@ -526,7 +526,7 @@ func portalGuest(ctx context.Context, p portalAccess, userID, machineID uuid.UUI
 // portalConsoleAllowed is consoleAllowed for a portal console: asked on every
 // tick of the one watcher, it answers no only when portalGuest says the access is
 // gone, and an error, never a no, when the lookup failed.
-func portalConsoleAllowed(p portalAccess, userID, machineID uuid.UUID, scopeType string) liveCheck {
+func portalConsoleAllowed(p portalAccess, userID, machineID uuid.UUID, scopeType string, clusterID uuid.UUID, vmid int32) liveCheck {
 	return func(ctx context.Context) (bool, error) {
 		if p == nil {
 			return false, errors.New("no portal access configured")
@@ -534,14 +534,15 @@ func portalConsoleAllowed(p portalAccess, userID, machineID uuid.UUID, scopeType
 		// The watcher's 2 s budget is for the credential; this check has its own.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), portalCheckTimeout)
 		defer cancel()
-		_, err := portalGuest(ctx, p, userID, machineID, scopeType)
+		g, err := portalGuest(ctx, p, userID, machineID, scopeType)
 		switch {
 		case errors.Is(err, errPortalRefused):
 			return false, nil
 		case err != nil:
 			return false, err
 		}
-		return true, nil
+		// The session is to the guest where it was dialled: a record moved since is another one.
+		return g.ClusterID == clusterID && g.Vmid == vmid, nil
 	}
 }
 

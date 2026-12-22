@@ -333,6 +333,9 @@ func TestPortalConsoleAllowed(t *testing.T) {
 		"the portal switch fails": {func(d *portaltest.Directory, _ *portaltest.Machine) { d.EnabledErr = errors.New("db down") }, false, true},
 		"another console type":    {nil, false, false},
 		"no portal access at all": {func(d *portaltest.Directory, _ *portaltest.Machine) { d.Machines = nil }, false, false},
+		"the record moved since the dial": {func(_ *portaltest.Directory, m *portaltest.Machine) {
+			m.Row.Vmid, m.VM.Vmid = m.Row.Vmid+1, m.VM.Vmid+1
+		}, false, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -341,10 +344,12 @@ func TestPortalConsoleAllowed(t *testing.T) {
 			scopeType := "vm_vnc"
 			if tt.change == nil { // the guest is a VM and the token says container
 				scopeType = "ct_vnc"
-			} else {
+			}
+			dialled := *m.VM // where the session went
+			if tt.change != nil {
 				tt.change(d, m)
 			}
-			got, err := portalConsoleAllowed(&portalFake{dir: d}, uuid.New(), id, scopeType)(context.Background())
+			got, err := portalConsoleAllowed(&portalFake{dir: d}, uuid.New(), id, scopeType, dialled.ClusterID, dialled.Vmid)(context.Background())
 			if got != tt.want || (err != nil) != tt.wantErr {
 				t.Errorf("= %v, %v; want %v, error %v", got, err, tt.want, tt.wantErr)
 			}

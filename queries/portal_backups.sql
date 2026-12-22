@@ -59,7 +59,7 @@ ORDER BY vmid;
 
 -- name: GetPortalMachineBackupScope :one
 -- What the listing needs of one active record. No row for a detached one.
-SELECT cluster_id, vmid, guest_type, pve_uid, tenure_started_at
+SELECT cluster_id, vmid, guest_type, pve_uid, tenure_started_at, moved_at
 FROM portal_machines
 WHERE id = sqlc.arg(machine_id)::uuid AND detached_at IS NULL;
 

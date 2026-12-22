@@ -5,7 +5,13 @@
 -- One machine as one user sees it: the owner, or a member (permissions is NULL
 -- for an owner who is not also a member). No row for a detached machine or a
 -- user with no part in it, so the caller cannot tell the two apart.
-SELECT m.*, COALESCE(m.owner_id = sqlc.arg(user_id)::uuid, false)::boolean AS is_owner, mu.permissions AS member_permissions
+SELECT m.*, COALESCE(m.owner_id = sqlc.arg(user_id)::uuid, false)::boolean AS is_owner, mu.permissions AS member_permissions,
+       -- The job of a pending move to another cluster, '' when there is none.
+       -- A running job whose instance has stopped beating reads as failed already.
+       COALESCE((SELECT CASE WHEN j.status = 'migrating' AND j.heartbeat_at < now() - interval '2 minutes'
+                             THEN 'failed' ELSE j.status END
+                 FROM portal_moves pm JOIN migration_jobs j ON j.id = pm.job_id
+                 WHERE pm.machine_id = m.id AND pm.state = 'pending'), '')::text AS move_job_status
 FROM portal_machines m
 LEFT JOIN portal_machine_users mu ON mu.machine_id = m.id AND mu.user_id = sqlc.arg(user_id)::uuid
 WHERE m.id = sqlc.arg(machine_id)::uuid
@@ -42,9 +48,10 @@ WHERE id = sqlc.arg(id) AND pve_uid = sqlc.arg(expected_pve_uid) AND detached_at
 -- The identity check's detach: only the record Load read, still holding the
 -- uid and first-seen time it compared, so a staff confirm-identity that
 -- re-anchored it in between is not undone by a stale request.
-UPDATE portal_machines SET detached_at = now()
-WHERE id = sqlc.arg(id) AND detached_at IS NULL
-  AND pve_uid = sqlc.arg(expected_pve_uid) AND guest_first_seen = sqlc.arg(expected_first_seen);
+UPDATE portal_machines m SET detached_at = now()
+WHERE m.id = sqlc.arg(id) AND m.detached_at IS NULL
+  AND m.pve_uid = sqlc.arg(expected_pve_uid) AND m.guest_first_seen = sqlc.arg(expected_first_seen)
+  AND NOT EXISTS (SELECT 1 FROM portal_moves pm WHERE pm.machine_id = m.id AND pm.state = 'pending');
 
 -- name: MarkPortalMachineReviewNeeded :execrows
 -- Conditional on what Load read, like DetachPortalMachine.

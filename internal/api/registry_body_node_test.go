@@ -312,7 +312,7 @@ var handlerNodeChecks = map[string]handlerNodeCheck{
 	},
 	"POST " + migrationScope: {
 		handler: func(q *db.Queries) Handler {
-			return handlers.NewMigrationHandler(context.Background(), q, "", nil).Create
+			return handlers.NewMigrationHandler(context.Background(), q, "", nil, nil).Create
 		},
 		grants:    []string{"manage:migration"},
 		clusterOf: map[string]string{"source_node": "source_cluster_id", "target_node": "target_cluster_id"},

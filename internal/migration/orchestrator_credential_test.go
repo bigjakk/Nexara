@@ -66,6 +66,9 @@ func (s stubDBTX) Exec(ctx context.Context, sql string, args ...any) (pgconn.Com
 	}
 	// A test that has not opted into recording writes is asserting there are
 	// none, so keep failing loudly for it.
+	if s.execs == nil && strings.Contains(sql, "-- name: SetPortalMoveTargetVMID ") {
+		return pgconn.CommandTag{}, nil // every cross-cluster job records it, handover or not
+	}
 	if s.execs == nil {
 		s.t.Errorf("stubDBTX: unexpected Exec — this path should not write: %s", sql)
 		return pgconn.CommandTag{}, errors.New("stubDBTX: Exec not expected")
@@ -336,7 +339,8 @@ func TestExecuteCrossCluster_SendsEveryStorageTheGuestIsOn(t *testing.T) {
 			})
 			srv := httptest.NewServer(mux)
 			defer srv.Close()
-			o := newCredTestOrchestrator(t, srv.URL, nil)
+			execs := &[]execCall{}
+			o := newCredTestOrchestrator(t, srv.URL, execs)
 			srcClient, srcCluster, err := o.clientForCluster(context.Background(), uuid.New())
 			if err != nil {
 				t.Fatalf("clientForCluster: %v", err)
@@ -351,6 +355,11 @@ func TestExecuteCrossCluster_SendsEveryStorageTheGuestIsOn(t *testing.T) {
 			}
 			mu.Lock()
 			defer mu.Unlock()
+			// The VMID a handover's move looks for is the one sent.
+			sent := slices.IndexFunc(*execs, func(e execCall) bool { return strings.Contains(e.sql, "SetPortalMoveTargetVMID") })
+			if sent < 0 || !slices.Contains((*execs)[sent].args, any(int32(999))) {
+				t.Errorf("recorded %v, want the target VMID 999", *execs)
+			}
 			got := strings.Split(form.Get("target-storage"), ",")
 			slices.Sort(got)
 			if !slices.Equal(got, tt.want) || form.Get("target-bridge") != "vmbr0:vmbr0" || configReads != 1 {

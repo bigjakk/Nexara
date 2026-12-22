@@ -84,17 +84,18 @@ func (q *Queries) DeletePortalBackupStoragesNotIn(ctx context.Context, arg Delet
 }
 
 const getPortalMachineBackupScope = `-- name: GetPortalMachineBackupScope :one
-SELECT cluster_id, vmid, guest_type, pve_uid, tenure_started_at
+SELECT cluster_id, vmid, guest_type, pve_uid, tenure_started_at, moved_at
 FROM portal_machines
 WHERE id = $1::uuid AND detached_at IS NULL
 `
 
 type GetPortalMachineBackupScopeRow struct {
-	ClusterID       uuid.UUID `json:"cluster_id"`
-	Vmid            int32     `json:"vmid"`
-	GuestType       string    `json:"guest_type"`
-	PveUid          string    `json:"pve_uid"`
-	TenureStartedAt time.Time `json:"tenure_started_at"`
+	ClusterID       uuid.UUID          `json:"cluster_id"`
+	Vmid            int32              `json:"vmid"`
+	GuestType       string             `json:"guest_type"`
+	PveUid          string             `json:"pve_uid"`
+	TenureStartedAt time.Time          `json:"tenure_started_at"`
+	MovedAt         pgtype.Timestamptz `json:"moved_at"`
 }
 
 // What the listing needs of one active record. No row for a detached one.
@@ -107,6 +108,7 @@ func (q *Queries) GetPortalMachineBackupScope(ctx context.Context, machineID uui
 		&i.GuestType,
 		&i.PveUid,
 		&i.TenureStartedAt,
+		&i.MovedAt,
 	)
 	return i, err
 }

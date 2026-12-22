@@ -273,7 +273,7 @@ func Detail(ctx context.Context, r Readings, a Access, now time.Time) MachineDet
 		History:         []HistoryPoint{},
 	}
 	if g, err := a.Guest(); err == nil {
-		window := GuestWindow{VMID: g.ID, NotBefore: a.HandedOverAt}
+		window := GuestWindow{VMID: g.ID, NotBefore: a.HistoryFrom()}
 		detail.Usage = usageFor(ctx, r, []GuestWindow{window}, now)[g.ID]
 		detail.History = historyFor(ctx, r, window, now)
 		os := g.Ostype
@@ -328,7 +328,7 @@ func List(ctx context.Context, d Directory, userID uuid.UUID, now time.Time) (Ma
 			out.Clusters = append(out.Clusters, a.ClusterID)
 		}
 		if g, err := a.Guest(); err == nil {
-			guests = append(guests, GuestWindow{VMID: g.ID, NotBefore: a.HandedOverAt})
+			guests = append(guests, GuestWindow{VMID: g.ID, NotBefore: a.HistoryFrom()})
 			guestOf[a.MachineID] = g.ID
 		}
 	}

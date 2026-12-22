@@ -104,7 +104,7 @@ func TestPortalActivityQueries(t *testing.T) {
 			Actions:        []string{"start", "stop", "reboot", "snapshot_create", "console_token_mint"},
 			NativeActions:  []string{"start", "stop", "reboot"},
 			MachineActions: []string{"portal_member_add"},
-			After:          after, Inclusive: inclusive, RowLimit: 50, Limit: 50,
+			After:          after, Inclusive: inclusive, MachineAfter: after, MachineInclusive: inclusive, RowLimit: 50, Limit: 50,
 		}
 		if !before.IsZero() {
 			arg.Before = pgtype.Timestamptz{Time: before, Valid: true}
@@ -170,7 +170,7 @@ func TestPortalActivityQueries(t *testing.T) {
 		       ($2, $4, gen_random_uuid(), $5, 'x', 'pve-01', 'done', 'restored')`, rid1, rid2, mach, other, at(0))
 	restores, err := q.ListPortalActivity(ctx, gen.ListPortalActivityParams{
 		MachineID: mach, ClusterID: pgtype.UUID{Bytes: cl, Valid: true}, Vmid: pgtype.Int4{Int32: 301, Valid: true},
-		Actions: []string{"backup_restored"}, NativeActions: []string{}, MachineActions: []string{}, After: at(0), RowLimit: 50, Limit: 50,
+		Actions: []string{"backup_restored"}, NativeActions: []string{}, MachineActions: []string{}, After: at(0), MachineAfter: at(0), RowLimit: 50, Limit: 50,
 	})
 	got := map[string]string{}
 	for _, r := range restores {

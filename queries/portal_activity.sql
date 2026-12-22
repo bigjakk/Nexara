@@ -1,7 +1,8 @@
 -- The portal's Activity feed and password reset limit (PORTAL-PLAN 7.6, 7.9).
 
 -- name: ListPortalActivity :many
--- One machine's feed, newest first, from @after (exclusive unless @inclusive) up to the
+-- One machine's feed, newest first, from @after (exclusive unless @inclusive; the machine's
+-- own people rows from @machine_after, which a move to another cluster leaves alone) up to the
 -- cursor (@before and @before_id: rows older than that time, or at it with a smaller id; a
 -- NULL @before_id makes the time alone the bound). Three bounded branches: the audit rows
 -- of the guest by (cluster_id, vmid) for the actions the caller lists (Nexara's own, and
@@ -50,7 +51,7 @@ WITH feed AS (
      FROM audit_log a
      WHERE a.resource_type = 'portal_machine' AND a.resource_id = (sqlc.arg('machine_id')::uuid)::text AND a.vmid IS NULL
        AND a.action = ANY(sqlc.arg('machine_actions')::text[])
-       AND (a.created_at > sqlc.arg('after') OR (sqlc.arg('inclusive')::boolean AND a.created_at = sqlc.arg('after')))
+       AND (a.created_at > sqlc.arg('machine_after') OR (sqlc.arg('machine_inclusive')::boolean AND a.created_at = sqlc.arg('machine_after')))
        AND (sqlc.narg('before')::timestamptz IS NULL OR (a.created_at <= sqlc.narg('before') AND (a.created_at < sqlc.narg('before')
          OR (sqlc.narg('before_id')::text IS NOT NULL AND a.id::text < sqlc.narg('before_id')))))
      ORDER BY a.created_at DESC, a.id DESC

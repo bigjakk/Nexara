@@ -76,7 +76,7 @@ WITH feed AS (
      FROM audit_log a
      WHERE a.resource_type = 'portal_machine' AND a.resource_id = ($2::uuid)::text AND a.vmid IS NULL
        AND a.action = ANY($12::text[])
-       AND (a.created_at > $7 OR ($8::boolean AND a.created_at = $7))
+       AND (a.created_at > $13 OR ($14::boolean AND a.created_at = $13))
        AND ($9::timestamptz IS NULL OR (a.created_at <= $9 AND (a.created_at < $9
          OR ($10::text IS NOT NULL AND a.id::text < $10))))
      ORDER BY a.created_at DESC, a.id DESC
@@ -106,18 +106,20 @@ LIMIT $1
 `
 
 type ListPortalActivityParams struct {
-	Limit          int32              `json:"limit"`
-	MachineID      uuid.UUID          `json:"machine_id"`
-	ClusterID      pgtype.UUID        `json:"cluster_id"`
-	Vmid           pgtype.Int4        `json:"vmid"`
-	Actions        []string           `json:"actions"`
-	NativeActions  []string           `json:"native_actions"`
-	After          time.Time          `json:"after"`
-	Inclusive      bool               `json:"inclusive"`
-	Before         pgtype.Timestamptz `json:"before"`
-	BeforeID       pgtype.Text        `json:"before_id"`
-	RowLimit       int32              `json:"row_limit"`
-	MachineActions []string           `json:"machine_actions"`
+	Limit            int32              `json:"limit"`
+	MachineID        uuid.UUID          `json:"machine_id"`
+	ClusterID        pgtype.UUID        `json:"cluster_id"`
+	Vmid             pgtype.Int4        `json:"vmid"`
+	Actions          []string           `json:"actions"`
+	NativeActions    []string           `json:"native_actions"`
+	After            time.Time          `json:"after"`
+	Inclusive        bool               `json:"inclusive"`
+	Before           pgtype.Timestamptz `json:"before"`
+	BeforeID         pgtype.Text        `json:"before_id"`
+	RowLimit         int32              `json:"row_limit"`
+	MachineActions   []string           `json:"machine_actions"`
+	MachineAfter     time.Time          `json:"machine_after"`
+	MachineInclusive bool               `json:"machine_inclusive"`
 }
 
 type ListPortalActivityRow struct {
@@ -140,7 +142,8 @@ type ListPortalActivityRow struct {
 }
 
 // The portal's Activity feed and password reset limit (PORTAL-PLAN 7.6, 7.9).
-// One machine's feed, newest first, from @after (exclusive unless @inclusive) up to the
+// One machine's feed, newest first, from @after (exclusive unless @inclusive; the machine's
+// own people rows from @machine_after, which a move to another cluster leaves alone) up to the
 // cursor (@before and @before_id: rows older than that time, or at it with a smaller id; a
 // NULL @before_id makes the time alone the bound). Three bounded branches: the audit rows
 // of the guest by (cluster_id, vmid) for the actions the caller lists (Nexara's own, and
@@ -165,6 +168,8 @@ func (q *Queries) ListPortalActivity(ctx context.Context, arg ListPortalActivity
 		arg.BeforeID,
 		arg.RowLimit,
 		arg.MachineActions,
+		arg.MachineAfter,
+		arg.MachineInclusive,
 	)
 	if err != nil {
 		return nil, err

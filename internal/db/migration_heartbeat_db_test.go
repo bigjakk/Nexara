@@ -183,7 +183,7 @@ func TestMigrationHeartbeat_TheSweepEndsOnlyWhatNothingFollows(t *testing.T) {
 	        VALUES ($1, $1, 'pve-01', 120) RETURNING id`, heartbeatClusterID).Scan(&pending); err != nil {
 		t.Fatalf("seed a pending job: %v", err)
 	}
-	if n, err := q.ClaimMigrationJob(ctx, pending); err != nil || n != 1 {
+	if n, err := q.ClaimMigrationJob(ctx, gen.ClaimMigrationJobParams{ID: pending}); err != nil || n != 1 {
 		t.Fatalf("claim: %d rows (err %v)", n, err)
 	}
 	if got, err := q.GetMigrationJob(ctx, pending); err != nil || !got.HeartbeatAt.Valid {

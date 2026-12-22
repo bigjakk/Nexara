@@ -125,7 +125,7 @@ FROM portal_backups b
 JOIN portal_machines m ON m.id = b.machine_id
 JOIN backup_facts f ON f.cluster_id = b.cluster_id AND f.node = b.key_node AND f.volid = b.volid
                    AND f.ctime = b.ctime AND f.size = b.size
-WHERE b.machine_id = sqlc.arg(machine_id)::uuid
+WHERE b.machine_id = sqlc.arg(machine_id)::uuid AND b.cluster_id = m.cluster_id
   AND b.state = ANY (sqlc.arg(states)::text[])
   AND b.created_at >= m.tenure_started_at
   AND m.pve_uid <> '' AND f.state = 'ok' AND f.uid = m.pve_uid AND f.guest_type = 'qemu'
@@ -137,7 +137,7 @@ ORDER BY b.ctime, b.id;
 SELECT b.id, b.machine_id, b.cluster_id, b.present_at, m.backup_limit, m.detached_at
 FROM portal_backups b
 JOIN portal_machines m ON m.id = b.machine_id
-WHERE b.state = 'present' AND NOT b.rotated AND b.created_at >= m.tenure_started_at
+WHERE b.state = 'present' AND NOT b.rotated AND b.cluster_id = m.cluster_id AND b.created_at >= m.tenure_started_at
 ORDER BY b.present_at, b.id
 LIMIT 200;
 
@@ -159,7 +159,7 @@ SELECT b.id, b.machine_id, b.cluster_id, b.vmid, b.node, b.storage, b.key_node, 
               AND f.size = b.size AND f.state = 'ok' AND f.uid = m.pve_uid AND f.guest_type = 'qemu'))::boolean AS verified
 FROM portal_backups b
 JOIN portal_machines m ON m.id = b.machine_id
-WHERE b.id = sqlc.arg(id)::uuid AND b.machine_id = sqlc.arg(machine_id)::uuid;
+WHERE b.id = sqlc.arg(id)::uuid AND b.machine_id = sqlc.arg(machine_id)::uuid AND b.cluster_id = m.cluster_id;
 
 -- name: ClaimPortalBackupDelete :one
 -- present -> deleting, for the machine's current tenure only. No row: it is not present any more.
@@ -167,7 +167,7 @@ UPDATE portal_backups b
 SET state = 'deleting', deleted_by = sqlc.narg(deleted_by)::uuid
 FROM portal_machines m
 WHERE b.id = sqlc.arg(id)::uuid AND b.machine_id = sqlc.arg(machine_id)::uuid AND m.id = b.machine_id
-  AND b.state = 'present' AND b.created_at >= m.tenure_started_at
+  AND b.cluster_id = m.cluster_id AND b.state = 'present' AND b.created_at >= m.tenure_started_at
 RETURNING b.id;
 
 -- name: RevertPortalBackupDelete :execrows
@@ -291,7 +291,8 @@ SELECT
 -- so a run claimed late (queued behind the cluster's cap) does not shorten the next gap.
 SELECT COALESCE(b.due_at, b.created_at)::timestamptz AS due FROM portal_backups b
 JOIN portal_machines m ON m.id = b.machine_id
-WHERE b.machine_id = sqlc.arg(machine_id)::uuid AND b.scheduled AND b.created_at >= m.tenure_started_at
+WHERE b.machine_id = sqlc.arg(machine_id)::uuid AND b.cluster_id = m.cluster_id AND b.scheduled
+  AND b.created_at >= m.tenure_started_at
 ORDER BY COALESCE(b.due_at, b.created_at) DESC LIMIT 1;
 
 -- name: GetNewestPortalBackupOfMachine :one

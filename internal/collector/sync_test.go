@@ -780,12 +780,12 @@ func (m *mockQueries) RecordPortalRestoreTaskEnd(_ context.Context, arg db.Recor
 	return db.RecordPortalRestoreTaskEndRow{ID: m.portalRestore, Outcome: m.portalOutcome}, nil
 }
 
-func (m *mockQueries) MarkPortalMachineRestored(_ context.Context, arg db.MarkPortalMachineRestoredParams) (uuid.UUID, error) {
+func (m *mockQueries) MarkPortalMachineRestored(_ context.Context, arg db.MarkPortalMachineRestoredParams) ([]uuid.UUID, error) {
 	m.portalReviews = append(m.portalReviews, arg)
 	if m.portalRecord == uuid.Nil {
-		return uuid.Nil, pgx.ErrNoRows
+		return nil, nil
 	}
-	return m.portalRecord, nil
+	return []uuid.UUID{m.portalRecord}, nil
 }
 
 func (m *mockQueries) FillBlankPortalMachineNames(_ context.Context, arg db.FillBlankPortalMachineNamesParams) (int64, error) {

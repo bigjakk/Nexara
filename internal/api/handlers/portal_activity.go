@@ -238,11 +238,17 @@ func (h *PortalActivityHandler) List(c fiber.Ctx, p *apischema.Params) error {
 		slog.Error("portal activity: reading the guest's history failed", "machine_id", a.MachineID, "error", err)
 		return fiber.NewError(fiber.StatusServiceUnavailable, "Portal check failed")
 	}
-	after, inclusive := portalActivityStart(lifecycle, a.HandedOverAt)
+	after, inclusive := portalActivityStart(lifecycle, a.HistoryFrom())
+	// The machine's own people rows are not the VMID's: a move leaves them on the tenure.
+	machineAfter, machineInclusive := after, inclusive
+	if a.HistoryFrom().After(a.HandedOverAt) {
+		machineAfter, machineInclusive = portalActivityStart(nil, a.HandedOverAt)
+	}
 	rows, err := h.store.Feed(c.Context(), db.ListPortalActivityParams{
 		MachineID: a.MachineID, ClusterID: ClusterUUID(guest.ClusterID), Vmid: pgtype.Int4{Int32: guest.Vmid, Valid: true},
 		Actions: portalGuestActionNames, MachineActions: portalMachineActionNames,
-		NativeActions: portalNativeActions, After: after, Inclusive: inclusive, Before: before, BeforeID: beforeID,
+		NativeActions: portalNativeActions, After: after, Inclusive: inclusive,
+		MachineAfter: machineAfter, MachineInclusive: machineInclusive, Before: before, BeforeID: beforeID,
 		RowLimit: safeconv.Int32(limit + 1), Limit: safeconv.Int32(limit + 1),
 	})
 	if err != nil {

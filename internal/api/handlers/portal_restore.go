@@ -102,6 +102,7 @@ func portalRestoreRunning() error { return portalRestoreRefusal(codeRestoreRunni
 // The staff reasons of the claim's and the route's own refusals (RestoreCheck has its own).
 const (
 	reasonOpenRestore     = "open_restore"
+	reasonMoved           = "machine_moved"
 	reasonNeedsAttention  = "restore_needs_attention"
 	reasonFirewallDiffers = "firewall_differs_from_prior"
 	reasonOwnerBusy       = "owner_restore_open"
@@ -122,6 +123,8 @@ const (
 
 // portalRestoreClaim is what a claim needs.
 type portalRestoreClaim struct {
+	ClusterID  uuid.UUID // where the request found the guest
+	Vmid       int32
 	MachineID  uuid.UUID
 	UserID     uuid.UUID
 	BackupID   uuid.UUID
@@ -324,6 +327,9 @@ func claimPortalRestore(ctx context.Context, q portalClaimTx, in portalRestoreCl
 	}
 	if err != nil {
 		return portalClaim{}, fmt.Errorf("lock the machine: %w", err)
+	}
+	if m.ClusterID != in.ClusterID || m.Vmid != in.Vmid { // the record has moved since the request resolved it
+		return portalClaim{Code: portal.CodeMachineBusy, Reason: reasonMoved}, nil
 	}
 	owner := uuid.Nil
 	if m.OwnerID.Valid {
@@ -636,7 +642,7 @@ func (h *PortalRestoreHandler) run(c fiber.Ctx, backupParam, confirmName string,
 	}
 	if restore {
 		cl, err := h.store.Claim(ctx, portalRestoreClaim{
-			MachineID: a.MachineID, UserID: userID, BackupID: backupID, BackupTime: r.backup.Time,
+			MachineID: a.MachineID, ClusterID: r.guest.ClusterID, Vmid: r.guest.Vmid, UserID: userID, BackupID: backupID, BackupTime: r.backup.Time,
 			Volid: r.backup.Key.Volid, Node: r.set.Node.Name, Storage: r.fact.Storage, KeyNode: r.fact.Node,
 			Concurrency: defaults.RestoreConcurrency,
 		})

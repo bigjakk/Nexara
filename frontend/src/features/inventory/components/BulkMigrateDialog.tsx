@@ -85,6 +85,8 @@ interface JobEntry {
   error: string | null;
   /** The checks it failed, each as "label: message". */
   failedChecks: string[];
+  /** What the move does with a customer's access; shown whether it passed or not. */
+  portalNote: string | null;
 }
 
 export function BulkMigrateDialog({
@@ -406,6 +408,9 @@ export function BulkMigrateDialog({
           failedChecks: report.checks
             .filter((c) => c.severity === "fail")
             .map((c) => `${checkLabel(c.name)}: ${c.message}`),
+          portalNote:
+            report.checks.find((c) => c.name === "portal_machine")?.message ??
+            null,
         };
       }),
     );
@@ -425,6 +430,7 @@ export function BulkMigrateDialog({
           preflightPassed: result.value.passed,
           error: null,
           failedChecks: result.value.failedChecks,
+          portalNote: result.value.portalNote,
         });
       } else {
         newJobs.push({
@@ -439,6 +445,7 @@ export function BulkMigrateDialog({
               ? result.reason.message
               : String(result.reason),
           failedChecks: [],
+          portalNote: null,
         });
       }
     }
@@ -660,6 +667,11 @@ export function BulkMigrateDialog({
                           Pre-flight checks failed
                         </p>
                       ))}
+                    {j.portalNote && (
+                      <p className="text-xs text-amber-700 dark:text-amber-400">
+                        {j.portalNote}
+                      </p>
+                    )}
                   </div>
                 </div>
               ))}

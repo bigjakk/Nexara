@@ -118,7 +118,7 @@ func TestPortalBackupsMade(t *testing.T) {
 		for _, s := range steps {
 			s.before()
 			s.req.MachineID, s.req.Actor = machineA, portalbackup.Actor{UserID: owner}
-			_, _, err := eng.Claim(ctx, s.req, "pve-01")
+			_, _, err := eng.Claim(ctx, s.req, portalbackup.Found{ClusterID: cluster, VMID: 100, Node: "pve-01"})
 			var ref *portalbackup.Refusal
 			got := ""
 			if errors.As(err, &ref) {
