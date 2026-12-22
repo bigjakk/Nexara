@@ -273,9 +273,14 @@ func (m *mockQueries) UpsertVM(_ context.Context, arg db.UpsertVMParams) (db.Vm,
 	key := fmt.Sprintf("%s:%d", arg.ClusterID.String(), arg.Vmid)
 	// Like the real ON CONFLICT (cluster_id, vmid) upsert, an existing row
 	// keeps its id across syncs.
-	id, status := uuid.New(), arg.Status
+	id, status, lock := uuid.New(), arg.Status, arg.LockState
+	var uid string
+	var rtime int64
 	if existing, ok := m.vms[key]; ok {
-		id = existing.ID
+		id, uid, rtime = existing.ID, existing.Uid, existing.Rtime // never the upsert's to write
+		if existing.LockState == "create" && uid != "" && lock == "" {
+			lock = existing.LockState
+		}
 		// Like the real upsert's CASE (queries/vms.sql): a container kept
 		// "suspended" stays so while listed stopped on its node.
 		if existing.Type == "lxc" && arg.Type == "lxc" && existing.Status == "suspended" &&
@@ -299,8 +304,10 @@ func (m *mockQueries) UpsertVM(_ context.Context, arg db.UpsertVMParams) (db.Vm,
 		Tags:      arg.Tags,
 		HaState:   arg.HaState,
 		Pool:      arg.Pool,
-		LockState: arg.LockState,
+		LockState: lock,
 		RunState:  arg.RunState,
+		Uid:       uid,
+		Rtime:     rtime,
 	}
 	m.vms[key] = vm
 	return vm, nil
@@ -1998,6 +2005,49 @@ func TestSyncCluster_StoresThreadsPerCore(t *testing.T) {
 	}
 	if got := mq.upsertNodeCalls[0]; got.CpuCores != 24 || got.CpuSockets != 2 || got.CpuThreads != 2 {
 		t.Errorf("cores %d, sockets %d, threads %d; want 24, 2, 2", got.CpuCores, got.CpuSockets, got.CpuThreads)
+	}
+}
+
+// With the fast pass off (RESOURCE_SYNC_INTERVAL=0) nothing else records a guest's uid, or ends the create lock
+// that the upsert keeps beside a restore's temporary one. The node's own list is read later, so its lock wins.
+func TestSyncCluster_WritesTheGuestsIdentities(t *testing.T) {
+	t.Parallel()
+	guest := proxmox.ClusterResource{Type: "lxc", VMID: 100, Node: "pve1", Status: "stopped", Name: "linux01"}
+	var onNode string // the lock in the node's own list
+	srv := newTestServer(t, map[string]http.HandlerFunc{
+		"/api2/json/nodes": func(w http.ResponseWriter, _ *http.Request) {
+			jsonResponse(w, []proxmox.NodeListEntry{{Node: "pve1", Status: "online"}})
+		},
+		"/api2/json/nodes/pve1/status": func(w http.ResponseWriter, _ *http.Request) { jsonResponse(w, proxmox.NodeStatus{}) },
+		"/api2/json/nodes/pve1/qemu":   func(w http.ResponseWriter, _ *http.Request) { jsonResponse(w, []proxmox.VirtualMachine{}) },
+		"/api2/json/nodes/pve1/lxc": func(w http.ResponseWriter, _ *http.Request) {
+			jsonResponse(w, []proxmox.Container{{VMID: 100, Status: "stopped", Name: "linux01", Lock: onNode}})
+		},
+		"/api2/json/nodes/pve1/storage": func(w http.ResponseWriter, _ *http.Request) { jsonResponse(w, []proxmox.StoragePool{}) },
+		"/api2/json/cluster/resources":  func(w http.ResponseWriter, _ *http.Request) { jsonResponse(w, []proxmox.ClusterResource{guest}) },
+	})
+	defer srv.Close()
+	mq, pub, cluster := newMockQueries(), &mockEventPub{}, makeCluster(t, srv.URL)
+	seedFastSync(mq, cluster, "online", "stopped", "linux01")
+	s := newTestSyncer(mq)
+	s.SetEventPublisher(pub)
+	for i, step := range []struct {
+		uid, listed, onNode, want string
+		events                    int // in all
+	}{
+		{"bcdefghij234567klmna", "create", "create", "create", 1},
+		{"abcdefghij234567klmn", "", "", "", 2},
+		{"abcdefghij234567klmn", "", "", "", 2},
+		{"abcdefghij234567klmn", "", "backup", "backup", 2},
+	} {
+		guest.UID, guest.Lock, onNode = step.uid, step.listed, step.onNode
+		if _, err := s.SyncCluster(context.Background(), cluster); err != nil {
+			t.Fatal(err)
+		}
+		got := mq.vms[fmt.Sprintf("%s:%d", cluster.ID, 100)]
+		if n := pub.countKind(events.KindInventoryChange); got.Uid != step.uid || got.LockState != step.want || n != step.events {
+			t.Errorf("pass %d: uid %q with lock %q and %d events, want %q with %q and %d", i+1, got.Uid, got.LockState, n, step.uid, step.want, step.events)
+		}
 	}
 }
 

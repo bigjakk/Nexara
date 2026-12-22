@@ -33,19 +33,22 @@ func registerPortalBackupMadeEndpoints(reg *Registry, h *handlers.PortalBackupMa
 	machine := apischema.Properties{"machine_id": portalMachineIDParam}
 	const refusals = "409 backups_off (the provider offers none for this machine), backup_running, restore_running, " +
 		"machine_busy, needs_provider (a failed restore waits for the provider), stop_first (a running container Proxmox can't " +
-		"snapshot), backups_unavailable_now, machine_suspended or " +
+		"snapshot), stopped_backup, backups_unavailable_now, machine_suspended or " +
 		"machine_unavailable; 429 too_many_backups (the machine's Back up now requests of the day) or backups_busy (the " +
 		"cluster's backups running at once); 503 check_failed. An interactive session only: an API key gets 403."
 	reg.Register(Endpoint{
 		Method: fiber.MethodPost,
 		Path:   pathPrefix + "portal/machines/:machine_id/backups",
 		Description: "Back up the machine now, to the storage the provider chose for it. A snapshot-mode backup: the machine " +
-			"keeps running. When the machine already holds its limit of backups made in the portal, the oldest one made " +
+			"keeps running. A container that is off, when Proxmox can't snapshot it or that can't be read, is backed up in stop mode: " +
+			"starting it before its backup has run shuts it down until the backup is done. So that is asked first: 409 stopped_backup, with " +
+			"nothing begun, unless the body sends accept_stopped true. When the machine already holds its limit of backups made in the portal, the oldest one made " +
 			"there is replaced once this one has finished; the provider's own backups are never touched. Answers 202 " +
 			"{backup: {id, state, started_at}} (state running, or starting while Nexara confirms Proxmox took it). Refusals: " + refusals,
 		Group:       "Portal",
 		Permissions: Permissions{Portal: "backup.create"},
-		Parameters:  machine,
+		Parameters: apischema.Properties{"machine_id": portalMachineIDParam,
+			"accept_stopped": optTristateBool("Go ahead although starting the machine before its backup has run shuts it down until the backup is done (the stopped_backup refusal).")},
 		Handler:     h.Create,
 		RateLimiter: rateLimit,
 	})

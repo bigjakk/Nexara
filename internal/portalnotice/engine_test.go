@@ -140,6 +140,9 @@ func TestRun(t *testing.T) {
 		}, []step{
 			{0, nil, 1}, {time.Minute, nil, 0}, {time.Minute, func(f *fake) { f.m.RestoreAttentionAt = pgtype.Timestamptz{} }, 1},
 		}, notifications.MetricPortalRestoreAttention},
+		{"a VM's restore with an unknown end and its review are told of", func(f *fake) { f.m.RestoreOutcome, f.m.ReviewNeededAt = "failed_unknown", flag(0) }, []step{
+			{0, nil, 1}, {time.Minute, nil, 1}, {time.Minute, nil, 0},
+		}, ""},
 		{"a held notice blocks no other", func(f *fake) { f.refuse, f.m.ReviewNeededAt = true, flag(-2*time.Minute) }, []step{
 			{0, nil, 1}, {time.Minute, nil, 1}, {time.Minute, nil, 0},
 		}, ""},

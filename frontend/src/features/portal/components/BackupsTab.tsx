@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { DatabaseBackup, RotateCcw, Trash2 } from "lucide-react";
+import { toast } from "sonner";
 
 import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
 import { Panel } from "@/components/page/Panel";
@@ -8,6 +9,7 @@ import { WarningCallout } from "@/components/WarningCallout";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { formatBytes, formatDateTime } from "@/lib/format";
 import type {
   PortalBackup,
@@ -15,6 +17,8 @@ import type {
   PortalOwnBackups,
 } from "@/types/api";
 import {
+  BACKUP_ERRORS,
+  madeErrorText,
   usePortalBackupDelete,
   usePortalBackupNow,
   usePortalBackupSchedule,
@@ -25,6 +29,7 @@ import {
   readOnlyReason,
   restoreIsOpen,
 } from "../lib/machine-state";
+import { refusalKey } from "../lib/refusal";
 import { BackupSchedule } from "./BackupSchedule";
 import { RestoreDialog } from "./RestoreDialog";
 
@@ -76,7 +81,9 @@ export function BackupsTab({ machine }: { machine: PortalMachineDetail }) {
   const query = usePortalBackups(machine.id);
   const [restoring, setRestoring] = useState<PortalBackup | null>(null);
   const [removing, setRemoving] = useState<PortalBackup | null>(null);
-  const [backingUp, setBackingUp] = useState<true | null>(null);
+  // "stopped" once the server answered that this backup needs the machine off.
+  const [backingUp, setBackingUp] = useState<"asked" | "stopped" | null>(null);
+  const settleBackup = useSaveOutcome(backingUp);
   const makeNow = usePortalBackupNow(machine.id);
   const remove = usePortalBackupDelete(machine.id);
 
@@ -133,6 +140,24 @@ export function BackupsTab({ machine }: { machine: PortalMachineDetail }) {
   const reason =
     canCreate && ownOn ? makeReason : canDelete ? holdReason : null;
 
+  const backUp = (step: "asked" | "stopped") => {
+    settleBackup(makeNow.mutateAsync(step === "stopped"), {
+      action: t("backups.makeNow"),
+      onSuccess: () => {
+        setBackingUp(null);
+      },
+      onError: (err) => {
+        if (refusalKey(err, BACKUP_ERRORS) === "stopped_backup") {
+          setBackingUp("stopped");
+          return;
+        }
+        setBackingUp(null);
+        toast.error(madeErrorText(err));
+      },
+      lateFailure: madeErrorText,
+    });
+  };
+
   return (
     <div className="space-y-4">
       <Panel
@@ -152,7 +177,7 @@ export function BackupsTab({ machine }: { machine: PortalMachineDetail }) {
                 changesBlocked || makeReason !== null || makeNow.isPending
               }
               onClick={() => {
-                setBackingUp(true);
+                setBackingUp("asked");
               }}
             >
               <DatabaseBackup className="h-4 w-4" />
@@ -255,15 +280,27 @@ export function BackupsTab({ machine }: { machine: PortalMachineDetail }) {
           onClose={() => {
             setBackingUp(null);
           }}
-          onConfirm={() => {
-            makeNow.mutate();
-          }}
+          onConfirm={backUp}
+          keepOpen
+          confirmDisabled={makeNow.isPending}
           title={() => t("backups.makeTitle")}
-          description={() =>
-            own !== undefined && own.limit > 0 && own.count >= own.limit
-              ? t("backups.makeReplaces")
-              : t("backups.makeDescription")
-          }
+          description={(step) => (
+            <>
+              {step === "stopped" ? (
+                <span role="alert">{t("backups.makeStopped")}</span>
+              ) : (
+                t(
+                  machine.state === "stopped"
+                    ? "backups.makeAsIs"
+                    : "backups.makeDescription",
+                )
+              )}
+              {own !== undefined &&
+                own.limit > 0 &&
+                own.count >= own.limit &&
+                ` ${t("backups.makeReplaces")}`}
+            </>
+          )}
           confirmLabel={t("backups.makeConfirm")}
           cancelLabel={t("backups.cancel")}
           destructive={false}

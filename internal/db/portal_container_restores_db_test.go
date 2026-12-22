@@ -175,6 +175,7 @@ func TestPortalContainerRestores(t *testing.T) {
 		listed("bbbbbbbbbbbbbbbbbbbb", "create")
 		list("")
 		is("bbbbbbbbbbbbbbbbbbbb", "create")
+		listed(uid, "create") // the guest's own uid, with the lock still on it
 		listed(uid, "")
 		list("")
 		is(uid, "")

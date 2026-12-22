@@ -19,10 +19,12 @@ import (
 )
 
 // StartRequest asks for one backup of a machine. DueAt is set for a scheduled run: the slot it answers.
+// AcceptStopped is a person's yes to CodeStoppedBackup; a scheduled run is not asked.
 type StartRequest struct {
-	MachineID uuid.UUID
-	Actor     Actor
-	DueAt     *time.Time
+	MachineID     uuid.UUID
+	Actor         Actor
+	DueAt         *time.Time
+	AcceptStopped bool
 }
 
 // Started is a backup that was begun. State is running, or starting when the call may or may not have
@@ -108,6 +110,9 @@ func (e *Engine) Start(ctx context.Context, req StartRequest, track Tracker) (St
 		if code != "" {
 			return refused(code, reason, false)
 		}
+		if mode == "stop" && !scheduled && !req.AcceptStopped {
+			return refused(CodeStoppedBackup, "not_accepted", true) // a question, which nobody audits
+		}
 		params.Mode = mode
 	}
 
@@ -148,28 +153,30 @@ func (e *Engine) Start(ctx context.Context, req StartRequest, track Tracker) (St
 }
 
 // containerMode is the vzdump mode a container can be backed up in as it is now, or why it cannot be. One
-// that runs takes snapshot mode, which works only when every volume can be snapshotted: otherwise vzdump
-// quietly pauses it and copies all of it to a folder on the node first. A stopped one takes stop mode, which
-// never does that: started again while vzdump waits for its turn, it is shut down, backed up and started.
+// whose every volume can be snapshotted takes snapshot mode, on or off: vzdump itself treats one that is off
+// as stopped, and one started before its turn gets a live snapshot. Any other that runs by then would in that
+// mode quietly be paused and copied whole to a folder on the node first. So one that is off takes stop mode,
+// which never does that: started before its turn, it is shut down, backed up and started again.
 func (e *Engine) containerMode(ctx context.Context, c Client, node string, vmid int) (mode, code, reason string) {
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
-	state, err := c.GetGuestState(ctx, node, true, vmid)
-	if err == nil && state.Status == "stopped" {
-		return "stop", "", ""
+	fctx, fcancel := context.WithTimeout(ctx, callTimeout/2) // a slow storage leaves time to read the state
+	live, err := c.GetCTSnapshotFeature(fctx, node, vmid)
+	fcancel()
+	if err == nil && live {
+		return "snapshot", "", ""
 	}
-	live := false
-	if err == nil {
-		live, err = c.GetCTSnapshotFeature(ctx, node, vmid)
+	state, stateErr := c.GetGuestState(ctx, node, true, vmid)
+	if err = errors.Join(err, stateErr); err != nil {
+		e.logger.Warn("portal backups: asking how a container can be backed up now failed", "node", node, "vmid", vmid, "error", err)
 	}
 	switch {
+	case stateErr == nil && state.Status == "stopped":
+		return "stop", "", ""
 	case err != nil:
-		e.logger.Warn("portal backups: asking whether a container can be backed up now failed", "node", node, "vmid", vmid, "error", err)
 		return "", CodeUnavailableNow, "snapshot_support_unread"
-	case !live:
-		return "", CodeStopFirst, "no_snapshot_support"
 	}
-	return "snapshot", "", ""
+	return "", CodeStopFirst, "no_snapshot_support"
 }
 
 // CanSchedule refuses a schedule for a container that can only be backed up while it is stopped, whatever

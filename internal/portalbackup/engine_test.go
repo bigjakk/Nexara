@@ -1,6 +1,7 @@
 package portalbackup
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -140,10 +141,9 @@ func TestVzdumpParams(t *testing.T) {
 
 func TestStart(t *testing.T) {
 	t.Parallel()
-	// A container that runs on volumes that cannot be snapshotted, unless and says otherwise.
 	container := func(and func(w *world)) func(w *world) {
 		return func(w *world) {
-			w.machineRow().GuestType = "lxc"
+			w.machineRow().GuestType, w.cl.snapshots = "lxc", true
 			and(w)
 		}
 	}
@@ -189,17 +189,13 @@ func TestStart(t *testing.T) {
 		{"target nearly full", func(w *world) { w.f.pools[0].Avail = 100 }, StartRequest{}, CodeUnavailableNow, false, 0},
 		{"target size unknown", func(w *world) { w.f.pools[0].Total = 0 }, StartRequest{}, CodeUnavailableNow, false, 0},
 		{"target inactive", func(w *world) { w.f.pools[0].Active = false }, StartRequest{}, CodeUnavailableNow, false, 0},
-		{"a running container that can be snapshotted", container(func(w *world) { w.cl.snapshots = true }), StartRequest{}, "", true, 1},
-		{"a running container that cannot", container(func(*world) {}), StartRequest{}, CodeStopFirst, false, 0},
-		{"a stopped container that cannot", container(func(w *world) { w.cl.stopped = true }), StartRequest{}, "", true, 1},
-		{"a container's state is unreadable", container(func(w *world) { w.cl.snapshots, w.cl.stateErr = true, errors.New("no") }), StartRequest{}, CodeUnavailableNow, false, 0},
-		{"a container's snapshot support is unreadable", container(func(w *world) { w.cl.snapshots, w.cl.snapshotErr = true, errors.New("no") }), StartRequest{}, CodeUnavailableNow, false, 0},
-		{"a container is not stopped for a backup it cannot have", container(func(w *world) { manual(w, 3) }), StartRequest{}, CodeTooManyBackups, false, 0},
+		{"a container is not stopped for a backup it cannot have", container(func(w *world) {
+			w.cl.snapshots = false
+			manual(w, 3)
+		}), StartRequest{}, CodeTooManyBackups, false, 0},
 		{"an owner's second container at once", container(func(w *world) { otherContainer(w, w.machineRow().OwnerID) }), StartRequest{}, CodeBackupsBusy, false, 0},
-		{"a container beside another owner's", container(func(w *world) {
-			w.cl.stopped = true
-			otherContainer(w, pgtype.UUID{Bytes: uuid.New(), Valid: true})
-		}), StartRequest{}, "", true, 1},
+		{"a container beside another owner's", container(func(w *world) { otherContainer(w, pgtype.UUID{Bytes: uuid.New(), Valid: true}) }), StartRequest{}, "", true, 1},
+		{"a container where one backup runs at once", container(func(w *world) { w.eng.settings = fakeSettings{concurrency: 1, minFree: 15} }), StartRequest{}, "", true, 1},
 		{"an owner's VM beside their container", func(w *world) { otherContainer(w, w.machineRow().OwnerID) }, StartRequest{}, "", true, 1},
 		{"proxmox says OK: the guest is elsewhere", func(w *world) { w.cl.reply = "OK" }, StartRequest{}, CodeMachineBusy, true, 0},
 		{"proxmox refuses", func(w *world) { w.cl.dumpErr = &proxmox.APIError{StatusCode: 500, Message: "no"} }, StartRequest{}, CodeUnavailableNow, true, 0},
@@ -220,16 +216,65 @@ func TestStart(t *testing.T) {
 			if got := len(w.f.backups) - before; got != tc.added {
 				t.Errorf("rows added %d, want %d", got, tc.added)
 			}
-			// A stopped container's mode is one that never copies it to the node, though it is started meanwhile.
-			if mode := map[bool]string{true: "stop", false: "snapshot"}[w.cl.stopped]; tc.dumped && w.cl.dumps[0].Mode != mode {
-				t.Errorf("mode %q, want %q", w.cl.dumps[0].Mode, mode)
+		})
+	}
+}
+
+// A container that Proxmox can't snapshot, or that it says nothing of, is backed up only while it is off, and a
+// person is asked first: started before its turn, it is shut down for its backup.
+func TestAContainersBackupMode(t *testing.T) {
+	t.Parallel()
+	no := errors.New("no")
+	for _, tt := range []struct {
+		name                  string
+		snapshots, stopped    bool
+		snapshotErr, stateErr error
+		want                  string // the mode, or the refusal
+	}{
+		{"can be snapshotted", true, false, nil, nil, "snapshot"},
+		{"can, and is off", true, true, nil, nil, "snapshot"},
+		{"can, its state unreadable", true, false, nil, no, "snapshot"},
+		{"cannot", false, false, nil, nil, CodeStopFirst},
+		{"cannot, and is off", false, true, nil, nil, "stop"},
+		{"cannot, its state unreadable", false, true, nil, no, CodeUnavailableNow},
+		{"unreadable", true, false, no, nil, CodeUnavailableNow},
+		{"unreadable, and is off", true, true, no, nil, "stop"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			try := func(req StartRequest) string {
+				w := newWorld(t)
+				w.machineRow().GuestType, w.machineRow().BackupNextAt = "lxc", pgtype.Timestamptz{Time: t0, Valid: true}
+				w.cl.snapshots, w.cl.stopped, w.cl.snapshotErr, w.cl.stateErr = tt.snapshots, tt.stopped, tt.snapshotErr, tt.stateErr
+				_, err := w.start(req)
+				if len(w.cl.dumps) != len(w.f.backups) {
+					t.Errorf("%d calls and %d rows left", len(w.cl.dumps), len(w.f.backups))
+				}
+				var ref *Refusal
+				if errors.As(err, &ref) && ref.Audited != (ref.Code == CodeStoppedBackup) {
+					t.Errorf("%s: the caller audits it = %v", ref.Code, !ref.Audited)
+				}
+				if err != nil {
+					return code(err)
+				}
+				return w.cl.dumps[0].Mode
+			}
+			asked := map[string]string{"stop": CodeStoppedBackup}[tt.want]
+			if got := try(StartRequest{}); got != cmp.Or(asked, tt.want) {
+				t.Errorf("asked by a person: %q, want %q", got, cmp.Or(asked, tt.want))
+			}
+			if got := try(StartRequest{AcceptStopped: true}); got != tt.want {
+				t.Errorf("with their yes: %q, want %q", got, tt.want)
+			}
+			if got := try(StartRequest{DueAt: &t0, Actor: Actor{System: true}}); got != tt.want {
+				t.Errorf("scheduled: %q, want %q", got, tt.want)
 			}
 		})
 	}
 }
 
 // A container's backup is stopped once it has run longer than its volumes warrant, the wait for vzdump's lock
-// not counted, and says so.
+// not counted, and says so. A VM's never is.
 func TestAContainersBackupThatRunsTooLongIsStopped(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -240,9 +285,13 @@ func TestAContainersBackupThatRunsTooLongIsStopped(t *testing.T) {
 		{"rootfs: store01:subvol-100-disk-0,size=8G;mp0: store01:subvol-100-disk-1,mp=/a,size=9T;mp1: /export/a,mp=/b", time.Hour + 24*time.Minute},
 		{"rootfs: store01:subvol-100-disk-0,size=8G;mp0: store01:subvol-100-disk-1,mp=/a,backup=1,size=9T", 12 * time.Hour},
 		{"rootfs: store01:subvol-100-disk-0", 12 * time.Hour},
+		{"scsi0: store01:vm-100-disk-0,size=8G", 24 * time.Hour},
 	} {
 		w := newWorld(t)
-		w.machineRow().GuestType = "lxc"
+		container := strings.HasPrefix(tt.volumes, "rootfs")
+		if container {
+			w.machineRow().GuestType = "lxc"
+		}
 		b := w.running(backupOpts{status: "running"})
 		w.cl.config, w.cl.log = proxmox.VMConfig{}, []proxmox.TaskLogEntry{{N: 1, T: "INFO: trying to get global lock - waiting..."}}
 		for _, line := range strings.Split(tt.volumes, ";") {
@@ -260,6 +309,9 @@ func TestAContainersBackupThatRunsTooLongIsStopped(t *testing.T) {
 		pass(tt.want - time.Second)
 		if len(w.cl.stops) != 0 {
 			t.Fatalf("%s: stopped before %s", tt.volumes, tt.want)
+		}
+		if !container {
+			continue
 		}
 		pass(time.Second)
 		pass(15 * time.Second) // the task has not ended yet: asked again, told once
@@ -950,8 +1002,6 @@ func TestRotationDeleteRefusalGivesUp(t *testing.T) {
 	}
 }
 
-// A scheduled run Proxmox refused for good (audited by the engine) moves the slot on: it is not tried every
-// minute for six hours. The runs that wait on something else stay due.
 // A skipped run's audit row says what kept it from starting.
 func TestASkippedRunSaysWhy(t *testing.T) {
 	t.Parallel()
@@ -967,6 +1017,8 @@ func TestASkippedRunSaysWhy(t *testing.T) {
 	}
 }
 
+// A scheduled run Proxmox refused for good (audited by the engine) moves the slot on: it is not tried every
+// minute for six hours. The runs that wait on something else stay due.
 func TestRunSchedulesDefiniteRefusalMovesOn(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)

@@ -212,6 +212,7 @@ const (
 	CodeBackupProtected    = "backup_protected"
 	CodeBackupDeleting     = "backup_deleting"
 	CodeStopFirst          = "stop_first"
+	CodeStoppedBackup      = "stopped_backup" // asks first: started before its backup has run, the machine is shut down for it
 	CodeNoLiveBackups      = "no_live_backups"
 	CodeCheckFailed        = "check_failed"
 	CodeNeedsProvider      = "needs_provider" // a failed restore left the machine waiting for staff
@@ -222,7 +223,7 @@ const (
 
 // Refusal is a request the engine will not carry out. Status and Code are what the caller answers;
 // Reason is the precise cause, for the staff audit row only (never in an answer). Audited is set when
-// the engine already wrote the audit row for it.
+// the caller has nothing to audit: the engine already wrote the row, or only asks (CodeStoppedBackup).
 type Refusal struct {
 	Status  int
 	Code    string
@@ -238,7 +239,7 @@ var refusalStatus = map[string]int{
 	CodeBackupsBusy: http.StatusTooManyRequests, CodeBackupNotFound: http.StatusNotFound, CodeNotPortalBackup: http.StatusConflict,
 	CodeBackupProtected: http.StatusConflict, CodeBackupDeleting: http.StatusConflict, CodeCheckFailed: http.StatusServiceUnavailable,
 	CodeSlotGone: http.StatusConflict, CodeNeedsProvider: http.StatusConflict,
-	CodeStopFirst: http.StatusConflict, CodeNoLiveBackups: http.StatusConflict,
+	CodeStopFirst: http.StatusConflict, CodeNoLiveBackups: http.StatusConflict, CodeStoppedBackup: http.StatusConflict,
 }
 
 func refuse(code, reason string) *Refusal {

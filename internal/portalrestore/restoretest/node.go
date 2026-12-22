@@ -32,7 +32,9 @@ type Node struct {
 	FailSet  error // what SetVMConfig answers (nothing is written)
 	Calls    []string
 
-	Container bool                      // an LXC guest
+	Container bool // an LXC guest
+	Pending   []proxmox.GuestPendingEntry
+	FailPend  error                     // what a read of the pending changes answers instead
 	Gone      bool                      // no node holds its configuration
 	FailCfg   error                     // what a read of the configuration answers instead
 	At        string                    // the one node that holds it, "" for any
@@ -78,6 +80,12 @@ func (n *Node) GetCTConfig(_ context.Context, node string, vmid int) (proxmox.VM
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	return n.configOn(node, true, vmid)
+}
+
+func (n *Node) GetGuestPending(context.Context, string, string, int) ([]proxmox.GuestPendingEntry, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.Pending, n.FailPend
 }
 
 func (n *Node) SetVMConfig(_ context.Context, node string, vmid int, f map[string]string) error {

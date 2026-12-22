@@ -15,6 +15,7 @@ import { describeError } from "@/lib/api-error";
 import { formatDateTime, formatExactDateTime } from "@/lib/format";
 import type { StaffPortal, StaffPortalRestore } from "@/types/api";
 import { useResolvePortalRestore } from "../api/portal-admin-queries";
+import { RISK_CODES } from "../lib/container-risks";
 import { isLost } from "../lib/lost-container";
 
 const RESOLVE_ERRORS = [
@@ -52,9 +53,12 @@ export function RestoresPanel({
   const settle = useSaveOutcome();
   const [error, setError] = useState<unknown>(null);
   const [confirmFirewall, setConfirmFirewall] = useState<true | null>(null);
-  // The settings that differ, while staff are asked about them, and that they said yes.
-  const [differing, setDiffering] = useState<string[] | null>(null);
-  const [accepted, setAccepted] = useState(false);
+  // What staff are asked about: the settings that differ and the container's risks; and the settings they accepted.
+  const [differing, setDiffering] = useState<{
+    settings: string[];
+    risks: string[];
+  } | null>(null);
+  const [accepted, setAccepted] = useState<string[]>([]);
 
   const restores = portal.restores ?? [];
   const attention = portal.machine?.restore_attention_at ?? null;
@@ -73,7 +77,7 @@ export function RestoresPanel({
   const code = error instanceof ApiClientError ? error.body.error : "";
   const firewallDiffers = code === "firewall_differs";
 
-  const send = (restoreFirewall: boolean, acceptSettings: boolean) => {
+  const send = (restoreFirewall: boolean, acceptSettings: string[]) => {
     if (newest === undefined) return;
     setError(null);
     settle(
@@ -81,7 +85,9 @@ export function RestoresPanel({
         restoreId: newest.id,
         body: {
           ...(restoreFirewall && { restore_firewall: true }),
-          ...(acceptSettings && { accept_settings: true }),
+          ...(acceptSettings.length > 0 && {
+            accept_settings: acceptSettings,
+          }),
         },
       }),
       {
@@ -98,7 +104,10 @@ export function RestoresPanel({
             err instanceof ApiClientError &&
             err.body.error === "settings_differ"
           ) {
-            setDiffering(err.body.settings ?? []);
+            setDiffering({
+              settings: err.body.settings ?? [],
+              risks: err.body.risks ?? [],
+            });
             return;
           }
           setError(err);
@@ -147,8 +156,8 @@ export function RestoresPanel({
                 variant="outline"
                 disabled={open || resolve.isPending || newest === undefined}
                 onClick={() => {
-                  setAccepted(false); // the container may be another by now
-                  send(false, false);
+                  setAccepted([]); // the container may be another by now
+                  send(false, []);
                 }}
               >
                 {resolve.isPending ? (
@@ -221,13 +230,18 @@ export function RestoresPanel({
         onClose={() => {
           setDiffering(null);
         }}
-        onConfirm={() => {
-          setAccepted(true);
-          send(false, true);
+        onConfirm={({ settings }) => {
+          setAccepted(settings);
+          send(false, settings);
         }}
         title={() => t("guest.acceptSettingsTitle")}
-        description={(settings) =>
-          t("guest.acceptSettingsBody", { settings: settings.join(", ") })
+        description={({ settings, risks }) =>
+          [
+            t("guest.acceptSettingsBody", { settings: settings.join(", ") }),
+            ...RISK_CODES.filter((r) => risks.includes(r)).map((r) =>
+              t(`guest.risk.${r}`),
+            ),
+          ].join(" ")
         }
         confirmLabel={t("guest.acceptSettings")}
         destructive={false}

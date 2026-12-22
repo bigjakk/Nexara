@@ -454,18 +454,86 @@ describe("customer-made backups", () => {
     expect(toast.success).toHaveBeenCalledWith("Backup started");
   });
 
-  it("says nothing of replacing below the limit", async () => {
-    stubApi({
-      [LIST]: backups([], { own_backups: ownBackups({ count: 1 }) }),
-      [SCHEDULE]: saved,
-    });
+  it.each([
+    ["running", "The machine keeps running while it is backed up."],
+    ["stopped", "The machine is stopped, so it is backed up as it is."],
+  ])(
+    "says nothing of replacing below the limit, for one that is %s",
+    async (state, text) => {
+      stubApi({
+        [LIST]: backups([], { own_backups: ownBackups({ count: 1 }) }),
+        [SCHEDULE]: saved,
+      });
+      const user = userEvent.setup({ delay: null });
+      renderWithProviders(<BackupsTab machine={{ ...machine, state }} />);
+      await user.click(
+        await screen.findByRole("button", { name: "Back up now" }),
+      );
+      expect(dialogText().getByText(text)).toBeInTheDocument();
+    },
+  );
+
+  it("asks again, in the same dialog, before a backup during which the machine must stay stopped", async () => {
+    const answers = [
+      refusal("stopped_backup"),
+      () => json({ backup: { id: "b9", state: "running" } }, 202),
+    ];
+    stubApi(
+      {
+        [LIST]: backups([], { own_backups: ownBackups() }),
+        [SCHEDULE]: saved,
+      },
+      { [`POST ${LIST}`]: () => (answers.shift() ?? refusal("other"))() },
+    );
     const user = userEvent.setup({ delay: null });
     renderWithProviders(<BackupsTab machine={machine} />);
     await user.click(
       await screen.findByRole("button", { name: "Back up now" }),
     );
-    expect(dialog()).not.toHaveTextContent("replaced");
-    expect(dialogText().getByText(/keeps running/)).toBeInTheDocument();
+    await user.click(inDialog("Back up"));
+    expect(await dialogText().findByRole("alert")).toHaveTextContent(
+      "This machine is backed up while it is stopped. If you start it before its backup has run, it is shut down until the backup is done.",
+    );
+    expect(toast.error).not.toHaveBeenCalled();
+    await user.click(inDialog("Back up"));
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+    expect(bodiesOf("POST", LIST)).toEqual([
+      { accept_stopped: false },
+      { accept_stopped: true },
+    ]);
+  });
+
+  it("tells a customer who closed the dialog too soon that no backup was started", async () => {
+    let answer: (r: Response) => void = () => undefined;
+    stubApi(
+      {
+        [LIST]: backups([], { own_backups: ownBackups() }),
+        [SCHEDULE]: saved,
+      },
+      {
+        [`POST ${LIST}`]: () =>
+          new Promise<Response>((resolve) => {
+            answer = resolve;
+          }),
+      },
+    );
+    const user = userEvent.setup({ delay: null });
+    renderWithProviders(<BackupsTab machine={machine} />);
+    await user.click(
+      await screen.findByRole("button", { name: "Back up now" }),
+    );
+    await user.click(inDialog("Back up"));
+    expect(inDialog("Back up")).toBeDisabled();
+    await user.click(inDialog("Cancel"));
+    answer(refusal("stopped_backup")());
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith(
+        "The backup wasn't started. Choose Back up now again to confirm it.",
+      );
+    });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
   it.each([

@@ -48,6 +48,11 @@ interface ConfirmDeleteDialogProps<T> {
    */
   confirmDisabled?: boolean;
   /**
+   * Confirming leaves the dialog open: the caller closes it, or asks more in
+   * it, once the answer is there.
+   */
+  keepOpen?: boolean;
+  /**
    * Where focus goes when the row's button that opened the dialog cannot take
    * it back: held while the delete is in flight, or gone with its row once
    * the list is read again. A container needs tabIndex={-1}. After it, the
@@ -88,6 +93,7 @@ export function ConfirmDeleteDialog<T>({
   destructive = true,
   cancelLabel = "Cancel",
   confirmDisabled = false,
+  keepOpen = false,
   fallbackFocus,
   onCloseAutoFocus,
 }: ConfirmDeleteDialogProps<T>) {
@@ -139,7 +145,8 @@ export function ConfirmDeleteDialog<T>({
                     : undefined
                 }
                 disabled={confirmDisabled}
-                onClick={() => {
+                onClick={(e) => {
+                  if (keepOpen) e.preventDefault();
                   // Only an open dialog confirms: the closing content is
                   // still clickable for the length of its animation. The
                   // Action closes the dialog itself, through onOpenChange,

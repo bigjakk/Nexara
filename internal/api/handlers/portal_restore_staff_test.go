@@ -103,7 +103,7 @@ func (w *resolveWorld) send(t *testing.T, drop, body string) (status int, answer
 		"vmid":             {Type: apischema.Integer, Source: apischema.SourcePath},
 		"restore_id":       {Type: apischema.String, Format: "uuid", Source: apischema.SourcePath},
 		"restore_firewall": {Type: apischema.Boolean, Optional: true},
-		"accept_settings":  {Type: apischema.Boolean, Optional: true},
+		"accept_settings":  {Type: apischema.Array, Optional: true, Items: &apischema.Property{Type: apischema.String}},
 	}
 	app.Post("/c/:cluster_id/g/:vmid/r/:restore_id/resolve", withRequestParams(t, props, []string{"cluster_id", "vmid", "restore_id"}, h.Resolve))
 	req := httptest.NewRequest("POST", "/c/"+uuid.NewString()+"/g/100/r/"+uuid.NewString()+"/resolve", strings.NewReader(body))
@@ -193,6 +193,13 @@ func TestPortalRestoreResolveOfAGoneContainer(t *testing.T) {
 			"rootfs": "store01:subvol-100-disk-0,size=8G"}
 	}
 	bigger := func(w *resolveWorld) { w.node.Cfg = config(uid, 1024) }
+	// Privileged since, and a folder of the node still mounted until it restarts.
+	reaching := func(w *resolveWorld) {
+		bigger(w)
+		delete(w.node.Cfg, "unprivileged")
+		folder := proxmox.FlexString("/export/a,mp=/a")
+		w.node.Pending = []proxmox.GuestPendingEntry{{Key: "mp0", Value: &folder}}
+	}
 	for _, tt := range []struct {
 		name       string
 		outcome    string // failed_gone when empty
@@ -221,8 +228,16 @@ func TestPortalRestoreResolveOfAGoneContainer(t *testing.T) {
 		{name: "restored", wantStatus: 200},
 		{name: "restored without its firewall", body: `{"restore_firewall":true}`,
 			mutate: func(w *resolveWorld) { w.node.Options, w.node.Rules = map[string]string{}, nil }, wantStatus: 200},
-		{name: "restored with other settings", mutate: bigger, wantStatus: 409, wantSays: `"error":"settings_differ","message":"The container is set up differently than before the restore: memory.`},
-		{name: "restored with other settings, accepted", mutate: bigger, body: `{"accept_settings":true}`, wantStatus: 200, wantSays: `"settings_changed":["memory"]`},
+		{name: "restored with other settings", mutate: bigger, wantStatus: 409,
+			wantSays: `"error":"settings_differ","message":"The container is set up differently than before the restore: memory. Send accept_settings with these names to give it to the customer as it is.","risks":[],"settings":["memory"]`},
+		{name: "restored with other settings, accepted", mutate: bigger, body: `{"accept_settings":["memory"]}`, wantStatus: 200, wantSays: `"settings_changed":["memory"]`},
+		{name: "changed again since the yes", mutate: reaching, body: `{"accept_settings":["memory"]}`, wantStatus: 409,
+			wantSays: `It would give its customer a path to the node. Send accept_settings with these names to give it to the customer as it is.","risks":["privileged","host_mount"],"settings":["memory","unprivileged"]`},
+		{name: "with a way to the node, accepted", mutate: reaching, body: `{"accept_settings":["unprivileged","memory"]}`, wantStatus: 200, wantSays: `"acknowledged_risks":["privileged","host_mount"]`},
+		{name: "its ways to the node unreadable", mutate: func(w *resolveWorld) {
+			bigger(w)
+			w.node.FailPend = errRaceTransient
+		}, body: `{"accept_settings":["memory"]}`, wantStatus: 503},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

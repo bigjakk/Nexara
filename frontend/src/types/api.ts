@@ -660,7 +660,7 @@ export interface ApiError {
   error: string;
   message: string;
   details?: Record<string, unknown>;
-  /** A container_risks refusal: the host-level access the container carries. */
+  /** A container_risks or settings_differ refusal: the host-level access the container carries. */
   risks?: string[];
   /** A settings_differ refusal: the settings that are not as before the restore. */
   settings?: string[];
@@ -1637,8 +1637,8 @@ export interface UpdateStaffPortal {
 export interface ResolveStaffPortalRestore {
   /** Write the firewall back as it was before the restore (after a 409 firewall_differs). */
   restore_firewall?: boolean;
-  /** Give the container back though its settings differ (after a 409 settings_differ). */
-  accept_settings?: boolean;
+  /** Give the container back though these settings differ: the names a 409 settings_differ gave. */
+  accept_settings?: string[];
 }
 
 /** One backup-capable storage of a cluster, and whether customers may restore from it. */

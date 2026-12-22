@@ -58,6 +58,8 @@ var portalBackupAnswers = map[string]struct {
 	portalbackup.CodeBackupDeleting:  {fiber.StatusConflict, "This backup is being deleted"},
 	portalbackup.CodeStopFirst:       {fiber.StatusConflict, "This machine can only be backed up while it is stopped. Stop it first, or ask your provider"},
 	portalbackup.CodeNoLiveBackups:   {fiber.StatusConflict, "This machine can't be backed up while it runs, so a schedule won't work. Ask your provider"},
+	portalbackup.CodeStoppedBackup: {fiber.StatusConflict, "This machine is backed up while it is off. If it is started before its backup has run, it is shut down " +
+		"until the backup is done. Send accept_stopped to go ahead"},
 }
 
 // portalBackupRefusal is the one fixed answer of an engine code.
@@ -128,7 +130,7 @@ func (h *PortalBackupMadeHandler) tracker(c fiber.Ctx, guest db.Vm) portalbackup
 }
 
 // Create handles POST /api/v1/portal/machines/:machine_id/backups: Back up now.
-func (h *PortalBackupMadeHandler) Create(c fiber.Ctx, _ *apischema.Params) error {
+func (h *PortalBackupMadeHandler) Create(c fiber.Ctx, p *apischema.Params) error {
 	a, guest, err := portalGuestFor(c, portal.BackupCreate)
 	if err != nil {
 		return err
@@ -137,7 +139,9 @@ func (h *PortalBackupMadeHandler) Create(c fiber.Ctx, _ *apischema.Params) error
 	if !ok {
 		return fiber.NewError(fiber.StatusUnauthorized, "Authentication required")
 	}
-	started, err := h.eng.Start(c.Context(), portalbackup.StartRequest{MachineID: a.MachineID, Actor: portalbackup.Actor{UserID: userID}}, h.tracker(c, guest))
+	accept, _ := p.OptBool("accept_stopped")
+	started, err := h.eng.Start(c.Context(), portalbackup.StartRequest{MachineID: a.MachineID, Actor: portalbackup.Actor{UserID: userID},
+		AcceptStopped: accept}, h.tracker(c, guest))
 	if err != nil {
 		return h.refused(c, guest, err)
 	}

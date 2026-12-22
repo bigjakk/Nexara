@@ -115,7 +115,8 @@ func newMadeWorld(t *testing.T) *madeWorld {
 		"hour":       {Type: apischema.Integer, Optional: true, Default: 0, Minimum: apischema.Ptr(0.0), Maximum: apischema.Ptr(23.0)},
 	}
 	path := "/portal/machines/:machine_id"
-	app.Post(path+"/backups", RequirePortalPermission(portal.BackupCreate), withRequestParams(t, machineOnly, []string{"machine_id"}, h.Create))
+	create := apischema.Properties{"machine_id": machineOnly["machine_id"], "accept_stopped": {Type: apischema.Boolean, Optional: true}}
+	app.Post(path+"/backups", RequirePortalPermission(portal.BackupCreate), withRequestParams(t, create, []string{"machine_id"}, h.Create))
 	app.Delete(path+"/backups/:backup_id", RequirePortalPermission(portal.BackupDelete), withRequestParams(t, props, []string{"machine_id", "backup_id"}, h.Delete))
 	app.Get(path+"/backup-schedule", RequirePortalPermission(portal.BackupRead), withRequestParams(t, schedule, []string{"machine_id"}, h.GetSchedule))
 	app.Put(path+"/backup-schedule", RequirePortalPermission(portal.BackupCreate), withRequestParams(t, schedule, []string{"machine_id"}, h.PutSchedule))
@@ -157,6 +158,7 @@ func TestPortalBackupMadeRoutes(t *testing.T) {
 		name    string
 		method  string
 		suffix  string // after /portal/machines/:id; {b} is the fixture's backup id
+		body    string
 		edit    func(w *madeWorld)
 		status  int
 		slug    string
@@ -171,6 +173,9 @@ func TestPortalBackupMadeRoutes(t *testing.T) {
 			edit: func(w *madeWorld) {
 				w.eng.startErr = refusal(portalbackup.CodeStopFirst, "no_snapshot_support", false)
 			}},
+		{name: "a machine that is backed up while it is off: a question, nothing to audit", method: "POST", suffix: "/backups", status: 409, slug: "stopped_backup", started: true,
+			edit: func(w *madeWorld) { w.eng.startErr = refusal(portalbackup.CodeStoppedBackup, "not_accepted", true) }},
+		{name: "the yes to it", method: "POST", suffix: "/backups", body: `{"accept_stopped":true}`, status: 202, started: true, tracked: "backup_created"},
 		{name: "the machine already has one running", method: "POST", suffix: "/backups", status: 409, slug: "backup_running", audit: "portal_backup_refused", started: true,
 			edit: func(w *madeWorld) { w.eng.startErr = refusal(portalbackup.CodeBackupRunning, "backup_open", false) }},
 		{name: "backups are off", method: "POST", suffix: "/backups", status: 409, slug: "backups_off", audit: "portal_backup_refused", started: true,
@@ -222,7 +227,7 @@ func TestPortalBackupMadeRoutes(t *testing.T) {
 			if tc.edit != nil {
 				tc.edit(w)
 			}
-			status, out, raw := w.call(t, tc.method, strings.ReplaceAll(tc.suffix, "{b}", w.fact.String()), ``)
+			status, out, raw := w.call(t, tc.method, strings.ReplaceAll(tc.suffix, "{b}", w.fact.String()), tc.body)
 			if status != tc.status || (tc.slug != "" && out["slug"] != tc.slug) {
 				t.Fatalf("answer %d %s, want %d %q", status, raw, tc.status, tc.slug)
 			}
@@ -244,7 +249,8 @@ func TestPortalBackupMadeRoutes(t *testing.T) {
 			}
 			if tc.method == "POST" && status == 202 {
 				b, _ := out["backup"].(map[string]any)
-				if b["state"] != "running" || b["started_at"] != w.now.Format(time.RFC3339) || len(w.eng.starts) != 1 || w.eng.starts[0].Actor.System || w.eng.starts[0].DueAt != nil {
+				if b["state"] != "running" || b["started_at"] != w.now.Format(time.RFC3339) || len(w.eng.starts) != 1 || w.eng.starts[0].Actor.System || w.eng.starts[0].DueAt != nil ||
+					w.eng.starts[0].AcceptStopped != (tc.body != "") {
 					t.Errorf("started %v: %s", w.eng.starts, raw)
 				}
 			}

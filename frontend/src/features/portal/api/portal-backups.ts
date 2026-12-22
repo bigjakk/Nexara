@@ -49,13 +49,14 @@ export const BACKUP_ERRORS = [
   "backup_protected",
   "backup_deleting",
   "stop_first",
+  "stopped_backup",
   "no_live_backups",
   "forbidden",
   "too_many_requests",
 ] as const;
 
 /** A refusal of Back up now, Delete or the schedule: needs_provider reads as the backups' own hold. */
-function madeErrorText(err: unknown): string {
+export function madeErrorText(err: unknown): string {
   const key = refusalKey(err, BACKUP_ERRORS);
   return i18n.t(
     `portal:backups.errors.${key === "needs_provider" ? "backup_held" : key}`,
@@ -90,17 +91,17 @@ export function usePortalBackups(id: string) {
   });
 }
 
-/** Back up now. A refusal is toasted once, in the portal's own sentence. */
+/** Back up now, accepting stopped_backup or not. The tab settles a refusal. */
 export function usePortalBackupNow(id: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: () =>
-      apiClient.post(apiPath`/api/v1/portal/machines/${id}/backups`),
+    ...errorsHandledLocally,
+    mutationFn: (acceptStopped: boolean) =>
+      apiClient.post(apiPath`/api/v1/portal/machines/${id}/backups`, {
+        accept_stopped: acceptStopped,
+      }),
     onSuccess: () => {
       toast.success(i18n.t("portal:backups.madeStarted"));
-    },
-    onError: (err) => {
-      toast.error(madeErrorText(err));
     },
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: backupKeys.list(id) });

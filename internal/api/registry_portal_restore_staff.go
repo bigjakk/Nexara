@@ -23,7 +23,8 @@ func registerPortalRestoreStaffEndpoints(reg *Registry, h *handlers.PortalRestor
 			"so it needs all the permissions a handover does, and staff restore the container first: 409 restore_first while there is " +
 			"none on the VMID, machine_moving while a migration takes it to another cluster, container_busy while it is being restored or locked, other_container when the one there has " +
 			"another identity, guest_is_template when it is a template, and settings_differ, with settings, the names of those that " +
-			"are not as before the failed restore, unless the body sends accept_settings true. Audited as portal_restore_resolved.",
+			"are not as before the failed restore, and risks, the container's host-level access as a handover's container_risks names " +
+			"it, unless accept_settings holds the same names. Audited as portal_restore_resolved, both lists included.",
 		Group:       portalStaffGroup,
 		Permissions: clusterCheck("manage", "portal"),
 		Parameters: guestVMIDParams(apischema.Properties{
@@ -32,7 +33,12 @@ func registerPortalRestoreStaffEndpoints(reg *Registry, h *handlers.PortalRestor
 				Description: "The restore's identifier, as the guest's portal handover lists it.",
 			},
 			"restore_firewall": optTristateBool("Write the firewall recorded before the restore back when the guest's differs."),
-			"accept_settings":  optTristateBool("Give the customer a container whose settings differ from before the failed restore."),
+			"accept_settings": {
+				Type: apischema.Array, Optional: true, Typetext: "<setting>[,<setting>…]", MaxLength: apischema.Ptr(1024),
+				Items: &apischema.Property{Type: apischema.String, MaxLength: apischema.Ptr(64)},
+				Description: "Give the customer a container whose settings differ from before the failed restore: the names the settings_differ " +
+					"refusal gave as settings. Another list is refused with the names that differ now.",
+			},
 		}),
 		Handler: h.Resolve,
 	})

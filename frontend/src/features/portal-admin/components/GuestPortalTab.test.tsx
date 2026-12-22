@@ -977,13 +977,14 @@ describe("GuestPortalTab - restores", () => {
     },
   );
 
-  it("names the settings that differ before a container is given back, and keeps the yes for the firewall", async () => {
+  it("names the settings that differ and the container's risks before it is given back, and keeps the yes for the firewall", async () => {
     grantPermissions("manage:portal", ...onContainers, "manage:network");
     const answers = [
       answer(409, {
         error: "settings_differ",
         message: "x",
         settings: ["memory", "net0"],
+        risks: ["host_mount"],
       }),
       answer(409, { error: "firewall_differs", message: "x" }),
       answer(200, { resolved: true, firewall_restored: true }),
@@ -999,7 +1000,7 @@ describe("GuestPortalTab - restores", () => {
     expect(await screen.findByText(/^Look at the container/)).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Resolve" }));
     expect(await screen.findByRole("alertdialog")).toHaveTextContent(
-      "These settings are not as they were before the restore: memory, net0.",
+      "These settings are not as they were before the restore: memory, net0. The customer gets the container as it is now. It mounts a folder of the host.",
     );
     await user.click(screen.getByRole("button", { name: "Resolve anyway" }));
     await user.click(
@@ -1013,8 +1014,8 @@ describe("GuestPortalTab - restores", () => {
     await waitFor(() => {
       expect(bodiesOf("POST", RESOLVE)).toEqual([
         {},
-        { accept_settings: true },
-        { restore_firewall: true, accept_settings: true },
+        { accept_settings: ["memory", "net0"] },
+        { restore_firewall: true, accept_settings: ["memory", "net0"] },
       ]);
     });
   });

@@ -3,6 +3,8 @@ package collector
 import (
 	"context"
 	"fmt"
+	"iter"
+	"maps"
 	"sync"
 	"time"
 
@@ -177,39 +179,12 @@ func (s *Syncer) syncClusterResources(ctx context.Context, cluster db.Cluster) e
 	unknownSince := make(map[int32]time.Time)
 	defer s.resourceUnknownSince.Store(cluster.ID, unknownSince)
 	now := time.Now()
-	// A node older than pve-manager 9.2.33 lists no uid for any guest, so a
-	// listing without one says nothing of the identities, and clears none:
-	// the API URL's node of a half-upgraded cluster, or a failover onto one.
-	listsIdentities := false
-	for _, r := range guests {
-		if r.UID != "" {
-			listsIdentities = true
-			break
-		}
+	if s.syncGuestIdentities(ctx, cluster.ID, guests, maps.Values(known)) {
+		inventoryChanged = true
 	}
 
 	for vmid, r := range guests {
-		// The guest's uid and rtime come from its config, as its tags do, so a
-		// guest the listing cannot report has them too. None is written as
-		// well, from a listing that carries some guest's uid: an older node's
-		// config write drops them (GuestIdentity.pm). A guest first listed now
-		// is inserted below and gets them next tick. The lock goes with them.
 		old, exists := known[vmid]
-		uid, rtime := r.UID, r.RTime
-		if uid == "" && !listsIdentities {
-			uid, rtime = old.Uid, old.Rtime
-		}
-		if exists && (old.Uid != uid || old.Rtime != rtime || old.LockState != r.Lock) {
-			written, idErr := s.queries.SetVMIdentity(ctx, db.SetVMIdentityParams{
-				ClusterID: cluster.ID, Vmid: vmid, Uid: uid, Rtime: rtime, LockState: r.Lock,
-			})
-			if idErr != nil {
-				s.logger.Warn("fast sync: guest identity write failed",
-					"cluster_id", cluster.ID, "vmid", vmid, "error", idErr)
-			} else if written > 0 {
-				inventoryChanged = true
-			}
-		}
 		status, runState := r.GuestStatus(), r.RunState()
 		// Remembered once the row agrees with it, below: a write that fails
 		// must see the change again next tick, or it is never retried.
@@ -362,4 +337,38 @@ func (s *Syncer) syncClusterResources(ctx context.Context, cluster db.Cluster) e
 			events.KindInventoryChange, "cluster", cluster.ID.String(), "resource_sync")
 	}
 	return nil
+}
+
+// syncGuestIdentities writes the uid, rtime and lock of each guest as one listing of the cluster has
+// them, and reports whether a row changed. Both passes call it: the fast one can be off.
+//
+// They come from the guest's config, as its tags do, so a guest the listing cannot report has them too.
+// None is written as well, from a listing that carries some guest's uid: an older node's config write
+// drops them (GuestIdentity.pm). A listing without any says nothing of the identities, and clears none: a
+// node older than pve-manager 9.2.33 lists no uid, be it the API URL's in a half-upgraded cluster or one
+// failed over to. A guest first listed now has no row yet and gets them next time.
+func (s *Syncer) syncGuestIdentities(ctx context.Context, clusterID uuid.UUID, guests map[int32]proxmox.ClusterResource, known iter.Seq[db.ListVMStatusesByClusterRow]) (changed bool) {
+	listsIdentities := false
+	for _, r := range guests {
+		listsIdentities = listsIdentities || r.UID != ""
+	}
+	for old := range known {
+		r, listed := guests[old.Vmid]
+		uid, rtime := r.UID, r.RTime
+		if uid == "" && !listsIdentities {
+			uid, rtime = old.Uid, old.Rtime
+		}
+		if !listed || old.Uid == uid && old.Rtime == rtime && old.LockState == r.Lock {
+			continue
+		}
+		written, err := s.queries.SetVMIdentity(ctx, db.SetVMIdentityParams{
+			ClusterID: clusterID, Vmid: old.Vmid, Uid: uid, Rtime: rtime, LockState: r.Lock,
+		})
+		if err != nil {
+			s.logger.Warn("guest identity write failed", "cluster_id", clusterID, "vmid", old.Vmid, "error", err)
+		} else if written > 0 {
+			changed = true
+		}
+	}
+	return changed
 }

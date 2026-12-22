@@ -646,15 +646,24 @@ func (s *Syncer) SyncCluster(ctx context.Context, cluster db.Cluster) (*ClusterM
 			"cluster_id", cluster.ID, "error", verErr)
 	}
 
-	// Fetch cluster-level resource data for HA state, pool membership and
-	// pvestatd's guest CPU. These are only available from /cluster/resources,
-	// not per-node endpoints.
+	// Fetch cluster-level resource data for HA state, pool membership,
+	// pvestatd's guest CPU and the guests' identities. These are only
+	// available from /cluster/resources, not per-node endpoints.
 	vmExtra := make(map[int32]vmExtraFields)
+	identitiesChanged := false
 	if resources, resErr := client.GetClusterResources(ctx, ""); resErr == nil {
+		guests := make(map[int32]proxmox.ClusterResource)
 		for _, r := range resources {
 			if (r.Type == "qemu" || r.Type == "lxc") && r.VMID > 0 {
 				vmExtra[safeconv.Int32(r.VMID)] = vmExtraFields{HAState: r.HAState, Pool: r.Pool, CPU: r.CPU}
+				guests[safeconv.Int32(r.VMID)] = r
 			}
+		}
+		// Now, not after the nodes: a lock their own lists give is newer than this one's.
+		if rows, listErr := s.queries.ListVMStatusesByCluster(ctx, cluster.ID); listErr == nil {
+			identitiesChanged = s.syncGuestIdentities(ctx, cluster.ID, guests, slices.Values(rows))
+		} else {
+			s.logger.Warn("failed to read the guests to write their identities", "cluster_id", cluster.ID, "error", listErr)
 		}
 	} else {
 		s.logger.Warn("failed to get cluster resources for HA/pool/CPU data",
@@ -810,7 +819,7 @@ func (s *Syncer) SyncCluster(ctx context.Context, cluster db.Cluster) (*ClusterM
 	// Check for inventory changes: VM status/placement/identity, node state,
 	// and storage activation. Anything detected ORs into inventoryChanged,
 	// which publishes a single inventory_change at the end of the pass.
-	inventoryChanged := storageAdded || nodesRemoved
+	inventoryChanged := storageAdded || nodesRemoved || identitiesChanged
 	if s.eventPub != nil {
 		if oldVMs == nil {
 			inventoryChanged = true
