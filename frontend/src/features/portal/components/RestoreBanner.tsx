@@ -10,6 +10,7 @@ const ENDED_SHOWN_MS = 24 * 60 * 60 * 1000;
 
 const STAFF_FLAGGED: ReadonlySet<string> = new Set([
   "failed_locked",
+  "failed_gone",
   "failed_unknown",
   "finalize_failed",
 ]);

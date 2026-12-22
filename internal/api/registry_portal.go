@@ -31,7 +31,8 @@ func registerPortalEndpoints(reg *Registry, h *handlers.PortalHandler) {
 		Path:   pathPrefix + "portal/machines",
 		Description: "The machines the caller owns or was added to, with their name, kind, state, whether it is suspended and the caller's " +
 			"permissions, and each available machine's latest usage (cpu, memory and disk and network rates, null when " +
-			"there is no reading from the last 5 minutes). 404 while the portal is off. Never names a node, cluster, VMID or storage. An interactive " +
+			"there is no reading from the last 5 minutes). gone is the failed restore that removed the machine, " +
+			"{state, started_at, backup_time, outcome, attention, provider_told}, until the provider has dealt with it, else null. 404 while the portal is off. Never names a node, cluster, VMID or storage. An interactive " +
 			"session only: an API key gets 403.",
 		Group:       "Portal",
 		Permissions: Permissions{SelfService: "lists the machines the caller owns or was added to; the subject comes from the session and no parameter names another user"},

@@ -82,30 +82,30 @@ func (d *jobDB) Query(_ context.Context, sql string, args ...any) (pgx.Rows, err
 	name := d.record(sql)
 	if name == "ListNodesByCluster" {
 		cluster, _ := args[0].(uuid.UUID)
-		return &nodeRows{t: d.t, nodes: d.nodes[cluster]}, nil
+		return &stubRows[db.Node]{t: d.t, rows: d.nodes[cluster]}, nil
 	}
 	d.t.Errorf("unexpected query %s", name)
 	return nil, errors.New("unexpected")
 }
 
-// nodeRows is a ListNodesByCluster result, each row scanned as structRow does.
-type nodeRows struct {
-	t     *testing.T
-	nodes []db.Node
-	next  int
+// stubRows is the result of a :many query, each row scanned as structRow does.
+type stubRows[T any] struct {
+	t    *testing.T
+	rows []T
+	next int
 }
 
-func (r *nodeRows) Next() bool { r.next++; return r.next <= len(r.nodes) }
-func (r *nodeRows) Scan(dest ...any) error {
-	return structRow{t: r.t, v: r.nodes[r.next-1]}.Scan(dest...)
+func (r *stubRows[T]) Next() bool { r.next++; return r.next <= len(r.rows) }
+func (r *stubRows[T]) Scan(dest ...any) error {
+	return structRow{t: r.t, v: r.rows[r.next-1]}.Scan(dest...)
 }
-func (*nodeRows) Close()                                       {}
-func (*nodeRows) Err() error                                   { return nil }
-func (*nodeRows) CommandTag() pgconn.CommandTag                { return pgconn.CommandTag{} }
-func (*nodeRows) FieldDescriptions() []pgconn.FieldDescription { return nil }
-func (*nodeRows) Values() ([]any, error)                       { return nil, nil }
-func (*nodeRows) RawValues() [][]byte                          { return nil }
-func (*nodeRows) Conn() *pgx.Conn                              { return nil }
+func (*stubRows[T]) Close()                                       {}
+func (*stubRows[T]) Err() error                                   { return nil }
+func (*stubRows[T]) CommandTag() pgconn.CommandTag                { return pgconn.CommandTag{} }
+func (*stubRows[T]) FieldDescriptions() []pgconn.FieldDescription { return nil }
+func (*stubRows[T]) Values() ([]any, error)                       { return nil, nil }
+func (*stubRows[T]) RawValues() [][]byte                          { return nil }
+func (*stubRows[T]) Conn() *pgx.Conn                              { return nil }
 
 func (d *jobDB) QueryRow(_ context.Context, sql string, args ...any) pgx.Row {
 	switch name := d.record(sql); name {

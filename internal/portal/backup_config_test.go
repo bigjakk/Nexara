@@ -1,6 +1,9 @@
 package portal_test
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -100,6 +103,95 @@ func TestFactsFromConfig(t *testing.T) {
 	}
 	if live.Disks["scsi0"].OptionsSHA != d["scsi0"].OptionsSHA || live.Disks["ide2"].OptionsSHA != d["ide2"].OptionsSHA {
 		t.Error("drive options hash differently live")
+	}
+	// Stored rows are compared with new reads: a VM's facts change only with FactsVersion.
+	raw, _ := json.Marshal(f)
+	liveRaw, _ := json.Marshal(live)
+	const want = "6bdee5c21a2be14d87acbe4dcc6d3a153400053bc27de6809cfb75feefbb02ca"
+	if h := sha256.Sum256(append(raw, liveRaw...)); hex.EncodeToString(h[:]) != want {
+		t.Errorf("a VM's facts changed without a new FactsVersion: %x\n%s", h, raw)
+	}
+}
+
+// ctText models a container backup's configuration, placeholders only: a mount point in the backup, both
+// volumes on one storage.
+const ctText = "#linux02 web\nfeatures: nesting=1\nhostname: linux02\nmemory: 1024\nmeta: ctime=1700000000,uid=" + testUID + "\n" +
+	"mp0: store01:subvol-101-disk-1,mp=/data,backup=1,size=16G\nnet0: name=eth0,bridge=vmbr0,hwaddr=02:00:00:00:00:02,type=veth\n" +
+	"rootfs: store01:subvol-101-disk-0,size=8G\nunprivileged: 1\n"
+
+func ctFacts(t *testing.T, text string) portal.BackupFacts {
+	t.Helper()
+	cfg, err := portal.ParseBackupConfig(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return portal.FactsFromConfig(cfg, portal.GuestLXC)
+}
+
+// ctConfig is the container's config as the API answers it for ctText's machine.
+func ctConfig(t *testing.T) proxmox.VMConfig {
+	t.Helper()
+	cfg, err := portal.ParseBackupConfig(ctText)
+	if err != nil {
+		t.Fatal(err)
+	}
+	live := cfg.Settings
+	live["memory"], live["unprivileged"], live["digest"] = float64(1024), float64(1), "abc"
+	return live
+}
+
+func TestContainerFacts(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		line string // of the backup's configuration
+		want portal.DiskFact
+	}{
+		{"rootfs: store01:subvol-101-disk-0,size=8G", portal.DiskFact{Size: 8 << 30, Backup: true, Storage: "store01"}},
+		{"rootfs: size=8G,volume=store01:subvol-101-disk-0", portal.DiskFact{Size: 8 << 30, Backup: true, Storage: "store01"}},
+		{"mp0: store02:101/vm-101-disk-1.raw,mp=/data,backup=yes,size=512M", portal.DiskFact{Size: 512 << 20, Backup: true, Storage: "store02"}},
+		{"mp0: store02:subvol-101-disk-1,mp=/data,size=16G", portal.DiskFact{Size: 16 << 30, Storage: "store02"}},
+		{"mp0: store02:subvol-101-disk-1,mp=/data,backup=0,size=16G", portal.DiskFact{Size: 16 << 30, Storage: "store02"}},
+		{"mp0: /export/data,mp=/data", portal.DiskFact{Path: true}},
+		{"mp0: mp=/data,volume=/dev/sdb1", portal.DiskFact{Path: true}},
+	} {
+		key, value, _ := strings.Cut(tt.line, ": ")
+		got, live := ctFacts(t, tt.line+"\n").Disks[key], portal.FactsFromLive(proxmox.VMConfig{key: value}, portal.GuestLXC).Disks[key]
+		if got != live {
+			t.Errorf("%s: the backup's fact %+v, the live one %+v", tt.line, got, live)
+		}
+		if got.OptionsSHA = ""; got != tt.want {
+			t.Errorf("%s = %+v, want %+v", tt.line, got, tt.want)
+		}
+	}
+
+	// Raw lines and the environment: that there are any, and nothing of what they hold, not in a hash either.
+	plain := ctFacts(t, ctText)
+	secret := ctFacts(t, ctText+"lxc.environment.runtime: TOKEN=raw-secret\nlxc.init.uid = 0\n")
+	other := ctFacts(t, ctText+"lxc.environment.runtime: TOKEN=another\nlxc.init.uid = 7\n")
+	if plain.RawLXC || plain.ConfigSHA256 == "" || !secret.RawLXC || secret.ConfigSHA256 != "" || len(secret.Settings) != 0 {
+		t.Errorf("without raw lines %+v, with some %+v", plain, secret)
+	}
+	a, _ := json.Marshal(secret)
+	b, _ := json.Marshal(other)
+	if string(a) != string(b) {
+		t.Errorf("the facts depend on what a raw line holds:\n%s\n%s", a, b)
+	}
+	for _, live := range []struct {
+		key  string
+		v    any
+		want bool
+	}{
+		{"lxc", []any{[]any{"lxc.init.uid", "0"}}, true},
+		{"env", "TOKEN=raw-secret", true},
+		{"lxc", []any{}, false},
+		{"env", "", false},
+	} {
+		cfg := ctConfig(t)
+		cfg[live.key] = live.v
+		f := portal.FactsFromLive(cfg, portal.GuestLXC)
+		if _, in := f.Settings[live.key]; in || f.RawLXC != live.want {
+			t.Errorf("live %s=%v: raw_lxc %v, a setting %v", live.key, live.v, f.RawLXC, in)
+		}
 	}
 }
 

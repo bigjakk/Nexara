@@ -1439,7 +1439,8 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 		Method: fiber.MethodGet,
 		Path:   clusterScope + "/next-vmid",
 		Description: "The VMID Proxmox suggests for a new guest (GET /cluster/nextid): the lowest free one in the " +
-			"cluster's Next Free Guest ID range and, on Proxmox VE 9.3 with Unique set, never one used before.",
+			"cluster's Next Free Guest ID range and, on Proxmox VE 9.3 with Unique set, never one used before. One " +
+			"kept for a customer's container whose restore failed is passed over for the next free one.",
 		Group: "Virtual Machines",
 		// Either guest permission: the create and clone dialogs of both kinds
 		// fill in their VMID from it.

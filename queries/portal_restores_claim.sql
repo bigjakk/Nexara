@@ -3,14 +3,15 @@
 -- belongs to a request that died, and is neither open nor counted.
 
 -- name: GetPortalRestoreState :one
--- What a machine shows of its restore: the open one, else the latest.
+-- A machine's open restore, else its latest. The identity check asks whoever owned the machine then; the
+-- portal's pages leave out one that ended before this owner's tenure (former_owners).
 SELECT id, state, outcome, backup_time, created_at, firewall_ok,
        (state IN ('dispatching', 'running', 'finalizing')
-        OR (state = 'checking' AND updated_at >= now() - interval '10 minutes'))::boolean AS is_open
+        OR (state = 'checking' AND updated_at >= now() - interval '10 minutes'))::boolean AS is_open,
+       (created_at < (SELECT m.tenure_started_at FROM portal_machines m WHERE m.id = portal_restores.machine_id)
+        AND state NOT IN ('checking', 'dispatching', 'running', 'finalizing'))::boolean AS former_owners
 FROM portal_restores
 WHERE machine_id = sqlc.arg(machine_id)::uuid
-  AND (created_at >= (SELECT m.tenure_started_at FROM portal_machines m WHERE m.id = portal_restores.machine_id)
-       OR state IN ('checking', 'dispatching', 'running', 'finalizing'))
 ORDER BY (state IN ('dispatching', 'running', 'finalizing')
           OR (state = 'checking' AND updated_at >= now() - interval '10 minutes')) DESC,
          created_at DESC
@@ -117,8 +118,10 @@ UPDATE portal_machines SET restore_limit = sqlc.arg(restore_limit)::int
 WHERE id = sqlc.arg(id)::uuid AND detached_at IS NULL;
 
 -- name: ListRecentPortalRestores :many
--- A machine's newest restores for the staff view (volid is staff data).
-SELECT id, state, outcome, backup_time, created_at, finished_at, volid
+-- A machine's newest restores for the staff view (volid is staff data). container_storage is where a
+-- container was before, which a restore of a gone one goes back to.
+SELECT id, state, outcome, backup_time, created_at, finished_at, volid,
+       COALESCE(before->'facts'->'disks'->'rootfs'->>'storage', '')::text AS container_storage
 FROM portal_restores
 WHERE machine_id = sqlc.arg(machine_id)::uuid
 ORDER BY created_at DESC

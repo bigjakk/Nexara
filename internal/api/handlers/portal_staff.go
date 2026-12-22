@@ -164,7 +164,9 @@ type staffMachineJSON struct {
 	BackupNextAt   *string `json:"backup_next_at"`
 	// RestoreAttentionAt is when a restore left the machine needing staff (null when none does).
 	RestoreAttentionAt *string `json:"restore_attention_at"`
-	CreatedAt          string  `json:"created_at"`
+	// TenureStartedAt is when the current owner got the machine: an older backup can hold an earlier owner's files.
+	TenureStartedAt string `json:"tenure_started_at"`
+	CreatedAt       string `json:"created_at"`
 }
 
 // staffRestoreJSON is one of a machine's last restores as staff see it (the volume id is theirs).
@@ -175,7 +177,9 @@ type staffRestoreJSON struct {
 	BackupTime string    `json:"backup_time"`
 	CreatedAt  string    `json:"created_at"`
 	FinishedAt *string   `json:"finished_at"`
-	Volid      string    `json:"volid,omitempty"` // only for a caller who may view the cluster's storage
+	// Only for a caller who may view the cluster's storage: the backup, and the storage a container was on before.
+	Volid   string `json:"volid,omitempty"`
+	Storage string `json:"storage,omitempty"`
 }
 
 // staffRecentRestores is how many of a machine's restores the staff view lists.
@@ -270,7 +274,20 @@ func guestOf(vm *db.Vm) *portal.Guest {
 	if vm == nil {
 		return nil
 	}
-	return &portal.Guest{UID: vm.Uid, CreatedAt: vm.CreatedAt, Type: vm.Type}
+	return portal.GuestOf(*vm)
+}
+
+// identityOf is what the identity check reads of a record and its restores, newest first.
+func identityOf(m db.PortalMachine, restores []db.ListRecentPortalRestoresRow) portal.Record {
+	rec := portal.Record{
+		PveUID: m.PveUid, GuestFirstSeen: m.GuestFirstSeen, GuestType: m.GuestType,
+		ReviewNeeded: m.ReviewNeededAt.Valid, RestoreFlagged: m.RestoreAttentionAt.Valid,
+	}
+	if len(restores) > 0 {
+		state := restores[0].State
+		rec.RestoreOpen, rec.RestoreOutcome = state != "" && state != "done" && state != "failed", restores[0].Outcome
+	}
+	return rec
 }
 
 // view builds the StaffPortal answer of an active record.
@@ -288,10 +305,7 @@ func portalStaffView(ctx context.Context, q portalStaffRead, m db.PortalMachine)
 		ID: m.ID, Name: m.DisplayName, Suspended: m.SuspendedAt.Valid,
 		SnapshotLimit: int(m.SnapshotLimit), PeopleLimit: int(m.PeopleLimit), MemorySnapshots: m.MemorySnapshots, CreatedAt: m.CreatedAt.Format(time.RFC3339),
 		RestoreLimit: int(m.RestoreLimit), BackupLimit: int(m.BackupLimit), BackupSchedule: portalScheduleName(m.BackupSchedule),
-		BackupWeekday: int(m.BackupWeekday), BackupHour: int(m.BackupHour),
-		State: staffMachineState(portal.Record{
-			PveUID: m.PveUid, GuestFirstSeen: m.GuestFirstSeen, GuestType: m.GuestType, ReviewNeeded: m.ReviewNeededAt.Valid,
-		}, guestOf(vm)),
+		BackupWeekday: int(m.BackupWeekday), BackupHour: int(m.BackupHour), TenureStartedAt: m.TenureStartedAt.UTC().Format(time.RFC3339),
 	}
 	if m.BackupNextAt.Valid {
 		t := m.BackupNextAt.Time.UTC().Format(time.RFC3339)
@@ -328,9 +342,10 @@ func portalStaffView(ctx context.Context, q portalStaffRead, m db.PortalMachine)
 	if err != nil {
 		return staffPortalJSON{}, fmt.Errorf("read restores: %w", err)
 	}
+	out.Machine.State = staffMachineState(identityOf(m, restores), guestOf(vm))
 	for _, r := range restores {
 		item := staffRestoreJSON{
-			ID: r.ID, State: r.State, Outcome: r.Outcome, Volid: r.Volid,
+			ID: r.ID, State: r.State, Outcome: r.Outcome, Volid: r.Volid, Storage: r.ContainerStorage,
 			BackupTime: r.BackupTime.UTC().Format(time.RFC3339), CreatedAt: r.CreatedAt.UTC().Format(time.RFC3339),
 		}
 		if r.FinishedAt.Valid {
@@ -352,8 +367,8 @@ func portalStaffView(ctx context.Context, q portalStaffRead, m db.PortalMachine)
 	return out, nil
 }
 
-// trimStaffVolids leaves out the volume ids of the restores unless the caller may view the cluster's
-// storage: they name a storage.
+// trimStaffVolids leaves out the volume ids and storages of the restores unless the caller may view the
+// cluster's storage.
 func trimStaffVolids(c fiber.Ctx, clusterID uuid.UUID, out *staffPortalJSON) error {
 	ok, err := hasClusterPerm(c, "view", "storage", clusterID)
 	if err != nil {
@@ -361,7 +376,7 @@ func trimStaffVolids(c fiber.Ctx, clusterID uuid.UUID, out *staffPortalJSON) err
 	}
 	if !ok {
 		for i := range out.Restores {
-			out.Restores[i].Volid = ""
+			out.Restores[i].Volid, out.Restores[i].Storage = "", ""
 		}
 	}
 	return nil
@@ -550,24 +565,10 @@ var (
 // run as root on the node.
 var ociLXCKeys = []string{"lxc.init.uid", "lxc.init.gid", "lxc.init.groups", "lxc.init.cwd", "lxc.signal.halt"}
 
-// volumeOf is the volume of a mount point or rootfs value as PVE parses it: the part without "=",
-// or the value of volume=, any part of the list (empty parts skipped).
+// volumeOf is the volume of a mount point or rootfs value.
 func volumeOf(value string) string {
-	vol := ""
-	for _, part := range strings.Split(value, ",") {
-		part = strings.TrimSpace(part)
-		if part == "" {
-			continue
-		}
-		if k, v, ok := strings.Cut(part, "="); ok {
-			if k == "volume" {
-				vol = v
-			}
-		} else {
-			vol = part
-		}
-	}
-	return vol
+	volume, _ := portal.ContainerVolume(value)
+	return volume
 }
 
 // containerRisks reads a container for what gives root inside it a path to the node: a privileged
@@ -1276,10 +1277,12 @@ func (h *PortalStaffHandler) ConfirmIdentity(c fiber.Ctx, p *apischema.Params) e
 		if vm.LockState == "migrate" {
 			return errStaffLeftBehind
 		}
+		restores, err := tx.ListRecentPortalRestores(ctx, db.ListRecentPortalRestoresParams{MachineID: rec.ID, MaxRows: 1})
+		if err != nil {
+			return fmt.Errorf("read the restores: %w", err)
+		}
 		// The decided state, not the stored review time: the check marks a record on its next use.
-		state := portal.Decide(portal.Record{PveUID: rec.PveUid, GuestFirstSeen: rec.GuestFirstSeen, GuestType: rec.GuestType,
-			ReviewNeeded: rec.ReviewNeededAt.Valid}, guestOf(&vm))
-		if state.State != portal.ReviewNeeded {
+		if portal.Decide(identityOf(rec, restores), guestOf(&vm)).State != portal.ReviewNeeded {
 			return errStaffNotInReview
 		}
 		n, err := tx.ConfirmPortalMachineIdentity(ctx, db.ConfirmPortalMachineIdentityParams{ID: rec.ID, PveUid: vm.Uid, GuestFirstSeen: vm.CreatedAt})
@@ -1634,7 +1637,7 @@ func (h *PortalStaffHandler) Machines(c fiber.Ctx, _ *apischema.Params) error {
 		}
 		var g *portal.Guest
 		if r.GuestRowType.Valid {
-			g = &portal.Guest{UID: r.GuestUid.String, CreatedAt: r.GuestCreatedAt.Time, Type: r.GuestRowType.String}
+			g = &portal.Guest{UID: r.GuestUid.String, CreatedAt: r.GuestCreatedAt.Time, Type: r.GuestRowType.String, Lock: r.GuestLock}
 		}
 		name := portalMachineName(r.GuestType, r.GuestRowType, r.GuestName, r.DisplayName)
 		kind := "vm"
@@ -1650,9 +1653,9 @@ func (h *PortalStaffHandler) Machines(c fiber.Ctx, _ *apischema.Params) error {
 			RestoreAttentionAt: attentionAt,
 			ID:                 r.ID, ClusterID: r.ClusterID, ClusterName: r.ClusterName, Vmid: r.Vmid, GuestName: name, Kind: kind,
 			OwnerEmail: r.OwnerEmail, OwnerStatus: accountStatus(r.OwnerPending), PeopleCount: r.PeopleCount,
-			State: staffMachineState(portal.Record{
-				PveUID: r.PveUid, GuestFirstSeen: r.GuestFirstSeen, GuestType: r.GuestType, ReviewNeeded: r.ReviewNeededAt.Valid,
-			}, g),
+			State: staffMachineState(identityOf(db.PortalMachine{PveUid: r.PveUid, GuestFirstSeen: r.GuestFirstSeen, GuestType: r.GuestType,
+				ReviewNeededAt: r.ReviewNeededAt, RestoreAttentionAt: r.RestoreAttentionAt},
+				[]db.ListRecentPortalRestoresRow{{State: r.RestoreState, Outcome: r.RestoreOutcome}}), g),
 			Suspended: r.SuspendedAt.Valid,
 		})
 	}

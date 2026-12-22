@@ -24,6 +24,7 @@ import (
 // fakeBackupEngine answers the routes' engine calls and records what it was asked.
 type fakeBackupEngine struct {
 	startErr, deleteErr error
+	scheduleErr         error
 	rowFound            bool
 	rowState            string
 	started             portalbackup.Started
@@ -67,6 +68,8 @@ func (f *fakeBackupEngine) Marks(_ context.Context, _, _ uuid.UUID, keys []porta
 	}
 	return out, nil
 }
+
+func (f *fakeBackupEngine) CanSchedule(context.Context, db.Vm) error { return f.scheduleErr }
 
 func (f *fakeBackupEngine) Summarize(context.Context, uuid.UUID) (portalbackup.Summary, error) {
 	return f.summary, nil
@@ -162,6 +165,12 @@ func TestPortalBackupMadeRoutes(t *testing.T) {
 		tracked string // the audit action TrackTask got
 	}{
 		{name: "back up now", method: "POST", suffix: "/backups", status: 202, started: true, tracked: "backup_created"},
+		{name: "back up a container now", method: "POST", suffix: "/backups", status: 202, started: true, tracked: "backup_created",
+			edit: func(w *madeWorld) { w.m.Row.GuestType, w.m.VM.Type = "lxc", "lxc" }},
+		{name: "a container that must be stopped first", method: "POST", suffix: "/backups", status: 409, slug: "stop_first", audit: "portal_backup_refused", started: true,
+			edit: func(w *madeWorld) {
+				w.eng.startErr = refusal(portalbackup.CodeStopFirst, "no_snapshot_support", false)
+			}},
 		{name: "the machine already has one running", method: "POST", suffix: "/backups", status: 409, slug: "backup_running", audit: "portal_backup_refused", started: true,
 			edit: func(w *madeWorld) { w.eng.startErr = refusal(portalbackup.CodeBackupRunning, "backup_open", false) }},
 		{name: "backups are off", method: "POST", suffix: "/backups", status: 409, slug: "backups_off", audit: "portal_backup_refused", started: true,
@@ -224,7 +233,7 @@ func TestPortalBackupMadeRoutes(t *testing.T) {
 				t.Errorf("the refusal row names no portal: %v", w.audits)
 			}
 			if tc.tracked != "" {
-				if len(w.tracked) != 1 || w.tracked[0].Action != tc.tracked || w.tracked[0].ResourceType != "vm" || w.tracked[0].Extra["via"] != "portal" {
+				if len(w.tracked) != 1 || w.tracked[0].Action != tc.tracked || w.tracked[0].ResourceType != guestKind(w.m.Row.GuestType) || w.tracked[0].Extra["via"] != "portal" {
 					t.Errorf("tracked %+v", w.tracked)
 				}
 			} else if len(w.tracked) != 0 {
@@ -277,6 +286,10 @@ func TestPortalBackupSchedule(t *testing.T) {
 			edit: func(w *madeWorld) { w.store.state.BackupLimit = 0 }},
 		{name: "off while the provider offers none is allowed", body: `{"schedule":"off"}`, status: 200, schedule: "",
 			edit: func(w *madeWorld) { w.store.target = "" }},
+		{name: "on for a container that must be stopped", body: `{"schedule":"daily","hour":3}`, status: 409, slug: "no_live_backups",
+			edit: func(w *madeWorld) { w.eng.scheduleErr = &portalbackup.Refusal{Code: portalbackup.CodeNoLiveBackups} }},
+		{name: "off for one", body: `{"schedule":"off"}`, status: 200,
+			edit: func(w *madeWorld) { w.eng.scheduleErr = &portalbackup.Refusal{Code: portalbackup.CodeNoLiveBackups} }},
 		{name: "an hour out of range", body: `{"schedule":"daily","hour":24}`, status: 400},
 		{name: "a schedule that is not one", body: `{"schedule":"hourly"}`, status: 400},
 		{name: "a viewer may not change it", body: `{"schedule":"daily","hour":3}`, status: 403,

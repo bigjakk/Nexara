@@ -895,25 +895,27 @@ func TestPortalStaffGet(t *testing.T) {
 	w.machine.BackupLimit, w.machine.BackupSchedule, w.machine.BackupHour = 5, "daily", 3
 	w.machine.BackupNextAt = pgtype.Timestamptz{Time: staffT0, Valid: true}
 	w.machine.RestoreAttentionAt = pgtype.Timestamptz{Time: staffT0, Valid: true}
+	w.machine.TenureStartedAt = staffT0
 	for i := range 7 {
-		w.restores = append(w.restores, db.ListRecentPortalRestoresRow{ID: uuid.New(), State: "failed", Outcome: "failed_empty", Volid: fmt.Sprintf("store01:backup/vzdump-qemu-100-%d.vma.zst", i), BackupTime: staffT0, CreatedAt: staffT0})
+		w.restores = append(w.restores, db.ListRecentPortalRestoresRow{ID: uuid.New(), State: "failed", Outcome: "failed_empty", Volid: fmt.Sprintf("store01:backup/vzdump-qemu-100-%d.vma.zst", i), BackupTime: staffT0, CreatedAt: staffT0,
+			ContainerStorage: "store02"})
 	}
 	_, out = staffDo(t, app, w, "GET", "", "")
 	machine, _ = out["machine"].(map[string]any)
 	first, _ := out["restores"].([]any)[0].(map[string]any)
 	if machine["restore_limit"] != float64(4) || machine["restore_attention_at"] != staffT0.Format(time.RFC3339) || len(out["restores"].([]any)) != 5 ||
-		first["outcome"] != "failed_empty" || first["finished_at"] != nil ||
+		first["outcome"] != "failed_empty" || first["finished_at"] != nil || machine["tenure_started_at"] != staffT0.Format(time.RFC3339) ||
 		machine["backup_limit"] != float64(5) || machine["backup_schedule"] != "daily" || machine["backup_hour"] != float64(3) || machine["backup_next_at"] != staffT0.Format(time.RFC3339) {
 		t.Errorf("GET = %v, want the limit, the flag and 5 restores", out)
 	}
 	// The volume id names a storage: only a caller who may view the cluster's storage sees it.
-	if _, held := first["volid"]; held {
-		t.Errorf("a caller without view:storage sees %v", first["volid"])
+	if first["volid"] != nil || first["storage"] != nil {
+		t.Errorf("a caller without view:storage sees %v", first)
 	}
 	withStorage := append(staffGrants(""), auth.ScopedPermission{Action: "view", Resource: "storage", ScopeType: "global"})
 	_, out = staffDo(t, staffApp(t, w, withStorage...), w, "GET", "", "")
-	if first, _ = out["restores"].([]any)[0].(map[string]any); first["volid"] != "store01:backup/vzdump-qemu-100-0.vma.zst" {
-		t.Errorf("a caller with view:storage sees %v", first["volid"])
+	if first, _ = out["restores"].([]any)[0].(map[string]any); first["volid"] != "store01:backup/vzdump-qemu-100-0.vma.zst" || first["storage"] != "store02" {
+		t.Errorf("a caller with view:storage sees %v", first)
 	}
 	// A container's record on a VMID that now holds a VM: its people need view on containers too.
 	w.machine.GuestType = "lxc"
@@ -937,7 +939,10 @@ func TestPortalStaffMachinesList(t *testing.T) {
 		{ID: uuid.New(), ClusterID: w.Cluster, ClusterName: "cluster01", Vmid: 100, GuestType: "qemu", PveUid: "uid-1", GuestFirstSeen: staffT0,
 			GuestName: "linux01", GuestUid: pgtype.Text{String: "uid-1", Valid: true}, GuestCreatedAt: pgtype.Timestamptz{Time: staffT0, Valid: true},
 			GuestRowType: pgtype.Text{String: "qemu", Valid: true}, OwnerEmail: "alice@example.com", OwnerPending: true, PeopleCount: 2},
-		{ID: uuid.New(), ClusterID: other, ClusterName: "cluster02", Vmid: 101, GuestType: "lxc", DisplayName: "linux02", OwnerEmail: "bob@example.com"},
+		// Restored by staff after a failed restore removed it: not the customer's before they resolve that.
+		{ID: uuid.New(), ClusterID: other, ClusterName: "cluster02", Vmid: 101, GuestType: "lxc", PveUid: "uid-2", GuestFirstSeen: staffT0,
+			GuestName: "linux02", GuestUid: pgtype.Text{String: "uid-2", Valid: true}, GuestCreatedAt: pgtype.Timestamptz{Time: staffT0, Valid: true},
+			GuestRowType: pgtype.Text{String: "lxc", Valid: true}, RestoreState: "failed", RestoreOutcome: "failed_gone", OwnerEmail: "bob@example.com"},
 		// A VM's record whose VMID now holds a container.
 		{ID: uuid.New(), ClusterID: w.Cluster, ClusterName: "cluster01", Vmid: 102, GuestType: "qemu", PveUid: "uid-3", GuestFirstSeen: staffT0,
 			DisplayName: "linux10", GuestName: "linux09", GuestRowType: pgtype.Text{String: "lxc", Valid: true}, OwnerEmail: "alice@example.com"},
@@ -1336,6 +1341,13 @@ func TestPortalStaffContainerRisksOtherPaths(t *testing.T) {
 			t.Fatalf("status %d %v", status, out)
 		}
 		body := `{"expected_uid":"uid-1","expected_created_at":"2026-01-02T03:04:05Z","acknowledge_risks":true}`
+		// One that a failed restore removed goes back to the customer by Resolve alone, the right one too.
+		w.machine.PveUid, w.machine.RestoreAttentionAt = "uid-1", pgtype.Timestamptz{Time: staffT0, Valid: true}
+		w.restores = []db.ListRecentPortalRestoresRow{{State: "failed", Outcome: "failed_gone"}}
+		if status, out := staffDo(t, app, w, http.MethodPost, "/confirm-identity", body); status != 409 || out["error"] != "not_in_review" {
+			t.Fatalf("a lost container: status %d %v", status, out)
+		}
+		w.machine.RestoreAttentionAt = pgtype.Timestamptz{}
 		if status, out := staffDo(t, app, w, http.MethodPost, "/confirm-identity", body); status != 204 || !strings.Contains(w.rows[0].details, `"acknowledged_risks":["privileged"]`) {
 			t.Fatalf("status %d %v, audit %v", status, out, w.rows)
 		}

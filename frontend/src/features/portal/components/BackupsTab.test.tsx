@@ -667,6 +667,42 @@ describe("customer-made backups", () => {
     });
   });
 
+  // A container on a storage without snapshots is backed up only while it is stopped.
+  it("tells a container's owner why it can't be backed up as it runs", async () => {
+    stubApi(
+      {
+        [LIST]: backups([], { own_backups: ownBackups() }),
+        [SCHEDULE]: saved,
+      },
+      {
+        [`POST ${LIST}`]: refusal("stop_first"),
+        [`PUT ${SCHEDULE}`]: refusal("no_live_backups"),
+      },
+    );
+    const user = userEvent.setup({ delay: null });
+    renderWithProviders(
+      <BackupsTab
+        machine={{ ...machine, kind: "container", state: "running" }}
+      />,
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Back up now" }),
+    );
+    await user.click(inDialog("Back up"));
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith(
+        "This machine can only be backed up while it is stopped. Stop it first, or ask your provider.",
+      );
+    });
+    await user.selectOptions(await screen.findByLabelText("Repeat"), "daily");
+    await user.click(screen.getByRole("button", { name: "Save schedule" }));
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith(
+        "This machine can't be backed up while it runs, so a schedule won't work. Ask your provider.",
+      );
+    });
+  });
+
   it("sends the schedule in UTC, weekday and hour moved together", async () => {
     stubApi(
       {

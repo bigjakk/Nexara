@@ -121,7 +121,7 @@ func (e *Engine) Delete(ctx context.Context, req DeleteRequest, track Tracker) (
 	}
 	vmRow := e.vmRowID(ctx, row.ClusterID, row.Vmid)
 	failAudit := func(outcome, reason string) {
-		e.audit(ctx, req.Actor, row.ClusterID, vmRow, row.Vmid, "backup_deleted_failed", map[string]any{
+		e.audit(ctx, req.Actor, row.ClusterID, machine.GuestType, vmRow, row.Vmid, "backup_deleted_failed", map[string]any{
 			"outcome": outcome, "reason": reason, "rotation": req.Rotation, "storage": row.Storage,
 			"backup_time": time.Unix(row.Ctime, 0).UTC().Format(time.RFC3339), "machine_id": row.MachineID.String()})
 	}
@@ -179,7 +179,7 @@ func (e *Engine) Delete(ctx context.Context, req DeleteRequest, track Tracker) (
 		e.logger.Error("portal backups: recording a delete's task failed", "backup_id", row.ID, "error", err)
 	}
 	if track != nil {
-		track(sctx, Task{Kind: TaskDelete, ClusterID: row.ClusterID, Node: nodeName, VMID: row.Vmid, VMRowID: vmRow, MachineID: row.MachineID,
+		track(sctx, Task{Kind: TaskDelete, ClusterID: row.ClusterID, Node: nodeName, GuestType: machine.GuestType, VMID: row.Vmid, VMRowID: vmRow, MachineID: row.MachineID,
 			BackupID: row.ID, UPID: upid, Actor: req.Actor, Rotation: req.Rotation, Storage: row.Storage, Volid: row.Volid,
 			BackupTime: time.Unix(row.Ctime, 0).UTC()})
 	}

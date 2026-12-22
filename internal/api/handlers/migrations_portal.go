@@ -126,7 +126,7 @@ func planPortalMove(c fiber.Ctx, q portalMoveStore, job db.MigrationJob) (portal
 	// A record with no identity yet takes the guest's, as the portal's next look would.
 	if rec.PveUid == "" && found {
 		d := portal.Decide(portal.Record{PveUID: rec.PveUid, GuestFirstSeen: rec.GuestFirstSeen, GuestType: rec.GuestType,
-			ReviewNeeded: rec.ReviewNeededAt.Valid}, &portal.Guest{UID: guest.Uid, CreatedAt: guest.CreatedAt, Type: guest.Type})
+			ReviewNeeded: rec.ReviewNeededAt.Valid}, portal.GuestOf(guest))
 		if d.AdoptUID != "" {
 			if _, err := q.AdoptPortalMachineUID(c.Context(), db.AdoptPortalMachineUIDParams{ID: rec.ID, PveUid: d.AdoptUID, ExpectedFirstSeen: rec.GuestFirstSeen}); err != nil {
 				return none, fmt.Errorf("adopt the identity: %w", err)

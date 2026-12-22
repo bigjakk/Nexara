@@ -119,7 +119,7 @@ func (e *Engine) Run(ctx context.Context) {
 		if untold(m.RestoreAttentionAt, m.RestoreAttentionNotifiedAt) {
 			due = append(due, notice{m, kindRestore, m.RestoreAttentionAt.Time})
 		}
-		if untold(m.ReviewNeededAt, m.ReviewNotifiedAt) {
+		if untold(m.ReviewNeededAt, m.ReviewNotifiedAt) && !lost(m) {
 			due = append(due, notice{m, kindReview, m.ReviewNeededAt.Time})
 		}
 	}
@@ -148,6 +148,13 @@ func (e *Engine) Run(ctx context.Context) {
 
 func untold(flag, told pgtype.Timestamptz) bool {
 	return flag.Valid && (!told.Valid || !flag.Time.Equal(told.Time))
+}
+
+// lost reports a container that a restore removed, or may have, and that staff have not resolved. The
+// restore staff make then puts it in review: that is part of what the restore's notice asks for.
+func lost(m db.ListPortalNoticesDueRow) bool {
+	return m.GuestType == portal.GuestLXC && m.RestoreAttentionAt.Valid &&
+		(m.RestoreOutcome == "failed_gone" || m.RestoreOutcome == "failed_unknown")
 }
 
 func (e *Engine) tell(ctx context.Context, id key, n notice) {
@@ -223,6 +230,7 @@ var restoreWords = map[string]string{
 	"failed_unchanged": "The restore failed and left the machine needing a look.",
 	"failed_empty":     "The restore failed and left the machine without disks.",
 	"failed_locked":    "The restore did not finish and left the machine locked.",
+	"failed_gone":      "The restore failed and Proxmox removed the container.",
 	"failed_unknown":   "The restore did not finish, and its result was unknown.",
 	"finalize_failed":  "The restore finished, but the machine's earlier settings could not all be put back.",
 }
@@ -245,6 +253,11 @@ func payload(m db.ListPortalNoticesDueRow, k kind, flag, now time.Time) notifica
 		what = "A restore needed your attention."
 	}
 	todo := "Open the guest's Portal tab, look at the machine and select Resolve."
+	if m.RestoreOutcome == "failed_gone" || lost(m) && !m.GuestRowType.Valid { // it has no page until it is restored
+		todo = fmt.Sprintf("On the Backup page, restore one of its own backups to VMID %d with Unique off. Use one taken after %s: "+
+			"an older one can hold an earlier owner's files. Then select Resolve on its Portal tab.",
+			m.Vmid, m.TenureStartedAt.UTC().Format("2006-01-02 15:04 UTC"))
+	}
 	if k == kindReview {
 		names = []string{m.DisplayName, current}
 		title, metric = "Portal: a machine is in review", notifications.MetricPortalMachineReview

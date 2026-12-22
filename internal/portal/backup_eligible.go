@@ -60,6 +60,7 @@ type BackupCandidate struct {
 
 // EligibleInput is the machine and the candidates its listing starts from.
 type EligibleInput struct {
+	GuestType      string // the record's
 	PVEUID         string
 	TenureStarted  time.Time
 	MovedAt        time.Time       // zero unless the machine moved between clusters
@@ -87,13 +88,13 @@ type EligibleResult struct {
 }
 
 // EligibleBackups applies plan §8.1: a backup is shown when it lies on a chosen storage and, unless
-// shared, on the machine's node; is a VM backup taken at least BackupClockSkew after the tenure
-// began; and its facts row is ok with a uid equal to the (set) uid of the record, a qemu guest type
-// and no template flag. A backup without facts is only counted. A failed verification shows it as
-// unavailable. The filters on storage and node live here, not in the query.
+// shared, on the machine's node; is of the machine's kind and taken at least BackupClockSkew after
+// the tenure began; and its facts row is ok with a uid equal to the (set) uid of the record, the same
+// kind and no template flag. A backup without facts is only counted. A failed verification shows it
+// as unavailable. The filters on storage and node live here, not in the query.
 func EligibleBackups(in EligibleInput) EligibleResult {
 	var res EligibleResult
-	if in.PVEUID == "" || in.TenureStarted.IsZero() {
+	if in.PVEUID == "" || in.TenureStarted.IsZero() || !knownGuest(in.GuestType) {
 		res.NoIdentity = true
 		return res
 	}
@@ -101,7 +102,7 @@ func EligibleBackups(in EligibleInput) EligibleResult {
 	for _, c := range in.Candidates {
 		switch {
 		case seen[c.Key], !in.ChosenStorages[c.Storage], !c.Shared && c.Node != in.MachineNode,
-			c.GuestType != GuestQemu, c.Time.Before(in.TenureStarted.Add(BackupClockSkew)):
+			c.GuestType != in.GuestType, c.Time.Before(in.TenureStarted.Add(BackupClockSkew)):
 			continue
 		}
 		seen[c.Key] = true
@@ -114,7 +115,7 @@ func EligibleBackups(in EligibleInput) EligibleResult {
 			}
 			continue
 		}
-		if f.State != FactsOK || f.UID == "" || f.UID != in.PVEUID || f.GuestType != GuestQemu || f.Template {
+		if f.State != FactsOK || f.UID == "" || f.UID != in.PVEUID || f.GuestType != in.GuestType || f.Template {
 			continue
 		}
 		st := BackupAvailable

@@ -7,9 +7,12 @@ import (
 	"errors"
 	"io"
 	"maps"
+	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -20,6 +23,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
+	"github.com/bigjakk/nexara/internal/crypto"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/portal"
 	"github.com/bigjakk/nexara/internal/portal/portaltest"
@@ -179,6 +183,9 @@ type restoreWorld struct {
 	back  *fakeRestoreBackend
 	fact  uuid.UUID
 	app   *fiber.App
+	// proxmox, when set, is a real backend over a stand-in cluster, in place of back.
+	proxmox portalRestoreBackend
+	cache   *proxmox.ClientCache
 }
 
 func newRestoreWorld(t *testing.T) *restoreWorld {
@@ -232,8 +239,12 @@ func newRestoreWorld(t *testing.T) *restoreWorld {
 func (w *restoreWorld) mount(t *testing.T) {
 	t.Helper()
 	h := &PortalRestoreHandler{store: w.store, backend: w.back}
+	if w.proxmox != nil {
+		h.backend = w.proxmox
+	}
 	app := fiber.New(fiber.Config{ErrorHandler: portalErrorHandler})
 	app.Use(func(c fiber.Ctx) error {
+		SetProxmoxCacheLocal(c, w.cache)
 		c.Locals(LocalsAuthMethod, AuthMethodSession)
 		c.Locals("user_id", uuid.New())
 		c.Locals(LocalsPortalLoader, PortalDirectory(w.dir))
@@ -507,6 +518,100 @@ func TestPortalRestoreDispatch(t *testing.T) {
 	}
 	if c := w.store.claims[0]; c.BackupID != w.fact || c.Volid != restoreVolid || c.Concurrency != 2 || !c.BackupTime.Equal(restoreTime) {
 		t.Errorf("claim = %+v", c)
+	}
+}
+
+// A container's restore through the real client: every read is the container's own path, and the call
+// carries exactly the fields a token's restore over a container needs, its one storage among them.
+func TestPortalRestoreOfAContainer(t *testing.T) {
+	t.Parallel()
+	w := newRestoreWorld(t)
+	const volid = "store-sentinel:backup/vzdump-lxc-987654321.tar.zst"
+	const text = "#the provider's note\nhostname: linux01\nmemory: 512\nmeta: uid=" + restoreUID + "\n" +
+		"mp0: store01:subvol-987654321-disk-1,mp=/srv,backup=1,size=4G\nrootfs: store01:subvol-987654321-disk-0,size=8G\nunprivileged: 1\n"
+	cfg, err := portal.ParseBackupConfig(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	facts, _ := json.Marshal(portal.FactsFromConfig(cfg, portal.GuestLXC))
+	w.m.VM.Type, w.m.Row.GuestType, w.store.scope.GuestType = "lxc", "lxc", "lxc"
+	w.store.archives[0].GuestType, w.store.archives[0].Volid = "lxc", volid
+	w.store.facts[0].GuestType, w.store.facts[0].Volid, w.store.facts[0].Facts = "lxc", volid, facts
+	w.store.defaults.RestoreBWLimit = 2048
+
+	const config = `{"hostname":"linux01","memory":512,"meta":"uid=` + restoreUID + `","description":"the provider's note\n","digest":"digest-1",` +
+		`"mp0":"store01:subvol-987654321-disk-1,mp=/srv,backup=1,size=4G","rootfs":"store01:subvol-987654321-disk-0,size=8G","unprivileged":1}`
+	guest := "/nodes/pve-01/lxc/987654321"
+	extract, _ := json.Marshal(text)
+	answers := map[string]string{
+		"GET /nodes/pve-01/lxc":    `[{"vmid":987654321,"status":"stopped"}]`,
+		"GET " + guest + "/config": config, "GET " + guest + "/snapshot": `[{"name":"current"}]`,
+		"GET /cluster/ha/resources":              `[{"sid":"ct:987654321","state":"started"}]`,
+		"GET " + guest + "/firewall/options":     `{"enable":1}`,
+		"GET " + guest + "/firewall/rules":       `[]`,
+		"GET " + guest + "/firewall/aliases":     `[]`,
+		"GET " + guest + "/firewall/ipset":       `[]`,
+		"GET /nodes/pve-01/vzdump/extractconfig": string(extract),
+		"POST /nodes/pve-01/lxc":                 `"UPID:pve-01:0000A1B2:00C0FFEE:66F1A2B3:vzrestore:987654321:nexara@pve:"`,
+	}
+	var mu sync.Mutex
+	var sent []string
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		body, ok := answers[r.Method+" "+strings.TrimPrefix(r.URL.Path, "/api2/json")]
+		mu.Unlock()
+		if !ok {
+			t.Errorf("asked Proxmox %s %s", r.Method, r.URL.Path)
+			http.Error(rw, "no", http.StatusNotImplemented)
+			return
+		}
+		if r.Method != http.MethodGet {
+			_ = r.ParseForm()
+			mu.Lock()
+			sent = append(sent, r.PostForm.Encode())
+			mu.Unlock()
+		}
+		rw.Header().Set("Content-Type", "application/json")
+		_, _ = rw.Write([]byte(`{"data":` + body + `}`))
+	}))
+	t.Cleanup(srv.Close)
+	secret, err := crypto.Encrypt("token-secret-value", pathParamEncKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cluster := db.Cluster{ID: portaltest.ClusterID, Name: "cluster01", ApiUrl: srv.URL, TokenID: "user@pam!test", TokenSecretEncrypted: secret, IsActive: true}
+	w.cache = proxmox.NewClientCache(pathParamCacheQueries{cluster: cluster}, pathParamEncKey, nil, nil)
+	dbtx := &pbsUPIDDBTX{}
+	dbtx.allow("GetNode", db.Node{ID: portaltest.NodeID, Name: "pve-01"})
+	dbtx.allow("GetCluster", cluster)
+	dbtx.allow("InsertTaskHistory", db.TaskHistory{})
+	q := db.New(dbtx)
+	w.proxmox = &portalRestoreProxmox{guests: &portalGuestBackend{queries: q, encryptionKey: pathParamEncKey}, q: q}
+	w.mount(t)
+
+	if status, _, raw := w.do(t, "restore", nil, `{"confirm_name":"linux01"}`); status != 409 || !strings.Contains(raw, "needs_provider") {
+		t.Errorf("HA would start the container during its restore: answer %d %s", status, raw)
+	}
+	mu.Lock()
+	answers["GET /cluster/ha/resources"] = `[{"sid":"vm:987654321","state":"started"}]`
+	mu.Unlock()
+	audited := len(dbtx.auditInserts(t))
+	if status, _, raw := w.do(t, "restore", nil, `{"confirm_name":"linux01"}`); status != 202 {
+		t.Fatalf("answer %d %s; audits %+v", status, raw, dbtx.auditInserts(t))
+	}
+	want := url.Values{"vmid": {"987654321"}, "ostemplate": {volid}, "restore": {"1"}, "force": {"1"}, "storage": {"store01"}, "bwlimit": {"2048"}}.Encode()
+	mu.Lock()
+	defer mu.Unlock()
+	if len(sent) != 1 || sent[0] != want {
+		t.Errorf("sent %v, want only %s", sent, want)
+	}
+	if a := dbtx.auditInserts(t)[audited:]; len(a) != 1 || a[0].ResourceType != "container" || a[0].Action != "backup_restored" {
+		t.Errorf("audit rows %+v, want the container's restore", a)
+	}
+	before, err := portalrestore.ParseBefore(w.store.before)
+	if err != nil || before.Facts.GuestType != "lxc" || before.Description != "the provider's note\n" || before.Firewall.Options["enable"] != "1" ||
+		!maps.Equal(before.Volumes, map[string]string{"rootfs": "store01:subvol-987654321-disk-0", "mp0": "store01:subvol-987654321-disk-1"}) {
+		t.Errorf("before = %s, %v", w.store.before, err)
 	}
 }
 

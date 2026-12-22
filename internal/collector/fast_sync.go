@@ -193,11 +193,15 @@ func (s *Syncer) syncClusterResources(ctx context.Context, cluster db.Cluster) e
 		// guest the listing cannot report has them too. None is written as
 		// well, from a listing that carries some guest's uid: an older node's
 		// config write drops them (GuestIdentity.pm). A guest first listed now
-		// is inserted below and gets them next tick.
-		if old, exists := known[vmid]; exists && (old.Uid != r.UID || old.Rtime != r.RTime) &&
-			(r.UID != "" || listsIdentities) {
+		// is inserted below and gets them next tick. The lock goes with them.
+		old, exists := known[vmid]
+		uid, rtime := r.UID, r.RTime
+		if uid == "" && !listsIdentities {
+			uid, rtime = old.Uid, old.Rtime
+		}
+		if exists && (old.Uid != uid || old.Rtime != rtime || old.LockState != r.Lock) {
 			written, idErr := s.queries.SetVMIdentity(ctx, db.SetVMIdentityParams{
-				ClusterID: cluster.ID, Vmid: vmid, Uid: r.UID, Rtime: r.RTime,
+				ClusterID: cluster.ID, Vmid: vmid, Uid: uid, Rtime: rtime, LockState: r.Lock,
 			})
 			if idErr != nil {
 				s.logger.Warn("fast sync: guest identity write failed",
@@ -238,7 +242,6 @@ func (s *Syncer) syncClusterResources(ctx context.Context, cluster db.Cluster) e
 			// node-row creation (full hardware detail). Skip until then.
 			continue
 		}
-		old, exists := known[vmid]
 		name, isTemplate := r.Name, r.Template > 0
 		// The "unknown" entry has no uptime or template flag either: all of
 		// that comes from pvestatd's report. Its node, pool, tags and HA state

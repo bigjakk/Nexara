@@ -195,6 +195,9 @@ func (h *ContainerHandler) CloneContainer(c fiber.Ctx, p *apischema.Params) erro
 	if err := requireBandwidthOverridePerm(c, pxClient, clusterID, "clone", "storage", clone.BWLimit); err != nil {
 		return err
 	}
+	if err := refuseHeldVMID(c, h.queries, clusterID, clone.NewID); err != nil {
+		return err
+	}
 
 	upid, err := pxClient.CloneCT(c.Context(), node.Name, int(ct.Vmid), clone)
 	if err != nil {
@@ -353,6 +356,9 @@ func (h *ContainerHandler) CloneToTemplate(c fiber.Ctx, p *apischema.Params) err
 		return err
 	}
 	if err := requireBandwidthOverridePerm(c, pxClient, clusterID, "clone", "storage", clone.BWLimit); err != nil {
+		return err
+	}
+	if err := refuseHeldVMID(c, h.queries, clusterID, clone.NewID); err != nil {
 		return err
 	}
 
@@ -777,6 +783,9 @@ func (h *ContainerHandler) CreateContainer(c fiber.Ctx, p *apischema.Params) err
 		}
 	}
 
+	if err := refuseHeldVMID(c, h.queries, clusterID, vmid); err != nil {
+		return err
+	}
 	upid, err := pxClient.CreateCT(c.Context(), node, proxmox.CreateCTParams{
 		VMID:         vmid,
 		Hostname:     hostname,

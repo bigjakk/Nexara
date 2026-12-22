@@ -5,7 +5,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"hash/fnv"
-	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -60,7 +59,7 @@ func NextRun(schedule string, weekday, hour, minute int, after time.Time) time.T
 // RunSchedules is one pass of the scheduler (every minute, on the leader only): it starts the runs
 // that are due. Clusters are handled side by side, a cluster's machines one after another.
 //   - A run missed by more than six hours is skipped (the slot moves on, and backup_skipped is
-//     audited once, by the replica whose compare-and-set moved it).
+//     audited once, by the replica whose compare-and-set moved it, with why it was last refused).
 //   - A run that started, or whose machine has backups off, moves the slot on.
 //   - Any other refusal or error leaves the run due: the next pass tries it again, until it is
 //     missed.
@@ -76,32 +75,27 @@ func (e *Engine) RunSchedules(ctx context.Context) {
 		e.logger.Error("portal backup scheduler: listing the due machines failed", "error", err)
 		return
 	}
-	byCluster := map[uuid.UUID][]db.ListDuePortalBackupMachinesRow{}
-	for _, r := range rows {
-		byCluster[r.ClusterID] = append(byCluster[r.ClusterID], r)
+	perCluster(ctx, e, rows, func(r db.ListDuePortalBackupMachinesRow) uuid.UUID { return r.ClusterID },
+		func(ctx context.Context, r db.ListDuePortalBackupMachinesRow) { e.runDue(ctx, now, r) })
+}
+
+// noteRefusal keeps why a machine's due run could not start ("" forgets it), for the audit row of one that
+// is skipped in the end, and returns what was known before.
+func (e *Engine) noteRefusal(machine uuid.UUID, why string) (before string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	before = e.refusals[machine]
+	if why == "" {
+		delete(e.refusals, machine)
+	} else {
+		e.refusals[machine] = why
 	}
-	var wg sync.WaitGroup
-	for _, rs := range byCluster {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			defer func() {
-				if r := recover(); r != nil {
-					e.logger.Error("portal backup scheduler panicked on a cluster", "panic", r)
-				}
-			}()
-			for _, r := range rs {
-				rowCtx, cancel := context.WithTimeout(ctx, rowBudget)
-				e.runDue(rowCtx, now, r)
-				cancel()
-			}
-		}()
-	}
-	wg.Wait()
+	return before
 }
 
 func (e *Engine) runDue(ctx context.Context, now time.Time, r db.ListDuePortalBackupMachinesRow) {
 	due := r.BackupNextAt.Time
+	refused := "" // why the run could not start, set as its slot moves on; "" when no pass here tried it
 	// advance moves the slot on from `due` to the next run after now (NULL when the schedule is off),
 	// and reports whether this call moved it.
 	advance := func() bool {
@@ -114,6 +108,9 @@ func (e *Engine) runDue(ctx context.Context, now time.Time, r db.ListDuePortalBa
 			e.logger.Warn("portal backup scheduler: moving a schedule on failed", "machine_id", r.ID, "error", err)
 			return false
 		}
+		if n > 0 {
+			refused = e.noteRefusal(r.ID, "")
+		}
 		return n > 0
 	}
 	if r.BackupSchedule == ScheduleOff {
@@ -122,8 +119,11 @@ func (e *Engine) runDue(ctx context.Context, now time.Time, r db.ListDuePortalBa
 	}
 	if now.Sub(due) > missedAfter {
 		if advance() {
-			e.audit(ctx, Actor{System: true}, r.ClusterID, e.vmRowID(ctx, r.ClusterID, r.Vmid), r.Vmid, "backup_skipped",
-				map[string]any{"due": due.UTC().Format(time.RFC3339), "backup_time": due.UTC().Format(time.RFC3339), "machine_id": r.ID.String()})
+			details := map[string]any{"due": due.UTC().Format(time.RFC3339), "backup_time": due.UTC().Format(time.RFC3339), "machine_id": r.ID.String()}
+			if refused != "" {
+				details["reason"] = refused
+			}
+			e.audit(ctx, Actor{System: true}, r.ClusterID, r.GuestType, e.vmRowID(ctx, r.ClusterID, r.Vmid), r.Vmid, "backup_skipped", details)
 		}
 		return
 	}
@@ -136,5 +136,10 @@ func (e *Engine) runDue(ctx context.Context, now time.Time, r db.ListDuePortalBa
 		advance() // quietly: nothing is owed, another pass has the slot, or Proxmox refused for good (audited; the "OK" reply, a guest that moved, stays due)
 	default:
 		e.logger.Info("portal backup scheduler: a run could not start, it stays due", "machine_id", r.ID, "error", err)
+		why := "error"
+		if ref != nil {
+			why = ref.Reason
+		}
+		e.noteRefusal(r.ID, why)
 	}
 }

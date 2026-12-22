@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -18,13 +19,15 @@ import (
 )
 
 // RunReconcile is one pass of the reconcile loop (every 15 seconds, on the leader only). It settles
-// what the portal started, from the database alone:
+// what the portal started, from the database:
 //   - a claim with no task for ten minutes is lost (failed, dispatch_lost);
 //   - a running backup follows its task_history row: failed -> failed, done -> matched to its volume
 //     in the inventory (present, then rotation) or, when none shows, waiting, then failed/not_found;
 //   - a deleting row follows its delete task: done -> deleted, failed or no task -> present again;
 //   - a present row whose backup neither inventory lists any more is gone;
 //   - the rotations that could not finish are tried again.
+//
+// Of a container's backup whose task runs on, it asks Proxmox, and stops one that takes too long.
 func (e *Engine) RunReconcile(ctx context.Context) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -36,16 +39,47 @@ func (e *Engine) RunReconcile(ctx context.Context) {
 		e.logger.Error("portal backup reconcile: listing the open backups failed", "error", err)
 		return
 	}
+	var containers []db.ListOpenPortalBackupsRow // their backups that still run
 	for _, r := range rows {
 		rowCtx, cancel := context.WithTimeout(ctx, rowBudget)
-		e.reconcileRow(rowCtx, r)
+		if e.reconcileRow(rowCtx, r) && r.GuestType == portal.GuestLXC {
+			containers = append(containers, r)
+		}
 		cancel()
 	}
+	e.forgetEnded(containers)
+	perCluster(ctx, e, containers, func(r db.ListOpenPortalBackupsRow) uuid.UUID { return r.ClusterID }, e.stopOverrun)
 	e.reconcileGone(ctx)
 	e.reconcileRotations(ctx)
 }
 
-func (e *Engine) reconcileRow(ctx context.Context, r db.ListOpenPortalBackupsRow) {
+// perCluster runs fn on every row, a cluster's one after another and the clusters side by side, so one that
+// stops answering holds back no other.
+func perCluster[T any](ctx context.Context, e *Engine, rows []T, cluster func(T) uuid.UUID, fn func(context.Context, T)) {
+	byCluster := map[uuid.UUID][]T{}
+	for _, r := range rows {
+		byCluster[cluster(r)] = append(byCluster[cluster(r)], r)
+	}
+	var wg sync.WaitGroup
+	for _, rs := range byCluster {
+		wg.Go(func() {
+			defer func() {
+				if r := recover(); r != nil {
+					e.logger.Error("portal backups: a pass panicked on a cluster", "panic", r)
+				}
+			}()
+			for _, r := range rs {
+				rowCtx, cancel := context.WithTimeout(ctx, rowBudget)
+				fn(rowCtx, r)
+				cancel()
+			}
+		})
+	}
+	wg.Wait()
+}
+
+// reconcileRow settles a row as far as the database tells, and reports whether its backup may still run.
+func (e *Engine) reconcileRow(ctx context.Context, r db.ListOpenPortalBackupsRow) (runs bool) {
 	now := e.now()
 	switch r.State {
 	case stateStarting:
@@ -53,10 +87,11 @@ func (e *Engine) reconcileRow(ctx context.Context, r db.ListOpenPortalBackupsRow
 			e.failRow(ctx, r, stateStarting, failDispatchLost, "unknown", time.Time{})
 		}
 	case stateRunning:
-		e.reconcileRunning(ctx, r)
+		return e.reconcileRunning(ctx, r)
 	case stateDeleting:
 		e.reconcileDeleting(ctx, r)
 	}
+	return false
 }
 
 // failRow ends a backup that will not be present, and audits it. ended is the task's end when known.
@@ -74,7 +109,7 @@ func (e *Engine) failRow(ctx context.Context, r db.ListOpenPortalBackupsRow, fro
 	// A failed task has its own failed task row, and a task that succeeded but left no backup to find
 	// needs no second one: only a call nothing else tells the story of is audited.
 	if reason == failDispatchLost {
-		e.audit(ctx, creator(r.CreatedBy, r.Scheduled), r.ClusterID, e.vmRowID(ctx, r.ClusterID, r.Vmid), r.Vmid, "backup_created_failed",
+		e.audit(ctx, creator(r.CreatedBy, r.Scheduled), r.ClusterID, r.GuestType, e.vmRowID(ctx, r.ClusterID, r.Vmid), r.Vmid, "backup_created_failed",
 			map[string]any{"outcome": outcome, "reason": reason, "scheduled": r.Scheduled, "machine_id": r.MachineID.String()})
 	}
 }
@@ -87,28 +122,34 @@ func creator(by pgtype.UUID, scheduled bool) Actor {
 	return Actor{System: true}
 }
 
-func (e *Engine) reconcileRunning(ctx context.Context, r db.ListOpenPortalBackupsRow) {
+func (e *Engine) reconcileRunning(ctx context.Context, r db.ListOpenPortalBackupsRow) (runs bool) {
 	now := e.now()
 	th, err := e.q.GetTaskByUpid(ctx, r.Upid)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			if now.Sub(r.CreatedAt) > noTaskAfter { // the task was never recorded, and has had its time
 				e.failRow(ctx, r, stateRunning, failDispatchLost, "unknown", time.Time{})
+				return false
 			}
-			return
+			return true
 		}
 		e.logger.Warn("portal backup reconcile: reading a backup's task failed", "backup_id", r.ID, "error", err)
-		return
+		return true
 	}
 	succeeded, done, ended := taskOutcome(th)
-	if !done {
-		return
+	switch {
+	case !done:
+		return true
+	case !succeeded:
+		reason := failTask
+		if run, _ := e.runOf(r.ID); run.stopped {
+			reason = failTooLong
+		}
+		e.failRow(ctx, r, stateRunning, reason, "failed", ended)
+	default:
+		e.match(ctx, r, ended)
 	}
-	if !succeeded {
-		e.failRow(ctx, r, stateRunning, failTask, "failed", ended)
-		return
-	}
-	e.match(ctx, r, ended)
+	return false
 }
 
 // taskOutcome reads a backup's task row: done once it ended, whether it succeeded, and when it ended.
@@ -171,7 +212,7 @@ func (e *Engine) match(ctx context.Context, r db.ListOpenPortalBackupsRow, ended
 // It writes nothing: match settles the row by it, and Marks shows the backup before match has run.
 func (e *Engine) candidatesFor(ctx context.Context, r db.ListOpenPortalBackupsRow, ended time.Time) (found []backuparchive.Candidate, waiting bool, err error) {
 	cands, err := backuparchive.Candidates(ctx, e.q, r.ClusterID,
-		[]backuparchive.Scope{{VMID: r.Vmid, TenureStarted: r.TenureStartedAt}}, []string{r.Storage})
+		[]backuparchive.Scope{{VMID: r.Vmid, GuestType: r.GuestType, TenureStarted: r.TenureStartedAt}}, []string{r.Storage})
 	if err != nil {
 		return nil, false, fmt.Errorf("list the candidates: %w", err)
 	}
@@ -193,14 +234,15 @@ func (e *Engine) candidatesFor(ctx context.Context, r db.ListOpenPortalBackupsRo
 	// own job may have backed this guest up to the same storage in the same window (ours can queue
 	// behind it on the node's vzdump lock).
 	noted, err := e.q.ListPortalBackupNotedVolumes(ctx, db.ListPortalBackupNotedVolumesParams{
-		ClusterID: r.ClusterID, Storage: r.Storage, Vmid: r.Vmid, Since: r.TenureStartedAt.Add(portal.BackupClockSkew).Unix()})
+		ClusterID: r.ClusterID, Storage: r.Storage, Vmid: r.Vmid, BackupType: portal.PBSBackupType(r.GuestType),
+		Since: r.TenureStartedAt.Add(portal.BackupClockSkew).Unix()})
 	if err != nil {
 		return nil, false, fmt.Errorf("list the noted backups: %w", err)
 	}
 	isNoted := make(map[[2]string]bool, len(noted))
 	for _, n := range noted {
 		if n.Volid == "" { // a PBS snapshot: its volume id is built as a restore builds it
-			n.Volid = pbstie.SnapshotVolume(r.Storage, "vm", n.BackupID, n.BackupTime)
+			n.Volid = pbstie.SnapshotVolume(r.Storage, portal.PBSBackupType(r.GuestType), n.BackupID, n.BackupTime)
 		}
 		isNoted[[2]string{n.Node, n.Volid}] = true
 	}
@@ -209,12 +251,12 @@ func (e *Engine) candidatesFor(ctx context.Context, r db.ListOpenPortalBackupsRo
 		switch {
 		case c.Storage != r.Storage, !c.Shared && c.Node != r.Node:
 		case c.Time.Before(from), c.Time.After(to):
-		case c.GuestType != portal.GuestQemu:
+		case c.GuestType != r.GuestType:
 		case !isNoted[[2]string{c.Key.Node, c.Key.Volid}]:
 		case taken[[2]string{c.Key.Node, c.Key.Volid}]:
 		case c.Fact == nil, c.Fact.State != portal.FactsOK:
 			waiting = true // its facts are not read yet: it may still turn out to be ours
-		case r.PveUid == "", c.Fact.Uid != r.PveUid, c.Fact.GuestType != portal.GuestQemu:
+		case r.PveUid == "", c.Fact.Uid != r.PveUid, c.Fact.GuestType != r.GuestType:
 		default:
 			found = append(found, c)
 		}
@@ -292,35 +334,13 @@ func (e *Engine) reconcileGone(ctx context.Context) {
 	}
 }
 
-// reconcileRotations tries again the rotations that could not finish, a cluster at a time side by
-// side so one that stops answering holds back no other.
+// reconcileRotations tries again the rotations that could not finish.
 func (e *Engine) reconcileRotations(ctx context.Context) {
 	rows, err := e.q.ListUnrotatedPortalBackups(ctx)
 	if err != nil {
 		e.logger.Warn("portal backup reconcile: listing the rotations failed", "error", err)
 		return
 	}
-	byCluster := map[uuid.UUID][]db.ListUnrotatedPortalBackupsRow{}
-	for _, u := range rows {
-		byCluster[u.ClusterID] = append(byCluster[u.ClusterID], u)
-	}
-	done := make(chan struct{}, len(byCluster))
-	for _, us := range byCluster {
-		go func() {
-			defer func() { done <- struct{}{} }()
-			defer func() {
-				if r := recover(); r != nil {
-					e.logger.Error("portal backup rotation panicked on a cluster", "panic", r)
-				}
-			}()
-			for _, u := range us {
-				rowCtx, cancel := context.WithTimeout(ctx, rowBudget)
-				e.rotate(rowCtx, u, false)
-				cancel()
-			}
-		}()
-	}
-	for range byCluster {
-		<-done
-	}
+	perCluster(ctx, e, rows, func(u db.ListUnrotatedPortalBackupsRow) uuid.UUID { return u.ClusterID },
+		func(ctx context.Context, u db.ListUnrotatedPortalBackupsRow) { e.rotate(ctx, u, false) })
 }

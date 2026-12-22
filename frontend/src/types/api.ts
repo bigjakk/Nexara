@@ -662,6 +662,8 @@ export interface ApiError {
   details?: Record<string, unknown>;
   /** A container_risks refusal: the host-level access the container carries. */
   risks?: string[];
+  /** A settings_differ refusal: the settings that are not as before the restore. */
+  settings?: string[];
 }
 
 /**
@@ -1570,6 +1572,8 @@ export interface StaffPortal {
     backup_next_at: string | null;
     /** When a customer restore left the machine needing staff; null when none does. */
     restore_attention_at: string | null;
+    /** When the owner got the machine: an older backup can hold an earlier owner's files. */
+    tenure_started_at: string;
     created_at: string;
   };
   owner?: PortalPerson;
@@ -1612,6 +1616,8 @@ export interface StaffPortalRestore {
   created_at: string;
   finished_at: string | null;
   volid: string;
+  /** Where a container's volumes were before; only for who may view the storage. */
+  storage?: string;
 }
 
 export interface UpdateStaffPortal {
@@ -1631,6 +1637,8 @@ export interface UpdateStaffPortal {
 export interface ResolveStaffPortalRestore {
   /** Write the firewall back as it was before the restore (after a 409 firewall_differs). */
   restore_firewall?: boolean;
+  /** Give the container back though its settings differ (after a 409 settings_differ). */
+  accept_settings?: boolean;
 }
 
 /** One backup-capable storage of a cluster, and whether customers may restore from it. */
@@ -1746,6 +1754,8 @@ export interface PortalMachine {
   /** Suspended by the provider; absent from an older server, read as false. */
   suspended?: boolean;
   usage: PortalUsage | null;
+  /** The failed restore that removed the machine, until the provider has dealt with it. */
+  gone?: PortalRestore | null;
 }
 
 export interface PortalHistoryPoint {
@@ -1765,6 +1775,7 @@ export type PortalRestoreOutcome =
   | "failed_unchanged"
   | "failed_empty"
   | "failed_locked"
+  | "failed_gone"
   | "failed_unknown"
   | "finalize_failed";
 

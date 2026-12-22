@@ -1,6 +1,7 @@
 package migration
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -22,6 +23,7 @@ import (
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/events"
 	"github.com/bigjakk/nexara/internal/nodemember"
+	"github.com/bigjakk/nexara/internal/portal"
 	"github.com/bigjakk/nexara/internal/proxmox"
 	"github.com/bigjakk/nexara/internal/redact"
 )
@@ -1233,12 +1235,20 @@ func (o *Orchestrator) executeCrossCluster(ctx context.Context, srcClient *proxm
 
 	// Auto-pick a free VMID on the target cluster when none specified,
 	// since Proxmox reuses the source VMID which may already exist.
+	held, err := portal.LoadHeldVMIDs(ctx, o.queries, job.TargetClusterID)
+	if err != nil {
+		return "", err
+	}
 	targetVMID := int(job.TargetVmid)
 	if targetVMID <= 0 {
 		tgtClient, _, err := o.clientForCluster(ctx, job.TargetClusterID)
 		if err == nil {
-			targetVMID = findFreeVMID(ctx, tgtClient, int(job.Vmid))
+			targetVMID = findFreeVMID(ctx, tgtClient, int(job.Vmid), held)
 		}
+	}
+	// No VMID sent: Proxmox takes the source's. Everyone who may see the job reads why it failed.
+	if why := held.Refusal(cmp.Or(targetVMID, int(job.Vmid)), false); why != "" {
+		return "", errors.New(why)
 	}
 
 	// A handover's move looks for the guest at this VMID; recorded before the call, so an
@@ -1918,17 +1928,21 @@ func formatMapping(m map[string]string) string {
 	return strings.Join(pairs, ",")
 }
 
-// findFreeVMID returns a VMID that's available on the target cluster.
+// findFreeVMID returns a VMID that's available on the target cluster, and not
+// kept for a customer's container there.
 // It tries the preferred VMID first, then scans upward from 100.
-func findFreeVMID(ctx context.Context, client *proxmox.Client, preferred int) int {
+func findFreeVMID(ctx context.Context, client *proxmox.Client, preferred int, held portal.HeldVMIDs) int {
 	resources, err := client.GetClusterResources(ctx, "vm")
 	if err != nil {
 		return 0 // let Proxmox handle it
 	}
 
-	used := make(map[int]bool, len(resources))
+	used := make(map[int]bool, len(resources)+len(held))
 	for _, r := range resources {
 		used[r.VMID] = true
+	}
+	for vmid := range held {
+		used[vmid] = true
 	}
 
 	// Try the preferred VMID first (same as source).

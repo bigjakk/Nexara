@@ -41,11 +41,12 @@ const (
 
 // --- a DBTX that answers GetCluster and nothing else ---
 
-// stubDBTX answers exactly one query — the clusters read behind
-// clientForCluster — and is its own pgx.Row, since that query returns one row.
+// stubDBTX answers the clusters read behind clientForCluster, being its own
+// pgx.Row since that query returns one row, and the VMIDs kept for customers.
 type stubDBTX struct {
 	t       *testing.T
 	cluster db.Cluster
+	held    []db.ListHeldPortalVMIDsRow
 	// execs, when non-nil, records every write instead of rejecting it.
 	execs *[]execCall
 }
@@ -99,8 +100,11 @@ func findExecArg(t *testing.T, execs []execCall, needle string, n int) string {
 	return ""
 }
 
-func (s stubDBTX) Query(context.Context, string, ...any) (pgx.Rows, error) {
-	s.t.Errorf("stubDBTX: unexpected Query — this path should only read one cluster")
+func (s stubDBTX) Query(_ context.Context, sql string, _ ...any) (pgx.Rows, error) {
+	if strings.Contains(sql, "-- name: ListHeldPortalVMIDs :many") {
+		return &stubRows[db.ListHeldPortalVMIDsRow]{t: s.t, rows: s.held}, nil
+	}
+	s.t.Errorf("stubDBTX: unexpected Query: %s", sql)
 	return nil, errors.New("stubDBTX: Query not expected")
 }
 
@@ -130,8 +134,9 @@ func (s stubDBTX) Scan(dest ...any) error {
 }
 
 // newCredTestOrchestrator wires an Orchestrator whose only cluster is the one
-// at serverURL, holding an encrypted credTestSecret.
-func newCredTestOrchestrator(t *testing.T, serverURL string, execs *[]execCall) *Orchestrator {
+// at serverURL, holding an encrypted credTestSecret; held are the VMIDs kept
+// for a customer's container there.
+func newCredTestOrchestrator(t *testing.T, serverURL string, execs *[]execCall, held ...int32) *Orchestrator {
 	t.Helper()
 	encrypted, err := crypto.Encrypt(credTestSecret, credTestKey)
 	if err != nil {
@@ -146,6 +151,9 @@ func newCredTestOrchestrator(t *testing.T, serverURL string, execs *[]execCall) 
 		TlsFingerprint:       credTestClusterFP,
 		IsActive:             true,
 	}}
+	for _, vmid := range held {
+		stub.held = append(stub.held, db.ListHeldPortalVMIDsRow{Vmid: vmid})
+	}
 	return NewOrchestrator(
 		db.New(stub),
 		credTestKey,
@@ -365,6 +373,66 @@ func TestExecuteCrossCluster_SendsEveryStorageTheGuestIsOn(t *testing.T) {
 			if !slices.Equal(got, tt.want) || form.Get("target-bridge") != "vmbr0:vmbr0" || configReads != 1 {
 				t.Errorf("sent target-storage %q and target-bridge %q after %d config reads; want %q, vmbr0:vmbr0 and one",
 					got, form.Get("target-bridge"), configReads, tt.want)
+			}
+		})
+	}
+}
+
+// A migrated guest never takes a VMID kept for a customer's container on the target cluster, whether
+// the job names it, Nexara picks one, or neither knows and Proxmox would reuse the source's.
+func TestExecuteCrossCluster_LeavesAHeldVMID(t *testing.T) {
+	t.Parallel()
+	const inUse = `{"data":[{"type":"lxc","vmid":101,"node":"pve-02"}]}` // the target cluster's one guest
+	for _, tt := range []struct {
+		name    string
+		target  int32
+		guests  string // the target cluster's listing, "" to refuse it
+		wantErr bool
+		sent    string
+	}{
+		{"the job names it", credTestSourceVM, inUse, true, ""},
+		{"the job names another", 999, inUse, false, "999"},
+		{"the next free one is picked", 0, inUse, false, "102"},
+		{"the target cluster's guests are unreadable", 0, "", true, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var mu sync.Mutex
+			sent := ""
+			mux := http.NewServeMux()
+			mux.HandleFunc("/api2/json/cluster/resources", func(w http.ResponseWriter, _ *http.Request) {
+				if tt.guests == "" {
+					w.WriteHeader(http.StatusInternalServerError)
+				}
+				_, _ = io.WriteString(w, tt.guests)
+			})
+			mux.HandleFunc("/api2/json/nodes/pve-01/qemu/100/config", func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, `{"data":{"scsi0":"store01:vm-100-disk-0,size=32G"}}`)
+			})
+			mux.HandleFunc("/api2/json/nodes/pve-01/qemu/100/remote_migrate", func(w http.ResponseWriter, r *http.Request) {
+				_ = r.ParseForm()
+				mu.Lock()
+				sent = r.PostForm.Get("target-vmid")
+				mu.Unlock()
+				_, _ = io.WriteString(w, `{"data":"UPID:pve-01:00001234:0001ABCD:65000000:qmigrate:100:nexara@pve!api:"}`)
+			})
+			srv := httptest.NewServer(mux)
+			defer srv.Close()
+			o := newCredTestOrchestrator(t, srv.URL, nil, credTestSourceVM)
+			srcClient, srcCluster, err := o.clientForCluster(context.Background(), uuid.New())
+			if err != nil {
+				t.Fatalf("clientForCluster: %v", err)
+			}
+			job := db.MigrationJob{SourceClusterID: uuid.New(), TargetClusterID: uuid.New(), SourceNode: credTestNode,
+				Vmid: credTestSourceVM, VmType: VMTypeQEMU, MigrationType: TypeCrossCluster,
+				NetworkMap: []byte(`{"vmbr0":"vmbr0"}`), StorageMap: []byte(`{}`), TargetVmid: tt.target}
+
+			_, err = o.executeCrossCluster(context.Background(), srcClient, srcCluster, job, &migrationContext{job: job})
+			mu.Lock()
+			defer mu.Unlock()
+			// Everyone who may see the job reads why: not that the VMID is a customer's.
+			if refused := err != nil && err.Error() == "VMID 100 is reserved. Choose another."; refused != tt.wantErr || sent != tt.sent {
+				t.Errorf("sent target-vmid %q, error %v; want %q, refused %v", sent, err, tt.sent, tt.wantErr)
 			}
 		})
 	}

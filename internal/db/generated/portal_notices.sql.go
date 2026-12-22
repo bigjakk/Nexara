@@ -16,7 +16,7 @@ import (
 const listPortalNoticesDue = `-- name: ListPortalNoticesDue :many
 
 SELECT m.id, m.cluster_id, c.name AS cluster_name, m.vmid, m.guest_type, m.display_name,
-       COALESCE(v.name, '')::text AS guest_name, v.type AS guest_row_type,
+       COALESCE(v.name, '')::text AS guest_name, v.type AS guest_row_type, m.tenure_started_at,
        m.restore_attention_at, m.restore_attention_notified_at, m.review_needed_at, m.review_notified_at,
        COALESCE((SELECT l.outcome FROM portal_restores l
                  WHERE l.machine_id = m.id AND l.state IN ('done', 'failed') AND l.finished_at <= m.restore_attention_at
@@ -41,6 +41,7 @@ type ListPortalNoticesDueRow struct {
 	DisplayName                string             `json:"display_name"`
 	GuestName                  string             `json:"guest_name"`
 	GuestRowType               pgtype.Text        `json:"guest_row_type"`
+	TenureStartedAt            time.Time          `json:"tenure_started_at"`
 	RestoreAttentionAt         pgtype.Timestamptz `json:"restore_attention_at"`
 	RestoreAttentionNotifiedAt pgtype.Timestamptz `json:"restore_attention_notified_at"`
 	ReviewNeededAt             pgtype.Timestamptz `json:"review_needed_at"`
@@ -69,6 +70,7 @@ func (q *Queries) ListPortalNoticesDue(ctx context.Context) ([]ListPortalNotices
 			&i.DisplayName,
 			&i.GuestName,
 			&i.GuestRowType,
+			&i.TenureStartedAt,
 			&i.RestoreAttentionAt,
 			&i.RestoreAttentionNotifiedAt,
 			&i.ReviewNeededAt,

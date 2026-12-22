@@ -577,6 +577,8 @@ type Querier interface {
 	CountManualPortalBackupsSince(ctx context.Context, arg CountManualPortalBackupsSinceParams) (int64, error)
 	CountNodeStatusesByCluster(ctx context.Context) ([]CountNodeStatusesByClusterRow, error)
 	CountNotificationDLQByState(ctx context.Context, hiddenMetrics []string) (CountNotificationDLQByStateRow, error)
+	// The backups of containers an owner has open in the cluster, on any of their machines.
+	CountOpenContainerBackupsOfOwner(ctx context.Context, arg CountOpenContainerBackupsOfOwnerParams) (int64, error)
 	CountOpenPortalBackupsOfCluster(ctx context.Context, clusterID uuid.UUID) (int64, error)
 	CountOpenPortalBackupsOfMachine(ctx context.Context, machineID uuid.UUID) (int64, error)
 	// As HasOpenPortalRestore: a 'checking' claim a crashed request left behind (10 minutes) is not open.
@@ -1107,17 +1109,20 @@ type Querier interface {
 	DetachNodeMaintenanceWindows(ctx context.Context, arg DetachNodeMaintenanceWindowsParams) (int64, error)
 	// The identity check's detach: only the record Load read, still holding the
 	// uid and first-seen time it compared, so a staff confirm-identity that
-	// re-anchored it in between is not undone by a stale request.
+	// re-anchored it in between is not undone by a stale request, and not one a
+	// restore keeps, which may have ended since Load read the record.
 	DetachPortalMachine(ctx context.Context, arg DetachPortalMachineParams) (int64, error)
 	// The destroy hook: the active record of a guest that was just destroyed. No row when
-	// the guest was not handed over, or a migration is taking the handover elsewhere: what was
-	// destroyed is then the copy left behind.
+	// the guest was not handed over, a migration is taking the handover elsewhere (what was
+	// destroyed is then the copy left behind), or a restore keeps the record (portal_restore_keeps):
+	// staff's own restore of the container, done wrong, is destroyed and made again.
 	DetachPortalMachineByGuest(ctx context.Context, arg DetachPortalMachineByGuestParams) (uuid.UUID, error)
 	// Staff's detach: access ends, the record and its history stay.
 	DetachPortalMachineByID(ctx context.Context, id uuid.UUID) (int64, error)
 	// The collector's: a destroy task that started at started_at (the caller adds its clock-skew
 	// margin) ended the guest, so the active record of that VMID, if handed over before, ends too. A
-	// conversion to a template ends it the same way: a template cannot be handed over.
+	// conversion to a template ends it the same way: a template cannot be handed over. Not one a restore
+	// keeps (DetachPortalMachineByGuest).
 	DetachPortalMachineOfDestroyedGuest(ctx context.Context, arg DetachPortalMachineOfDestroyedGuestParams) (uuid.UUID, error)
 	// The delete of an owner detaches its active machines in its own transaction, as
 	// portal_machines_owner_or_detached requires. The records and their history stay.
@@ -1608,7 +1613,8 @@ type Querier interface {
 	// Portal own-backup restore: the request side (migrations/000184, PORTAL-BACKUP-RESTORE-PLAN.md §8.3).
 	// "Open" is checking, dispatching, running or finalizing; a checking row nobody promoted for 10 minutes
 	// belongs to a request that died, and is neither open nor counted.
-	// What a machine shows of its restore: the open one, else the latest.
+	// A machine's open restore, else its latest. The identity check asks whoever owned the machine then; the
+	// portal's pages leave out one that ended before this owner's tenure (former_owners).
 	GetPortalRestoreState(ctx context.Context, machineID uuid.UUID) (GetPortalRestoreStateRow, error)
 	// One guest's CPU and memory since @since, and not before @not_before (the record's
 	// handover), in 30 second averages, newest first and at most 120 (an hour). The
@@ -2488,6 +2494,10 @@ type Querier interface {
 	ListGuestsByUID(ctx context.Context, arg ListGuestsByUIDParams) ([]Vm, error)
 	// Guests whose HA resource state is "error" (needs manual intervention).
 	ListHAErrorGuests(ctx context.Context) ([]ListHAErrorGuestsRow, error)
+	// The VMIDs of a cluster no new guest may take (portal.HeldVMIDs): those of the containers whose restore
+	// keeps their record (portal_restore_keeps). One being restored now is among them, as Proxmox may have
+	// removed it before the engine has seen the task fail.
+	ListHeldPortalVMIDs(ctx context.Context, clusterID uuid.UUID) ([]ListHeldPortalVMIDsRow, error)
 	// The History timeline every kind of object shares: one page of an object's
 	// entries, newest first, with the total under the same filters. Served by the
 	// History routes (internal/api/registry_history.go), each a kind of object
@@ -2958,11 +2968,12 @@ type Querier interface {
 	// storage (its comment is the notes' first line) answers backup_id and backup_time, and the caller
 	// builds the volume id.
 	ListPortalBackupNotedVolumes(ctx context.Context, arg ListPortalBackupNotedVolumesParams) ([]ListPortalBackupNotedVolumesRow, error)
-	// Candidates B: VM snapshots of these guests on a datastore and namespace a chosen pbs storage of the
-	// cluster reads (its listing is registered_pbs), of the server that listing is tied to.
+	// Candidates B: snapshots of these guests (scopes: [{vmid, guest_type, since}]), of each one's own kind, on a
+	// datastore and namespace a chosen pbs storage of the cluster reads (its listing is registered_pbs), of the
+	// server that listing is tied to.
 	ListPortalBackupPBSCandidates(ctx context.Context, arg ListPortalBackupPBSCandidatesParams) ([]ListPortalBackupPBSCandidatesRow, error)
 	// The facts pass and the listing (internal/backuparchive/facts.go, handlers/portal_backups.go).
-	// The VMs of a cluster with an active portal record that knows its uid, and when each tenure began: the
+	// The guests of a cluster with an active portal record that knows its uid, and when each tenure began: the
 	// guests whose backups the facts pass reads.
 	ListPortalBackupRecords(ctx context.Context, clusterID uuid.UUID) ([]ListPortalBackupRecordsRow, error)
 	// The backup storages staff offer to a cluster's handed-over machines (migrations/000183).
@@ -2974,7 +2985,7 @@ type Querier interface {
 	// The volumes of a storage that a present or deleting row already names: a backup is one row's at a time.
 	ListPortalBackupVolumesInUse(ctx context.Context, arg ListPortalBackupVolumesInUseParams) ([]ListPortalBackupVolumesInUseRow, error)
 	// The machine's current-tenure backups in the given states whose facts say what the row claims: read
-	// ok, the record's uid, a VM. A row the facts cannot vouch for is not portal-made as far as the count,
+	// ok, the record's uid, its kind of guest. A row the facts cannot vouch for is not portal-made as far as the count,
 	// rotation, delete and the listing's marks are concerned. Oldest first.
 	ListPortalBackupsOfMachine(ctx context.Context, arg ListPortalBackupsOfMachineParams) ([]ListPortalBackupsOfMachineRow, error)
 	ListPortalMachineMembersForStaff(ctx context.Context, machineID uuid.UUID) ([]ListPortalMachineMembersForStaffRow, error)
@@ -3054,7 +3065,8 @@ type Querier interface {
 	ListRecentAuditLogEnriched(ctx context.Context, accessibleClusterIds []uuid.UUID) ([]ListRecentAuditLogEnrichedRow, error)
 	// Failed tasks in the last 24h, grouped by type so we surface a count, not spam.
 	ListRecentFailedTasksByType(ctx context.Context) ([]ListRecentFailedTasksByTypeRow, error)
-	// A machine's newest restores for the staff view (volid is staff data).
+	// A machine's newest restores for the staff view (volid is staff data). container_storage is where a
+	// container was before, which a restore of a gone one goes back to.
 	ListRecentPortalRestores(ctx context.Context, arg ListRecentPortalRestoresParams) ([]ListRecentPortalRestoresRow, error)
 	ListRecoveryCodes(ctx context.Context, userID uuid.UUID) ([]ListRecoveryCodesRow, error)
 	// ListReportRuns backs the Reports run history, and takes the caller's
@@ -3859,7 +3871,8 @@ type Querier interface {
 	ResolveAlert(ctx context.Context, arg ResolveAlertParams) (int64, error)
 	// Closes the open failures of a notice that has since gone out. One being replayed settles itself.
 	ResolveNotificationDLQByDedupKey(ctx context.Context, dedupKey string) (int64, error)
-	// Staff resolve a flagged restore: it records who and when, and clears the machine's flag.
+	// Staff resolve a flagged restore: it records who and when, and clears the machine's flag. With
+	// confirmed it also ends the review staff's own restore of the container put the record in.
 	ResolvePortalRestore(ctx context.Context, arg ResolvePortalRestoreParams) (uuid.UUID, error)
 	// Ties each worker appliance to the Veeam cluster whose inventory lists the
 	// node it runs on (a PVE proxy's hostName is a Node name there, as Veeam
@@ -4160,7 +4173,8 @@ type Querier interface {
 	// none included: a node older than pve-manager 9.2.33 drops meta on its next
 	// write of the config (PVE/GuestIdentity.pm). Only on a change, as the
 	// updated_at trigger fires on any write. UpsertVM never writes them: a node's
-	// guest list carries no uid.
+	// guest list carries no uid. The lock listed beside them goes with them: with
+	// create, the uid is not the guest's own yet (portal.Decide).
 	SetVMIdentity(ctx context.Context, arg SetVMIdentityParams) (int64, error)
 	SetVMImportJobUPID(ctx context.Context, arg SetVMImportJobUPIDParams) error
 	SetVMOSType(ctx context.Context, arg SetVMOSTypeParams) error

@@ -44,7 +44,8 @@ const (
 	failDispatchLost = "dispatch_lost"
 	failNotFound     = "not_found"
 	failAmbiguous    = "ambiguous"
-	failGone         = "gone" // found in neither inventory, not deleted by the portal
+	failGone         = "gone"     // found in neither inventory, not deleted by the portal
+	failTooLong      = "too_long" // a container's, stopped by the engine (stopOverrun)
 )
 
 // The limits of the design (PLAN-P4 Decisions 5, 7, 9, 10, 11).
@@ -96,6 +97,7 @@ type Queries interface {
 	CountOpenPortalBackupsOfMachine(ctx context.Context, machineID uuid.UUID) (int64, error)
 	CountManualPortalBackupsSince(ctx context.Context, arg db.CountManualPortalBackupsSinceParams) (int64, error)
 	CountOpenPortalBackupsOfCluster(ctx context.Context, clusterID uuid.UUID) (int64, error)
+	CountOpenContainerBackupsOfOwner(ctx context.Context, arg db.CountOpenContainerBackupsOfOwnerParams) (int64, error)
 	InsertPortalBackupClaim(ctx context.Context, arg db.InsertPortalBackupClaimParams) (db.PortalBackup, error)
 	DeletePortalBackupClaim(ctx context.Context, id uuid.UUID) (int64, error)
 	SetPortalBackupRunning(ctx context.Context, arg db.SetPortalBackupRunningParams) (uuid.UUID, error)
@@ -138,6 +140,11 @@ type Client interface {
 	TriggerBackup(ctx context.Context, node string, params proxmox.BackupParams) (string, error)
 	GetStorageVolume(ctx context.Context, node, storage, volume string) (proxmox.StorageVolume, error)
 	DeleteStorageContent(ctx context.Context, node, storage, volume string) (string, error)
+	GetGuestState(ctx context.Context, node string, container bool, vmid int) (proxmox.GuestState, error)
+	GetCTSnapshotFeature(ctx context.Context, node string, vmid int) (bool, error)
+	GetCTConfig(ctx context.Context, node string, vmid int) (proxmox.VMConfig, error)
+	GetTaskLog(ctx context.Context, node, upid string, start int) ([]proxmox.TaskLogEntry, error)
+	StopNodeTask(ctx context.Context, node, upid string) error
 }
 
 // ClientFor builds the cluster's client.
@@ -204,6 +211,8 @@ const (
 	CodeNotPortalBackup    = "not_portal_backup"
 	CodeBackupProtected    = "backup_protected"
 	CodeBackupDeleting     = "backup_deleting"
+	CodeStopFirst          = "stop_first"
+	CodeNoLiveBackups      = "no_live_backups"
 	CodeCheckFailed        = "check_failed"
 	CodeNeedsProvider      = "needs_provider" // a failed restore left the machine waiting for staff
 	CodeSlotGone           = "slot_gone"      // a scheduled slot another pass took: never shown to anyone
@@ -229,6 +238,7 @@ var refusalStatus = map[string]int{
 	CodeBackupsBusy: http.StatusTooManyRequests, CodeBackupNotFound: http.StatusNotFound, CodeNotPortalBackup: http.StatusConflict,
 	CodeBackupProtected: http.StatusConflict, CodeBackupDeleting: http.StatusConflict, CodeCheckFailed: http.StatusServiceUnavailable,
 	CodeSlotGone: http.StatusConflict, CodeNeedsProvider: http.StatusConflict,
+	CodeStopFirst: http.StatusConflict, CodeNoLiveBackups: http.StatusConflict,
 }
 
 func refuse(code, reason string) *Refusal {
@@ -247,8 +257,10 @@ type Engine struct {
 	logger   *slog.Logger
 	now      func() time.Time
 
-	mu     sync.Mutex
-	notBef map[uuid.UUID]time.Time // the earliest next rotation attempt of a row
+	mu       sync.Mutex
+	notBef   map[uuid.UUID]time.Time    // the earliest next rotation attempt of a row
+	runs     map[uuid.UUID]containerRun // the containers' backups that have begun, by row
+	refusals map[uuid.UUID]string       // why a machine's due run could not start last time
 }
 
 // New creates the engine. pub may be nil.
@@ -257,7 +269,7 @@ func New(q Queries, tx Tx, settings Settings, client ClientFor, pub audit.Publis
 		logger = slog.Default()
 	}
 	return &Engine{q: q, tx: tx, settings: settings, client: client, pub: pub, logger: logger, now: time.Now,
-		notBef: map[uuid.UUID]time.Time{}}
+		notBef: map[uuid.UUID]time.Time{}, runs: map[uuid.UUID]containerRun{}, refusals: map[uuid.UUID]string{}}
 }
 
 // hold spaces the next rotation attempt of a row.

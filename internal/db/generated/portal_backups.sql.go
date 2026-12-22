@@ -196,11 +196,11 @@ func (q *Queries) ListBackupFactsByVolids(ctx context.Context, arg ListBackupFac
 }
 
 const listBackupFactsCandidatesInPBS = `-- name: ListBackupFactsCandidatesInPBS :many
-SELECT f.id, f.volid, s.backup_id, s.backup_time
+SELECT f.id, f.volid, s.backup_type, s.backup_id, s.backup_time
 FROM backup_facts f
 JOIN pve_backup_listings l ON l.cluster_id = f.cluster_id AND l.storage = f.storage AND l.state = 'registered_pbs'
 JOIN pbs_snapshots s ON s.pbs_server_id = l.pbs_server_id AND s.datastore = l.datastore AND s.ns = l.namespace
-                    AND s.backup_type = 'vm'
+                    AND s.backup_type IN ('vm', 'ct')
                     AND s.backup_time = f.ctime AND s.size = f.size
 WHERE f.cluster_id = $1::uuid AND f.node = ''
 `
@@ -208,6 +208,7 @@ WHERE f.cluster_id = $1::uuid AND f.node = ''
 type ListBackupFactsCandidatesInPBSRow struct {
 	ID         uuid.UUID `json:"id"`
 	Volid      string    `json:"volid"`
+	BackupType string    `json:"backup_type"`
 	BackupID   string    `json:"backup_id"`
 	BackupTime int64     `json:"backup_time"`
 }
@@ -226,6 +227,7 @@ func (q *Queries) ListBackupFactsCandidatesInPBS(ctx context.Context, clusterID 
 		if err := rows.Scan(
 			&i.ID,
 			&i.Volid,
+			&i.BackupType,
 			&i.BackupID,
 			&i.BackupTime,
 		); err != nil {
@@ -385,11 +387,11 @@ const listPortalBackupPBSCandidates = `-- name: ListPortalBackupPBSCandidates :m
 SELECT l.storage, l.datastore, l.namespace, s.pbs_server_id, s.backup_id, s.backup_time, s.size, s.verify_state
 FROM pve_backup_listings l
 JOIN pbs_snapshots s ON s.pbs_server_id = l.pbs_server_id AND s.datastore = l.datastore AND s.ns = l.namespace
-JOIN jsonb_to_recordset($1::jsonb) AS t(vmid int, since bigint) ON s.backup_id = t.vmid::text
+JOIN jsonb_to_recordset($1::jsonb) AS t(vmid int, guest_type text, since bigint) ON s.backup_id = t.vmid::text
 WHERE l.cluster_id = $2::uuid
   AND l.state = 'registered_pbs' AND l.storage_type = 'pbs'
   AND l.storage = ANY ($3::text[])
-  AND s.backup_type = 'vm' AND s.backup_time >= t.since
+  AND s.backup_type = CASE t.guest_type WHEN 'lxc' THEN 'ct' ELSE 'vm' END AND s.backup_time >= t.since
 ORDER BY s.backup_time DESC, l.storage
 `
 
@@ -410,8 +412,9 @@ type ListPortalBackupPBSCandidatesRow struct {
 	VerifyState string    `json:"verify_state"`
 }
 
-// Candidates B: VM snapshots of these guests on a datastore and namespace a chosen pbs storage of the
-// cluster reads (its listing is registered_pbs), of the server that listing is tied to.
+// Candidates B: snapshots of these guests (scopes: [{vmid, guest_type, since}]), of each one's own kind, on a
+// datastore and namespace a chosen pbs storage of the cluster reads (its listing is registered_pbs), of the
+// server that listing is tied to.
 func (q *Queries) ListPortalBackupPBSCandidates(ctx context.Context, arg ListPortalBackupPBSCandidatesParams) ([]ListPortalBackupPBSCandidatesRow, error) {
 	rows, err := q.db.Query(ctx, listPortalBackupPBSCandidates, arg.Scopes, arg.ClusterID, arg.Storages)
 	if err != nil {
@@ -443,18 +446,19 @@ func (q *Queries) ListPortalBackupPBSCandidates(ctx context.Context, arg ListPor
 
 const listPortalBackupRecords = `-- name: ListPortalBackupRecords :many
 
-SELECT vmid, tenure_started_at FROM portal_machines
-WHERE cluster_id = $1::uuid AND detached_at IS NULL AND guest_type = 'qemu' AND pve_uid <> ''
+SELECT vmid, guest_type, tenure_started_at FROM portal_machines
+WHERE cluster_id = $1::uuid AND detached_at IS NULL AND pve_uid <> ''
 ORDER BY vmid
 `
 
 type ListPortalBackupRecordsRow struct {
 	Vmid            int32     `json:"vmid"`
+	GuestType       string    `json:"guest_type"`
 	TenureStartedAt time.Time `json:"tenure_started_at"`
 }
 
 // The facts pass and the listing (internal/backuparchive/facts.go, handlers/portal_backups.go).
-// The VMs of a cluster with an active portal record that knows its uid, and when each tenure began: the
+// The guests of a cluster with an active portal record that knows its uid, and when each tenure began: the
 // guests whose backups the facts pass reads.
 func (q *Queries) ListPortalBackupRecords(ctx context.Context, clusterID uuid.UUID) ([]ListPortalBackupRecordsRow, error) {
 	rows, err := q.db.Query(ctx, listPortalBackupRecords, clusterID)
@@ -465,7 +469,7 @@ func (q *Queries) ListPortalBackupRecords(ctx context.Context, clusterID uuid.UU
 	items := []ListPortalBackupRecordsRow{}
 	for rows.Next() {
 		var i ListPortalBackupRecordsRow
-		if err := rows.Scan(&i.Vmid, &i.TenureStartedAt); err != nil {
+		if err := rows.Scan(&i.Vmid, &i.GuestType, &i.TenureStartedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

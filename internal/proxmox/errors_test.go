@@ -104,3 +104,30 @@ func TestIsLockedError(t *testing.T) {
 		})
 	}
 }
+
+// The errors go through checkStatus, as a real answer's do.
+func TestIsGuestConfigMissingError(t *testing.T) {
+	t.Parallel()
+	const gone = `{"data":null,"message":"Configuration file 'nodes/pve-01/lxc/104.conf' does not exist\n"}`
+	for _, tt := range []struct {
+		name   string
+		status int
+		body   string
+		want   bool
+	}{
+		{"a guest with no configuration on the node", 500, gone, true},
+		{"another failure on the node", 500, `{"data":null,"message":"unable to read file '/etc/pve/nodes/pve-01/lxc/104.conf'\n"}`, false},
+		{"a node that can't be reached", 595, `{"data":null,"message":"No route to host\n"}`, false},
+		{"a proxy's page that quotes the sentence", 502, gone, false},
+		{"no rights on the guest", 403, gone, false},
+		{"a 404", 404, gone, false},
+	} {
+		err := fmt.Errorf("get CT 104 config on pve-01: %w", checkStatus(tt.status, []byte(tt.body), newErrorSecrets()))
+		if got := IsGuestConfigMissingError(err); got != tt.want {
+			t.Errorf("%s: IsGuestConfigMissingError(%v) = %v, want %v", tt.name, err, got, tt.want)
+		}
+	}
+	if IsGuestConfigMissingError(nil) || IsGuestConfigMissingError(errors.New("Configuration file 'x' does not exist")) {
+		t.Error("an error that is not Proxmox's answer reads as a missing guest")
+	}
+}

@@ -124,6 +124,13 @@ func (f *fakeDB) CountOpenPortalBackupsOfCluster(_ context.Context, id uuid.UUID
 	return f.count(func(b *db.PortalBackup) bool { return b.ClusterID == id && open(b) }), nil
 }
 
+func (f *fakeDB) CountOpenContainerBackupsOfOwner(_ context.Context, a db.CountOpenContainerBackupsOfOwnerParams) (int64, error) {
+	return f.count(func(b *db.PortalBackup) bool {
+		m := f.machines[b.MachineID]
+		return m != nil && b.ClusterID == a.ClusterID && open(b) && m.GuestType == "lxc" && m.OwnerID == a.OwnerID
+	}), nil
+}
+
 func (f *fakeDB) InsertPortalBackupClaim(_ context.Context, a db.InsertPortalBackupClaimParams) (db.PortalBackup, error) {
 	for _, b := range f.backups {
 		if b.MachineID == a.MachineID && open(b) {
@@ -180,7 +187,7 @@ func (f *fakeDB) ListOpenPortalBackups(context.Context) ([]db.ListOpenPortalBack
 			Node: b.Node, Storage: b.Storage, KeyNode: b.KeyNode, Volid: b.Volid, Ctime: b.Ctime, Size: b.Size,
 			Scheduled: b.Scheduled, CreatedBy: b.CreatedBy, State: b.State, Upid: b.Upid, DeleteUpid: b.DeleteUpid,
 			DeletedBy: b.DeletedBy, CreatedAt: b.CreatedAt, UpdatedAt: b.UpdatedAt,
-			PveUid: m.PveUid, TenureStartedAt: m.TenureStartedAt, DetachedAt: m.DetachedAt})
+			PveUid: m.PveUid, GuestType: m.GuestType, TenureStartedAt: m.TenureStartedAt, DetachedAt: m.DetachedAt})
 	}
 	return out, nil
 }
@@ -224,7 +231,7 @@ func (f *fakeDB) verified(b *db.PortalBackup) bool {
 	}
 	for _, x := range f.facts {
 		if x.ClusterID == b.ClusterID && x.Node == b.KeyNode && x.Volid == b.Volid && x.Ctime == b.Ctime && x.Size == b.Size &&
-			x.State == "ok" && x.Uid == m.PveUid && x.GuestType == "qemu" {
+			x.State == "ok" && x.Uid == m.PveUid && x.GuestType == m.GuestType {
 			return true
 		}
 	}
@@ -489,6 +496,35 @@ type fakeClient struct {
 	volumes   map[string]proxmox.StorageVolume // by volid; absent: the volume does not exist
 	readErr   error
 	deleteErr error
+
+	stopped     bool // the container
+	snapshots   bool // every volume of the container can be snapshotted
+	stateErr    error
+	snapshotErr error
+	config      proxmox.VMConfig
+	log         []proxmox.TaskLogEntry
+	stops       []string // UPIDs
+}
+
+func (c *fakeClient) GetCTConfig(context.Context, string, int) (proxmox.VMConfig, error) {
+	return c.config, nil
+}
+
+func (c *fakeClient) GetTaskLog(context.Context, string, string, int) ([]proxmox.TaskLogEntry, error) {
+	return c.log, nil
+}
+
+func (c *fakeClient) StopNodeTask(_ context.Context, _, upid string) error {
+	c.stops = append(c.stops, upid)
+	return nil
+}
+
+func (c *fakeClient) GetGuestState(context.Context, string, bool, int) (proxmox.GuestState, error) {
+	return proxmox.GuestState{Status: map[bool]string{true: "stopped", false: "running"}[c.stopped]}, c.stateErr
+}
+
+func (c *fakeClient) GetCTSnapshotFeature(context.Context, string, int) (bool, error) {
+	return c.snapshots, c.snapshotErr
 }
 
 const upidFmt = "UPID:pve-01:00001234:0005678A:6764A1B0:"

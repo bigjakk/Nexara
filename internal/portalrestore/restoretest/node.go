@@ -5,6 +5,8 @@ package restoretest
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
 	"slices"
 	"sync"
 
@@ -29,6 +31,32 @@ type Node struct {
 	FailFW   error
 	FailSet  error // what SetVMConfig answers (nothing is written)
 	Calls    []string
+
+	Container bool                      // an LXC guest
+	Gone      bool                      // no node holds its configuration
+	FailCfg   error                     // what a read of the configuration answers instead
+	At        string                    // the one node that holds it, "" for any
+	Resources []proxmox.ClusterResource // the cluster's listing
+	FailList  error                     // what the listing answers instead
+}
+
+// configOn is the configuration as the guest type's own path on the node answers it: for a guest of the
+// other type, or one that is not there, the error of a missing file.
+func (n *Node) configOn(node string, container bool, vmid int) (proxmox.VMConfig, error) {
+	if n.FailCfg != nil {
+		return nil, n.FailCfg
+	}
+	if n.Gone || container != n.Container || n.At != "" && n.At != node {
+		return nil, &proxmox.APIError{StatusCode: http.StatusInternalServerError,
+			Message: fmt.Sprintf("Configuration file 'nodes/%s/%s/%d.conf' does not exist\n", node, map[bool]string{true: "lxc", false: "qemu-server"}[container], vmid)}
+	}
+	return n.Cfg, nil
+}
+
+func (n *Node) GetClusterResources(context.Context, string) ([]proxmox.ClusterResource, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.Resources, n.FailList
 }
 
 func (n *Node) note(s string) { n.Calls = append(n.Calls, s) }
@@ -40,15 +68,32 @@ func (n *Node) GetTaskStatus(context.Context, string, string) (*proxmox.TaskStat
 	return &proxmox.TaskStatus{Status: n.TaskStat, ExitStatus: n.Exit}, nil
 }
 
-func (n *Node) GetVMConfig(context.Context, string, int) (proxmox.VMConfig, error) {
+func (n *Node) GetVMConfig(_ context.Context, node string, vmid int) (proxmox.VMConfig, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	return n.Cfg, nil
+	return n.configOn(node, false, vmid)
 }
 
-func (n *Node) SetVMConfig(_ context.Context, _ string, _ int, f map[string]string) error {
+func (n *Node) GetCTConfig(_ context.Context, node string, vmid int) (proxmox.VMConfig, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	return n.configOn(node, true, vmid)
+}
+
+func (n *Node) SetVMConfig(_ context.Context, node string, vmid int, f map[string]string) error {
+	return n.setConfig(node, false, vmid, f)
+}
+
+func (n *Node) SetContainerConfig(_ context.Context, node string, vmid int, f map[string]string) error {
+	return n.setConfig(node, true, vmid, f)
+}
+
+func (n *Node) setConfig(node string, container bool, vmid int, f map[string]string) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if _, err := n.configOn(node, container, vmid); err != nil {
+		return err
+	}
 	n.SetCfgs = append(n.SetCfgs, f)
 	if n.FailSet != nil {
 		return n.FailSet
@@ -78,9 +123,12 @@ func splitComma(s string) []string {
 	return append(out, cur)
 }
 
-func (n *Node) GetGuestFirewallOptions(context.Context, string, string, int) (*proxmox.GuestFirewallOptions, error) {
+func (n *Node) GetGuestFirewallOptions(_ context.Context, node, guestType string, vmid int) (*proxmox.GuestFirewallOptions, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	if _, err := n.configOn(node, guestType == "lxc", vmid); err != nil {
+		return nil, err
+	}
 	o := &proxmox.GuestFirewallOptions{}
 	for k, v := range n.Options {
 		b := proxmox.FlexBool(v == "1")

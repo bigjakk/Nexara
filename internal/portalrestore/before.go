@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/bigjakk/nexara/internal/portal"
+	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
 // Before is what a portal restore row's `before` column holds (plan §5): the guest as the checks
@@ -18,6 +19,19 @@ type Before struct {
 	Tags        string             `json:"tags"`
 	Digest      string             `json:"digest"` // the configuration's digest, for the last look
 	Firewall    *Firewall          `json:"firewall"`
+	Volumes     map[string]string  `json:"volumes,omitempty"` // a container's (ContainerVolumes)
+}
+
+// ContainerVolumes are the volumes of a container's root file system and mount points. A restore
+// makes every one anew, so finding the same ones after it failed proves it touched none of them.
+func ContainerVolumes(cfg proxmox.VMConfig) map[string]string {
+	out := map[string]string{}
+	for k, v := range cfg {
+		if s, ok := v.(string); ok && portal.DiskKeyRE.MatchString(k) {
+			out[k], _ = portal.ContainerVolume(s)
+		}
+	}
+	return out
 }
 
 // ParseBefore reads a row's before. One without its firewall cannot be put back or compared, so
@@ -59,6 +73,9 @@ func SettingsDiff(now, before portal.BackupFacts) []string {
 	}
 	if now.CipasswordPresent != before.CipasswordPresent {
 		keys = append(keys, "cipassword")
+	}
+	if now.RawLXC != before.RawLXC {
+		keys = append(keys, "lxc")
 	}
 	slices.Sort(keys)
 	return slices.Compact(keys)

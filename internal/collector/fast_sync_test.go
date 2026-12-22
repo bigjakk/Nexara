@@ -444,6 +444,23 @@ func TestSyncClusterResources(t *testing.T) {
 		}
 	})
 
+	// A guest being restored has a uid that is not its own, and only its lock says so: the two are recorded
+	// together, even while the listing cannot report the guest.
+	t.Run("a guest being restored gets its uid with its lock", func(t *testing.T) {
+		srv := newResourceServer(t, []proxmox.ClusterResource{nodeOnline,
+			{Type: "qemu", VMID: 100, Node: "pve1", Status: "unknown", UID: "bcdefghij234567klmna", Lock: "create"}})
+		defer srv.Close()
+		mq := newMockQueries()
+		cluster := makeCluster(t, srv.URL)
+		seedFastSync(mq, cluster, "online", "running", "linux01")
+		if err := newTestSyncer(mq).syncClusterResources(context.Background(), cluster); err != nil {
+			t.Fatal(err)
+		}
+		if got := mq.vms[fmt.Sprintf("%s:%d", cluster.ID.String(), 100)]; got.Uid != "bcdefghij234567klmna" || got.LockState != "create" {
+			t.Errorf("recorded uid %q with lock %q", got.Uid, got.LockState)
+		}
+	})
+
 	t.Run("guest absent from cluster config is deleted immediately", func(t *testing.T) {
 		srv := newResourceServer(t, []proxmox.ClusterResource{nodeOnline})
 		defer srv.Close()

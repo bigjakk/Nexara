@@ -12,9 +12,10 @@ import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { usePermissions } from "@/hooks/usePermissions";
 import { ApiClientError } from "@/lib/api-client";
 import { describeError } from "@/lib/api-error";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, formatExactDateTime } from "@/lib/format";
 import type { StaffPortal, StaffPortalRestore } from "@/types/api";
 import { useResolvePortalRestore } from "../api/portal-admin-queries";
+import { isLost } from "../lib/lost-container";
 
 const RESOLVE_ERRORS = [
   "restore_running",
@@ -35,11 +36,14 @@ export function RestoresPanel({
   clusterId,
   vmid,
   kind,
+  canGrant,
   portal,
 }: {
   clusterId: string;
   vmid: number;
   kind: "vm" | "container";
+  /** Whether the caller holds what a handover of the guest needs. */
+  canGrant: boolean;
   portal: StaffPortal;
 }) {
   const { t } = useTranslation("portal-admin");
@@ -48,6 +52,9 @@ export function RestoresPanel({
   const settle = useSaveOutcome();
   const [error, setError] = useState<unknown>(null);
   const [confirmFirewall, setConfirmFirewall] = useState<true | null>(null);
+  // The settings that differ, while staff are asked about them, and that they said yes.
+  const [differing, setDiffering] = useState<string[] | null>(null);
+  const [accepted, setAccepted] = useState(false);
 
   const restores = portal.restores ?? [];
   const attention = portal.machine?.restore_attention_at ?? null;
@@ -55,22 +62,27 @@ export function RestoresPanel({
   const newest = restores[0];
   if (restores.length === 0 && attention === null) return null;
 
-  const canResolve =
-    hasPermission("manage", "portal") && hasPermission("manage", kind);
   // The box says what set the flag: the newest restore that has ended, not a retry under way.
   const lastEnded = restores.find(ended);
+  const lost = isLost(kind, lastEnded);
+  const canResolve =
+    hasPermission("manage", "portal") &&
+    (lost ? canGrant : hasPermission("manage", kind));
   const canFirewall = hasPermission("manage", "network");
   const open = newest !== undefined && !ended(newest);
   const code = error instanceof ApiClientError ? error.body.error : "";
   const firewallDiffers = code === "firewall_differs";
 
-  const send = (restoreFirewall: boolean) => {
+  const send = (restoreFirewall: boolean, acceptSettings: boolean) => {
     if (newest === undefined) return;
     setError(null);
     settle(
       resolve.mutateAsync({
         restoreId: newest.id,
-        body: restoreFirewall ? { restore_firewall: true } : {},
+        body: {
+          ...(restoreFirewall && { restore_firewall: true }),
+          ...(acceptSettings && { accept_settings: true }),
+        },
       }),
       {
         action: `Resolving the restore of guest ${String(vmid)}`,
@@ -81,7 +93,16 @@ export function RestoresPanel({
             ),
           );
         },
-        onError: setError,
+        onError: (err) => {
+          if (
+            err instanceof ApiClientError &&
+            err.body.error === "settings_differ"
+          ) {
+            setDiffering(err.body.settings ?? []);
+            return;
+          }
+          setError(err);
+        },
       },
     );
   };
@@ -99,7 +120,11 @@ export function RestoresPanel({
               })}
             </p>
           )}
-          <p className="mt-1">{t("guest.attentionAdvice")}</p>
+          {lost ? (
+            <LostAdvice portal={portal} vmid={vmid} canGrant={canGrant} />
+          ) : (
+            <p className="mt-1">{t("guest.attentionAdvice")}</p>
+          )}
           {open && <p className="mt-1.5">{t("guest.resolveRunning")}</p>}
           {firewallDiffers && (
             <p role="alert" className="mt-1.5">
@@ -122,7 +147,8 @@ export function RestoresPanel({
                 variant="outline"
                 disabled={open || resolve.isPending || newest === undefined}
                 onClick={() => {
-                  send(false);
+                  setAccepted(false); // the container may be another by now
+                  send(false, false);
                 }}
               >
                 {resolve.isPending ? (
@@ -184,12 +210,59 @@ export function RestoresPanel({
           setConfirmFirewall(null);
         }}
         onConfirm={() => {
-          send(true);
+          send(true, accepted);
         }}
         title={() => t("guest.putFirewallBackTitle")}
         description={() => t("guest.putFirewallBackBody")}
         confirmLabel={t("guest.putFirewallBack")}
       />
+      <ConfirmDeleteDialog
+        target={differing}
+        onClose={() => {
+          setDiffering(null);
+        }}
+        onConfirm={() => {
+          setAccepted(true);
+          send(false, true);
+        }}
+        title={() => t("guest.acceptSettingsTitle")}
+        description={(settings) =>
+          t("guest.acceptSettingsBody", { settings: settings.join(", ") })
+        }
+        confirmLabel={t("guest.acceptSettings")}
+        destructive={false}
+      />
+    </>
+  );
+}
+
+/** What staff do about a container that its restore removed, or may have. */
+function LostAdvice({
+  portal,
+  vmid,
+  canGrant,
+}: {
+  portal: StaffPortal;
+  vmid: number;
+  canGrant: boolean;
+}) {
+  const { t } = useTranslation("portal-admin");
+  // Not there: no guest on the VMID, or another one (staff's restore of a copy, say).
+  const absent =
+    portal.identity?.current?.uid !== (portal.identity?.stored.uid ?? "");
+  const storage = portal.restores?.find(ended)?.storage ?? "";
+  return (
+    <>
+      <p className="mt-1">
+        {t(absent ? "guest.goneAdvice" : "guest.lostAdvice", { vmid })}
+        {storage !== "" && ` ${t("guest.goneStorage", { storage })}`}
+      </p>
+      <p className="mt-1">
+        {t("guest.tenureAdvice", {
+          since: formatExactDateTime(portal.machine?.tenure_started_at),
+        })}
+      </p>
+      {!canGrant && <p className="mt-1">{t("guest.resolveNeeds")}</p>}
     </>
   );
 }

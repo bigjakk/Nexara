@@ -24,7 +24,7 @@ func TestEligibleBackups(t *testing.T) {
 		return c
 	}
 	in := func(cs ...portal.BackupCandidate) portal.EligibleInput {
-		return portal.EligibleInput{PVEUID: testUID, TenureStarted: tenure, MachineNode: "pve-01", ChosenStorages: map[string]bool{"store01": true}, Candidates: cs}
+		return portal.EligibleInput{GuestType: "qemu", PVEUID: testUID, TenureStarted: tenure, MachineNode: "pve-01", ChosenStorages: map[string]bool{"store01": true}, Candidates: cs}
 	}
 	tests := []struct {
 		name         string
@@ -60,6 +60,27 @@ func TestEligibleBackups(t *testing.T) {
 			t.Errorf("%s: shown %d checking %d %+v, want %d and %d (%s)", tc.name, len(got.Backups), got.CheckingCount, got.Backups, tc.shown, tc.check, tc.status)
 		}
 	}
+	t.Run("a container is shown its own kind", func(t *testing.T) {
+		ct := func(inventory, facts string) portal.EligibleInput {
+			i := in(cand(func(c *portal.BackupCandidate) {
+				c.GuestType, c.Facts = inventory, &portal.FactsRow{State: "ok", UID: testUID, GuestType: facts}
+			}))
+			i.GuestType = "lxc"
+			return i
+		}
+		for _, tt := range []struct {
+			inventory, facts string
+			want             int
+		}{{"lxc", "lxc", 1}, {"qemu", "qemu", 0}, {"lxc", "qemu", 0}, {"qemu", "lxc", 0}} {
+			if got := portal.EligibleBackups(ct(tt.inventory, tt.facts)); len(got.Backups) != tt.want {
+				t.Errorf("inventory %s, facts %s: %d shown, want %d", tt.inventory, tt.facts, len(got.Backups), tt.want)
+			}
+		}
+		i := ct("", "")
+		if i.GuestType = ""; len(portal.EligibleBackups(i).Backups) != 0 {
+			t.Error("a record of no known kind is shown backups")
+		}
+	})
 	t.Run("no uid on the record shows nothing", func(t *testing.T) {
 		i := in(cand(func(*portal.BackupCandidate) {}))
 		i.PVEUID = ""

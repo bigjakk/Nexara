@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/test-utils";
 import { bodiesOf, stubApi } from "@/test/fetch-stub";
 import { grantPermissions } from "@/test/permissions";
+import { formatExactDateTime } from "@/lib/format";
 import { useAuthStore } from "@/stores/auth-store";
 import type { StaffPortal, StaffPortalRestore } from "@/types/api";
 import { toast } from "sonner";
@@ -63,6 +64,7 @@ const handedOver = (
     backup_hour: 3,
     backup_next_at: "2026-12-21T03:07:00Z",
     restore_attention_at: null,
+    tenure_started_at: "2026-12-01T09:30:00Z",
     created_at: "2026-12-01T00:00:00Z",
     ...over,
   },
@@ -91,13 +93,13 @@ async function confirmHandOver(user: ReturnType<typeof userEvent.setup>) {
   await user.click(within(dialog).getByRole("button", { name: "Hand over" }));
 }
 
-function renderTab() {
+function renderTab(kind: "vm" | "container" = "vm") {
   return renderWithProviders(
     <GuestPortalTab
       clusterId="cluster-1"
       vmid={100}
       guestName="linux01"
-      kind="vm"
+      kind={kind}
     />,
   );
 }
@@ -916,6 +918,105 @@ describe("GuestPortalTab - restores", () => {
     ) as HTMLElement;
     expect(box).toHaveTextContent("Failed, the machine has no disks now");
     expect(box).not.toHaveTextContent("store01:backup/vm/100/retry");
+  });
+
+  const onContainers = GRANTS.map((g) => g.replace(":vm", ":container"));
+  const lost = (over: Partial<StaffPortalRestore>): StaffPortal => ({
+    ...handedOver({
+      state: "unavailable",
+      restore_attention_at: "2026-12-11T10:05:00Z",
+    }),
+    restores: [restore({ outcome: "failed_gone", ...over })],
+  });
+
+  it.each([
+    ["failed_gone", /^Proxmox removed this container/],
+    ["failed_unknown", /^A customer's restore of this container did not/],
+  ] as const)(
+    "says how a container that is not there comes back, and why Resolve waits for it (%s)",
+    async (outcome, callout) => {
+      grantPermissions("manage:portal", ...onContainers);
+      stubApi(
+        // Another container is on the VMID, which is not it either.
+        { [PORTAL]: { ...lost({ outcome, storage: "store02" }), identity } },
+        {
+          [`POST ${RESOLVE}`]: answer(409, {
+            error: "restore_first",
+            message: "Restore a backup to VMID 100 first.",
+          }),
+        },
+      );
+      const user = userEvent.setup();
+      const { unmount } = renderTab("container");
+      expect(await screen.findByText(callout)).toBeInTheDocument();
+      expect(screen.queryByText(/a cluster that is down/)).toBeNull();
+      expect(
+        screen.getByText(
+          /own backups to VMID 100 with Unique off.+ on the storage store02\.$/,
+        ),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          `Use a backup taken after ${formatExactDateTime("2026-12-01T09:30:00Z")}: an older one can hold an earlier owner's files.`,
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/^Resolving gives the customer/)).toBeNull();
+      await user.click(screen.getByRole("button", { name: "Resolve" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Restore a backup to VMID 100 first.",
+      );
+      unmount();
+
+      // Resolving it hands the customer a container, so it takes what a handover takes.
+      grantPermissions("manage:portal", "view:container", "manage:container");
+      renderTab("container");
+      expect(
+        await screen.findByText(/^Resolving gives the customer/),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Resolve" })).toBeNull();
+    },
+  );
+
+  it("names the settings that differ before a container is given back, and keeps the yes for the firewall", async () => {
+    grantPermissions("manage:portal", ...onContainers, "manage:network");
+    const answers = [
+      answer(409, {
+        error: "settings_differ",
+        message: "x",
+        settings: ["memory", "net0"],
+      }),
+      answer(409, { error: "firewall_differs", message: "x" }),
+      answer(200, { resolved: true, firewall_restored: true }),
+    ];
+    // Staff restored it: the container handed over is on the VMID again.
+    const back = { ...identity.current, uid: identity.stored.uid };
+    stubApi(
+      { [PORTAL]: { ...lost({}), identity: { ...identity, current: back } } },
+      { [`POST ${RESOLVE}`]: () => (answers.shift() ?? answer(500, {}))() },
+    );
+    const user = userEvent.setup();
+    renderTab("container");
+    expect(await screen.findByText(/^Look at the container/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Resolve" }));
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent(
+      "These settings are not as they were before the restore: memory, net0.",
+    );
+    await user.click(screen.getByRole("button", { name: "Resolve anyway" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Put the firewall back" }),
+    );
+    await user.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", {
+        name: "Put the firewall back",
+      }),
+    );
+    await waitFor(() => {
+      expect(bodiesOf("POST", RESOLVE)).toEqual([
+        {},
+        { accept_settings: true },
+        { restore_firewall: true, accept_settings: true },
+      ]);
+    });
   });
 
   it("holds Resolve while the newest restore is open", async () => {

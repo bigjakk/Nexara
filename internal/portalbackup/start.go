@@ -41,8 +41,9 @@ const (
 
 // Start makes a backup of the machine (PLAN-P4 Decisions 3, 10 and 11). The first refusal wins, each a
 // *Refusal: the claim's caps are checked under the machine's row lock and the cluster's advisory
-// lock, then, with the claim held, the guest's lock and the target's free space, and only then is the
-// call made. A refusal gives the claim back. track records the task when Proxmox accepted one.
+// lock, then, with the claim held, the guest's lock, the target's free space and whether a container
+// can be backed up as it is now, and only then is the call made. A refusal gives the claim back. track
+// records the task when Proxmox accepted one.
 func (e *Engine) Start(ctx context.Context, req StartRequest, track Tracker) (Started, error) {
 	scheduled := req.DueAt != nil
 	m, err := e.q.GetPortalMachineBackupState(ctx, req.MachineID)
@@ -100,12 +101,21 @@ func (e *Engine) Start(ctx context.Context, req StartRequest, track Tracker) (St
 		e.logger.Warn("portal backups: no client to start a backup", "machine_id", m.ID, "error", err)
 		return refused(CodeUnavailableNow, "no_client", false)
 	}
+	params := vzdumpParams(m.Vmid, target, pool.Type, node.PveVersion)
+	if m.GuestType == portal.GuestLXC {
+		// Last, so that nobody stops a machine only to be refused for something else.
+		mode, code, reason := e.containerMode(ctx, c, node.Name, int(m.Vmid))
+		if code != "" {
+			return refused(code, reason, false)
+		}
+		params.Mode = mode
+	}
 
 	callCtx, cancel := context.WithTimeout(ctx, callTimeout)
-	upid, err := c.TriggerBackup(callCtx, node.Name, vzdumpParams(m.Vmid, target, pool.Type, node.PveVersion))
+	upid, err := c.TriggerBackup(callCtx, node.Name, params)
 	cancel()
 	auditFailed := func(reason string) {
-		e.audit(ctx, req.Actor, m.ClusterID, vm.ID, m.Vmid, "backup_created_failed",
+		e.audit(ctx, req.Actor, m.ClusterID, m.GuestType, vm.ID, m.Vmid, "backup_created_failed",
 			map[string]any{"outcome": "refused", "reason": reason, "scheduled": scheduled, "machine_id": m.ID.String()})
 	}
 	switch {
@@ -130,11 +140,62 @@ func (e *Engine) Start(ctx context.Context, req StartRequest, track Tracker) (St
 	}
 	if track != nil {
 		tctx, tcancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-		track(tctx, Task{Kind: TaskCreate, ClusterID: m.ClusterID, Node: node.Name, VMID: m.Vmid, VMRowID: vm.ID, MachineID: m.ID,
+		track(tctx, Task{Kind: TaskCreate, ClusterID: m.ClusterID, Node: node.Name, GuestType: m.GuestType, VMID: m.Vmid, VMRowID: vm.ID, MachineID: m.ID,
 			BackupID: row.ID, UPID: upid, Actor: req.Actor, Scheduled: scheduled, Storage: target})
 		tcancel()
 	}
 	return Started{ID: row.ID, State: stateRunning, StartedAt: row.CreatedAt}, nil
+}
+
+// containerMode is the vzdump mode a container can be backed up in as it is now, or why it cannot be. One
+// that runs takes snapshot mode, which works only when every volume can be snapshotted: otherwise vzdump
+// quietly pauses it and copies all of it to a folder on the node first. A stopped one takes stop mode, which
+// never does that: started again while vzdump waits for its turn, it is shut down, backed up and started.
+func (e *Engine) containerMode(ctx context.Context, c Client, node string, vmid int) (mode, code, reason string) {
+	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
+	state, err := c.GetGuestState(ctx, node, true, vmid)
+	if err == nil && state.Status == "stopped" {
+		return "stop", "", ""
+	}
+	live := false
+	if err == nil {
+		live, err = c.GetCTSnapshotFeature(ctx, node, vmid)
+	}
+	switch {
+	case err != nil:
+		e.logger.Warn("portal backups: asking whether a container can be backed up now failed", "node", node, "vmid", vmid, "error", err)
+		return "", CodeUnavailableNow, "snapshot_support_unread"
+	case !live:
+		return "", CodeStopFirst, "no_snapshot_support"
+	}
+	return "snapshot", "", ""
+}
+
+// CanSchedule refuses a schedule for a container that can only be backed up while it is stopped, whatever
+// its state now: its runs would find it running.
+func (e *Engine) CanSchedule(ctx context.Context, guest db.Vm) error {
+	if guest.Type != portal.GuestLXC {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
+	live := false
+	node, err := e.q.GetNode(ctx, guest.NodeID)
+	if err == nil {
+		var c Client
+		if c, err = e.client(ctx, guest.ClusterID); err == nil {
+			live, err = c.GetCTSnapshotFeature(ctx, node.Name, int(guest.Vmid))
+		}
+	}
+	switch {
+	case err != nil:
+		e.logger.Warn("portal backups: asking whether a container can be backed up while it runs failed", "vmid", guest.Vmid, "error", err)
+		return refuse(CodeUnavailableNow, "snapshot_support_unread")
+	case !live:
+		return refuse(CodeNoLiveBackups, "no_snapshot_support")
+	}
+	return nil
 }
 
 // guest is the machine's guest and the node it is on, from the inventory.
@@ -217,8 +278,6 @@ func (e *Engine) Claim(ctx context.Context, req StartRequest, at Found) (db.Port
 		switch {
 		case lm.DetachedAt.Valid:
 			return refuse(CodeBackupsOff, "detached")
-		case lm.GuestType != portal.GuestQemu:
-			return refuse(CodeBackupsOff, "not_a_vm")
 		case lm.PveUid == "":
 			return refuse(CodeBackupsOff, "no_uid")
 		case lm.BackupLimit == 0:
@@ -278,6 +337,17 @@ func (e *Engine) Claim(ctx context.Context, req StartRequest, at Found) (db.Port
 			return fmt.Errorf("count the cluster's open backups: %w", err)
 		} else if n >= int64(concurrency) {
 			return refuse(CodeBackupsBusy, "cluster_concurrency")
+		}
+		if lm.GuestType == portal.GuestLXC {
+			// A container's backup can hold a node's one vzdump lock for hours (runLimit), so one owner's
+			// never take every slot of the cluster.
+			n, err := q.CountOpenContainerBackupsOfOwner(ctx, db.CountOpenContainerBackupsOfOwnerParams{ClusterID: lm.ClusterID, OwnerID: lm.OwnerID})
+			if err != nil {
+				return fmt.Errorf("count the owner's open backups: %w", err)
+			}
+			if n >= int64(max(1, concurrency-1)) {
+				return refuse(CodeBackupsBusy, "owner_containers")
+			}
 		}
 		p := db.InsertPortalBackupClaimParams{MachineID: lm.ID, ClusterID: lm.ClusterID, Vmid: lm.Vmid, Node: at.Node, Storage: target,
 			Scheduled: scheduled}

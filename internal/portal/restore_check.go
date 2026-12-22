@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/bigjakk/nexara/internal/proxmox"
@@ -63,6 +64,15 @@ const (
 	ReasonNoPlaceholder    = "placeholder_without_before"
 	ReasonHAUnread         = "ha_unread"
 	ReasonSnapshotsUnread  = "snapshots_unread"
+
+	// A container's own: what its restore would lose, or could not bring back.
+	ReasonRawLXC           = "raw_lxc"
+	ReasonHostMount        = "host_mount"
+	ReasonMountNotInBackup = "mount_not_in_backup"
+	ReasonUnusedVolume     = "unused_volume"
+	ReasonForeignVolume    = "foreign_volume"
+	ReasonVolumeSize       = "volume_size_unknown"
+	ReasonSeveralStorages  = "several_storages"
 )
 
 // RestoreRefusal is the first check a restore failed.
@@ -107,15 +117,18 @@ type RestoreInput struct {
 	HA            *RestoreHA              // nil: the HA state could not be read
 	Space         map[string]SpaceVerdict // storage → verdict, for TargetStorages
 	// Before is the facts of the live config a failed restore replaced (FactsFromLive of the read
-	// before it), used in place of the live config only while that is the placeholder.
+	// before it), used in place of the live config only while that is the placeholder, which only a
+	// VM's failed restore leaves.
 	Before    *BackupFacts
 	GuestType string // the record's guest type
+	VMID      int    // the record's
 }
 
 // RestoreDecision is RestoreCheck's answer.
 type RestoreDecision struct {
 	Refusal *RestoreRefusal // nil: restore may go ahead
-	// Storage is the "storage" parameter to send, empty for none (plan §8.2 item 5).
+	// Storage is the "storage" parameter to send, empty for none (plan §8.2 item 5). Never empty for a
+	// container: Proxmox would put its volumes on "local".
 	Storage string
 	// PortalSnapshots is how many of the customer's own snapshots the restore deletes.
 	PortalSnapshots int
@@ -166,15 +179,18 @@ func pendingDiffers(cur, pend proxmox.VMConfig) bool {
 
 // TargetStorages are the storages whose free space RestoreCheck reads: every one a restore could
 // allocate on, the backup's map and the guest's current ones (over the placeholder, those of
-// before). A superset is fine.
+// before). A container's restore goes to the storage it is on now, whatever the backup names. A
+// superset is fine.
 func TargetStorages(facts BackupFacts, current proxmox.VMConfig, before *BackupFacts) []string {
 	set := map[string]bool{}
-	for _, d := range facts.Disks {
-		set[d.MapStorage], set[d.Storage] = true, true
-	}
 	live := FactsFromLive(current, facts.GuestType)
-	if before != nil && isPlaceholder(current) {
-		live = *before
+	if facts.GuestType != GuestLXC {
+		for _, d := range facts.Disks {
+			set[d.MapStorage], set[d.Storage] = true, true
+		}
+		if before != nil && isPlaceholder(current) {
+			live = *before
+		}
 	}
 	for _, d := range live.Disks {
 		set[d.Storage] = true
@@ -194,15 +210,15 @@ func RestoreCheck(in RestoreInput) RestoreDecision {
 		return refuse(CodeCheckFailed, ReasonConfigUnread)
 	case in.Facts.UID == "" || in.RecordUID == "" || in.Facts.UID != in.RecordUID:
 		return refuse(CodeBackupUnavailable, ReasonIdentity)
-	case in.Facts.GuestType != GuestQemu || in.GuestType != GuestQemu:
+	case !knownGuest(in.GuestType) || in.Facts.GuestType != in.GuestType:
 		return refuse(CodeBackupUnavailable, ReasonGuestType)
 	case in.Facts.Template:
 		return refuse(CodeBackupUnavailable, ReasonTemplate)
 	case len(in.Current) == 0 || len(in.Pending) == 0:
 		return refuse(CodeCheckFailed, ReasonConfigUnread)
 	}
-	cur, pend := in.Current, in.Pending
-	live := FactsFromLive(cur, GuestQemu)
+	cur, pend, container := in.Current, in.Pending, in.GuestType == GuestLXC
+	live := FactsFromLive(cur, in.GuestType)
 	if live.UID != in.RecordUID {
 		return refuse(CodeNeedsProvider, ReasonIdentity)
 	}
@@ -232,7 +248,7 @@ func RestoreCheck(in RestoreInput) RestoreDecision {
 
 	// The retry over a failed restore's placeholder compares against what the restore replaced.
 	d := RestoreDecision{}
-	if isPlaceholder(cur) {
+	if !container && isPlaceholder(cur) {
 		if in.Before == nil || in.Before.Version != FactsVersion {
 			return refuse(CodeNeedsProvider, ReasonNoPlaceholder)
 		}
@@ -262,7 +278,13 @@ func RestoreCheck(in RestoreInput) RestoreDecision {
 		d.PortalSnapshots++
 	}
 	// 5. Disks. 6. Settings. 7. Free space.
-	if r := checkDisks(in.Facts, live, &d); r != nil {
+	var r *RestoreDecision
+	if container {
+		r = checkVolumes(in.Facts, live, cur, in.VMID, &d)
+	} else {
+		r = checkDisks(in.Facts, live, &d)
+	}
+	if r != nil {
 		return *r
 	}
 	if r := checkSettings(in.Facts, live); r != nil {
@@ -292,8 +314,66 @@ func diffKeys(keys []string, bad func(k string) bool) []string {
 	return out
 }
 
-func checkDisks(backup, live BackupFacts, d *RestoreDecision) *RestoreDecision {
-	// Same drive keys, CD-ROMs included.
+// checkVolumes is checkDisks of a container, cur its configuration. A restore makes every volume of
+// the backup's configuration anew on one storage and destroys the old ones, the unused among them: a
+// mount point the backup leaves out would come back empty, an API token brings back no raw line and no mount
+// of the host's, and a volume shared with another guest, which Proxmox names for its owner and leaves alone,
+// would be replaced by a copy.
+func checkVolumes(backup, live BackupFacts, cur proxmox.VMConfig, vmid int, d *RestoreDecision) *RestoreDecision {
+	provider := func(reason string, keys ...string) *RestoreDecision {
+		r := refuse(CodeNeedsProvider, reason, keys...)
+		return &r
+	}
+	// onEither lists the volumes for which bad holds in the backup or in the container now.
+	onEither := func(bad func(DiskFact) bool) []string {
+		set := map[string]bool{}
+		for _, side := range []map[string]DiskFact{backup.Disks, live.Disks} {
+			for k, v := range side {
+				if bad(v) {
+					set[k] = true
+				}
+			}
+		}
+		return slices.Sorted(maps.Keys(set))
+	}
+	if backup.RawLXC || live.RawLXC {
+		return provider(ReasonRawLXC)
+	}
+	if ks := onEither(func(v DiskFact) bool { return v.Path }); len(ks) > 0 {
+		return provider(ReasonHostMount, ks...)
+	}
+	if ks := onEither(func(v DiskFact) bool { return !v.Backup }); len(ks) > 0 {
+		return provider(ReasonMountNotInBackup, ks...)
+	}
+	if ks := diffKeys(slices.Collect(maps.Keys(cur)), UnusedKeyRE.MatchString); len(ks) > 0 {
+		return provider(ReasonUnusedVolume, ks...)
+	}
+	if ks := diffKeys(slices.Collect(maps.Keys(live.Disks)), func(k string) bool {
+		volume, _ := ContainerVolume(valueString(cur[k]))
+		owner := volumeOwner(volume)
+		return owner != "" && owner != strconv.Itoa(vmid)
+	}); len(ks) > 0 {
+		return provider(ReasonForeignVolume, ks...)
+	}
+	if r := sameDrives(backup, live); r != nil {
+		return r
+	}
+	// Proxmox makes a volume of the size the backup states, and stops without one.
+	if ks := onEither(func(v DiskFact) bool { return v.Size == 0 }); len(ks) > 0 {
+		return provider(ReasonVolumeSize, ks...)
+	}
+	one := live.Disks["rootfs"].Storage
+	if ks := onEither(func(DiskFact) bool { return true }); one == "" ||
+		len(diffKeys(ks, func(k string) bool { return live.Disks[k].Storage != one })) > 0 {
+		return provider(ReasonSeveralStorages, ks...)
+	}
+	d.Storage = one
+	return nil
+}
+
+// sameDrives refuses unless both sides hold the same drive keys, CD-ROMs included, and each regular
+// drive the same size and options.
+func sameDrives(backup, live BackupFacts) *RestoreDecision {
 	var only []string
 	for k := range backup.Disks {
 		if _, ok := live.Disks[k]; !ok {
@@ -305,9 +385,25 @@ func checkDisks(backup, live BackupFacts, d *RestoreDecision) *RestoreDecision {
 			only = append(only, k)
 		}
 	}
+	if len(only) == 0 {
+		only = diffKeys(slices.Sorted(maps.Keys(live.Disks)), func(k string) bool {
+			b, l := backup.Disks[k], live.Disks[k]
+			if b.CDROM || l.CDROM || b.CloudInit || l.CloudInit {
+				return false
+			}
+			return b.Size != l.Size || b.OptionsSHA != l.OptionsSHA
+		})
+	}
 	if len(only) > 0 {
 		r := refuse(CodeChangedSinceBackup, ReasonDisksChanged, only...)
 		return &r
+	}
+	return nil
+}
+
+func checkDisks(backup, live BackupFacts, d *RestoreDecision) *RestoreDecision {
+	if r := sameDrives(backup, live); r != nil {
+		return r
 	}
 	keys := slices.Sorted(maps.Keys(live.Disks))
 	fail := func(code Code, reason string, bad func(b, l DiskFact) bool) *RestoreDecision {
@@ -319,13 +415,7 @@ func checkDisks(backup, live BackupFacts, d *RestoreDecision) *RestoreDecision {
 	}
 	checks := []*RestoreDecision{}
 	add := func(r *RestoreDecision) { checks = append(checks, r) }
-	// Each regular drive: same size and options. Then CD-ROMs: same drive and volume. Then cloud-init.
-	add(fail(CodeChangedSinceBackup, ReasonDisksChanged, func(b, l DiskFact) bool {
-		if b.CDROM || l.CDROM || b.CloudInit || l.CloudInit {
-			return false
-		}
-		return b.Size != l.Size || b.OptionsSHA != l.OptionsSHA
-	}))
+	// CD-ROMs: same drive and volume. Then cloud-init.
 	add(fail(CodeChangedSinceBackup, ReasonCDROMChanged, func(b, l DiskFact) bool {
 		return (b.CDROM || l.CDROM) && (b.CDROM != l.CDROM || b.Volume != l.Volume || b.OptionsSHA != l.OptionsSHA)
 	}))

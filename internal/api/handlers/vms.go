@@ -407,6 +407,9 @@ func (h *VMHandler) CloneVM(c fiber.Ctx, p *apischema.Params) error {
 	if err := requireBandwidthOverridePerm(c, pxClient, clusterID, "clone", "storage", clone.BWLimit); err != nil {
 		return err
 	}
+	if err := refuseHeldVMID(c, h.queries, clusterID, clone.NewID); err != nil {
+		return err
+	}
 
 	upid, err := pxClient.CloneVM(c.Context(), node.Name, int(vm.Vmid), clone)
 	if err != nil {
@@ -528,6 +531,9 @@ func (h *VMHandler) CloneToTemplate(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 	if err := requireBandwidthOverridePerm(c, pxClient, clusterID, "clone", "storage", clone.BWLimit); err != nil {
+		return err
+	}
+	if err := refuseHeldVMID(c, h.queries, clusterID, clone.NewID); err != nil {
 		return err
 	}
 
@@ -1713,6 +1719,9 @@ func (h *VMHandler) CreateVM(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 
+	if err := refuseHeldVMID(c, h.queries, clusterID, vmid); err != nil {
+		return err
+	}
 	upid, err := pxClient.CreateVM(c.Context(), node, proxmox.CreateVMParams{
 		VMID:    vmid,
 		Name:    name,
@@ -2095,9 +2104,10 @@ func (h *VMHandler) ListResourcePools(c fiber.Ctx, p *apischema.Params) error {
 	return RespondItems(c, result)
 }
 
-// GetNextVMID answers the VMID Proxmox would give a new guest. Proxmox applies
-// the cluster's next-id range and, from 9.3, its "unique" setting, which never
-// suggests a VMID that was used before; Nexara's inventory knows neither.
+// GetNextVMID answers the VMID Proxmox would give a new guest, past one kept
+// for a customer's container (nextFreeVMID). Proxmox applies the cluster's
+// next-id range and, from 9.3, its "unique" setting, which never suggests a
+// VMID that was used before; Nexara's inventory knows neither.
 func (h *VMHandler) GetNextVMID(c fiber.Ctx, p *apischema.Params) error {
 	clusterID, err := parseParamUUID(p.String("cluster_id"))
 	if err != nil {
@@ -2107,9 +2117,9 @@ func (h *VMHandler) GetNextVMID(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return err
 	}
-	vmid, err := pxClient.GetNextVMID(c.Context())
+	vmid, err := nextFreeVMID(c, h.queries, pxClient, clusterID)
 	if err != nil {
-		return mapProxmoxError(err)
+		return err
 	}
 	return c.JSON(fiber.Map{"vmid": vmid})
 }

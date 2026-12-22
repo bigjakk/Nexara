@@ -63,7 +63,7 @@ type portalBackupSet struct {
 	Node  db.Node // the guest's node
 	Res   portal.EligibleResult
 	Facts map[portal.BackupKey]*db.BackupFact
-	Empty bool // nothing is offered: not a VM, or no storage is chosen
+	Empty bool // nothing is offered: no storage is chosen
 }
 
 // loadPortalBackups reads the machine's candidates and joins them with their facts. The errors it
@@ -77,9 +77,6 @@ func loadPortalBackups(ctx context.Context, q portalBackupStore, machineID uuid.
 		return portalBackupSet{}, portalBackupUnavailable("reading the record", err)
 	}
 	set := portalBackupSet{Scope: scope, Empty: true}
-	if scope.GuestType != portal.GuestQemu {
-		return set, nil
-	}
 	chosen, err := q.ListChosenPortalBackupStorages(ctx, scope.ClusterID)
 	if err != nil {
 		return set, portalBackupUnavailable("reading the chosen storages", err)
@@ -91,11 +88,11 @@ func loadPortalBackups(ctx context.Context, q portalBackupStore, machineID uuid.
 	if set.Node, err = q.GetNode(ctx, guest.NodeID); err != nil {
 		return set, portalBackupUnavailable("reading the guest's node", err)
 	}
-	cands, err := backuparchive.Candidates(ctx, q, scope.ClusterID, []backuparchive.Scope{{VMID: scope.Vmid, TenureStarted: scope.TenureStartedAt}}, chosen)
+	cands, err := backuparchive.Candidates(ctx, q, scope.ClusterID, []backuparchive.Scope{{VMID: scope.Vmid, GuestType: scope.GuestType, TenureStarted: scope.TenureStartedAt}}, chosen)
 	if err != nil {
 		return set, portalBackupUnavailable("reading the candidates", err)
 	}
-	in := portal.EligibleInput{PVEUID: scope.PveUid, TenureStarted: scope.TenureStartedAt, MovedAt: scope.MovedAt.Time, MachineNode: set.Node.Name,
+	in := portal.EligibleInput{GuestType: scope.GuestType, PVEUID: scope.PveUid, TenureStarted: scope.TenureStartedAt, MovedAt: scope.MovedAt.Time, MachineNode: set.Node.Name,
 		ChosenStorages: make(map[string]bool, len(chosen))}
 	for _, s := range chosen {
 		in.ChosenStorages[s] = true

@@ -62,6 +62,13 @@ WHERE machine_id = sqlc.arg(machine_id)::uuid AND NOT scheduled AND created_at >
 SELECT count(*) FROM portal_backups
 WHERE cluster_id = sqlc.arg(cluster_id)::uuid AND state IN ('starting', 'running');
 
+-- name: CountOpenContainerBackupsOfOwner :one
+-- The backups of containers an owner has open in the cluster, on any of their machines.
+SELECT count(*) FROM portal_backups b
+JOIN portal_machines m ON m.id = b.machine_id
+WHERE b.cluster_id = sqlc.arg(cluster_id)::uuid AND b.state IN ('starting', 'running')
+  AND m.guest_type = 'lxc' AND m.owner_id = sqlc.arg(owner_id);
+
 -- name: InsertPortalBackupClaim :one
 -- The claim: a 'starting' row holding the machine's one open slot until the call is made.
 INSERT INTO portal_backups (machine_id, cluster_id, vmid, node, storage, scheduled, due_at, created_by, state)
@@ -88,7 +95,7 @@ WHERE cluster_id = sqlc.arg(cluster_id)::uuid AND node_id = sqlc.arg(node_id)::u
 -- Every backup that still needs the engine's eye, oldest first, with the machine it belongs to.
 SELECT b.id, b.machine_id, b.cluster_id, b.vmid, b.node, b.storage, b.key_node, b.volid, b.ctime, b.size, b.scheduled,
        b.created_by, b.state, b.upid, b.delete_upid, b.deleted_by, b.created_at, b.updated_at,
-       m.pve_uid, m.tenure_started_at, m.detached_at
+       m.pve_uid, m.guest_type, m.tenure_started_at, m.detached_at
 FROM portal_backups b
 JOIN portal_machines m ON m.id = b.machine_id
 WHERE b.state IN ('starting', 'running', 'deleting')
@@ -118,7 +125,7 @@ WHERE cluster_id = sqlc.arg(cluster_id)::uuid AND storage = sqlc.arg(storage) AN
 
 -- name: ListPortalBackupsOfMachine :many
 -- The machine's current-tenure backups in the given states whose facts say what the row claims: read
--- ok, the record's uid, a VM. A row the facts cannot vouch for is not portal-made as far as the count,
+-- ok, the record's uid, its kind of guest. A row the facts cannot vouch for is not portal-made as far as the count,
 -- rotation, delete and the listing's marks are concerned. Oldest first.
 SELECT b.id, b.storage, b.key_node, b.volid, b.ctime, b.size, b.scheduled, b.created_by, b.state, b.node, b.rotated, b.created_at, b.failure
 FROM portal_backups b
@@ -128,7 +135,7 @@ JOIN backup_facts f ON f.cluster_id = b.cluster_id AND f.node = b.key_node AND f
 WHERE b.machine_id = sqlc.arg(machine_id)::uuid AND b.cluster_id = m.cluster_id
   AND b.state = ANY (sqlc.arg(states)::text[])
   AND b.created_at >= m.tenure_started_at
-  AND m.pve_uid <> '' AND f.state = 'ok' AND f.uid = m.pve_uid AND f.guest_type = 'qemu'
+  AND m.pve_uid <> '' AND f.state = 'ok' AND f.uid = m.pve_uid AND f.guest_type = m.guest_type
 ORDER BY b.ctime, b.id;
 
 -- name: ListUnrotatedPortalBackups :many
@@ -156,7 +163,7 @@ SELECT b.id, b.machine_id, b.cluster_id, b.vmid, b.node, b.storage, b.key_node, 
        (m.pve_uid <> '' AND EXISTS (
             SELECT 1 FROM backup_facts f
             WHERE f.cluster_id = b.cluster_id AND f.node = b.key_node AND f.volid = b.volid AND f.ctime = b.ctime
-              AND f.size = b.size AND f.state = 'ok' AND f.uid = m.pve_uid AND f.guest_type = 'qemu'))::boolean AS verified
+              AND f.size = b.size AND f.state = 'ok' AND f.uid = m.pve_uid AND f.guest_type = m.guest_type))::boolean AS verified
 FROM portal_backups b
 JOIN portal_machines m ON m.id = b.machine_id
 WHERE b.id = sqlc.arg(id)::uuid AND b.machine_id = sqlc.arg(machine_id)::uuid AND b.cluster_id = m.cluster_id;
@@ -207,7 +214,8 @@ WHERE b.state = 'present' AND b.updated_at < sqlc.arg(before)::timestamptz
   AND NOT EXISTS (SELECT 1 FROM pve_backup_listings l
                   JOIN pbs_snapshots s ON s.pbs_server_id = l.pbs_server_id AND s.datastore = l.datastore AND s.ns = l.namespace
                   WHERE l.cluster_id = b.cluster_id AND l.storage = b.storage AND l.state = 'registered_pbs'
-                    AND s.backup_type = 'vm' AND s.backup_id = b.vmid::text AND s.backup_time = b.ctime)
+                    AND s.backup_type = (SELECT CASE m.guest_type WHEN 'lxc' THEN 'ct' ELSE 'vm' END FROM portal_machines m WHERE m.id = b.machine_id)
+                    AND s.backup_id = b.vmid::text AND s.backup_time = b.ctime)
 ORDER BY b.updated_at, b.id
 LIMIT 100;
 
@@ -217,7 +225,7 @@ WHERE id = sqlc.arg(id)::uuid AND state = 'present';
 
 -- name: ListDuePortalBackupMachines :many
 -- The machines whose schedule has a run due, oldest first.
-SELECT id, cluster_id, vmid, backup_schedule, backup_weekday, backup_hour, backup_next_at
+SELECT id, cluster_id, vmid, guest_type, backup_schedule, backup_weekday, backup_hour, backup_next_at
 FROM portal_machines
 WHERE backup_next_at IS NOT NULL AND backup_next_at <= sqlc.arg(now)::timestamptz AND detached_at IS NULL
 ORDER BY backup_next_at, id
@@ -252,7 +260,7 @@ SELECT ''::text, ''::text, s.backup_id::text, s.backup_time
 FROM pve_backup_listings l
 JOIN pbs_snapshots s ON s.pbs_server_id = l.pbs_server_id AND s.datastore = l.datastore AND s.ns = l.namespace
 WHERE l.cluster_id = sqlc.arg(cluster_id)::uuid AND l.storage = sqlc.arg(storage) AND l.state = 'registered_pbs'
-  AND s.backup_type = 'vm' AND s.backup_id = sqlc.arg(vmid)::int::text AND s.backup_time >= sqlc.arg(since)::bigint
+  AND s.backup_type = sqlc.arg(backup_type)::text AND s.backup_id = sqlc.arg(vmid)::int::text AND s.backup_time >= sqlc.arg(since)::bigint
   AND s.comment = 'portal backup';
 
 -- name: SetPortalMachineBackupLimit :execrows

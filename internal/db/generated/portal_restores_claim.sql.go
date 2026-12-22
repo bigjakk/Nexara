@@ -140,11 +140,11 @@ const getPortalRestoreState = `-- name: GetPortalRestoreState :one
 
 SELECT id, state, outcome, backup_time, created_at, firewall_ok,
        (state IN ('dispatching', 'running', 'finalizing')
-        OR (state = 'checking' AND updated_at >= now() - interval '10 minutes'))::boolean AS is_open
+        OR (state = 'checking' AND updated_at >= now() - interval '10 minutes'))::boolean AS is_open,
+       (created_at < (SELECT m.tenure_started_at FROM portal_machines m WHERE m.id = portal_restores.machine_id)
+        AND state NOT IN ('checking', 'dispatching', 'running', 'finalizing'))::boolean AS former_owners
 FROM portal_restores
 WHERE machine_id = $1::uuid
-  AND (created_at >= (SELECT m.tenure_started_at FROM portal_machines m WHERE m.id = portal_restores.machine_id)
-       OR state IN ('checking', 'dispatching', 'running', 'finalizing'))
 ORDER BY (state IN ('dispatching', 'running', 'finalizing')
           OR (state = 'checking' AND updated_at >= now() - interval '10 minutes')) DESC,
          created_at DESC
@@ -152,19 +152,21 @@ LIMIT 1
 `
 
 type GetPortalRestoreStateRow struct {
-	ID         uuid.UUID `json:"id"`
-	State      string    `json:"state"`
-	Outcome    string    `json:"outcome"`
-	BackupTime time.Time `json:"backup_time"`
-	CreatedAt  time.Time `json:"created_at"`
-	FirewallOk bool      `json:"firewall_ok"`
-	IsOpen     bool      `json:"is_open"`
+	ID           uuid.UUID `json:"id"`
+	State        string    `json:"state"`
+	Outcome      string    `json:"outcome"`
+	BackupTime   time.Time `json:"backup_time"`
+	CreatedAt    time.Time `json:"created_at"`
+	FirewallOk   bool      `json:"firewall_ok"`
+	IsOpen       bool      `json:"is_open"`
+	FormerOwners bool      `json:"former_owners"`
 }
 
 // Portal own-backup restore: the request side (migrations/000184, PORTAL-BACKUP-RESTORE-PLAN.md §8.3).
 // "Open" is checking, dispatching, running or finalizing; a checking row nobody promoted for 10 minutes
 // belongs to a request that died, and is neither open nor counted.
-// What a machine shows of its restore: the open one, else the latest.
+// A machine's open restore, else its latest. The identity check asks whoever owned the machine then; the
+// portal's pages leave out one that ended before this owner's tenure (former_owners).
 func (q *Queries) GetPortalRestoreState(ctx context.Context, machineID uuid.UUID) (GetPortalRestoreStateRow, error) {
 	row := q.db.QueryRow(ctx, getPortalRestoreState, machineID)
 	var i GetPortalRestoreStateRow
@@ -176,6 +178,7 @@ func (q *Queries) GetPortalRestoreState(ctx context.Context, machineID uuid.UUID
 		&i.CreatedAt,
 		&i.FirewallOk,
 		&i.IsOpen,
+		&i.FormerOwners,
 	)
 	return i, err
 }
@@ -227,7 +230,8 @@ func (q *Queries) InsertPortalRestoreClaim(ctx context.Context, arg InsertPortal
 }
 
 const listRecentPortalRestores = `-- name: ListRecentPortalRestores :many
-SELECT id, state, outcome, backup_time, created_at, finished_at, volid
+SELECT id, state, outcome, backup_time, created_at, finished_at, volid,
+       COALESCE(before->'facts'->'disks'->'rootfs'->>'storage', '')::text AS container_storage
 FROM portal_restores
 WHERE machine_id = $1::uuid
 ORDER BY created_at DESC
@@ -240,16 +244,18 @@ type ListRecentPortalRestoresParams struct {
 }
 
 type ListRecentPortalRestoresRow struct {
-	ID         uuid.UUID          `json:"id"`
-	State      string             `json:"state"`
-	Outcome    string             `json:"outcome"`
-	BackupTime time.Time          `json:"backup_time"`
-	CreatedAt  time.Time          `json:"created_at"`
-	FinishedAt pgtype.Timestamptz `json:"finished_at"`
-	Volid      string             `json:"volid"`
+	ID               uuid.UUID          `json:"id"`
+	State            string             `json:"state"`
+	Outcome          string             `json:"outcome"`
+	BackupTime       time.Time          `json:"backup_time"`
+	CreatedAt        time.Time          `json:"created_at"`
+	FinishedAt       pgtype.Timestamptz `json:"finished_at"`
+	Volid            string             `json:"volid"`
+	ContainerStorage string             `json:"container_storage"`
 }
 
-// A machine's newest restores for the staff view (volid is staff data).
+// A machine's newest restores for the staff view (volid is staff data). container_storage is where a
+// container was before, which a restore of a gone one goes back to.
 func (q *Queries) ListRecentPortalRestores(ctx context.Context, arg ListRecentPortalRestoresParams) ([]ListRecentPortalRestoresRow, error) {
 	rows, err := q.db.Query(ctx, listRecentPortalRestores, arg.MachineID, arg.MaxRows)
 	if err != nil {
@@ -267,6 +273,7 @@ func (q *Queries) ListRecentPortalRestores(ctx context.Context, arg ListRecentPo
 			&i.CreatedAt,
 			&i.FinishedAt,
 			&i.Volid,
+			&i.ContainerStorage,
 		); err != nil {
 			return nil, err
 		}

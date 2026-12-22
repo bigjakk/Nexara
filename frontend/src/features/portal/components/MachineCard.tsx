@@ -5,6 +5,7 @@ import { Box, Server } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import type { PortalMachine } from "@/types/api";
 import { stateOf } from "../lib/machine-state";
+import { RestoreBanner } from "./RestoreBanner";
 import { UsageBars } from "./UsageBars";
 
 /** One machine on the landing page: name, state, and its CPU and memory. */
@@ -41,6 +42,11 @@ export function MachineCard({ machine }: { machine: PortalMachine }) {
             <UsageBars usage={machine.usage} />
           </div>
         )}
+      {machine.gone != null && (
+        <div className="mt-3">
+          <RestoreBanner restore={machine.gone} />
+        </div>
+      )}
     </Link>
   );
 }

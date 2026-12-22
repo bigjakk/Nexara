@@ -539,10 +539,12 @@ func (h *VMImportHandler) StartVMImport(c fiber.Ctx, p *apischema.Params) error 
 
 	vmid := req.VMID
 	if vmid <= 0 {
-		vmid, err = pxClient.GetNextVMID(c.Context())
-		if err != nil {
-			return mapProxmoxError(err)
-		}
+		vmid, err = nextFreeVMID(c, h.queries, pxClient, clusterID)
+	} else {
+		err = refuseHeldVMID(c, h.queries, clusterID, vmid)
+	}
+	if err != nil {
+		return err
 	}
 
 	params := proxmox.BuildImportCreateParams(meta, proxmox.ImportCreateOptions{

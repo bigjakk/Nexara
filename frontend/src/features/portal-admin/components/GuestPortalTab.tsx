@@ -34,6 +34,7 @@ import {
   type ExpectedIdentity,
 } from "../api/portal-admin-queries";
 import { riskCodesOf } from "../lib/container-risks";
+import { isLost } from "../lib/lost-container";
 import { fieldErrorsOf, mailOutcomeKey } from "../lib/portal-mail";
 import { AddPersonDialog } from "./AddPersonDialog";
 import { FieldError } from "./FieldError";
@@ -604,6 +605,8 @@ function HandedOver({
       },
     });
   };
+  const lost =
+    machine.restore_attention_at !== null && isLost(kind, portal.restores?.[0]);
   // The refusal stands only while the address field still holds what it was for.
   const riskShown =
     riskCodesOf(error) !== null &&
@@ -613,7 +616,15 @@ function HandedOver({
   return (
     <>
       {machine.state === "unavailable" && (
-        <WarningCallout>{t("guest.unavailable")}</WarningCallout>
+        <WarningCallout>
+          {t(
+            lost
+              ? portal.restores?.[0]?.outcome === "failed_gone"
+                ? "guest.gone"
+                : "guest.lost"
+              : "guest.unavailable",
+          )}
+        </WarningCallout>
       )}
       {machine.state === "review_needed" && (
         <WarningCallout>
@@ -862,6 +873,7 @@ function HandedOver({
         clusterId={clusterId}
         vmid={vmid}
         kind={kind}
+        canGrant={canGrant}
         portal={portal}
       />
 

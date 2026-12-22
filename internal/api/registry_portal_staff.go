@@ -34,7 +34,7 @@ func registerPortalStaffEndpoints(reg *Registry, h *handlers.PortalStaffHandler)
 	route(fiber.MethodGet, "", "Read a guest's portal handover: its owner and people (each with their real status, "+
 		"invited until they set a password), the machine's state, suspension and snapshot limits, and the identity "+
 		"check's two sides: what the record stored and the guest now on the VMID, the restore limit, the backup limit and the customer's backup schedule (backup_schedule, backup_weekday and backup_hour in UTC, backup_next_at; read-only), the machine's last 5 own-backup restores "+
-		"(id, state, outcome, backup_time, created_at, finished_at, volid) and restore_attention_at, set while a restore left the machine needing staff. Needs view on the guest's kind, and on the "+
+		"(id, state, outcome, backup_time, created_at, finished_at, and volid and storage, where a container was before, for a caller who may view the cluster's storage), restore_attention_at, set while a restore left the machine needing staff, and tenure_started_at, when its owner got it. Needs view on the guest's kind, and on the "+
 		"record's when a guest of the other kind now holds the VMID. A guest that is "+
 		"not handed over answers handed_over false and the install's defaults for a handover (restore_limit and backup_limit among them). For a container, risks lists "+
 		"its host-level access (privileged, host_mount, device, raw_lxc), empty when none; it is left out when the "+

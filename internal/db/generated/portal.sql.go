@@ -55,6 +55,7 @@ UPDATE portal_machines m SET detached_at = now()
 WHERE m.id = $1 AND m.detached_at IS NULL
   AND m.pve_uid = $2 AND m.guest_first_seen = $3
   AND NOT EXISTS (SELECT 1 FROM portal_moves pm WHERE pm.machine_id = m.id AND pm.state = 'pending')
+  AND NOT portal_restore_keeps(m.id)
 `
 
 type DetachPortalMachineParams struct {
@@ -65,7 +66,8 @@ type DetachPortalMachineParams struct {
 
 // The identity check's detach: only the record Load read, still holding the
 // uid and first-seen time it compared, so a staff confirm-identity that
-// re-anchored it in between is not undone by a stale request.
+// re-anchored it in between is not undone by a stale request, and not one a
+// restore keeps, which may have ended since Load read the record.
 func (q *Queries) DetachPortalMachine(ctx context.Context, arg DetachPortalMachineParams) (int64, error) {
 	result, err := q.db.Exec(ctx, detachPortalMachine, arg.ID, arg.ExpectedPveUid, arg.ExpectedFirstSeen)
 	if err != nil {

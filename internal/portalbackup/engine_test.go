@@ -140,10 +140,23 @@ func TestVzdumpParams(t *testing.T) {
 
 func TestStart(t *testing.T) {
 	t.Parallel()
+	// A container that runs on volumes that cannot be snapshotted, unless and says otherwise.
+	container := func(and func(w *world)) func(w *world) {
+		return func(w *world) {
+			w.machineRow().GuestType = "lxc"
+			and(w)
+		}
+	}
 	manual := func(w *world, n int) {
 		for range n {
 			w.f.backups = append(w.f.backups, &db.PortalBackup{ID: uuid.New(), MachineID: w.machine, ClusterID: w.cluster, State: "failed", CreatedAt: w.now.Add(-time.Hour)})
 		}
+	}
+	// Another container's running backup, of the same owner or not.
+	otherContainer := func(w *world, owner pgtype.UUID) {
+		id := uuid.New()
+		w.f.machines[id] = &db.LockPortalMachineForBackupRow{ID: id, ClusterID: w.cluster, GuestType: "lxc", OwnerID: owner}
+		w.f.backups = append(w.f.backups, &db.PortalBackup{ID: uuid.New(), MachineID: id, ClusterID: w.cluster, State: "running"})
 	}
 	otherOpen := func(w *world) {
 		w.f.backups = append(w.f.backups, &db.PortalBackup{ID: uuid.New(), MachineID: uuid.New(), ClusterID: w.cluster, State: "running"},
@@ -176,6 +189,18 @@ func TestStart(t *testing.T) {
 		{"target nearly full", func(w *world) { w.f.pools[0].Avail = 100 }, StartRequest{}, CodeUnavailableNow, false, 0},
 		{"target size unknown", func(w *world) { w.f.pools[0].Total = 0 }, StartRequest{}, CodeUnavailableNow, false, 0},
 		{"target inactive", func(w *world) { w.f.pools[0].Active = false }, StartRequest{}, CodeUnavailableNow, false, 0},
+		{"a running container that can be snapshotted", container(func(w *world) { w.cl.snapshots = true }), StartRequest{}, "", true, 1},
+		{"a running container that cannot", container(func(*world) {}), StartRequest{}, CodeStopFirst, false, 0},
+		{"a stopped container that cannot", container(func(w *world) { w.cl.stopped = true }), StartRequest{}, "", true, 1},
+		{"a container's state is unreadable", container(func(w *world) { w.cl.snapshots, w.cl.stateErr = true, errors.New("no") }), StartRequest{}, CodeUnavailableNow, false, 0},
+		{"a container's snapshot support is unreadable", container(func(w *world) { w.cl.snapshots, w.cl.snapshotErr = true, errors.New("no") }), StartRequest{}, CodeUnavailableNow, false, 0},
+		{"a container is not stopped for a backup it cannot have", container(func(w *world) { manual(w, 3) }), StartRequest{}, CodeTooManyBackups, false, 0},
+		{"an owner's second container at once", container(func(w *world) { otherContainer(w, w.machineRow().OwnerID) }), StartRequest{}, CodeBackupsBusy, false, 0},
+		{"a container beside another owner's", container(func(w *world) {
+			w.cl.stopped = true
+			otherContainer(w, pgtype.UUID{Bytes: uuid.New(), Valid: true})
+		}), StartRequest{}, "", true, 1},
+		{"an owner's VM beside their container", func(w *world) { otherContainer(w, w.machineRow().OwnerID) }, StartRequest{}, "", true, 1},
 		{"proxmox says OK: the guest is elsewhere", func(w *world) { w.cl.reply = "OK" }, StartRequest{}, CodeMachineBusy, true, 0},
 		{"proxmox refuses", func(w *world) { w.cl.dumpErr = &proxmox.APIError{StatusCode: 500, Message: "no"} }, StartRequest{}, CodeUnavailableNow, true, 0},
 	}
@@ -195,7 +220,94 @@ func TestStart(t *testing.T) {
 			if got := len(w.f.backups) - before; got != tc.added {
 				t.Errorf("rows added %d, want %d", got, tc.added)
 			}
+			// A stopped container's mode is one that never copies it to the node, though it is started meanwhile.
+			if mode := map[bool]string{true: "stop", false: "snapshot"}[w.cl.stopped]; tc.dumped && w.cl.dumps[0].Mode != mode {
+				t.Errorf("mode %q, want %q", w.cl.dumps[0].Mode, mode)
+			}
 		})
+	}
+}
+
+// A container's backup is stopped once it has run longer than its volumes warrant, the wait for vzdump's lock
+// not counted, and says so.
+func TestAContainersBackupThatRunsTooLongIsStopped(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		volumes string // of the configuration
+		want    time.Duration
+	}{
+		{"rootfs: store01:subvol-100-disk-0,size=8G", time.Hour + 24*time.Minute},
+		{"rootfs: store01:subvol-100-disk-0,size=8G;mp0: store01:subvol-100-disk-1,mp=/a,size=9T;mp1: /export/a,mp=/b", time.Hour + 24*time.Minute},
+		{"rootfs: store01:subvol-100-disk-0,size=8G;mp0: store01:subvol-100-disk-1,mp=/a,backup=1,size=9T", 12 * time.Hour},
+		{"rootfs: store01:subvol-100-disk-0", 12 * time.Hour},
+	} {
+		w := newWorld(t)
+		w.machineRow().GuestType = "lxc"
+		b := w.running(backupOpts{status: "running"})
+		w.cl.config, w.cl.log = proxmox.VMConfig{}, []proxmox.TaskLogEntry{{N: 1, T: "INFO: trying to get global lock - waiting..."}}
+		for _, line := range strings.Split(tt.volumes, ";") {
+			k, v, _ := strings.Cut(line, ": ")
+			w.cl.config[k] = v
+		}
+		pass := func(after time.Duration) {
+			w.now = w.now.Add(after)
+			w.eng.RunReconcile(context.Background())
+		}
+		pass(time.Minute)
+		pass(20 * time.Hour)
+		w.cl.log = append(w.cl.log, proxmox.TaskLogEntry{N: 2, T: "INFO: Starting Backup of VM 100 (lxc)"})
+		pass(0)
+		pass(tt.want - time.Second)
+		if len(w.cl.stops) != 0 {
+			t.Fatalf("%s: stopped before %s", tt.volumes, tt.want)
+		}
+		pass(time.Second)
+		pass(15 * time.Second) // the task has not ended yet: asked again, told once
+		if len(w.cl.stops) != 2 || w.cl.stops[0] != b.Upid || strings.Join(w.f.actions(), ",") != "backup_stopped" || b.State != "running" {
+			t.Fatalf("%s: stops %v, audit %v, row %s", tt.volumes, w.cl.stops, w.f.actions(), b.State)
+		}
+		w.f.tasks[b.Upid] = db.TaskHistory{Status: "failed"}
+		pass(15 * time.Second)
+		if b.State != "failed" || b.Failure != failTooLong {
+			t.Errorf("%s: row %s/%s, want failed/%s", tt.volumes, b.State, b.Failure, failTooLong)
+		}
+	}
+}
+
+func TestCanSchedule(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, guest string
+		snapshots   bool
+		err         error
+		want        string
+	}{
+		{"a VM", "qemu", false, nil, ""},
+		{"a container that can be snapshotted", "lxc", true, nil, ""},
+		{"a container that cannot, stopped now", "lxc", false, nil, CodeNoLiveBackups},
+		{"unreadable", "lxc", true, errors.New("no"), CodeUnavailableNow},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t)
+			w.f.vm.Type, w.cl.stopped, w.cl.snapshots, w.cl.snapshotErr = tt.guest, true, tt.snapshots, tt.err
+			if got := code(w.eng.CanSchedule(context.Background(), w.f.vm)); got != tt.want {
+				t.Errorf("answer %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// A container's backup is a container's in the task list and the audit log.
+func TestAContainersBackupIsRecordedAsOne(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.machineRow().GuestType, w.cl.snapshots = "lxc", true
+	if _, err := w.eng.Start(context.Background(), StartRequest{MachineID: w.machine, Actor: Actor{System: true}}, w.eng.SystemTracker); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.f.taskRows[0].Description + ", " + w.f.audit[0].ResourceType; got != "Portal backup of CT 100, container" {
+		t.Errorf("recorded as %q", got)
 	}
 }
 
@@ -840,6 +952,21 @@ func TestRotationDeleteRefusalGivesUp(t *testing.T) {
 
 // A scheduled run Proxmox refused for good (audited by the engine) moves the slot on: it is not tried every
 // minute for six hours. The runs that wait on something else stay due.
+// A skipped run's audit row says what kept it from starting.
+func TestASkippedRunSaysWhy(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	due := pgtype.Timestamptz{Time: t0, Valid: true}
+	w.machineRow().BackupSchedule, w.machineRow().BackupNextAt, w.f.openRestores[w.machine] = "daily", due, 1
+	w.f.due = []db.ListDuePortalBackupMachinesRow{{ID: w.machine, ClusterID: w.cluster, Vmid: 100, BackupSchedule: "daily", BackupNextAt: due}}
+	w.eng.RunSchedules(context.Background())
+	w.now = w.now.Add(7 * time.Hour)
+	w.eng.RunSchedules(context.Background())
+	if len(w.f.audit) != 1 || w.f.audit[0].Action != "backup_skipped" || !strings.Contains(string(w.f.audit[0].Details), `"reason":"restore_open"`) {
+		t.Errorf("audit %v", w.f.audit)
+	}
+}
+
 func TestRunSchedulesDefiniteRefusalMovesOn(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)

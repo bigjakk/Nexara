@@ -6,17 +6,20 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/events"
 	"github.com/bigjakk/nexara/internal/portal"
 	"github.com/bigjakk/nexara/internal/portalrestore"
+	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
 // portalRestoreResolveStore is the database side of Resolve.
@@ -25,6 +28,14 @@ type portalRestoreResolveStore interface {
 	GetPortalRestoreForResolve(ctx context.Context, arg db.GetPortalRestoreForResolveParams) (db.GetPortalRestoreForResolveRow, error)
 	ResolvePortalRestore(ctx context.Context, arg db.ResolvePortalRestoreParams) (uuid.UUID, error)
 	GetVMByClusterAndVmid(ctx context.Context, arg db.GetVMByClusterAndVmidParams) (db.Vm, error)
+	ListRunningTaskHistoryByCluster(ctx context.Context, clusterID uuid.UUID) ([]db.TaskHistory, error)
+	HasPendingPortalMove(ctx context.Context, machineID uuid.UUID) (bool, error)
+}
+
+// portalResolveClient is what Resolve uses of the Proxmox client.
+type portalResolveClient interface {
+	portalrestore.FirewallClient
+	GetCTConfig(ctx context.Context, node string, vmid int) (proxmox.VMConfig, error)
 }
 
 // portalResolveBudget bounds Resolve's reads and writes of the guest's firewall.
@@ -34,7 +45,7 @@ const portalResolveBudget = 90 * time.Second
 // (PORTAL-BACKUP-RESTORE-PLAN.md §7, §8.5).
 type PortalRestoreStaffHandler struct {
 	q     portalRestoreResolveStore
-	guest func(c fiber.Ctx, clusterID uuid.UUID, vmid int32) (client portalrestore.FirewallClient, node string, err error)
+	guest func(c fiber.Ctx, clusterID uuid.UUID, vmid int32) (client portalResolveClient, node string, err error)
 	audit func(c fiber.Ctx, clusterID, machineID uuid.UUID, details json.RawMessage)
 }
 
@@ -43,7 +54,7 @@ func NewPortalRestoreStaffHandler(queries *db.Queries, eventPub *events.Publishe
 	backend := &portalGuestBackend{queries: queries, encryptionKey: encryptionKey, eventPub: eventPub}
 	return &PortalRestoreStaffHandler{
 		q: queries,
-		guest: func(c fiber.Ctx, clusterID uuid.UUID, vmid int32) (portalrestore.FirewallClient, string, error) {
+		guest: func(c fiber.Ctx, clusterID uuid.UUID, vmid int32) (portalResolveClient, string, error) {
 			vm, err := queries.GetVMByClusterAndVmid(c.Context(), db.GetVMByClusterAndVmidParams{ClusterID: clusterID, Vmid: vmid})
 			if err != nil {
 				return nil, "", fmt.Errorf("read the guest: %w", err)
@@ -65,6 +76,10 @@ func NewPortalRestoreStaffHandler(queries *db.Queries, eventPub *events.Publishe
 // cleared; different, 409 firewall_differs unless the body says restore_firewall, which writes the
 // before-restore firewall back first. Only the machine's newest restore, once it is over and while
 // the machine is flagged, can be resolved: an older one's firewall is not the guest's to go back to.
+//
+// A container that its restore removed, or may have, is resolved once staff have restored it
+// (restoredContainer), and is then the customer's again. One set up differently than before the failed restore
+// answers 409 settings_differ with the names of the settings, unless the body says accept_settings.
 func (h *PortalRestoreStaffHandler) Resolve(c fiber.Ctx, p *apischema.Params) error {
 	caller, ok := c.Locals("user_id").(uuid.UUID)
 	if !ok {
@@ -80,6 +95,7 @@ func (h *PortalRestoreStaffHandler) Resolve(c fiber.Ctx, p *apischema.Params) er
 	}
 	vmid := int32(p.Int("vmid")) //nolint:gosec // the registry bounds it to 1..999999999
 	writeBack, _ := p.OptBool("restore_firewall")
+	accept, _ := p.OptBool("accept_settings")
 	ctx := c.Context()
 
 	rec, err := h.q.GetActivePortalMachineByGuest(ctx, db.GetActivePortalMachineByGuestParams{ClusterID: clusterID, Vmid: vmid})
@@ -121,12 +137,44 @@ func (h *PortalRestoreStaffHandler) Resolve(c fiber.Ctx, p *apischema.Params) er
 		return portalFail(c, fiber.StatusConflict, "before_unreadable", "This restore recorded no firewall to compare with.", nil)
 	}
 
+	putBack := rec.GuestType == portal.GuestLXC && (r.Outcome == portalrestore.OutcomeGone || r.Outcome == portalrestore.OutcomeUnknown)
+	if putBack {
+		// It gives the customer the container staff restored, as confirming its identity does.
+		if err := requireHandoverPerms(c, clusterID, kind, handoverNeeds...); err != nil {
+			return err
+		}
+		// One on its way to another cluster is not missing from this one.
+		moving, err := h.q.HasPendingPortalMove(ctx, rec.ID)
+		if err != nil {
+			return fmt.Errorf("read the move: %w", err)
+		}
+		if moving {
+			return staffError(c, errStaffMoving)
+		}
+	}
 	client, node, err := h.guest(c, clusterID, vmid)
-	if err != nil {
+	if err != nil && (!putBack || !errors.Is(err, pgx.ErrNoRows)) {
 		return fiber.NewError(fiber.StatusServiceUnavailable, "The guest could not be reached. Try again.")
 	}
 	fctx, cancel := context.WithTimeout(ctx, portalResolveBudget)
 	defer cancel()
+	var changed []string
+	if putBack {
+		var refused *resolveRefusal
+		changed, err = h.restoredContainer(fctx, client, node, rec, before)
+		if errors.As(err, &refused) {
+			return portalFail(c, fiber.StatusConflict, refused.slug, refused.msg, nil)
+		}
+		if err != nil {
+			slog.Warn("portal restore: reading the restored container to resolve failed", "restore_id", restoreID, "error", err)
+			return fiber.NewError(fiber.StatusServiceUnavailable, "The container could not be read. Try again.")
+		}
+		if len(changed) > 0 && !accept {
+			return c.Status(fiber.StatusConflict).JSON(fiber.Map{"error": "settings_differ", "settings": changed,
+				"message": "The container is set up differently than before the restore: " + strings.Join(changed, ", ") +
+					". Send accept_settings to give it to the customer as it is."})
+		}
+	}
 	have, err := portalrestore.ReadFirewall(fctx, client, node, rec.GuestType, int(vmid))
 	if err != nil {
 		slog.Warn("portal restore: reading the firewall to resolve failed", "restore_id", restoreID, "error", err)
@@ -139,8 +187,11 @@ func (h *PortalRestoreStaffHandler) Resolve(c fiber.Ctx, p *apischema.Params) er
 				"The guest's firewall is not what it was before the restore. Send restore_firewall to put it back.", nil)
 		}
 		// Only onto the guest the record is for: a VMID reused by another guest is nobody's to write to.
-		// A guest that could not be read is not another guest.
-		switch err := h.requireAvailable(ctx, rec); {
+		// A guest that could not be read is not another guest. (restoredContainer has looked already.)
+		if !putBack {
+			err = h.requireAvailable(ctx, rec)
+		}
+		switch {
 		case errors.Is(err, errStaffIdentityChanged):
 			return portalFail(c, fiber.StatusConflict, "identity_changed", "The guest on this VMID is not the machine that was handed over.", nil)
 		case err != nil:
@@ -158,26 +209,84 @@ func (h *PortalRestoreStaffHandler) Resolve(c fiber.Ctx, p *apischema.Params) er
 		wrote = true
 	}
 	if _, err := h.q.ResolvePortalRestore(ctx, db.ResolvePortalRestoreParams{ID: restoreID, MachineID: rec.ID,
-		UserID: ClusterUUID(caller)}); err != nil {
+		UserID: ClusterUUID(caller), Confirmed: putBack}); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return portalFail(c, fiber.StatusConflict, "not_flagged", "This restore was resolved already.", nil)
 		}
 		return fmt.Errorf("resolve the restore: %w", err)
 	}
-	details, _ := json.Marshal(map[string]any{"machine_id": rec.ID.String(), "vmid": vmid, "restore_id": restoreID.String(),
-		"outcome": r.Outcome, "firewall_restored": wrote})
+	extra := map[string]any{"machine_id": rec.ID.String(), "vmid": vmid, "restore_id": restoreID.String(),
+		"outcome": r.Outcome, "firewall_restored": wrote, "identity_confirmed": putBack}
+	if len(changed) > 0 {
+		extra["settings_changed"] = changed
+	}
+	details, _ := json.Marshal(extra)
 	h.audit(c, clusterID, rec.ID, details)
 	return c.JSON(fiber.Map{"resolved": true, "firewall_restored": wrote})
 }
 
-// requireAvailable reports errStaffIdentityChanged unless the guest on the record's VMID is, by the
-// portal's own identity rule, still the record's machine, and another error when it cannot be read.
+// resolveRefusal is why a container cannot be resolved yet.
+type resolveRefusal struct{ slug, msg string }
+
+func (e *resolveRefusal) Error() string { return e.msg }
+
+// restoredContainer refuses unless staff's restore of the record's container has ended and left it on
+// the VMID with the identity it had. changed names the settings that differ from before the failed restore.
+func (h *PortalRestoreStaffHandler) restoredContainer(ctx context.Context, px portalResolveClient, node string, rec db.PortalMachine, before portalrestore.Before) (changed []string, err error) {
+	missing := &resolveRefusal{"restore_first", fmt.Sprintf("Restore a backup to VMID %d first.", rec.Vmid)}
+	busy := &resolveRefusal{"container_busy", fmt.Sprintf("The container on VMID %d is still being restored, or it is locked. Try again in a minute.", rec.Vmid)}
+	if node == "" {
+		return nil, missing
+	}
+	// A restore whose end is not recorded yet would put the record in review after this answer.
+	tasks, err := h.q.ListRunningTaskHistoryByCluster(ctx, rec.ClusterID)
+	if err != nil {
+		return nil, fmt.Errorf("look for a running restore: %w", err)
+	}
+	for _, t := range tasks {
+		if taskTypeFromUPID(t.Upid) == "vzrestore" && vmidFromUPID(t.Upid) == int(rec.Vmid) {
+			return nil, busy
+		}
+	}
+	cfg, err := px.GetCTConfig(ctx, node, int(rec.Vmid))
+	if proxmox.IsGuestConfigMissingError(err) {
+		return nil, missing
+	}
+	if err != nil {
+		return nil, err
+	}
+	if _, locked := cfg["lock"]; locked {
+		return nil, busy
+	}
+	now := portal.FactsFromLive(cfg, portal.GuestLXC)
+	if now.UID != rec.PveUid {
+		return nil, &resolveRefusal{"other_container", fmt.Sprintf(
+			"The container on VMID %d is not the one that was handed over. Restore one of its own backups to VMID %d, with Unique off.", rec.Vmid, rec.Vmid)}
+	}
+	if now.Template {
+		return nil, &resolveRefusal{"guest_is_template", fmt.Sprintf(
+			"VMID %d is a template now, and a template cannot be handed over. Delete it and restore one of the container's own backups there.", rec.Vmid)}
+	}
+	// The inventory may still hold the identity the container had during the restore. The customer's
+	// next look reads it there, and with the flag gone it would end the handover.
+	rec.ReviewNeededAt = pgtype.Timestamptz{}
+	switch err := h.requireAvailable(ctx, rec); {
+	case errors.Is(err, errStaffIdentityChanged):
+		return nil, busy
+	case err != nil:
+		return nil, err
+	}
+	return portalrestore.SettingsDiff(now, before.Facts), nil
+}
+
+// requireAvailable reports errStaffIdentityChanged unless the guest on the record's VMID is, by the portal's own
+// identity rule once the restore is resolved, the record's machine, and another error when it cannot be read.
 func (h *PortalRestoreStaffHandler) requireAvailable(ctx context.Context, rec db.PortalMachine) error {
 	vm, err := h.q.GetVMByClusterAndVmid(ctx, db.GetVMByClusterAndVmidParams{ClusterID: rec.ClusterID, Vmid: rec.Vmid})
 	var g *portal.Guest
 	switch {
 	case err == nil:
-		g = &portal.Guest{UID: vm.Uid, CreatedAt: vm.CreatedAt, Type: vm.Type}
+		g = portal.GuestOf(vm)
 	case !errors.Is(err, pgx.ErrNoRows):
 		return fmt.Errorf("read the guest: %w", err)
 	}

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { screen } from "@testing-library/react";
 import { renderWithProviders } from "@/test/test-utils";
 import { listOf, stubApi } from "@/test/fetch-stub";
-import { machine } from "../portal.fixtures";
+import { machine, restore } from "../portal.fixtures";
 import { PortalHomePage } from "./PortalHomePage";
 
 afterEach(() => {
@@ -47,6 +47,27 @@ describe("PortalHomePage", () => {
     expect(await screen.findByText("Suspended")).toBeInTheDocument();
     expect(screen.queryByText("Running")).toBeNull();
     expect(screen.queryByRole("progressbar")).toBeNull();
+  });
+
+  it("says that a container its restore removed is gone", async () => {
+    stubApi({
+      "/api/v1/portal/machines": listOf([
+        machine({
+          kind: "container",
+          state: "unavailable",
+          available: false,
+          gone: restore({
+            state: "failed",
+            outcome: "failed_gone",
+            attention: true,
+          }),
+        }),
+      ]),
+    });
+    renderWithProviders(<PortalHomePage />);
+    expect(
+      await screen.findByText(/the machine is gone for now/),
+    ).toBeInTheDocument();
   });
 
   it("keeps the list when a poll fails", async () => {

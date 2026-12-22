@@ -378,6 +378,9 @@ func (d *accessUpdateDB) clusterReadCount() int {
 }
 
 func (*accessUpdateDB) Query(_ context.Context, sql string, _ ...any) (pgx.Rows, error) {
+	if stmtName(sql) == "ListHeldPortalVMIDs" { // what every create and clone asks: none is kept
+		return &metricRows{}, nil
+	}
 	return nil, fmt.Errorf("%w: %.60s", errAccessUpdateUnexpected, sql)
 }
 

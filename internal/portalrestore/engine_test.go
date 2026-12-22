@@ -29,6 +29,13 @@ func guestConfig() proxmox.VMConfig {
 		"meta": "creation-qemu=9.0.0,ctime=1700000000,uid=" + testUID, "description": "provider note", "tags": "prod"}
 }
 
+// containerConfig is guestConfig for a container: two volumes, both in the backup.
+func containerConfig() proxmox.VMConfig {
+	return proxmox.VMConfig{"memory": "1024", "rootfs": "store01:subvol-100-disk-0,size=8G",
+		"mp0":  "store01:subvol-100-disk-1,mp=/srv,backup=1,size=4G",
+		"meta": "ctime=1700000000,uid=" + testUID, "description": "provider note", "tags": "prod"}
+}
+
 // beforeFirewall is the provider's firewall as it was before the restore.
 func beforeFirewall() *Firewall {
 	return &Firewall{
@@ -49,20 +56,29 @@ type world struct {
 	row  db.ListOpenPortalRestoresRow
 }
 
-// newWorld builds a restore row whose task ended, over a guest that the restore left with the
+func newWorld(t *testing.T, status string) *world { return newWorldOf(t, status, "qemu") }
+
+// newWorldOf builds a restore row whose task ended, over a guest that the restore left with the
 // backup's firewall, and no description or tags.
-func newWorld(t *testing.T, status string) *world {
+func newWorldOf(t *testing.T, status, guestType string) *world {
 	t.Helper()
-	before, err := json.Marshal(Before{Facts: portal.FactsFromLive(guestConfig(), "qemu"), Description: "provider note",
-		Tags: "prod", Digest: "d0", Firewall: beforeFirewall()})
+	b := Before{Description: "provider note", Tags: "prod", Digest: "d0", Firewall: beforeFirewall()}
+	cfg := guestConfig()
+	if guestType == "lxc" {
+		cfg = containerConfig()
+		b.Volumes = ContainerVolumes(cfg)
+	}
+	b.Facts = portal.FactsFromLive(cfg, guestType)
+	before, err := json.Marshal(b)
 	if err != nil {
 		t.Fatal(err)
 	}
 	w := &world{t: t, now: t0, db: &fakeDB{attention: map[uuid.UUID]bool{}, nodeName: "pve-01"}}
-	cfg := guestConfig()
 	delete(cfg, "description")
 	delete(cfg, "tags")
 	w.node = restoretest.NewNode(cfg)
+	w.node.Container = guestType == "lxc"
+	w.node.Resources = []proxmox.ClusterResource{{Type: "node", Node: "pve-01"}, {Type: "node", Node: "pve-02"}, {Type: "lxc", Node: "pve-02", VMID: 101}}
 	w.node.Options = map[string]string{"enable": "0"}
 	w.node.Rules = []proxmox.FirewallRule{{Type: "in", Action: "ACCEPT", Enable: 1}}
 	w.node.Aliases = []proxmox.FirewallAlias{{Name: "alias01", CIDR: "192.0.2.99"}, {Name: "alias02", CIDR: "192.0.2.7"}}
@@ -74,7 +90,7 @@ func newWorld(t *testing.T, status string) *world {
 	w.row = db.ListOpenPortalRestoresRow{ID: uuid.New(), MachineID: uuid.New(), State: "running", Upid: "UPID:pve-01:1:2:3:qmrestore:100:alice@pve:",
 		Node: "pve-01", Volid: "store01:backup/vzdump-qemu-100.vma.zst", BackupTime: t0.Add(-time.Hour), TaskStatus: status,
 		TaskEndedAt: pgtype.Timestamptz{Time: t0, Valid: true}, Before: before, CreatedAt: t0.Add(-time.Minute), UpdatedAt: t0.Add(-time.Minute),
-		ClusterID: uuid.New(), Vmid: 100, GuestType: "qemu", PveUid: testUID}
+		ClusterID: uuid.New(), Vmid: 100, GuestType: guestType, PveUid: testUID}
 	w.eng = New(w.db, func(context.Context, uuid.UUID) (Client, error) { return w.node, nil }, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	w.eng.now = func() time.Time { return w.now }
 	return w
@@ -92,7 +108,7 @@ func (w *world) run() *db.ListOpenPortalRestoresRow {
 
 func (w *world) firewall() Firewall {
 	w.t.Helper()
-	fw, err := ReadFirewall(context.Background(), w.node, "pve-01", "qemu", 100)
+	fw, err := ReadFirewall(context.Background(), w.node, w.db.nodeName, w.row.GuestType, 100)
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -101,7 +117,17 @@ func (w *world) firewall() Firewall {
 
 func TestSuccessPutsBackTheProvidersNotesAndFirewall(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t, "completed")
+	for _, kind := range []string{"qemu", "lxc"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			successPutsBack(t, kind)
+		})
+	}
+}
+
+func successPutsBack(t *testing.T, kind string) {
+	t.Helper()
+	w := newWorldOf(t, "completed", kind)
 	got := w.run()
 	if got.State != "done" || got.Outcome != OutcomeRestored {
 		t.Fatalf("state %s / %s, want done / restored", got.State, got.Outcome)
@@ -187,6 +213,68 @@ func TestFailedTaskOutcomes(t *testing.T) {
 			}
 			if len(w.node.SetCfgs) != 0 {
 				t.Error("a failed restore had the description and tags written")
+			}
+		})
+	}
+}
+
+// A container's failed restore can have removed it. Only the node's own "no such file" with a whole
+// listing that has no such guest says so; every other answer is asked again, and then nobody knows.
+func TestFailedContainerOutcomes(t *testing.T) {
+	t.Parallel()
+	listed := func(node string) func(*world) {
+		return func(w *world) {
+			w.node.Gone = true
+			w.node.Resources = append(w.node.Resources, proxmox.ClusterResource{Type: "lxc", Node: node, VMID: 100, Status: "unknown"})
+		}
+	}
+	for _, tc := range []struct {
+		name    string
+		found   func(*world)
+		again   bool // the first pass settles nothing
+		outcome string
+		written bool // the firewall is put back
+	}{
+		{"gone", func(w *world) { w.node.Gone = true }, false, OutcomeGone, false},
+		{"gone, the listing failed", func(w *world) { w.node.Gone, w.node.FailList = true, errors.New("timeout") }, true, OutcomeUnknown, false},
+		{"gone, the listing is empty", func(w *world) { w.node.Gone, w.node.Resources = true, nil }, true, OutcomeUnknown, false},
+		{"gone, still listed on its node", listed("pve-01"), true, OutcomeUnknown, false},
+		{"gone, listed on a node that does not have it either", listed("pve-02"), true, OutcomeUnknown, false},
+		{"the configuration could not be read", func(w *world) {
+			w.node.FailCfg = &proxmox.APIError{StatusCode: 500, Message: "unable to read the configuration\n"}
+		}, true, OutcomeUnknown, false},
+		{"moved to another node", func(w *world) {
+			listed("pve-02")(w)
+			w.node.Gone, w.node.At, w.db.nodeName = false, "pve-02", "pve-01"
+		}, false, OutcomeUnchanged, true},
+		{"unchanged", func(*world) {}, false, OutcomeUnchanged, true},
+		{"its clean-up left a volume", func(w *world) { w.node.Cfg = proxmox.VMConfig{"lock": "create"} }, false, OutcomeLocked, true},
+		{"new volumes under the same settings", func(w *world) {
+			w.node.Cfg["mp0"] = "store01:subvol-100-disk-3,mp=/srv,backup=1,size=4G"
+		}, false, OutcomeUnknown, true},
+		{"a VM, which a failed restore never removes", func(w *world) { w.row.GuestType, w.node.Gone = "qemu", true }, true, OutcomeUnknown, false},
+		{"what a VM's failed restore leaves", func(w *world) { w.node.Cfg = proxmox.VMConfig{"memory": "128"} }, false, OutcomeUnknown, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			w := newWorldOf(t, "failed", "lxc")
+			w.row.State = "finalizing"
+			tc.found(w)
+			got := w.run()
+			if tc.again {
+				if got.State != "finalizing" || len(w.db.audit) != 0 {
+					t.Fatalf("the first pass settled it: %s / %s", got.State, got.Outcome)
+				}
+				w.now = w.now.Add(finalizeDeadline + time.Minute)
+				got = w.run()
+			}
+			flagged := tc.outcome != OutcomeUnchanged
+			if got.State != "failed" || got.Outcome != tc.outcome || w.db.attention[w.row.MachineID] != flagged {
+				t.Errorf("state %s / %s, attention %v; want failed / %s, %v", got.State, got.Outcome, w.db.attention[w.row.MachineID], tc.outcome, flagged)
+			}
+			if (w.node.Writes > 0) != tc.written || w.db.fwOK[w.row.MachineID] != tc.written || len(w.node.SetCfgs) != 0 {
+				t.Errorf("firewall writes %d, verified %v, configuration writes %d; want the firewall put back: %v",
+					w.node.Writes, w.db.fwOK[w.row.MachineID], len(w.node.SetCfgs), tc.written)
 			}
 		})
 	}

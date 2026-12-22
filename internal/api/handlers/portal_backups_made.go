@@ -30,6 +30,7 @@ type portalBackupEngine interface {
 	FindRow(ctx context.Context, machineID uuid.UUID, storage, keyNode, volid string) (uuid.UUID, string, bool, error)
 	Marks(ctx context.Context, machineID, caller uuid.UUID, keys []portalbackup.MarkKey) (map[portalbackup.MarkKey]portalbackup.Mark, error)
 	Summarize(ctx context.Context, machineID uuid.UUID) (portalbackup.Summary, error)
+	CanSchedule(ctx context.Context, guest db.Vm) error
 }
 
 // portalBackupMadeStore is the routes' own reads and writes besides the engine's.
@@ -55,6 +56,8 @@ var portalBackupAnswers = map[string]struct {
 	portalbackup.CodeNotPortalBackup: {fiber.StatusConflict, "Only backups made in the portal can be deleted"},
 	portalbackup.CodeBackupProtected: {fiber.StatusConflict, "Your provider protected this backup"},
 	portalbackup.CodeBackupDeleting:  {fiber.StatusConflict, "This backup is being deleted"},
+	portalbackup.CodeStopFirst:       {fiber.StatusConflict, "This machine can only be backed up while it is stopped. Stop it first, or ask your provider"},
+	portalbackup.CodeNoLiveBackups:   {fiber.StatusConflict, "This machine can't be backed up while it runs, so a schedule won't work. Ask your provider"},
 }
 
 // portalBackupRefusal is the one fixed answer of an engine code.
@@ -92,7 +95,7 @@ func NewPortalBackupMadeHandler(queries *db.Queries, eng *portalbackup.Engine, e
 	return &PortalBackupMadeHandler{eng: eng, store: queries, now: time.Now,
 		audit: func(c fiber.Ctx, guest db.Vm, action string, details map[string]any) {
 			raw, _ := json.Marshal(details)
-			AuditLog(c, queries, eventPub, ClusterUUID(guest.ClusterID), "vm", guest.ID.String(), action, raw)
+			AuditLog(c, queries, eventPub, ClusterUUID(guest.ClusterID), guestKind(guest.Type), guest.ID.String(), action, raw)
 		},
 		track: func(c fiber.Ctx, p TrackTaskParams) { TrackTask(c, queries, eventPub, p) }}
 }
@@ -118,7 +121,7 @@ func (h *PortalBackupMadeHandler) tracker(c fiber.Ctx, guest db.Vm) portalbackup
 		extra := t.Extra()
 		delete(extra, "machine_id")
 		h.track(c, TrackTaskParams{
-			ClusterID: t.ClusterID, Node: t.Node, ResourceType: "vm", ResourceID: guest.ID.String(), ResourceName: guest.Name,
+			ClusterID: t.ClusterID, Node: t.Node, ResourceType: guestKind(guest.Type), ResourceID: guest.ID.String(), ResourceName: guest.Name,
 			Action: t.Action(), UPID: t.UPID, TaskType: t.TaskType(), Description: t.Description(), Extra: extra,
 		})
 	}
@@ -241,6 +244,9 @@ func (h *PortalBackupMadeHandler) PutSchedule(c fiber.Ctx, p *apischema.Params) 
 			return h.refused(c, guest, &portalbackup.Refusal{Code: portalbackup.CodeBackupsOff, Reason: "schedule_while_off"})
 		} else if terr != nil {
 			return portalBackupUnavailable("reading the target storage", terr)
+		}
+		if err := h.eng.CanSchedule(ctx, guest); err != nil {
+			return h.refused(c, guest, err)
 		}
 		if t := portalbackup.NextRun(schedule, int(weekday), int(hour), portalbackup.ScheduleMinute(a.MachineID), h.now()); !t.IsZero() {
 			next = pgtype.Timestamptz{Time: t, Valid: true}

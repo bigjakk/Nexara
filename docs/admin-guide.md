@@ -1048,9 +1048,10 @@ A handover names the guest by its cluster and VMID, and Nexara also remembers th
 - A different kind of guest (a container where a VM was), or a different Proxmox identity, **detaches** the handover. The customer's access ends, the audit log says why, and you hand over again.
 - A guest that staff or Proxmox restored over, or whose record cannot be matched, goes into **review**. The customer sees the machine as *being checked* and can do nothing but look. The Portal tab shows what was handed over and what is on the VMID now: if it is the same machine, click **Confirm it's the same machine**.
 - When a destroy, a conversion to a template or a restore finishes, whoever started it, the handover ends (destroy, conversion) or goes to review (restore) as soon as Nexara records the task. The exception is a restore started from the portal: Nexara checked the backup is the machine's own, so it leaves the record alone, and the machine's History and **Activity** run on across it. A staff restore still counts as a new guest, because it may be another machine's backup.
-- A machine that goes into review is reported to the channel chosen as **Tell staff through** (see [Turning It On](#turning-it-on)).
-- A guest that cannot be read right now (a cluster that is down) is **Unavailable**: reads work, changes are refused until it is back.
+- A machine that goes into review is reported to the channel chosen as **Tell staff through** (see [Turning It On](#turning-it-on)). A container you restore after a customer's restore removed it is not: it waits for **Resolve**, which you were told of.
+- A guest that cannot be read right now (a cluster that is down), or that Proxmox is still restoring to the VMID, is **Unavailable**: reads work, changes are refused until it is back.
 - A migration **to another cluster** takes the handover along when whoever starts it can see the handed over machine (`manage:portal` and view on the guest's kind on the source cluster), has `manage:portal` on the target and could hand the guest over there; the pre-flight check says whether it will. The people, limits, backup schedule and notes stay, and the machine moves shortly after Nexara sees the guest on the target, also when the job ends **Failed** although the guest moved. The customer's **Activity** and usage graphs start again at the move, and backups made in the portal stay on the old cluster as ordinary backups. Choose the new cluster's backup storage under **Customer backups go here** first, or customer backups, scheduled ones included, stop there. While a machine is moving, staff cannot change its owner or add people; they can still remove people, and the customer can still add people while the migration runs. Only another migration of the guest to another cluster is refused until the move is done. An open restore finishes first. It does not move if the guest has no identity to follow or no owner, or the target already has a guest with the same one. A move not made within an hour of the job's end (up to a day while Proxmox still shows the migration going on), or to a VMID another handover holds, is recorded in the audit log as not moved and puts the machine in review. When a machine is in review and its old guest is gone, open it with **Manage** on **Admin > Portal**, detach it, and hand the guest over again on its new cluster.
+- A container that a customer's restore removed keeps its handover. It goes back to the customer once you have restored it and selected **Resolve**: see **When a container is gone** under [Backups and Restores](#backups-and-restores).
 
 ### What the Customer Sees
 
@@ -1083,9 +1084,9 @@ A person holding the snapshot read permission sees the machine's snapshots, who 
 
 ### Backups and Restores
 
-A customer can restore their VM from your own backups of it, over the machine, once you choose which backup storages each cluster offers. Until then every owner (and any member with backup.read) sees a **Backups** tab that says *No backups yet*, and nothing else changes. Only VMs: a container has no restore here.
+A customer can restore their machine, a VM or a container, from your own backups of it, over the machine, once you choose which backup storages each cluster offers. Until then every owner (and any member with backup.read) sees a **Backups** tab that says *No backups yet*, and nothing else changes.
 
-**What staff choose.** On **Admin > Portal**, the section **Backups customers can restore** lists each cluster's backup-capable storages as checkboxes. Choosing needs `manage:portal`, `manage:backup` and `delete:vm` on the cluster, which is what a staff restore over a VM needs; seeing the section also needs `view:storage` there. The choice is the gate: a machine only offers backups on a chosen storage. The restore defaults are under [Turning It On](#turning-it-on); a machine's own **Restores a day** is on its **Portal** tab.
+**What staff choose.** On **Admin > Portal**, the section **Backups customers can restore** lists each cluster's backup-capable storages as checkboxes. Choosing needs `manage:portal`, `manage:backup`, `delete:vm` and `delete:container` on the cluster, which is what a staff restore over a guest needs; seeing the section also needs `view:storage` there. The choice is the gate: a machine only offers backups on a chosen storage. The restore defaults are under [Turning It On](#turning-it-on); a machine's own **Restores a day** is on its **Portal** tab.
 
 **What the customer sees.** A person holding portal backup.read sees the **Backups** tab, newest first: date and time, size, and an *Unavailable* badge on a backup whose last PBS verification failed. *N backups are being checked.* counts backups Nexara has not read yet. With portal backup.restore each row has **Restore**, and the tab says how many restores are left today.
 
@@ -1103,10 +1104,18 @@ A customer can restore their VM from your own backups of it, over the machine, o
 | *The machine is busy. Try again in a minute.* | It holds a Proxmox lock, or changed while the checks ran |
 | *Your provider changed the machine since this backup. Ask them to restore it.* | A setting, disk, size, CD-ROM or cloud-init drive differs from the backup |
 | *Your provider has a snapshot of this machine. Ask them before restoring.* | A snapshot you or Proxmox took exists; a restore would delete it |
-| *Ask your provider to restore this backup.* | Pending changes, protection, hibernation, a restore flagged **Needs attention**, an HA resource that is not requested stopped, a passthrough disk, disks spread over several storages, or **Restores a day** set to 0 |
+| *Ask your provider to restore this backup.* | Pending changes, protection, hibernation, a restore flagged **Needs attention**, an HA resource that is not requested stopped, a passthrough disk, disks spread over several storages, or **Restores a day** set to 0. For a container also anything **What a container needs** (below) rules out |
 | *Restores are unavailable right now.* | A target storage would fall under **Minimum free space**, or Proxmox refused the call |
 | *This backup can't be restored.* | The backup changed since it was read |
 | *Something could not be read. Try again later.* | A check could not answer, or the backup has gone: Nexara refuses rather than guess |
+
+**What a container needs.** A restore makes every volume of a container anew on one storage and deletes the old ones, so the portal restores one only when nothing gets lost on the way:
+
+- Every mount point is in the backup. Proxmox leaves a mount point out unless its **Backup** option is on, and the restore would bring it back empty.
+- All volumes are on one storage, none is unused, and none belongs to another guest (Proxmox names a volume for its owner). A linked clone's volumes are its own.
+- It has no bind or device mount and no raw LXC setting. Here the lines Proxmox writes itself for a container made from an OCI image count too, since a restore through an API token drops them.
+
+You can restore such a container yourself, but it loses the same things then: copy what you need first.
 
 **Caps.**
 
@@ -1118,13 +1127,14 @@ A customer can restore their VM from your own backups of it, over the machine, o
 
 **What Nexara puts back.** A backup carries the settings of its day, and Nexara keeps the provider's. After the restore it writes the machine's firewall (options, rules, aliases and IP sets), description and tags back as they were before. It then compares the restored settings with the earlier ones and sets **Needs attention** on any difference, which holds the machine's power, Check and Restore until staff **Resolve**.
 
-**A restore that failed.** The customer reads one of three fixed sentences:
+**A restore that failed.** The customer reads one of four fixed sentences:
 
 - *The restore failed. Nothing on the machine changed.* No flag is set.
 - *The restore failed and the machine has no disks now. Try again or pick another backup. Your provider has been told.* The VM can be retried from the portal.
 - *The restore did not finish. Your provider has been told and will look at the machine.*
+- *The restore failed and the machine is gone for now. Your provider has been told and will look at the machine.* Only a container: Proxmox removes it when its restore fails after the old volumes were deleted. The customer cannot retry it.
 
-The last two, and a firewall Nexara could not put back, set **Needs attention** on the machine: a badge in the **Admin > Portal** machines list and a box on the guest's **Portal** tab, which also lists the last **Restores**.
+The last three, and a firewall Nexara could not put back, set **Needs attention** on the machine: a badge in the **Admin > Portal** machines list and a box on the guest's **Portal** tab, which also lists the last **Restores**.
 
 The channel chosen as **Tell staff through** (see [Turning It On](#turning-it-on)) is told of each machine flagged **Needs attention**, and of each machine that goes into review. The customer reads *Your provider has been told* only once such a notice has been sent; until then, and always with no channel chosen, they read *Contact your provider*.
 
@@ -1133,6 +1143,17 @@ Staff clear the flag from the **Portal** tab:
 1. Read the box: the outcome and the backup.
 2. If the machine needs it, restore a backup from the guest's **Backups** tab. A staff restore puts the record in review, so click **Confirm it's the same machine** next.
 3. Click **Resolve**. Nexara re-reads the firewall; if it equals the one from before the restore, the flag clears. If not, it says so and offers **Put the firewall back**, which writes the earlier one and clears the flag; it also needs `manage:network` on the cluster and a guest confirmed as the handed-over machine (not in review).
+
+A container whose failed restore left it locked needs `pct unlock` on its node before step 2. Restore over it rather than delete it: deleting it ends the handover.
+
+**When a container is gone.** Its handover stays, with its people, its limits and the date its owner got it; the Activity the customer sees starts again with your restore. Nexara keeps the VMID for it: creating, cloning, importing or migrating another guest to that VMID is refused, and so is restoring a VM there, and it is never suggested as the next free one. Proxmox does not know that, so give the VMID to no new guest there either. The container has no page while it is gone: open its handover with **Manage** in the **Admin > Portal** machines list.
+
+1. On the **Backup** page, restore one of the container's own backups to the same VMID with **Unique** off. Use one taken after the date the box gives, when the current owner got the machine: an older one can hold an earlier owner's files. The box also names the backup the customer chose and the storage the container was on.
+2. The container has its page again: click **Resolve** on its **Portal** tab. Nexara checks that the container now on the VMID is the one handed over, names the settings that are not as they were before the failed restore, for you to accept, compares the firewall as in step 3 above, and gives the customer the machine back. Until then nobody can use it through the portal. This needs what a handover needs, because it hands the customer the container you restored.
+
+Right after your restore, **Resolve** can still answer that the container is being restored: try again after half a minute. It is also refused while no container is on the VMID, and when Proxmox takes the container for another one: it was restored with **Unique** on, from another container's backup, or from one made before Proxmox VE 9.2.33. The same happens when you restored a copy under another VMID first, as only one guest in a cluster can have the identity: delete the copy. Then delete the container on the VMID and restore it again; the handover stays until you **Resolve** or **Detach**. If the container is not coming back, **Detach** ends the handover and frees the VMID.
+
+The same holds when Nexara could not learn how a container's restore ended (*Failed, outcome unknown*), except that the container may still be there: look at it first, and restore it only if it needs it.
 
 While **Needs attention** is set, the customer's power actions and snapshot rollback are refused with *Ask your provider: the last restore needs their attention.*, and Check and Restore with *Ask your provider to restore this backup.*, until staff **Resolve**; taking and deleting snapshots are not held. The customer's overview says the provider will look at the machine first and offers neither power nor **Restore**; a restored machine whose settings differ reads *The backup from … was restored. Your provider will look at the machine before you can start it.* The one exception to the hold is a restore that left the machine without disks once Nexara has verified your firewall is back: the customer may retry it. Resolving is audited.
 
@@ -1162,7 +1183,7 @@ Choosing a create, rollback, delete, restore, update or user-delete permission a
 
 ### Customer-made backups
 
-A customer can also make backups of their VM from the portal: **Back up now**, a schedule, and deleting the backups they made. It is off for a machine until you choose a target storage for its cluster and its **Backups kept** is above 0. Only VMs.
+A customer can also make backups of their machine from the portal: **Back up now**, a schedule, and deleting the backups they made. It is off for a machine until you choose a target storage for its cluster and its **Backups kept** is above 0.
 
 **What staff choose.**
 
@@ -1177,16 +1198,20 @@ A customer can also make backups of their VM from the portal: **Back up now**, a
 - One customer backup runs at a time per machine (*A backup of this machine is already running.*) and **Customer backups at once per cluster** cap the cluster (*Too many backups are running. Try again later.*).
 - **Back up now** may be used 3 times in 24 hours per machine, scheduled runs not counted (*This machine has had today's backups.*).
 - A backup does not start while a restore of the machine is open (*A restore is already running.*), while something else in Proxmox holds the machine's lock (*The machine is busy. Try again in a minute.*), or when the target's free space is under **Minimum free space** (*Backups are unavailable right now. Try again later.*). After a restore that **Needs attention**, backups wait too (*Your provider is looking at this machine. Try again later.*) until you **Resolve** it.
+- A running container is backed up from a snapshot, so all its volumes must be on storages that can take one, mount points left out of backups too. Without that, Proxmox would copy the whole container into a folder on the node first. Nexara refuses instead: **Back up now** asks the customer to stop the machine (*This machine can only be backed up while it is stopped. Stop it first, or ask your provider.*), and a schedule cannot be turned on (*This machine can't be backed up while it runs, so a schedule won't work. Ask your provider.*).
+- A stopped container is backed up as it is. If the customer starts it while its backup waits for its turn on the node, Proxmox shuts it down, backs it up and starts it again.
+- A container's backup may run for an hour, plus 3 minutes for each GB of the volumes in it, and 12 hours at most. Nexara stops one that takes longer (`backup_stopped` in the audit log), because every other backup on the node waits for it. The time it waits for the others does not count.
+- One owner can have at most one container backup fewer running than **Customer backups at once per cluster** allows, and always one (*Too many backups are running. Try again later.*). A scheduled run waits instead.
 
 **Rotation.** When a new backup finishes and the machine holds more than **Backups kept**, Nexara deletes the oldest backups the portal made until it is at the limit, skipping any you protected. It never deletes a backup the portal did not make: a backup counts as the portal's only while Nexara's record of it holds, for the machine and the current owner, and anything uncertain is left alone. A backup you protect cannot be deleted by the customer (*Your provider protected this backup.*), and only a backup made in the portal can be (*Only backups made in the portal can be deleted.*).
 
-**The schedule.** The minute is chosen by Nexara per machine, so runs spread over the hour. At most one scheduled run a day: a slot less than 20 hours (daily) or 156 hours (weekly) after the last one counts as done, so moving the hour cannot add runs. A run that cannot start (a backup or a restore running, the cluster busy) is tried again each minute; one more than 6 hours late is skipped and appears in the customer's Activity as *A scheduled backup due at … was skipped*. Turning a schedule on needs backups to be on for the machine. An owner change turns the schedule off.
+**The schedule.** The minute is chosen by Nexara per machine, so runs spread over the hour. At most one scheduled run a day: a slot less than 20 hours (daily) or 156 hours (weekly) after the last one counts as done, so moving the hour cannot add runs. A run that cannot start (a backup or a restore running, the cluster busy) is tried again each minute; one more than 6 hours late is skipped and appears in the customer's Activity as *A scheduled backup due at … was skipped*. The skip's audit entry gives the reason (`details.reason`). Turning a schedule on needs backups to be on for the machine and, for a container, storages that take snapshots: when you later add a mount point on a storage that cannot, its scheduled runs are skipped while it runs. An owner change turns the schedule off.
 
 **A backup that failed.** When the machine's newest backup failed, the customer's **Backups** tab says so above the list, with the date: for a scheduled one also when the next runs, for one made by hand *Try again, or contact your provider*. The line goes once a later backup runs. A skipped run makes no line. Staff are not told of a failed backup.
 
 **No notification.** Customer backups send no Proxmox notification to you: on a node of a known version that supports it Nexara asks for none, so your mail channels are not filled by customers' backups. A node of an unknown or older version gets no such parameter (Nexara never sends one a node may not know) and notifies as it is set to.
 
-**Audit and Activity.** Each is audited on the machine (`backup_created`, `backup_deleted`, `backup_skipped`, the refusals as `portal_backup_refused` with the precise `details.reason`) with `details.via = "portal"`, by the customer or, for a scheduled run and a rotation, by the system. The customer's Activity reads *Made a backup*, *Deleted the backup from …* and *A scheduled backup due at … was skipped*; for the system's own it says *Scheduled* (a run or a skip) or *Automatic* (a rotation).
+**Audit and Activity.** Each is audited on the machine (`backup_created`, `backup_deleted`, `backup_skipped`, `backup_stopped`, the refusals as `portal_backup_refused` with the precise `details.reason`) with `details.via = "portal"`, by the customer or, for a scheduled run and a rotation, by the system. The customer's Activity reads *Made a backup*, *Deleted the backup from …* and *A scheduled backup due at … was skipped*; for the system's own it says *Scheduled* (a run or a skip) or *Automatic* (a rotation).
 
 ### The Portal Console
 
@@ -1235,6 +1260,7 @@ It is only for customer accounts: a local account that holds no role and is an o
 - A customer backup that is queued holds its cluster's slot of **Customer backups at once per cluster** while vzdump waits for the node's lock.
 - A customer backup on a target that also holds your backups counts toward the retention of the storage or PBS group, so a customer's backup can push one of yours out. Give customers a storage or PBS namespace of their own.
 - A cloud-init password you changed after the backup comes back with the restore.
+- Folders your backup job leaves out of a container (its `exclude-path`, or the one in a node's `/etc/vzdump.conf`) come back empty from a restore, and the backup does not say that they are missing. Do not offer a storage that holds such backups.
 - A scheduled backup of a machine that is restoring fails for that machine, and the next replication after a restore is a full one.
 - Console, snapshot, power and invite limits are fixed in this build. The restore limits are not: see **Restores a day** above.
 
@@ -1248,6 +1274,7 @@ It is only for customer accounts: a local account that holds no role and is an o
 - **A customer sees no backups** — no storage is chosen for the machine's cluster, the machine's guest has no Proxmox identity yet (change a setting of it, or restore), the backup is older than the current owner's tenure or not of this guest, it is node-local on another node than the machine's, Nexara could not read it (it is not counted), or Nexara has not read it yet (*being checked*; the pass runs with the backup inventory, every few minutes). The person may also lack portal backup.read.
 - **A restore is refused** — find the `portal_restore_refused` entry in the audit log for the precise reason (`details.reason`; a Check that is not a provider referral is only in the server log), and fix the cause (a provider snapshot, pending changes, a setting changed since the backup) or restore it yourself from the guest's **Backups** tab.
 - **A restore needs attention** — see **A restore that failed** under [Backups and Restores](#backups-and-restores): restore if needed, confirm identity, then **Resolve**.
+- **Nexara refuses a VMID as *kept for a customer's container*** (*reserved*, for someone who may not see the portal's containers) — a customer's restore of it failed and the container is gone: see **When a container is gone** under [Backups and Restores](#backups-and-restores).
 - **A customer cannot see the machine at all** — it was detached, the portal is off, or they were removed. The portal does not say which.
 - **Portal pages are slow to show changes** — their live socket, `/ws/portal`, is not connecting, so they fall back to asking every few seconds. A reverse proxy must pass WebSocket upgrades on it as on `/ws` and the consoles, and `WS_ALLOWED_ORIGINS`, when set, must list the portal's address.
 

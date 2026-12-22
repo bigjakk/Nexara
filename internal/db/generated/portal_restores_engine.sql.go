@@ -117,6 +117,42 @@ func (q *Queries) GetPortalRestoreForResolve(ctx context.Context, arg GetPortalR
 	return i, err
 }
 
+const listHeldPortalVMIDs = `-- name: ListHeldPortalVMIDs :many
+SELECT m.vmid, EXISTS (SELECT 1 FROM portal_restores r WHERE r.machine_id = m.id
+                       AND r.state IN ('dispatching', 'running', 'finalizing'))::boolean AS restoring
+FROM portal_machines m
+WHERE m.cluster_id = $1::uuid AND m.detached_at IS NULL AND portal_restore_keeps(m.id)
+ORDER BY m.vmid
+`
+
+type ListHeldPortalVMIDsRow struct {
+	Vmid      int32 `json:"vmid"`
+	Restoring bool  `json:"restoring"`
+}
+
+// The VMIDs of a cluster no new guest may take (portal.HeldVMIDs): those of the containers whose restore
+// keeps their record (portal_restore_keeps). One being restored now is among them, as Proxmox may have
+// removed it before the engine has seen the task fail.
+func (q *Queries) ListHeldPortalVMIDs(ctx context.Context, clusterID uuid.UUID) ([]ListHeldPortalVMIDsRow, error) {
+	rows, err := q.db.Query(ctx, listHeldPortalVMIDs, clusterID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListHeldPortalVMIDsRow{}
+	for rows.Next() {
+		var i ListHeldPortalVMIDsRow
+		if err := rows.Scan(&i.Vmid, &i.Restoring); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOpenPortalRestores = `-- name: ListOpenPortalRestores :many
 
 SELECT r.id, r.machine_id, r.state, r.outcome, r.upid, r.node, r.volid, r.backup_time, r.task_status,
@@ -260,27 +296,37 @@ func (q *Queries) RecordPortalRestoreTaskEndByID(ctx context.Context, arg Record
 
 const resolvePortalRestore = `-- name: ResolvePortalRestore :one
 WITH resolved AS (
-    UPDATE portal_restores SET resolved_by = $1, resolved_at = now(), updated_at = now()
-    WHERE portal_restores.id = $2 AND portal_restores.machine_id = $3
+    UPDATE portal_restores SET resolved_by = $2, resolved_at = now(), updated_at = now()
+    WHERE portal_restores.id = $3 AND portal_restores.machine_id = $4
       AND portal_restores.resolved_at IS NULL AND portal_restores.state IN ('done', 'failed')
       AND portal_restores.id = (SELECT l.id FROM portal_restores l WHERE l.machine_id = portal_restores.machine_id
                                 ORDER BY l.created_at DESC, l.id DESC LIMIT 1)
     RETURNING machine_id
 )
-UPDATE portal_machines m SET restore_attention_at = NULL
+UPDATE portal_machines m
+SET restore_attention_at = NULL,
+    review_needed_at = CASE WHEN $1::boolean THEN NULL ELSE m.review_needed_at END,
+    identity_confirmed_at = CASE WHEN $1::boolean THEN now() ELSE m.identity_confirmed_at END
 FROM resolved WHERE m.id = resolved.machine_id
 RETURNING m.id
 `
 
 type ResolvePortalRestoreParams struct {
+	Confirmed bool        `json:"confirmed"`
 	UserID    pgtype.UUID `json:"user_id"`
 	ID        uuid.UUID   `json:"id"`
 	MachineID uuid.UUID   `json:"machine_id"`
 }
 
-// Staff resolve a flagged restore: it records who and when, and clears the machine's flag.
+// Staff resolve a flagged restore: it records who and when, and clears the machine's flag. With
+// confirmed it also ends the review staff's own restore of the container put the record in.
 func (q *Queries) ResolvePortalRestore(ctx context.Context, arg ResolvePortalRestoreParams) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, resolvePortalRestore, arg.UserID, arg.ID, arg.MachineID)
+	row := q.db.QueryRow(ctx, resolvePortalRestore,
+		arg.Confirmed,
+		arg.UserID,
+		arg.ID,
+		arg.MachineID,
+	)
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err

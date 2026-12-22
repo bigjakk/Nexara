@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"strings"
 	"sync"
 	"time"
@@ -25,7 +26,7 @@ import (
 	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
-// The restore states and outcomes, as migration 000184 spells them.
+// The restore states and outcomes, as migrations 000184 and 000190 spell them.
 const (
 	stateChecking    = "checking"
 	stateDispatching = "dispatching"
@@ -38,6 +39,7 @@ const (
 	OutcomeUnchanged      = "failed_unchanged"
 	OutcomeEmpty          = "failed_empty"
 	OutcomeLocked         = "failed_locked"
+	OutcomeGone           = "failed_gone" // a container: Proxmox removed it, its VMID is free
 	OutcomeUnknown        = "failed_unknown"
 	OutcomeFinalizeFailed = "finalize_failed"
 )
@@ -83,7 +85,10 @@ type Client interface {
 	FirewallClient
 	GetTaskStatus(ctx context.Context, node, upid string) (*proxmox.TaskStatus, error)
 	GetVMConfig(ctx context.Context, node string, vmid int) (proxmox.VMConfig, error)
+	GetCTConfig(ctx context.Context, node string, vmid int) (proxmox.VMConfig, error)
 	SetVMConfig(ctx context.Context, node string, vmid int, fields map[string]string) error
+	SetContainerConfig(ctx context.Context, node string, vmid int, fields map[string]string) error
+	GetClusterResources(ctx context.Context, resourceType string) ([]proxmox.ClusterResource, error)
 }
 
 // ClientFor builds the cluster's client.
@@ -282,6 +287,47 @@ func (e *Engine) nodeOf(ctx context.Context, r db.ListOpenPortalRestoresRow) (st
 	return n.Name, nil
 }
 
+// readConfig is the guest's configuration as the node holds it.
+func readConfig(ctx context.Context, c Client, r db.ListOpenPortalRestoresRow, node string) (proxmox.VMConfig, error) {
+	callCtx, cancel := context.WithTimeout(ctx, stepTimeout)
+	defer cancel()
+	if r.GuestType == portal.GuestLXC {
+		return c.GetCTConfig(callCtx, node, int(r.Vmid))
+	}
+	return c.GetVMConfig(callCtx, node, int(r.Vmid))
+}
+
+// afterFailure is readConfig for a container whose restore failed. Proxmox removes the container when
+// that happens after its old volumes went, so a node that holds no configuration of it (and says so:
+// any other error is no answer) is not the end of it: the cluster's listing tells one that is gone
+// from one that moved. A listing that cannot be read, or that names no node, settles nothing.
+func afterFailure(ctx context.Context, c Client, r db.ListOpenPortalRestoresRow, node string) (cfg proxmox.VMConfig, at string, gone bool, err error) {
+	cfg, err = readConfig(ctx, c, r, node)
+	if !proxmox.IsGuestConfigMissingError(err) {
+		return cfg, node, false, err
+	}
+	callCtx, cancel := context.WithTimeout(ctx, stepTimeout)
+	resources, lerr := c.GetClusterResources(callCtx, "")
+	cancel()
+	if lerr != nil {
+		return nil, node, false, fmt.Errorf("look for the guest in the cluster: %w", lerr)
+	}
+	nodes := 0
+	for _, res := range resources {
+		if res.Type == "node" {
+			nodes++
+		}
+		if res.VMID == int(r.Vmid) {
+			cfg, err = readConfig(ctx, c, r, res.Node)
+			return cfg, res.Node, false, err
+		}
+	}
+	if nodes == 0 {
+		return nil, node, false, errors.New("look for the guest in the cluster: the listing names no node")
+	}
+	return nil, node, true, nil
+}
+
 // finalize is the restore's last steps. A transient problem backs the row off and tries again;
 // after finalizeDeadline of trying it settles as the failure it is.
 func (e *Engine) finalize(ctx context.Context, r db.ListOpenPortalRestoresRow) {
@@ -318,15 +364,22 @@ func (e *Engine) finalize(ctx context.Context, r db.ListOpenPortalRestoresRow) {
 		giveUp("node", err)
 		return
 	}
-	guestType := r.GuestType
-	callCtx, cancel := context.WithTimeout(ctx, stepTimeout)
-	cfg, err := c.GetVMConfig(callCtx, node, int(r.Vmid))
-	cancel()
-	if err != nil {
+	var cfg proxmox.VMConfig
+	gone := false
+	if r.GuestType == portal.GuestLXC && !succeeded {
+		cfg, node, gone, err = afterFailure(ctx, c, r, node)
+	} else {
+		cfg, err = readConfig(ctx, c, r, node)
+	}
+	switch {
+	case err != nil:
 		giveUp("config", err)
 		return
+	case gone: // nothing is left to compare or to put back: staff restore a backup to the VMID
+		e.settleFinal(ctx, r, OutcomeGone, true, false, nil)
+		return
 	}
-	now := portal.FactsFromLive(cfg, guestType)
+	now := portal.FactsFromLive(cfg, r.GuestType)
 	extra := map[string]any{}
 	attention := false
 
@@ -342,7 +395,7 @@ func (e *Engine) finalize(ctx context.Context, r db.ListOpenPortalRestoresRow) {
 			attention, extra["settings_changed"] = true, diff
 		}
 	} else {
-		outcome = classifyFailure(cfg, now, before)
+		outcome = classifyFailure(r.GuestType, cfg, now, before)
 		// A guest that is another guest's now is nobody's to write to.
 		if now.UID != "" && r.PveUid != "" && now.UID != r.PveUid {
 			e.settleFinal(ctx, r, OutcomeUnknown, true, false, map[string]any{"reason": "identity_changed"})
@@ -373,7 +426,7 @@ func (e *Engine) finalize(ctx context.Context, r db.ListOpenPortalRestoresRow) {
 	// 4. Description and tags: only after a task that succeeded, and only if nobody edited the
 	// configuration since it was read (a conflict is flagged, never retried over staff's edit).
 	if succeeded {
-		if err := e.putBackNotes(ctx, c, node, int(r.Vmid), cfg, before); err != nil {
+		if err := e.putBackNotes(ctx, c, r, node, cfg, before); err != nil {
 			if errors.Is(err, errNotesConflict) {
 				e.settleFinal(ctx, r, OutcomeFinalizeFailed, true, fwOK, map[string]any{"reason": "notes_changed_meanwhile"})
 				return
@@ -398,16 +451,18 @@ func finalFailure(succeeded bool, classified string) string {
 }
 
 // classifyFailure reads the guest after a failed restore (plan §8.4's table): locked wins, then
-// the placeholder Proxmox leaves when the restore died past its point of no return, then a guest
-// as it was; anything else is unknown.
-func classifyFailure(cfg proxmox.VMConfig, now portal.BackupFacts, before Before) string {
+// the placeholder Proxmox leaves of a VM when the restore died past its point of no return, then a
+// guest as it was, a container on the volumes it had; anything else is unknown.
+func classifyFailure(guestType string, cfg proxmox.VMConfig, now portal.BackupFacts, before Before) string {
+	container := guestType == portal.GuestLXC
 	if _, locked := cfg["lock"]; locked {
 		return OutcomeLocked
 	}
-	if portal.IsPlaceholder(cfg) {
+	if !container && portal.IsPlaceholder(cfg) {
 		return OutcomeEmpty
 	}
-	if len(SettingsDiff(now, before.Facts)) == 0 {
+	if len(SettingsDiff(now, before.Facts)) == 0 &&
+		(!container || len(before.Volumes) > 0 && maps.Equal(ContainerVolumes(cfg), before.Volumes)) {
 		return OutcomeUnchanged
 	}
 	return OutcomeUnknown
@@ -415,7 +470,7 @@ func classifyFailure(cfg proxmox.VMConfig, now portal.BackupFacts, before Before
 
 // putBackNotes writes before's description and tags when the restored configuration's differ: one
 // configuration write, no task.
-func (e *Engine) putBackNotes(ctx context.Context, c Client, node string, vmid int, cfg proxmox.VMConfig, before Before) error {
+func (e *Engine) putBackNotes(ctx context.Context, c Client, r db.ListOpenPortalRestoresRow, node string, cfg proxmox.VMConfig, before Before) error {
 	fields := map[string]string{}
 	var del []string
 	for key, want := range map[string]string{"description": before.Description, "tags": before.Tags} {
@@ -441,7 +496,11 @@ func (e *Engine) putBackNotes(ctx context.Context, c Client, node string, vmid i
 	}
 	callCtx, cancel := context.WithTimeout(ctx, stepTimeout)
 	defer cancel()
-	if err := c.SetVMConfig(callCtx, node, vmid, fields); err != nil {
+	write := c.SetVMConfig
+	if r.GuestType == portal.GuestLXC {
+		write = c.SetContainerConfig
+	}
+	if err := write(callCtx, node, int(r.Vmid), fields); err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "modified") {
 			return fmt.Errorf("%w: %v", errNotesConflict, err)
 		}

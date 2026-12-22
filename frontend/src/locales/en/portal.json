@@ -386,6 +386,7 @@
       "failed_unchanged": "The restore failed. Nothing on the machine changed.",
       "failed_empty": "The restore failed and the machine has no disks now. Try again or pick another backup. Your provider has been told.",
       "failed_locked": "The restore did not finish. Your provider has been told and will look at the machine.",
+      "failed_gone": "The restore failed and the machine is gone for now. Your provider has been told and will look at the machine.",
       "failed_unknown": "The restore did not finish. Your provider has been told and will look at the machine.",
       "finalize_failed": "The restore did not finish. Your provider has been told and will look at the machine."
     },
@@ -413,6 +414,8 @@
       "not_portal_backup": "Only backups made in the portal can be deleted.",
       "backup_protected": "Your provider protected this backup.",
       "backup_deleting": "This backup is being deleted.",
+      "stop_first": "This machine can only be backed up while it is stopped. Stop it first, or ask your provider.",
+      "no_live_backups": "This machine can't be backed up while it runs, so a schedule won't work. Ask your provider.",
       "forbidden": "You can't do this on this machine.",
       "too_many_requests": "Too many requests for this machine. Try again in a minute.",
       "other": "The request failed. Try again later.",
@@ -423,6 +426,7 @@
     "outcomeUntold": {
       "failed_empty": "The restore failed and the machine has no disks now. Try again or pick another backup. Contact your provider.",
       "failed_locked": "The restore did not finish. Contact your provider.",
+      "failed_gone": "The restore failed and the machine is gone for now. Contact your provider.",
       "failed_unknown": "The restore did not finish. Contact your provider.",
       "finalize_failed": "The restore did not finish. Contact your provider."
     },

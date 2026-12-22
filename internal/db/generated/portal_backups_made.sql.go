@@ -98,6 +98,26 @@ func (q *Queries) CountManualPortalBackupsSince(ctx context.Context, arg CountMa
 	return count, err
 }
 
+const countOpenContainerBackupsOfOwner = `-- name: CountOpenContainerBackupsOfOwner :one
+SELECT count(*) FROM portal_backups b
+JOIN portal_machines m ON m.id = b.machine_id
+WHERE b.cluster_id = $1::uuid AND b.state IN ('starting', 'running')
+  AND m.guest_type = 'lxc' AND m.owner_id = $2
+`
+
+type CountOpenContainerBackupsOfOwnerParams struct {
+	ClusterID uuid.UUID   `json:"cluster_id"`
+	OwnerID   pgtype.UUID `json:"owner_id"`
+}
+
+// The backups of containers an owner has open in the cluster, on any of their machines.
+func (q *Queries) CountOpenContainerBackupsOfOwner(ctx context.Context, arg CountOpenContainerBackupsOfOwnerParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countOpenContainerBackupsOfOwner, arg.ClusterID, arg.OwnerID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countOpenPortalBackupsOfCluster = `-- name: CountOpenPortalBackupsOfCluster :one
 SELECT count(*) FROM portal_backups
 WHERE cluster_id = $1::uuid AND state IN ('starting', 'running')
@@ -337,7 +357,7 @@ SELECT b.id, b.machine_id, b.cluster_id, b.vmid, b.node, b.storage, b.key_node, 
        (m.pve_uid <> '' AND EXISTS (
             SELECT 1 FROM backup_facts f
             WHERE f.cluster_id = b.cluster_id AND f.node = b.key_node AND f.volid = b.volid AND f.ctime = b.ctime
-              AND f.size = b.size AND f.state = 'ok' AND f.uid = m.pve_uid AND f.guest_type = 'qemu'))::boolean AS verified
+              AND f.size = b.size AND f.state = 'ok' AND f.uid = m.pve_uid AND f.guest_type = m.guest_type))::boolean AS verified
 FROM portal_backups b
 JOIN portal_machines m ON m.id = b.machine_id
 WHERE b.id = $1::uuid AND b.machine_id = $2::uuid AND b.cluster_id = m.cluster_id
@@ -550,7 +570,7 @@ func (q *Queries) InsertPortalBackupClaim(ctx context.Context, arg InsertPortalB
 }
 
 const listDuePortalBackupMachines = `-- name: ListDuePortalBackupMachines :many
-SELECT id, cluster_id, vmid, backup_schedule, backup_weekday, backup_hour, backup_next_at
+SELECT id, cluster_id, vmid, guest_type, backup_schedule, backup_weekday, backup_hour, backup_next_at
 FROM portal_machines
 WHERE backup_next_at IS NOT NULL AND backup_next_at <= $1::timestamptz AND detached_at IS NULL
 ORDER BY backup_next_at, id
@@ -561,6 +581,7 @@ type ListDuePortalBackupMachinesRow struct {
 	ID             uuid.UUID          `json:"id"`
 	ClusterID      uuid.UUID          `json:"cluster_id"`
 	Vmid           int32              `json:"vmid"`
+	GuestType      string             `json:"guest_type"`
 	BackupSchedule string             `json:"backup_schedule"`
 	BackupWeekday  int16              `json:"backup_weekday"`
 	BackupHour     int16              `json:"backup_hour"`
@@ -581,6 +602,7 @@ func (q *Queries) ListDuePortalBackupMachines(ctx context.Context, now time.Time
 			&i.ID,
 			&i.ClusterID,
 			&i.Vmid,
+			&i.GuestType,
 			&i.BackupSchedule,
 			&i.BackupWeekday,
 			&i.BackupHour,
@@ -607,7 +629,8 @@ WHERE b.state = 'present' AND b.updated_at < $1::timestamptz
   AND NOT EXISTS (SELECT 1 FROM pve_backup_listings l
                   JOIN pbs_snapshots s ON s.pbs_server_id = l.pbs_server_id AND s.datastore = l.datastore AND s.ns = l.namespace
                   WHERE l.cluster_id = b.cluster_id AND l.storage = b.storage AND l.state = 'registered_pbs'
-                    AND s.backup_type = 'vm' AND s.backup_id = b.vmid::text AND s.backup_time = b.ctime)
+                    AND s.backup_type = (SELECT CASE m.guest_type WHEN 'lxc' THEN 'ct' ELSE 'vm' END FROM portal_machines m WHERE m.id = b.machine_id)
+                    AND s.backup_id = b.vmid::text AND s.backup_time = b.ctime)
 ORDER BY b.updated_at, b.id
 LIMIT 100
 `
@@ -637,7 +660,7 @@ func (q *Queries) ListGonePortalBackups(ctx context.Context, before time.Time) (
 const listOpenPortalBackups = `-- name: ListOpenPortalBackups :many
 SELECT b.id, b.machine_id, b.cluster_id, b.vmid, b.node, b.storage, b.key_node, b.volid, b.ctime, b.size, b.scheduled,
        b.created_by, b.state, b.upid, b.delete_upid, b.deleted_by, b.created_at, b.updated_at,
-       m.pve_uid, m.tenure_started_at, m.detached_at
+       m.pve_uid, m.guest_type, m.tenure_started_at, m.detached_at
 FROM portal_backups b
 JOIN portal_machines m ON m.id = b.machine_id
 WHERE b.state IN ('starting', 'running', 'deleting')
@@ -665,6 +688,7 @@ type ListOpenPortalBackupsRow struct {
 	CreatedAt       time.Time          `json:"created_at"`
 	UpdatedAt       time.Time          `json:"updated_at"`
 	PveUid          string             `json:"pve_uid"`
+	GuestType       string             `json:"guest_type"`
 	TenureStartedAt time.Time          `json:"tenure_started_at"`
 	DetachedAt      pgtype.Timestamptz `json:"detached_at"`
 }
@@ -699,6 +723,7 @@ func (q *Queries) ListOpenPortalBackups(ctx context.Context) ([]ListOpenPortalBa
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.PveUid,
+			&i.GuestType,
 			&i.TenureStartedAt,
 			&i.DetachedAt,
 		); err != nil {
@@ -722,15 +747,16 @@ SELECT ''::text, ''::text, s.backup_id::text, s.backup_time
 FROM pve_backup_listings l
 JOIN pbs_snapshots s ON s.pbs_server_id = l.pbs_server_id AND s.datastore = l.datastore AND s.ns = l.namespace
 WHERE l.cluster_id = $1::uuid AND l.storage = $2 AND l.state = 'registered_pbs'
-  AND s.backup_type = 'vm' AND s.backup_id = $3::int::text AND s.backup_time >= $4::bigint
+  AND s.backup_type = $5::text AND s.backup_id = $3::int::text AND s.backup_time >= $4::bigint
   AND s.comment = 'portal backup'
 `
 
 type ListPortalBackupNotedVolumesParams struct {
-	ClusterID uuid.UUID `json:"cluster_id"`
-	Storage   string    `json:"storage"`
-	Vmid      int32     `json:"vmid"`
-	Since     int64     `json:"since"`
+	ClusterID  uuid.UUID `json:"cluster_id"`
+	Storage    string    `json:"storage"`
+	Vmid       int32     `json:"vmid"`
+	Since      int64     `json:"since"`
+	BackupType string    `json:"backup_type"`
 }
 
 type ListPortalBackupNotedVolumesRow struct {
@@ -750,6 +776,7 @@ func (q *Queries) ListPortalBackupNotedVolumes(ctx context.Context, arg ListPort
 		arg.Storage,
 		arg.Vmid,
 		arg.Since,
+		arg.BackupType,
 	)
 	if err != nil {
 		return nil, err
@@ -819,7 +846,7 @@ JOIN backup_facts f ON f.cluster_id = b.cluster_id AND f.node = b.key_node AND f
 WHERE b.machine_id = $1::uuid AND b.cluster_id = m.cluster_id
   AND b.state = ANY ($2::text[])
   AND b.created_at >= m.tenure_started_at
-  AND m.pve_uid <> '' AND f.state = 'ok' AND f.uid = m.pve_uid AND f.guest_type = 'qemu'
+  AND m.pve_uid <> '' AND f.state = 'ok' AND f.uid = m.pve_uid AND f.guest_type = m.guest_type
 ORDER BY b.ctime, b.id
 `
 
@@ -845,7 +872,7 @@ type ListPortalBackupsOfMachineRow struct {
 }
 
 // The machine's current-tenure backups in the given states whose facts say what the row claims: read
-// ok, the record's uid, a VM. A row the facts cannot vouch for is not portal-made as far as the count,
+// ok, the record's uid, its kind of guest. A row the facts cannot vouch for is not portal-made as far as the count,
 // rotation, delete and the listing's marks are concerned. Oldest first.
 func (q *Queries) ListPortalBackupsOfMachine(ctx context.Context, arg ListPortalBackupsOfMachineParams) ([]ListPortalBackupsOfMachineRow, error) {
 	rows, err := q.db.Query(ctx, listPortalBackupsOfMachine, arg.MachineID, arg.States)

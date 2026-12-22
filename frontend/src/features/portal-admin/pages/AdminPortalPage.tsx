@@ -4,6 +4,13 @@ import { Loader2 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -36,10 +43,11 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { ApiClientError } from "@/lib/api-client";
 import { describeError } from "@/lib/api-error";
-import type { PortalSettings } from "@/types/api";
+import type { PortalMachineRow, PortalSettings } from "@/types/api";
 import { fieldErrorsOf } from "../lib/portal-mail";
 import { FieldError } from "../components/FieldError";
 import { BackupStoragesSection } from "../components/BackupStoragesSection";
+import { GuestPortalTab } from "../components/GuestPortalTab";
 import { ConfirmRequiredWarning } from "@/components/ConfirmRequiredWarning";
 import {
   confirmRequiredFromError,
@@ -585,10 +593,16 @@ function DefaultsSection({ settings }: { settings: PortalSettings }) {
   );
 }
 
+const nameOf = (m: PortalMachineRow) =>
+  m.guest_name !== "" ? m.guest_name : String(m.vmid);
+
 function MachinesTable() {
   const { t } = useTranslation("portal-admin");
   const query = usePortalMachines();
   const rows = query.data?.items ?? [];
+  // The machine whose handover is open here. Detached, it leaves the list and the dialog closes.
+  const [managed, setManaged] = useState<string | null>(null);
+  const shown = rows.find((m) => m.id === managed);
 
   return (
     <Panel title={t("page.machines")} flush>
@@ -615,13 +629,16 @@ function MachinesTable() {
                 {t("page.people")}
               </TableHead>
               <TableHead>{t("page.state")}</TableHead>
+              <TableHead>
+                <span className="sr-only">{t("common:actions")}</span>
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {rows.map((m) => (
               <TableRow key={m.id}>
                 <TableCell className="font-medium">
-                  {m.guest_name !== "" ? m.guest_name : String(m.vmid)}
+                  {nameOf(m)}
                   <span className="ml-1.5 text-[12.5px] text-muted-foreground">
                     {m.vmid}
                   </span>
@@ -659,10 +676,46 @@ function MachinesTable() {
                     </Badge>
                   )}
                 </TableCell>
+                <TableCell className="text-right">
+                  {/* Its guest is not there, so neither is the page with its Portal tab. */}
+                  {m.state === "unavailable" && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      aria-label={t("page.manageFor", { guest: nameOf(m) })}
+                      onClick={() => {
+                        setManaged(m.id);
+                      }}
+                    >
+                      {t("page.manage")}
+                    </Button>
+                  )}
+                </TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
+      )}
+      {shown !== undefined && (
+        <Dialog
+          open
+          onOpenChange={(o) => {
+            if (!o) setManaged(null);
+          }}
+        >
+          <DialogContent className="max-h-[85vh] max-w-3xl overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle>{nameOf(shown)}</DialogTitle>
+              <DialogDescription>{t("page.manageBody")}</DialogDescription>
+            </DialogHeader>
+            <GuestPortalTab
+              clusterId={shown.cluster_id}
+              vmid={shown.vmid}
+              guestName={nameOf(shown)}
+              kind={shown.kind === "container" ? "container" : "vm"}
+            />
+          </DialogContent>
+        </Dialog>
       )}
     </Panel>
   );

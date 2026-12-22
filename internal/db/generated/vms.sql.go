@@ -509,8 +509,8 @@ func (q *Queries) SetVMConfigOSType(ctx context.Context, arg SetVMConfigOSTypePa
 }
 
 const setVMIdentity = `-- name: SetVMIdentity :execrows
-UPDATE vms SET uid = $3, rtime = $4
-WHERE cluster_id = $1 AND vmid = $2 AND (uid, rtime) IS DISTINCT FROM ($3, $4)
+UPDATE vms SET uid = $3, rtime = $4, lock_state = $5
+WHERE cluster_id = $1 AND vmid = $2 AND (uid, rtime, lock_state) IS DISTINCT FROM ($3, $4, $5)
 `
 
 type SetVMIdentityParams struct {
@@ -518,6 +518,7 @@ type SetVMIdentityParams struct {
 	Vmid      int32     `json:"vmid"`
 	Uid       string    `json:"uid"`
 	Rtime     int64     `json:"rtime"`
+	LockState string    `json:"lock_state"`
 }
 
 // SetVMIdentity records a guest's uid and rtime as /cluster/resources lists
@@ -525,13 +526,15 @@ type SetVMIdentityParams struct {
 // none included: a node older than pve-manager 9.2.33 drops meta on its next
 // write of the config (PVE/GuestIdentity.pm). Only on a change, as the
 // updated_at trigger fires on any write. UpsertVM never writes them: a node's
-// guest list carries no uid.
+// guest list carries no uid. The lock listed beside them goes with them: with
+// create, the uid is not the guest's own yet (portal.Decide).
 func (q *Queries) SetVMIdentity(ctx context.Context, arg SetVMIdentityParams) (int64, error) {
 	result, err := q.db.Exec(ctx, setVMIdentity,
 		arg.ClusterID,
 		arg.Vmid,
 		arg.Uid,
 		arg.Rtime,
+		arg.LockState,
 	)
 	if err != nil {
 		return 0, err
@@ -658,7 +661,12 @@ ON CONFLICT (cluster_id, vmid) DO UPDATE SET
     tags = EXCLUDED.tags,
     ha_state = EXCLUDED.ha_state,
     pool = EXCLUDED.pool,
-    lock_state = EXCLUDED.lock_state,
+    -- The create lock of a guest being restored says that its uid is a temporary
+    -- one, so it ends with that uid, in SetVMIdentity.
+    lock_state = CASE
+        WHEN vms.lock_state = 'create' AND vms.uid <> '' AND EXCLUDED.lock_state = '' THEN vms.lock_state
+        ELSE EXCLUDED.lock_state
+    END,
     run_state = EXCLUDED.run_state,
     last_seen_at = now()
 RETURNING id, cluster_id, node_id, vmid, name, type, status, cpu_count, mem_total, disk_total, uptime, template, tags, ha_state, pool, last_seen_at, created_at, updated_at, ostype, config_ostype, lock_state, run_state, uid, rtime

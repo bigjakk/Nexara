@@ -27,6 +27,16 @@ func okInput(t *testing.T) portal.RestoreInput {
 	}
 }
 
+// okContainer is the same for a container: the backup of ctText over the same machine.
+func okContainer(t *testing.T) portal.RestoreInput {
+	t.Helper()
+	return portal.RestoreInput{
+		Facts: ctFacts(t, ctText), RecordUID: testUID, GuestType: portal.GuestLXC, VMID: 101,
+		Status: "stopped", HA: &portal.RestoreHA{}, SnapshotsRead: true, Current: ctConfig(t), Pending: ctConfig(t),
+		Space: map[string]portal.SpaceVerdict{"store01": portal.SpaceOK, "store02": portal.SpaceOK},
+	}
+}
+
 // both sets a key in the current and the pending read; nil deletes it.
 func both(in *portal.RestoreInput, k string, v any) {
 	for _, c := range []proxmox.VMConfig{in.Current, in.Pending} {
@@ -40,13 +50,17 @@ func both(in *portal.RestoreInput, k string, v any) {
 
 func TestRestoreCheck(t *testing.T) {
 	t.Parallel()
-	tests := []struct {
+	disk := func(in *portal.RestoreInput, k string, f func(*portal.DiskFact)) {
+		in.Facts.Disks[k] = withDisk(in.Facts.Disks[k], f)
+	}
+	type row struct {
 		name   string
 		mod    func(*portal.RestoreInput)
 		code   portal.Code // "" = allowed
 		reason string
 		detail string
-	}{
+	}
+	tests := []row{
 		{"allowed: description, tags, digest, masked cipassword and JSON numbers differ", func(in *portal.RestoreInput) { both(in, "tags", "x;y") }, "", "", ""},
 		{"another guest's backup", func(in *portal.RestoreInput) { in.Facts.UID = "bbbbbbbbbbbbbbbbbbbb" }, portal.CodeBackupUnavailable, portal.ReasonIdentity, ""},
 		{"the guest's own uid differs", func(in *portal.RestoreInput) { both(in, "meta", "uid=bbbbbbbbbbbbbbbbbbbb") }, portal.CodeNeedsProvider, portal.ReasonIdentity, ""},
@@ -105,10 +119,60 @@ func TestRestoreCheck(t *testing.T) {
 		{"7 space unknown", func(in *portal.RestoreInput) { delete(in.Space, "store01") }, portal.CodeCheckFailed, portal.ReasonSpaceUnknown, ""},
 		{"7 a storage the restore does not use may be short", func(in *portal.RestoreInput) { in.Space["store03"] = portal.SpaceShort }, "", "", ""},
 	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
+	containers := []row{
+		{"allowed", func(in *portal.RestoreInput) { both(in, "tags", "x;y") }, "", "", ""},
+		{"a VM's backup", func(in *portal.RestoreInput) { in.Facts.GuestType = "qemu" }, portal.CodeBackupUnavailable, portal.ReasonGuestType, ""},
+		{"running", func(in *portal.RestoreInput) { in.Status = "running" }, portal.CodeMachineRunning, portal.ReasonRunning, ""},
+		{"what a failed restore's clean-up left", func(in *portal.RestoreInput) {
+			in.Current = proxmox.VMConfig{"lock": "create", "meta": "uid=" + testUID}
+			in.Pending = in.Current
+		}, portal.CodeMachineBusy, portal.ReasonLocked, "create"},
+		{"the VM's placeholder is none", func(in *portal.RestoreInput) {
+			before := portal.FactsFromLive(in.Current, portal.GuestLXC)
+			in.Before, in.Current = &before, proxmox.VMConfig{"memory": "128", "meta": "uid=" + testUID}
+			in.Pending = in.Current
+		}, portal.CodeChangedSinceBackup, portal.ReasonDisksChanged, "mp0,rootfs"},
+		{"an unused volume", func(in *portal.RestoreInput) { both(in, "unused0", "store01:subvol-101-disk-9") }, portal.CodeNeedsProvider, portal.ReasonUnusedVolume, "unused0"},
+		{"another guest's volume", func(in *portal.RestoreInput) {
+			both(in, "mp0", "store01:subvol-102-disk-0,mp=/data,backup=1,size=16G")
+		}, portal.CodeNeedsProvider, portal.ReasonForeignVolume, "mp0"},
+		{"another guest's volume, on a file storage", func(in *portal.RestoreInput) {
+			both(in, "mp0", "store01:102/data.raw,mp=/data,backup=1,size=16G")
+		}, portal.CodeNeedsProvider, portal.ReasonForeignVolume, "mp0"},
+		{"a linked clone's own volumes", func(in *portal.RestoreInput) {
+			both(in, "rootfs", "store01:basevol-900-disk-0/subvol-101-disk-0,size=8G")
+			both(in, "mp0", "store01:900/base-900-disk-0.raw/101/vm-101-disk-1.raw,mp=/data,backup=1,size=16G")
+		}, "", "", ""},
+		{"a mount point left out of backups now", func(in *portal.RestoreInput) {
+			both(in, "mp0", "store01:subvol-101-disk-1,mp=/data,size=16G")
+		}, portal.CodeNeedsProvider, portal.ReasonMountNotInBackup, "mp0"},
+		{"a mount point the backup left out", func(in *portal.RestoreInput) {
+			disk(in, "mp0", func(d *portal.DiskFact) { d.Backup = false })
+		}, portal.CodeNeedsProvider, portal.ReasonMountNotInBackup, "mp0"},
+		{"a new mount point left out of backups", func(in *portal.RestoreInput) {
+			both(in, "mp1", "store01:subvol-101-disk-2,mp=/srv,size=1G")
+		}, portal.CodeNeedsProvider, portal.ReasonMountNotInBackup, "mp1"},
+		{"a bind mount now", func(in *portal.RestoreInput) { both(in, "mp1", "/export/data,mp=/srv") }, portal.CodeNeedsProvider, portal.ReasonHostMount, "mp1"},
+		{"a device mount in the backup", func(in *portal.RestoreInput) {
+			disk(in, "mp1", func(d *portal.DiskFact) { d.Path = true })
+		}, portal.CodeNeedsProvider, portal.ReasonHostMount, "mp1"},
+		{"a raw line now", func(in *portal.RestoreInput) { both(in, "lxc", []any{[]any{"lxc.init.uid", "0"}}) }, portal.CodeNeedsProvider, portal.ReasonRawLXC, ""},
+		{"a raw line in the backup", func(in *portal.RestoreInput) { in.Facts.RawLXC = true }, portal.CodeNeedsProvider, portal.ReasonRawLXC, ""},
+		{"volumes on two storages", func(in *portal.RestoreInput) {
+			both(in, "mp0", "store02:subvol-101-disk-1,mp=/data,backup=1,size=16G")
+		}, portal.CodeNeedsProvider, portal.ReasonSeveralStorages, "mp0,rootfs"},
+		{"a resized volume", func(in *portal.RestoreInput) { both(in, "rootfs", "store01:subvol-101-disk-0,size=9G") }, portal.CodeChangedSinceBackup, portal.ReasonDisksChanged, "rootfs"},
+		{"a volume of no stated size", func(in *portal.RestoreInput) {
+			both(in, "rootfs", "store01:subvol-101-disk-0")
+			disk(in, "rootfs", func(d *portal.DiskFact) { d.Size = 0 })
+		}, portal.CodeNeedsProvider, portal.ReasonVolumeSize, "rootfs"},
+		{"a changed setting", func(in *portal.RestoreInput) { both(in, "features", "nesting=1,keyctl=1") }, portal.CodeChangedSinceBackup, portal.ReasonSettingsChanged, "features"},
+		{"its storage is short", func(in *portal.RestoreInput) { in.Space["store01"] = portal.SpaceShort }, portal.CodeUnavailableNow, portal.ReasonLowSpace, ""},
+	}
+	check := func(name string, base func(*testing.T) portal.RestoreInput, tc row) {
+		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			in := okInput(t)
+			in := base(t)
 			tc.mod(&in)
 			d := portal.RestoreCheck(in)
 			switch {
@@ -120,6 +184,12 @@ func TestRestoreCheck(t *testing.T) {
 				t.Fatalf("refused %v, want %s/%s/%s", d.Refusal, tc.code, tc.reason, tc.detail)
 			}
 		})
+	}
+	for _, tc := range tests {
+		check(tc.name, okInput, tc)
+	}
+	for _, tc := range containers {
+		check("container: "+tc.name, okContainer, tc)
 	}
 }
 
@@ -188,6 +258,21 @@ func TestRestoreCheckDecision(t *testing.T) {
 		both(&in, "memory", "128")
 		if d := portal.RestoreCheck(in); d.OverPlaceholder || d.Refusal == nil || d.Refusal.Reason != portal.ReasonSettingsChanged {
 			t.Errorf("%+v %v", d, d.Refusal)
+		}
+	})
+	t.Run("a container's own storage is always sent, whatever the backup names", func(t *testing.T) {
+		t.Parallel()
+		if d := portal.RestoreCheck(okContainer(t)); d.Refusal != nil || d.Storage != "store01" {
+			t.Errorf("%+v %v", d, d.Refusal)
+		}
+		in := okContainer(t)
+		both(&in, "rootfs", "store02:subvol-101-disk-0,size=8G")
+		both(&in, "mp0", "store02:subvol-101-disk-1,mp=/data,backup=1,size=16G")
+		if d := portal.RestoreCheck(in); d.Refusal != nil || d.Storage != "store02" {
+			t.Errorf("moved: %+v %v", d, d.Refusal)
+		}
+		if got := portal.TargetStorages(in.Facts, in.Current, nil); !slices.Equal(got, []string{"store02"}) {
+			t.Errorf("targets %v", got)
 		}
 	})
 	t.Run("target storages", func(t *testing.T) {

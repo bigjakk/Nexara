@@ -298,13 +298,13 @@ func TestPortalBackupsMade(t *testing.T) {
 			exec(`INSERT INTO pve_backup_archives (cluster_id, storage, node, volid, vmid, guest_type, size, ctime, notes)
 			      VALUES ($1, 'store01', '', $2, $3, 'qemu', 1024, $4, $5)`, cluster, r.volid, r.vmid, r.ct, r.notes)
 		}
-		noted, err := q.ListPortalBackupNotedVolumes(ctx, gen.ListPortalBackupNotedVolumesParams{ClusterID: cluster, Storage: "store01", Vmid: 100, Since: since})
+		noted, err := q.ListPortalBackupNotedVolumes(ctx, gen.ListPortalBackupNotedVolumesParams{ClusterID: cluster, Storage: "store01", Vmid: 100, Since: since, BackupType: "vm"})
 		if err != nil || len(noted) != 1 || noted[0].Volid != "store01:backup/noted" || noted[0].Node != "" {
 			t.Errorf("noted archives %+v, %v, want only the one with the portal's notes of this guest in the window", noted, err)
 		}
 		exec(`INSERT INTO pbs_snapshots (pbs_server_id, datastore, backup_type, backup_id, backup_time, size, comment)
 		      VALUES ($1, 'datastore01', 'vm', '100', $2, 1024, 'portal backup'), ($1, 'datastore01', 'vm', '100', $3, 1024, 'weekly job')`, server, ctime+30, ctime+60)
-		notedPBS, err := q.ListPortalBackupNotedVolumes(ctx, gen.ListPortalBackupNotedVolumesParams{ClusterID: cluster, Storage: "pbs01", Vmid: 100, Since: since})
+		notedPBS, err := q.ListPortalBackupNotedVolumes(ctx, gen.ListPortalBackupNotedVolumesParams{ClusterID: cluster, Storage: "pbs01", Vmid: 100, Since: since, BackupType: "vm"})
 		if err != nil || len(notedPBS) != 1 || notedPBS[0].BackupID != "100" || notedPBS[0].BackupTime != ctime+30 || notedPBS[0].Volid != "" {
 			t.Errorf("noted PBS snapshots %+v, %v, want only the one commented as the portal's", notedPBS, err)
 		}

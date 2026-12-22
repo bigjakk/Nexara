@@ -394,7 +394,12 @@ describe("AdminPortalPage", () => {
   });
 
   it("lists a cluster's backup storages, warns about a missing one and saves the ticks", async () => {
-    grantPermissions("manage:portal", "manage:backup", "delete:vm");
+    grantPermissions(
+      "manage:portal",
+      "manage:backup",
+      "delete:vm",
+      "delete:container",
+    );
     stub({ [`PUT ${STORAGES}`]: listOf([]) });
     const user = userEvent.setup();
     renderWithProviders(<AdminPortalPage />);
@@ -423,7 +428,12 @@ describe("AdminPortalPage", () => {
   });
 
   it("marks one chosen storage as the customer backup target, and warns", async () => {
-    grantPermissions("manage:portal", "manage:backup", "delete:vm");
+    grantPermissions(
+      "manage:portal",
+      "manage:backup",
+      "delete:vm",
+      "delete:container",
+    );
     stub({ [`PUT ${STORAGES}`]: listOf([]) });
     const user = userEvent.setup();
     renderWithProviders(<AdminPortalPage />);
@@ -443,11 +453,84 @@ describe("AdminPortalPage", () => {
     });
   });
 
-  it("offers Save on the storages only to a caller who holds all three grants", async () => {
+  it("offers Save on the storages only to a caller who holds every grant", async () => {
+    grantPermissions("manage:portal", "manage:backup", "delete:vm");
     stub();
     renderWithProviders(<AdminPortalPage />);
     await screen.findByRole("checkbox", { name: "store01" });
     expect(screen.getAllByRole("button", { name: "Save" })).toHaveLength(2);
+  });
+
+  // Its guest page is gone with it, so the handover opens here.
+  it("opens the handover of a guest that is not there, and closes once it is detached", async () => {
+    const PORTAL = "/api/v1/clusters/c1/guests/101/portal";
+    let detached = false;
+    stubApi(
+      {
+        [SETTINGS]: settings,
+        "/api/v1/portal-admin/machines": () =>
+          new Response(
+            JSON.stringify(
+              listOf([
+                machine,
+                ...(detached
+                  ? []
+                  : [
+                      {
+                        ...machine,
+                        id: "m2",
+                        vmid: 101,
+                        guest_name: "linux02",
+                        kind: "container",
+                        state: "unavailable",
+                      },
+                    ]),
+              ]),
+            ),
+            { headers: { "Content-Type": "application/json" } },
+          ),
+        [PORTAL]: {
+          handed_over: true,
+          machine: {
+            id: "m2",
+            state: "unavailable",
+            people_limit: 5,
+            backup_schedule: "off",
+            backup_next_at: null,
+            restore_attention_at: null,
+          },
+          owner: {
+            user_id: "u1",
+            email: "alice@example.com",
+            display_name: "",
+            status: "active",
+          },
+        },
+      },
+      {
+        [`DELETE ${PORTAL}`]: () => {
+          detached = true;
+          return new Response(null, { status: 204 });
+        },
+      },
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<AdminPortalPage />);
+    // linux01, in review, has a page.
+    await user.click(await screen.findByRole("button", { name: /^Manage/ }));
+    const dialog = screen.getByRole("dialog", { name: "linux02" });
+    await user.click(
+      await within(dialog).findByRole("button", { name: "Detach" }),
+    );
+    await user.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", {
+        name: "Detach",
+      }),
+    );
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    expect(screen.queryByText("linux02")).toBeNull();
   });
 
   // 409 and 502 are the two answers the test mail has besides success.

@@ -55,6 +55,16 @@ describe("RestoreBanner", () => {
       "The restore did not finish. Your provider has been told and will look at the machine.",
     ],
     [
+      "gone",
+      restore({
+        state: "failed",
+        outcome: "failed_gone",
+        attention: true,
+        started_at: old,
+      }),
+      "The restore failed and the machine is gone for now. Your provider has been told and will look at the machine.",
+    ],
+    [
       "finalize",
       restore({
         state: "failed",
@@ -71,6 +81,16 @@ describe("RestoreBanner", () => {
         provider_told: false,
       }),
       "The restore failed and the machine has no disks now. Try again or pick another backup. Contact your provider.",
+    ],
+    [
+      "not told, gone",
+      restore({
+        state: "failed",
+        outcome: "failed_gone",
+        attention: true,
+        provider_told: false,
+      }),
+      "The restore failed and the machine is gone for now. Contact your provider.",
     ],
     [
       "not told, restored and held",

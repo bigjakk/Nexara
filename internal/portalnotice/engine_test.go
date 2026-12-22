@@ -135,6 +135,11 @@ func TestRun(t *testing.T) {
 		{"one attempt a pass, oldest flag first", func(f *fake) { f.m.ReviewNeededAt = flag(-2 * time.Minute) }, []step{
 			{0, nil, 1}, {time.Minute, nil, 1}, {time.Minute, nil, 0},
 		}, notifications.MetricPortalMachineReview},
+		{"staff's restore of a lost container is no review of its own until it is resolved", func(f *fake) {
+			f.m.GuestType, f.m.RestoreOutcome, f.m.ReviewNeededAt = "lxc", "failed_unknown", flag(0)
+		}, []step{
+			{0, nil, 1}, {time.Minute, nil, 0}, {time.Minute, func(f *fake) { f.m.RestoreAttentionAt = pgtype.Timestamptz{} }, 1},
+		}, notifications.MetricPortalRestoreAttention},
 		{"a held notice blocks no other", func(f *fake) { f.refuse, f.m.ReviewNeededAt = true, flag(-2*time.Minute) }, []step{
 			{0, nil, 1}, {time.Minute, nil, 1}, {time.Minute, nil, 0},
 		}, ""},
@@ -194,6 +199,11 @@ func TestPayload(t *testing.T) {
 			t.Errorf("%s: %+v", tc.kind, p)
 		}
 	}
+	// Not there, as one that is known to be gone: it has no page to open.
+	m.RestoreOutcome, m.RestoreAttentionAt, m.GuestRowType, m.TenureStartedAt = "failed_unknown", pgtype.Timestamptz{Time: t0, Valid: true}, pgtype.Text{}, t0
+	if p := payload(m, kindRestore, t0, t0); !strings.Contains(p.Message, "backups to VMID 101 with Unique off. Use one taken after "+t0.UTC().Format("2006-01-02 15:04")+" UTC:") {
+		t.Errorf("a lost container: %s", p.Message)
+	}
 }
 
 // An unusable channel is said once, not every pass, and again if it breaks again.
@@ -218,7 +228,8 @@ func TestPayloadOutcomeWords(t *testing.T) {
 		"restored": "left the machine's settings different", "failed_unchanged": "left the machine needing a look",
 		"failed_empty": "left the machine without disks", "failed_locked": "left the machine locked",
 		"failed_unknown": "its result was unknown", "finalize_failed": "could not all be put back",
-		"": "A restore needed your attention.",
+		"failed_gone": "removed the container.\nOn the Backup page, restore",
+		"":            "A restore needed your attention.",
 	} {
 		p := payload(db.ListPortalNoticesDueRow{RestoreOutcome: outcome}, kindRestore, t0, t0)
 		if !strings.Contains(p.Message, want) {

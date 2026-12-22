@@ -19,7 +19,11 @@ func registerPortalRestoreStaffEndpoints(reg *Registry, h *handlers.PortalRestor
 			"when it cannot be put back). Only the machine's newest restore, once it is over, and only while the machine " +
 			"is flagged (409 not_flagged; 409 restore_running while it is going). 404 when the guest is not handed over " +
 			"or the restore is not its own. Also needs manage and view on the machine's kind (vm or container) at the " +
-			"cluster. Audited as portal_restore_resolved.",
+			"cluster. A container whose restore ended failed_gone or failed_unknown is given back to the customer by this, " +
+			"so it needs all the permissions a handover does, and staff restore the container first: 409 restore_first while there is " +
+			"none on the VMID, machine_moving while a migration takes it to another cluster, container_busy while it is being restored or locked, other_container when the one there has " +
+			"another identity, guest_is_template when it is a template, and settings_differ, with settings, the names of those that " +
+			"are not as before the failed restore, unless the body sends accept_settings true. Audited as portal_restore_resolved.",
 		Group:       portalStaffGroup,
 		Permissions: clusterCheck("manage", "portal"),
 		Parameters: guestVMIDParams(apischema.Properties{
@@ -28,6 +32,7 @@ func registerPortalRestoreStaffEndpoints(reg *Registry, h *handlers.PortalRestor
 				Description: "The restore's identifier, as the guest's portal handover lists it.",
 			},
 			"restore_firewall": optTristateBool("Write the firewall recorded before the restore back when the guest's differs."),
+			"accept_settings":  optTristateBool("Give the customer a container whose settings differ from before the failed restore."),
 		}),
 		Handler: h.Resolve,
 	})

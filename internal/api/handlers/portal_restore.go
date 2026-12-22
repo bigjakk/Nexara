@@ -408,33 +408,41 @@ func portalRestoreRead[T any](b *portalRestoreProxmox, c fiber.Ctx, guest db.Vm,
 
 func (b *portalRestoreProxmox) Status(c fiber.Ctx, guest db.Vm) (string, error) {
 	return portalRestoreRead(b, c, guest, portalRestoreReadBudget, func(ctx context.Context, px *proxmox.Client, node string) (string, error) {
-		vms, err := px.GetVMs(ctx, node)
-		if err != nil {
-			return "", err
+		status, found, err := guestStatusOn(ctx, px, node, int(guest.Vmid), portalContainer(guest))
+		if err == nil && !found {
+			err = errors.New("the guest is not on its node")
 		}
-		for _, vm := range vms {
-			if vm.VMID == int(guest.Vmid) {
-				return vm.Status, nil
-			}
-		}
-		return "", errors.New("the guest is not on its node")
+		return status, err
 	})
 }
 
+// portalContainer is whether the guest is a container: every read and call of a restore has its own
+// path for one.
+func portalContainer(guest db.Vm) bool { return guest.Type == portal.GuestLXC }
+
 func (b *portalRestoreProxmox) Config(c fiber.Ctx, guest db.Vm) (proxmox.VMConfig, error) {
 	return portalRestoreRead(b, c, guest, portalRestoreReadBudget, func(ctx context.Context, px *proxmox.Client, node string) (proxmox.VMConfig, error) {
+		if portalContainer(guest) {
+			return px.GetCTCurrentConfig(ctx, node, int(guest.Vmid))
+		}
 		return px.GetVMCurrentConfig(ctx, node, int(guest.Vmid))
 	})
 }
 
 func (b *portalRestoreProxmox) PendingConfig(c fiber.Ctx, guest db.Vm) (proxmox.VMConfig, error) {
 	return portalRestoreRead(b, c, guest, portalRestoreReadBudget, func(ctx context.Context, px *proxmox.Client, node string) (proxmox.VMConfig, error) {
+		if portalContainer(guest) {
+			return px.GetCTConfig(ctx, node, int(guest.Vmid))
+		}
 		return px.GetVMConfig(ctx, node, int(guest.Vmid))
 	})
 }
 
 func (b *portalRestoreProxmox) Snapshots(c fiber.Ctx, guest db.Vm) ([]proxmox.Snapshot, error) {
 	return portalRestoreRead(b, c, guest, portalRestoreReadBudget, func(ctx context.Context, px *proxmox.Client, node string) ([]proxmox.Snapshot, error) {
+		if portalContainer(guest) {
+			return px.ListCTSnapshots(ctx, node, int(guest.Vmid))
+		}
 		return px.ListVMSnapshots(ctx, node, int(guest.Vmid))
 	})
 }
@@ -445,8 +453,12 @@ func (b *portalRestoreProxmox) HA(c fiber.Ctx, guest db.Vm) (*portal.RestoreHA, 
 		if err != nil {
 			return nil, err
 		}
+		sid := "vm:" + strconv.Itoa(int(guest.Vmid))
+		if portalContainer(guest) {
+			sid = "ct:" + strconv.Itoa(int(guest.Vmid))
+		}
 		for _, r := range resources {
-			if r.SID == "vm:"+strconv.Itoa(int(guest.Vmid)) {
+			if r.SID == sid {
 				return &portal.RestoreHA{Managed: r.Managed(), Requested: r.State}, nil
 			}
 		}
@@ -456,7 +468,7 @@ func (b *portalRestoreProxmox) HA(c fiber.Ctx, guest db.Vm) (*portal.RestoreHA, 
 
 func (b *portalRestoreProxmox) Firewall(c fiber.Ctx, guest db.Vm) (portalrestore.Firewall, error) {
 	return portalRestoreRead(b, c, guest, portalRestoreFirewallBudget, func(ctx context.Context, px *proxmox.Client, node string) (portalrestore.Firewall, error) {
-		return portalrestore.ReadFirewall(ctx, px, node, "qemu", int(guest.Vmid))
+		return portalrestore.ReadFirewall(ctx, px, node, guest.Type, int(guest.Vmid))
 	})
 }
 
@@ -471,13 +483,17 @@ func (b *portalRestoreProxmox) Dispatch(c fiber.Ctx, guest db.Vm, params proxmox
 	if err != nil {
 		return "", err
 	}
-	upid, err := px.RestoreVM(c.Context(), node.Name, params)
+	restore := px.RestoreVM
+	if portalContainer(guest) {
+		restore = px.RestoreCT
+	}
+	upid, err := restore(c.Context(), node.Name, params)
 	if err != nil {
 		return "", err
 	}
 	extra["vmid"], extra["via"] = guest.Vmid, "portal"
 	TrackTask(c, b.q, b.pub, TrackTaskParams{
-		ClusterID: cluster.ID, Node: node.Name, ResourceType: "vm", ResourceID: guest.ID.String(), ResourceName: guest.Name,
+		ClusterID: cluster.ID, Node: node.Name, ResourceType: guestResource(portalContainer(guest)), ResourceID: guest.ID.String(), ResourceName: guest.Name,
 		Action: "backup_restored", UPID: upid, Description: guestActionDesc("backup_restored", guest), Extra: extra,
 	})
 	return upid, nil
@@ -485,7 +501,7 @@ func (b *portalRestoreProxmox) Dispatch(c fiber.Ctx, guest db.Vm, params proxmox
 
 func (b *portalRestoreProxmox) Audit(c fiber.Ctx, guest db.Vm, action string, details map[string]any) {
 	raw, _ := json.Marshal(details)
-	AuditLog(c, b.q, b.pub, ClusterUUID(guest.ClusterID), "vm", guest.ID.String(), action, raw)
+	AuditLog(c, b.q, b.pub, ClusterUUID(guest.ClusterID), guestResource(portalContainer(guest)), guest.ID.String(), action, raw)
 }
 
 // portalRestoreConfirmWord is what the customer types to confirm: the machine's name as the portal
@@ -516,12 +532,17 @@ func portalConfigText(cfg proxmox.VMConfig, key string) string {
 }
 
 // buildPortalBefore is the guest as the call finds it: the facts of its live configuration (cipassword
-// masked there), the description and tags to put back, the digest for the last look and the firewall.
-func buildPortalBefore(cfg proxmox.VMConfig, fw portalrestore.Firewall) portalrestore.Before {
-	return portalrestore.Before{
-		Facts: portal.FactsFromLive(cfg, portal.GuestQemu), Description: portalConfigText(cfg, "description"),
+// masked there), the description and tags to put back, the digest for the last look, the firewall and
+// a container's volumes.
+func buildPortalBefore(cfg proxmox.VMConfig, guestType string, fw portalrestore.Firewall) portalrestore.Before {
+	b := portalrestore.Before{
+		Facts: portal.FactsFromLive(cfg, guestType), Description: portalConfigText(cfg, "description"),
 		Tags: portalConfigText(cfg, "tags"), Digest: portalConfigDigest(cfg), Firewall: &fw,
 	}
+	if guestType == portal.GuestLXC {
+		b.Volumes = portalrestore.ContainerVolumes(cfg)
+	}
+	return b
 }
 
 // --- the routes ---
@@ -696,7 +717,7 @@ func (h *PortalRestoreHandler) readLive(r *restoreRun, d portal.Defaults) (liveR
 	if jerr := json.Unmarshal(r.fact.Facts, &facts); jerr != nil {
 		return out, h.failedRead(r, "facts", jerr)
 	}
-	in := portal.RestoreInput{Facts: facts, RecordUID: r.set.Scope.PveUid, GuestType: r.set.Scope.GuestType}
+	in := portal.RestoreInput{Facts: facts, RecordUID: r.set.Scope.PveUid, GuestType: r.set.Scope.GuestType, VMID: int(r.set.Scope.Vmid)}
 
 	in.Status, err = h.backend.Status(c, r.guest)
 	if err != nil {
@@ -778,7 +799,7 @@ func (h *PortalRestoreHandler) dispatch(r *restoreRun, live liveRead, dec portal
 		slog.Warn("portal restore: the firewall read failed", "machine_id", r.a.MachineID, "error", err)
 		return h.refuse(r, portal.CodeCheckFailed, reasonFirewallRead, "")
 	}
-	before := buildPortalBefore(live.current, fw)
+	before := buildPortalBefore(live.current, r.set.Scope.GuestType, fw)
 	if dec.OverPlaceholder && live.prior != nil {
 		// Nothing of the guest's firewall may have changed since the failed restore put it back.
 		if !fw.Equal(*live.prior.Firewall) {

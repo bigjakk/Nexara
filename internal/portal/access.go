@@ -22,7 +22,8 @@ type Querier interface {
 	ReanchorPortalMachineFirstSeen(ctx context.Context, arg db.ReanchorPortalMachineFirstSeenParams) (int64, error)
 	DetachPortalMachine(ctx context.Context, arg db.DetachPortalMachineParams) (int64, error)
 	MarkPortalMachineReviewNeeded(ctx context.Context, arg db.MarkPortalMachineReviewNeededParams) (int64, error)
-	// GetPortalRestoreState is the machine's open restore, else its latest: pgx.ErrNoRows for none.
+	// GetPortalRestoreState is the machine's open restore, else its latest, an earlier owner's included:
+	// pgx.ErrNoRows for none.
 	GetPortalRestoreState(ctx context.Context, machineID uuid.UUID) (db.GetPortalRestoreStateRow, error)
 }
 
@@ -87,6 +88,11 @@ func (a Access) RestoreNeedsProvider() bool {
 	return a.RestoreAttention && !retryable
 }
 
+// Gone reports a container that a failed restore removed from Proxmox, until staff resolve that restore.
+func (a Access) Gone() bool {
+	return a.RestoreAttention && a.Restore != nil && a.Restore.Outcome == "failed_gone"
+}
+
 // RestoreOpen reports whether a restore of the machine is open: every action that would collide
 // with it answers restore_running.
 func (a Access) RestoreOpen() bool { return a.Restore != nil && a.Restore.Open }
@@ -127,16 +133,25 @@ func Load(ctx context.Context, q Querier, userID, machineID uuid.UUID) (Access, 
 	vm, err := q.GetVMByClusterAndVmid(ctx, db.GetVMByClusterAndVmidParams{ClusterID: row.ClusterID, Vmid: row.Vmid})
 	switch {
 	case err == nil:
-		guest = &Guest{UID: vm.Uid, CreatedAt: vm.CreatedAt, Type: vm.Type}
+		guest = GuestOf(vm)
 	case !errors.Is(err, pgx.ErrNoRows):
 		return Access{}, fmt.Errorf("portal guest: %w", err)
 	}
+	// Read last: a restore that changed the guest above is open or ended here, not still to come.
+	rs, err := q.GetPortalRestoreState(ctx, row.ID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return Access{}, fmt.Errorf("portal restore state: %w", err)
+	}
+	restored := err == nil
 
 	d := Decide(Record{
 		PveUID:         row.PveUid,
 		GuestFirstSeen: row.GuestFirstSeen,
 		GuestType:      row.GuestType,
 		ReviewNeeded:   row.ReviewNeededAt.Valid,
+		RestoreOpen:    rs.IsOpen,
+		RestoreFlagged: row.RestoreAttentionAt.Valid,
+		RestoreOutcome: rs.Outcome,
 	}, guest)
 	// While the guest is on its way to another cluster the record is not settled against the
 	// old place, and once the job is over whatever is listed there is not the customer's.
@@ -195,12 +210,8 @@ func Load(ctx context.Context, q Querier, userID, machineID uuid.UUID) (Access, 
 		RestoreAttention: row.RestoreAttentionAt.Valid,
 		loaded:           true,
 	}
-	rs, err := q.GetPortalRestoreState(ctx, row.ID)
-	switch {
-	case err == nil:
+	if restored && !rs.FormerOwners {
 		a.Restore = &Restore{State: rs.State, Outcome: rs.Outcome, StartedAt: rs.CreatedAt, BackupTime: rs.BackupTime, Open: rs.IsOpen, FirewallOK: rs.FirewallOk}
-	case !errors.Is(err, pgx.ErrNoRows):
-		return Access{}, fmt.Errorf("portal restore state: %w", err)
 	}
 	a.ProviderTold = providerTold(row.RestoreAttentionAt, row.RestoreAttentionNotifiedAt, a.Restore)
 	if d.State == Available {

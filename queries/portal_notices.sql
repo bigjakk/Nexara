@@ -4,7 +4,7 @@
 -- The active machines with a flag staff were not told of: a restore left it needing them, or its
 -- identity check put it in review. The notified column holds the time of the flag that was told.
 SELECT m.id, m.cluster_id, c.name AS cluster_name, m.vmid, m.guest_type, m.display_name,
-       COALESCE(v.name, '')::text AS guest_name, v.type AS guest_row_type,
+       COALESCE(v.name, '')::text AS guest_name, v.type AS guest_row_type, m.tenure_started_at,
        m.restore_attention_at, m.restore_attention_notified_at, m.review_needed_at, m.review_notified_at,
        COALESCE((SELECT l.outcome FROM portal_restores l
                  WHERE l.machine_id = m.id AND l.state IN ('done', 'failed') AND l.finished_at <= m.restore_attention_at

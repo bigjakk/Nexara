@@ -13,6 +13,7 @@ import (
 	"github.com/bigjakk/nexara/internal/auth"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/events"
+	"github.com/bigjakk/nexara/internal/portal"
 )
 
 // TaskKind says which task a Task is.
@@ -25,12 +26,13 @@ const (
 
 // Task is a Proxmox task the engine dispatched, for the caller to record. The caller of a person's
 // request records it through handlers.TrackTask; the engine's own (a scheduled run, rotation) go
-// through SystemTracker. Audit rows carry resource type vm, resource id VMRowID and details.vmid and
-// details.via = "portal", so the portal's Activity finds them by vmid.
+// through SystemTracker. Audit rows carry the guest's resource type, resource id VMRowID and
+// details.vmid and details.via = "portal", so the portal's Activity finds them by vmid.
 type Task struct {
 	Kind       TaskKind
 	ClusterID  uuid.UUID
 	Node       string
+	GuestType  string
 	VMID       int32
 	VMRowID    uuid.UUID // vms.id; uuid.Nil when the guest's row is not known
 	MachineID  uuid.UUID
@@ -65,10 +67,14 @@ func (t Task) TaskType() string {
 
 // Description is the task list's line for the task.
 func (t Task) Description() string {
-	if t.Kind == TaskDelete {
-		return "Delete a portal backup of VM " + strconv.Itoa(int(t.VMID))
+	guest := "VM " + strconv.Itoa(int(t.VMID))
+	if t.GuestType == portal.GuestLXC {
+		guest = "CT " + strconv.Itoa(int(t.VMID))
 	}
-	return "Portal backup of VM " + strconv.Itoa(int(t.VMID))
+	if t.Kind == TaskDelete {
+		return "Delete a portal backup of " + guest
+	}
+	return "Portal backup of " + guest
 }
 
 // Extra are the audit row's details for the task (also what a caller's TrackTask passes as Extra).
@@ -101,14 +107,14 @@ func (e *Engine) SystemTracker(ctx context.Context, t Task) {
 	}
 	d := t.Extra()
 	d["node"], d["upid"] = t.Node, t.UPID
-	e.writeAudit(ctx, auth.SystemUserID, t.ClusterID, t.VMRowID, t.VMID, t.Action(), d)
+	e.writeAudit(ctx, auth.SystemUserID, t.ClusterID, t.GuestType, t.VMRowID, t.VMID, t.Action(), d)
 	if e.pub != nil {
 		e.pub.ClusterEvent(ctx, t.ClusterID.String(), events.KindTaskCreated, "task", t.UPID, t.Action())
 	}
 }
 
 // audit files a row for the guest under actor.
-func (e *Engine) audit(ctx context.Context, actor Actor, clusterID, vmRow uuid.UUID, vmid int32, action string, extra map[string]any) {
+func (e *Engine) audit(ctx context.Context, actor Actor, clusterID uuid.UUID, guestType string, vmRow uuid.UUID, vmid int32, action string, extra map[string]any) {
 	user := actor.UserID
 	if actor.System {
 		user = auth.SystemUserID
@@ -117,10 +123,10 @@ func (e *Engine) audit(ctx context.Context, actor Actor, clusterID, vmRow uuid.U
 	for k, v := range extra {
 		d[k] = v
 	}
-	e.writeAudit(ctx, user, clusterID, vmRow, vmid, action, d)
+	e.writeAudit(ctx, user, clusterID, guestType, vmRow, vmid, action, d)
 }
 
-func (e *Engine) writeAudit(ctx context.Context, user, clusterID, vmRow uuid.UUID, vmid int32, action string, details map[string]any) {
+func (e *Engine) writeAudit(ctx context.Context, user, clusterID uuid.UUID, guestType string, vmRow uuid.UUID, vmid int32, action string, details map[string]any) {
 	raw, err := json.Marshal(details)
 	if err != nil {
 		e.logger.Error("portal backups: encoding an audit row failed", "action", action, "error", err)
@@ -130,9 +136,13 @@ func (e *Engine) writeAudit(ctx context.Context, user, clusterID, vmRow uuid.UUI
 	if vmRow == uuid.Nil {
 		id = strconv.Itoa(int(vmid))
 	}
+	resourceType := "vm"
+	if guestType == portal.GuestLXC {
+		resourceType = "container"
+	}
 	if err := audit.Write(ctx, e.q, e.pub, db.InsertAuditLogParams{
 		ClusterID: pgtype.UUID{Bytes: clusterID, Valid: true}, UserID: pgtype.UUID{Bytes: user, Valid: true},
-		ResourceType: "vm", ResourceID: id, Action: action, Details: raw,
+		ResourceType: resourceType, ResourceID: id, Action: action, Details: raw,
 	}); err != nil {
 		e.logger.Error("portal backups: writing an audit row failed", "action", action, "error", err)
 	}

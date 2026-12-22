@@ -771,7 +771,8 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 			"(delete:container for a ct) on this cluster, checked from the request before anything is " +
 			"looked up, because overwriting a guest replaces it as deleting it would; Proxmox itself would " +
 			"accept VM.Backup. live_restore requires execute:vm, and name, memory, cores, sockets and " +
-			"unprivileged manage:vm (manage:container for a ct), from the request as well. Runs as a background task.",
+			"unprivileged manage:vm (manage:container for a ct), from the request as well. 409 for a vm onto a VMID kept for a " +
+			"portal customer's container. Runs as a background task.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: restoreDeferredReason},
 		Parameters:  clusterParams(restoreBackupParams()),
@@ -1198,7 +1199,8 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 			"sockets and unprivileged manage:vm (manage:container). An archive on a node's local storage restores on " +
 			"that node only. The archive is read on the node that will restore it before any guest is stopped. " +
 			"A bwlimit of 0, or one above the lowest restore limit the cluster configures (on the datacenter or a " +
-			"storage), also needs manage:storage, except from Proxmox Backup Server, which Proxmox never limits.",
+			"storage), also needs manage:storage, except from Proxmox Backup Server, which Proxmox never limits. 409 for a " +
+			"vm onto a VMID kept for a portal customer's container.",
 		Group:       "Backup",
 		Permissions: clusterCheck("manage", "backup"),
 		Parameters:  clusterParams(withParams(backupArchiveRefParams(apischema.SourceAuto), backupArchiveRestoreParams())),

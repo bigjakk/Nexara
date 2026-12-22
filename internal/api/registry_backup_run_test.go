@@ -263,8 +263,8 @@ type backupRunDBTX struct {
 	other  []string
 	// lookups answers a :one query by its sqlc name with the row struct to
 	// replay — or, when the value is an error, fails it with that — and lists a
-	// :many query with its rows, for a handler that reads before it writes. Set
-	// before any request.
+	// :many query with its rows, or fails it with a lone error, for a handler
+	// that reads before it writes. Set before any request.
 	lookups map[string]any
 	lists   map[string][]any
 	// asked is the sqlc name of each :one query the handler ran, in order, and
@@ -309,8 +309,16 @@ func (d *backupRunDBTX) Query(_ context.Context, sql string, args ...any) (pgx.R
 				d.queried = map[string][]any{}
 			}
 			d.queried[name] = args
+			if len(rows) == 1 {
+				if err, failed := rows[0].(error); failed {
+					return nil, err
+				}
+			}
 			return &metricRows{rows: rows}, nil
 		}
+	}
+	if stmtName(sql) == "ListHeldPortalVMIDs" { // what every create and clone asks: none is kept
+		return &metricRows{}, nil
 	}
 	d.other = append(d.other, sql)
 	return nil, errBackupRunUnexpectedQuery

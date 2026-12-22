@@ -114,6 +114,8 @@ type MachineItem struct {
 	Suspended bool `json:"suspended"`
 	// Usage is the guest's latest reading; null when it is not available or has none.
 	Usage *Usage `json:"usage"`
+	// Gone is the failed restore that removed the machine, until staff resolve it; else null.
+	Gone *RestoreView `json:"gone"`
 }
 
 // RestoreView is all a portal user learns of a restore: its state, when it began, the time of
@@ -259,6 +261,9 @@ func ItemOf(a Access) MachineItem {
 	}
 	if g, err := a.Guest(); err == nil {
 		item.Name, item.State, item.Available = GuestDisplayName(g.Name), g.Status, true
+	}
+	if a.Gone() {
+		item.Gone = RestoreViewOf(a)
 	}
 	return item
 }

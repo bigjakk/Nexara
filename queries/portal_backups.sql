@@ -51,10 +51,10 @@ RETURNING storage;
 -- The facts pass and the listing (internal/backuparchive/facts.go, handlers/portal_backups.go).
 
 -- name: ListPortalBackupRecords :many
--- The VMs of a cluster with an active portal record that knows its uid, and when each tenure began: the
+-- The guests of a cluster with an active portal record that knows its uid, and when each tenure began: the
 -- guests whose backups the facts pass reads.
-SELECT vmid, tenure_started_at FROM portal_machines
-WHERE cluster_id = sqlc.arg(cluster_id)::uuid AND detached_at IS NULL AND guest_type = 'qemu' AND pve_uid <> ''
+SELECT vmid, guest_type, tenure_started_at FROM portal_machines
+WHERE cluster_id = sqlc.arg(cluster_id)::uuid AND detached_at IS NULL AND pve_uid <> ''
 ORDER BY vmid;
 
 -- name: GetPortalMachineBackupScope :one
@@ -79,16 +79,17 @@ WHERE a.cluster_id = sqlc.arg(cluster_id)::uuid
 ORDER BY a.ctime DESC, a.volid;
 
 -- name: ListPortalBackupPBSCandidates :many
--- Candidates B: VM snapshots of these guests on a datastore and namespace a chosen pbs storage of the
--- cluster reads (its listing is registered_pbs), of the server that listing is tied to.
+-- Candidates B: snapshots of these guests (scopes: [{vmid, guest_type, since}]), of each one's own kind, on a
+-- datastore and namespace a chosen pbs storage of the cluster reads (its listing is registered_pbs), of the
+-- server that listing is tied to.
 SELECT l.storage, l.datastore, l.namespace, s.pbs_server_id, s.backup_id, s.backup_time, s.size, s.verify_state
 FROM pve_backup_listings l
 JOIN pbs_snapshots s ON s.pbs_server_id = l.pbs_server_id AND s.datastore = l.datastore AND s.ns = l.namespace
-JOIN jsonb_to_recordset(sqlc.arg(scopes)::jsonb) AS t(vmid int, since bigint) ON s.backup_id = t.vmid::text
+JOIN jsonb_to_recordset(sqlc.arg(scopes)::jsonb) AS t(vmid int, guest_type text, since bigint) ON s.backup_id = t.vmid::text
 WHERE l.cluster_id = sqlc.arg(cluster_id)::uuid
   AND l.state = 'registered_pbs' AND l.storage_type = 'pbs'
   AND l.storage = ANY (sqlc.arg(storages)::text[])
-  AND s.backup_type = 'vm' AND s.backup_time >= t.since
+  AND s.backup_type = CASE t.guest_type WHEN 'lxc' THEN 'ct' ELSE 'vm' END AND s.backup_time >= t.since
 ORDER BY s.backup_time DESC, l.storage;
 
 -- name: ListBackupFactsByVolids :many
@@ -122,11 +123,11 @@ WHERE f.cluster_id = sqlc.arg(cluster_id)::uuid;
 -- name: ListBackupFactsCandidatesInPBS :many
 -- PBS snapshots a facts row of the cluster may stand for (same storage, time and size); the caller builds
 -- the volume id and matches it.
-SELECT f.id, f.volid, s.backup_id, s.backup_time
+SELECT f.id, f.volid, s.backup_type, s.backup_id, s.backup_time
 FROM backup_facts f
 JOIN pve_backup_listings l ON l.cluster_id = f.cluster_id AND l.storage = f.storage AND l.state = 'registered_pbs'
 JOIN pbs_snapshots s ON s.pbs_server_id = l.pbs_server_id AND s.datastore = l.datastore AND s.ns = l.namespace
-                    AND s.backup_type = 'vm'
+                    AND s.backup_type IN ('vm', 'ct')
                     AND s.backup_time = f.ctime AND s.size = f.size
 WHERE f.cluster_id = sqlc.arg(cluster_id)::uuid AND f.node = '';
 

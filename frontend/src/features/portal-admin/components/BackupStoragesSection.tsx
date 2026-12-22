@@ -89,7 +89,8 @@ function ClusterStorages({ cluster }: { cluster: ClusterResponse }) {
   const canSave =
     hasPermission("manage", "portal") &&
     hasPermission("manage", "backup") &&
-    hasPermission("delete", "vm");
+    hasPermission("delete", "vm") &&
+    hasPermission("delete", "container");
 
   return (
     <section aria-label={cluster.name} className="space-y-2">

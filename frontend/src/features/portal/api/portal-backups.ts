@@ -48,6 +48,8 @@ export const BACKUP_ERRORS = [
   "not_portal_backup",
   "backup_protected",
   "backup_deleting",
+  "stop_first",
+  "no_live_backups",
   "forbidden",
   "too_many_requests",
 ] as const;

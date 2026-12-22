@@ -25,7 +25,7 @@ import (
 // The facts pass (PORTAL-BACKUP-RESTORE-PLAN.md §8.1) reads the configuration of the backups a
 // handed-over machine may be offered, once, and keeps what the checks and the listing need of it
 // (backup_facts). It never stores or logs the configuration text: it can hold a plain-text
-// cipassword.
+// cipassword, a container's its environment.
 const (
 	// factsReadTimeout bounds one extractconfig read, factsStepBudget the reads of one pass.
 	factsReadTimeout = 20 * time.Second
@@ -44,9 +44,10 @@ type CandidateQueries interface {
 }
 
 // Scope is one portal guest whose backups are wanted, and when its owner's tenure began: nothing
-// older than that (plus the clock-skew margin) is loaded or read.
+// older than that (plus the clock-skew margin), and nothing of the other kind, is loaded or read.
 type Scope struct {
 	VMID          int32
+	GuestType     string // portal.GuestQemu or portal.GuestLXC
 	TenureStarted time.Time
 }
 
@@ -61,9 +62,9 @@ type Candidate struct {
 }
 
 // Candidates are the backups of vmids on the chosen storages:
-//   - A: pve_backup_archives rows whose listing succeeded;
-//   - B: PBS snapshots of type vm on a datastore and namespace that exactly one chosen pbs storage of the
-//     cluster reads, their volume built as a restore builds it.
+//   - A: pve_backup_archives rows whose listing succeeded, of the guest's kind or of no known one;
+//   - B: PBS snapshots of the guest's kind on a datastore and namespace that exactly one chosen pbs
+//     storage of the cluster reads, their volume built as a restore builds it.
 //
 // Node-local filtering is the caller's (portal.EligibleBackups); each row says whether it is shared.
 func Candidates(ctx context.Context, q CandidateQueries, clusterID uuid.UUID, scopes []Scope, chosen []string) ([]Candidate, error) {
@@ -71,12 +72,15 @@ func Candidates(ctx context.Context, q CandidateQueries, clusterID uuid.UUID, sc
 		return nil, nil
 	}
 	type scopeRow struct {
-		VMID  int32 `json:"vmid"`
-		Since int64 `json:"since"`
+		VMID      int32  `json:"vmid"`
+		GuestType string `json:"guest_type"`
+		Since     int64  `json:"since"`
 	}
 	sr := make([]scopeRow, 0, len(scopes))
+	kindOf := make(map[int32]string, len(scopes))
 	for _, sc := range scopes {
-		sr = append(sr, scopeRow{VMID: sc.VMID, Since: sc.TenureStarted.Add(portal.BackupClockSkew).Unix()})
+		sr = append(sr, scopeRow{VMID: sc.VMID, GuestType: sc.GuestType, Since: sc.TenureStarted.Add(portal.BackupClockSkew).Unix()})
+		kindOf[sc.VMID] = sc.GuestType
 	}
 	scopesJSON, err := json.Marshal(sr)
 	if err != nil {
@@ -97,6 +101,9 @@ func Candidates(ctx context.Context, q CandidateQueries, clusterID uuid.UUID, sc
 
 	var out []Candidate
 	for _, a := range archives {
+		if a.GuestType != "" && a.GuestType != kindOf[a.Vmid] {
+			continue // an earlier guest's: the VMID was the other kind's then
+		}
 		out = append(out, Candidate{
 			BackupCandidate: portal.BackupCandidate{
 				Key:     portal.BackupKey{ClusterID: clusterID, Node: a.Node, Volid: a.Volid, Ctime: a.Ctime, Size: a.Size},
@@ -127,13 +134,14 @@ func Candidates(ctx context.Context, q CandidateQueries, clusterID uuid.UUID, sc
 		if err != nil {
 			continue
 		}
+		kind := kindOf[int32(vmid)]
 		out = append(out, Candidate{
 			BackupCandidate: portal.BackupCandidate{
 				Key: portal.BackupKey{
-					ClusterID: clusterID, Volid: pbstie.SnapshotVolume(s.Storage, "vm", s.BackupID, s.BackupTime),
+					ClusterID: clusterID, Volid: pbstie.SnapshotVolume(s.Storage, portal.PBSBackupType(kind), s.BackupID, s.BackupTime),
 					Ctime: s.BackupTime, Size: s.Size,
 				},
-				Storage: s.Storage, GuestType: portal.GuestQemu, Time: time.Unix(s.BackupTime, 0), Shared: true,
+				Storage: s.Storage, GuestType: kind, Time: time.Unix(s.BackupTime, 0), Shared: true,
 				VerifyFailed: s.VerifyState == "failed",
 			},
 			VMID: int32(vmid), PBSServerID: s.PbsServerID,
@@ -226,7 +234,7 @@ func (inv *Inventory) factsPassErr(ctx context.Context, client Client, clusterID
 	}
 	scopes := make([]Scope, 0, len(records))
 	for _, r := range records {
-		scopes = append(scopes, Scope{VMID: r.Vmid, TenureStarted: r.TenureStartedAt})
+		scopes = append(scopes, Scope{VMID: r.Vmid, GuestType: r.GuestType, TenureStarted: r.TenureStartedAt})
 	}
 	cfgs, err := client.ListStorageConfigs(ctx)
 	if err != nil {
@@ -271,10 +279,6 @@ func (inv *Inventory) readFacts(ctx context.Context, client Client, clusterID uu
 	now := inv.now()
 	var due []Candidate
 	for _, c := range cands {
-		// An archive known to be a container's is never read: it can't be offered (VMs only).
-		if c.GuestType != "" && c.GuestType != portal.GuestQemu {
-			continue
-		}
 		if factsDue(c.Fact, now) {
 			due = append(due, c)
 		}
@@ -443,7 +447,7 @@ func (inv *Inventory) pruneFacts(ctx context.Context, clusterID uuid.UUID) error
 	for _, r := range inPBS {
 		// The row's storage is the volume's prefix: build the volume as the restore does and compare.
 		storage, _, _ := strings.Cut(r.Volid, ":")
-		if pbstie.SnapshotVolume(storage, "vm", r.BackupID, r.BackupTime) == r.Volid {
+		if pbstie.SnapshotVolume(storage, r.BackupType, r.BackupID, r.BackupTime) == r.Volid {
 			live[r.ID] = true
 		}
 	}

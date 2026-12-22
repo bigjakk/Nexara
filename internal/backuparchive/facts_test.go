@@ -2,6 +2,7 @@ package backuparchive
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -28,7 +29,7 @@ func (q *fakeQueries) ListChosenPortalBackupStorages(context.Context, uuid.UUID)
 func (q *fakeQueries) ListPortalBackupRecords(context.Context, uuid.UUID) ([]db.ListPortalBackupRecordsRow, error) {
 	out := make([]db.ListPortalBackupRecordsRow, 0, len(q.vmids))
 	for _, v := range q.vmids {
-		out = append(out, db.ListPortalBackupRecordsRow{Vmid: v, TenureStartedAt: q.tenure})
+		out = append(out, db.ListPortalBackupRecordsRow{Vmid: v, GuestType: cmp.Or(q.kind, "qemu"), TenureStartedAt: q.tenure})
 	}
 	return out, nil
 }
@@ -130,7 +131,8 @@ func (q *fakeQueries) ListBackupFactsCandidatesInPBS(context.Context, uuid.UUID)
 	for _, f := range q.facts {
 		for _, s := range q.pbs {
 			if f.Node == "" && f.Storage == s.Storage && f.Ctime == s.BackupTime && f.Size == s.Size {
-				out = append(out, db.ListBackupFactsCandidatesInPBSRow{ID: f.ID, Volid: f.Volid, BackupID: s.BackupID, BackupTime: s.BackupTime})
+				out = append(out, db.ListBackupFactsCandidatesInPBSRow{ID: f.ID, Volid: f.Volid,
+					BackupType: portal.PBSBackupType(q.kind), BackupID: s.BackupID, BackupTime: s.BackupTime})
 			}
 		}
 	}
@@ -252,6 +254,24 @@ func TestFactsPass(t *testing.T) {
 		w.pass(t)
 		if len(w.c.reads) != 1 {
 			t.Errorf("an ok row was read again: %v", w.c.reads)
+		}
+	})
+
+	t.Run("a container's record reads the container's backups only, and keeps none of its environment", func(t *testing.T) {
+		t.Parallel()
+		w := newFactsWorld(t)
+		w.q.kind = "lxc"
+		w.c.config = func(string) (string, error) {
+			return "hostname: linux02\nmeta: uid=" + factsUID + "\nrootfs: store01:subvol-100-disk-0,size=8G\nlxc.environment.runtime: TOKEN=" + factsSecret + "\n", nil
+		}
+		w.pass(t)
+		const volid = "store01:backup/vzdump-lxc-100-2026_11_24-01_00_04.tar.zst"
+		f := w.q.facts[volid]
+		if len(w.c.reads) != 1 || f.State != portal.FactsOK || f.Uid != factsUID || f.GuestType != "lxc" {
+			t.Fatalf("reads = %v, facts row = %+v", w.c.reads, f)
+		}
+		if !strings.Contains(string(f.Facts), `"raw_lxc":true`) || strings.Contains(string(f.Facts)+w.logs.String(), factsSecret) {
+			t.Errorf("facts = %s, log = %s", f.Facts, w.logs)
 		}
 	})
 
@@ -412,19 +432,24 @@ func TestFactsPass(t *testing.T) {
 		}
 	})
 
-	t.Run("a PBS snapshot is read through the one storage tied to its server", func(t *testing.T) {
-		t.Parallel()
-		w := newFactsWorld(t)
-		srv := db.PbsServer{ID: uuid.New(), Name: "pbs01", ApiUrl: "https://pbs01.example.com:8007"}
-		w.q.servers, w.q.chosen = []db.PbsServer{srv}, []string{"store02"}
-		w.c.configs = []proxmox.StorageConfig{{Storage: "store02", Type: "pbs", Content: "backup", Server: "pbs01.example.com", Datastore: "datastore01"}}
-		w.q.pbs = []db.ListPortalBackupPBSCandidatesRow{{Storage: "store02", Datastore: "datastore01", PbsServerID: srv.ID, BackupID: "100", BackupTime: 1700000000, Size: 5}}
-		w.pass(t)
-		const volid = "store02:backup/vm/100/2023-11-14T22:13:20Z"
-		if len(w.c.reads) != 1 || w.c.reads[0] != "pve-01 "+volid || w.q.facts[volid].State != portal.FactsOK {
-			t.Errorf("reads = %v, facts = %+v", w.c.reads, w.q.facts)
-		}
-	})
+	for kind, volid := range map[string]string{
+		"qemu": "store02:backup/vm/100/2023-11-14T22:13:20Z", "lxc": "store02:backup/ct/100/2023-11-14T22:13:20Z",
+	} {
+		t.Run("a PBS snapshot is read once, through the one storage tied to its server: "+kind, func(t *testing.T) {
+			t.Parallel()
+			w := newFactsWorld(t)
+			w.q.kind = kind
+			srv := db.PbsServer{ID: uuid.New(), Name: "pbs01", ApiUrl: "https://pbs01.example.com:8007"}
+			w.q.servers, w.q.chosen = []db.PbsServer{srv}, []string{"store02"}
+			w.c.configs = []proxmox.StorageConfig{{Storage: "store02", Type: "pbs", Content: "backup", Server: "pbs01.example.com", Datastore: "datastore01"}}
+			w.q.pbs = []db.ListPortalBackupPBSCandidatesRow{{Storage: "store02", Datastore: "datastore01", PbsServerID: srv.ID, BackupID: "100", BackupTime: 1700000000, Size: 5}}
+			w.pass(t)
+			w.pass(t) // the first pass's clean-up matched the facts to the snapshot, so nothing is read again
+			if len(w.c.reads) != 1 || w.c.reads[0] != "pve-01 "+volid || w.q.facts[volid].State != portal.FactsOK {
+				t.Errorf("reads = %v, facts = %+v", w.c.reads, w.q.facts)
+			}
+		})
+	}
 }
 
 // blockingClient waits out the read's context, as a node that stopped answering does.
@@ -461,7 +486,7 @@ func TestCandidates_PBSNeedsExactlyOneStorage(t *testing.T) {
 			t.Parallel()
 			q := newFakeQueries()
 			q.pbs = tt.rows
-			got, err := Candidates(context.Background(), q, uuid.New(), []Scope{{VMID: 100}}, []string{"store02", "store03"})
+			got, err := Candidates(context.Background(), q, uuid.New(), []Scope{{VMID: 100, GuestType: "qemu"}}, []string{"store02", "store03"})
 			if err != nil || len(got) != tt.want {
 				t.Fatalf("Candidates = %d, %v; want %d", len(got), err, tt.want)
 			}

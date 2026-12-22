@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 )
 
@@ -169,6 +170,19 @@ func IsGuestNotRunningError(err error) bool {
 func IsLockedError(err error) bool {
 	var apiErr *APIError
 	return errors.As(err, &apiErr) && strings.Contains(apiErr.Message, "is locked")
+}
+
+var guestConfigMissingRE = regexp.MustCompile(`Configuration file '[^']+' does not exist`)
+
+// IsGuestConfigMissingError reports whether err is Proxmox saying that the node asked holds no
+// configuration of the guest: AbstractConfig::load_config dies with "Configuration file
+// 'nodes/pve-01/lxc/104.conf' does not exist", a plain 500. A guest that is gone answers it, and so
+// does one that moved to another node, so a caller looks for the guest elsewhere before it takes it
+// for gone. Matched on the whole sentence: any other failure is not an answer about the guest.
+func IsGuestConfigMissingError(err error) bool {
+	var apiErr *APIError
+	return errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusInternalServerError &&
+		guestConfigMissingRE.MatchString(apiErr.Message)
 }
 
 // ErrBootstrapAuthFailed indicates PVE rejected the username/password pair

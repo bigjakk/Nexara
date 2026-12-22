@@ -336,14 +336,21 @@ describe("PortalMachinePage tabs", () => {
   });
 
   it.each([
-    [true, /looking at this machine after a restore/],
+    [true, /looking at this machine after a restore/, {}],
     // Nothing says staff know until a notice went out.
-    [false, /wait until your provider has looked.+Contact your provider/],
+    [false, /wait until your provider has looked.+Contact your provider/, {}],
+    // A container nobody knows the state of is held too, not out of reach.
+    [
+      true,
+      /looking at this machine after a restore/,
+      { kind: "container", state: "unavailable", available: false } as const,
+    ],
   ])(
     "offers no power while staff hold the machine (told %s)",
-    async (told, text) => {
+    async (told, text, over) => {
       stub(
         detail({
+          ...over,
           permissions: ALL_PERMISSIONS,
           restore: restore({
             state: "done",
@@ -356,6 +363,33 @@ describe("PortalMachinePage tabs", () => {
       renderAt("/portal/machines/m1");
       expect(await screen.findByText(text)).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Shut down" })).toBeNull();
+    },
+  );
+
+  it.each(["", "/backups"])(
+    "says once, on every tab, that a container its restore removed is gone (%s)",
+    async (tab) => {
+      const lost = restore({
+        state: "failed",
+        outcome: "failed_gone",
+        attention: true,
+      });
+      stub(
+        detail({
+          kind: "container",
+          state: "unavailable",
+          available: false,
+          permissions: ALL_PERMISSIONS,
+          restore: lost,
+          gone: lost,
+        }),
+      );
+      renderAt(`/portal/machines/m1${tab}`);
+      expect(
+        await screen.findAllByText(/the machine is gone for now/),
+      ).toHaveLength(1);
+      expect(screen.queryByText(/can't be reached right now/)).toBeNull();
+      expect(screen.queryByText("No backups yet")).toBeNull();
     },
   );
 

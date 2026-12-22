@@ -157,6 +157,13 @@ export function PortalMachinePage({ tab = "overview" }: { tab?: MachineTab }) {
   // Power waits while staff hold the machine; the console does not.
   const held = heldForProvider(m.restore);
   const noPower = reason !== null || held;
+  // A container held after a restore reads as unavailable though it may be there: say what holds it.
+  const notice =
+    held && (reason === null || reason === "unavailable")
+      ? m.restore?.provider_told === true
+        ? "held"
+        : "heldUntold"
+      : reason;
   const running = m.state === "running";
   const tabs = availableTabs(m);
   // A tab the caller may not open (a link, or a permission taken away) is the overview.
@@ -194,14 +201,11 @@ export function PortalMachinePage({ tab = "overview" }: { tab?: MachineTab }) {
           {t("refreshFailed")}
         </p>
       )}
-      {(reason ?? (held ? "held" : null)) !== null && (
+      {/* A machine its restore removed says so on every tab. */}
+      {m.gone != null && <RestoreBanner restore={m.gone} />}
+      {m.gone == null && notice !== null && (
         <p role="status" className="text-sm text-muted-foreground">
-          {t(
-            `notice.${
-              reason ??
-              (m.restore?.provider_told === true ? "held" : "heldUntold")
-            }`,
-          )}
+          {t(`notice.${notice}`)}
         </p>
       )}
       <Tabs
@@ -226,7 +230,7 @@ export function PortalMachinePage({ tab = "overview" }: { tab?: MachineTab }) {
         {/* Mounted on every tab, hidden off the overview, so the console
             stays connected while the person looks at another tab. */}
         <TabsContent value="overview" forceMount hidden={tab !== "overview"}>
-          {tab === "overview" && (
+          {tab === "overview" && m.gone == null && (
             <div className="mb-5 empty:hidden">
               <RestoreBanner restore={m.restore} />
             </div>

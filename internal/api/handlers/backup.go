@@ -2865,6 +2865,11 @@ func (h *BackupHandler) RestoreBackup(c fiber.Ctx, p *apischema.Params) error {
 	if err := h.identityRefusal(c, p, pveClient, clusterID, overwrite, archive); err != nil {
 		return err
 	}
+	if req.BackupType == "vm" {
+		if err := refuseHeldVMID(c, h.queries, clusterID, req.VMID); err != nil {
+			return err
+		}
+	}
 
 	if err := h.stopForRestore(c, pveClient, clusterID, overwrite); err != nil {
 		return err

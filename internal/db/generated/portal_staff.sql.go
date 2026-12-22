@@ -95,6 +95,7 @@ const detachPortalMachineByGuest = `-- name: DetachPortalMachineByGuest :one
 UPDATE portal_machines SET detached_at = now()
 WHERE cluster_id = $1 AND vmid = $2 AND detached_at IS NULL
   AND NOT EXISTS (SELECT 1 FROM portal_moves pm WHERE pm.machine_id = portal_machines.id AND pm.state = 'pending')
+  AND NOT portal_restore_keeps(portal_machines.id)
 RETURNING id
 `
 
@@ -104,8 +105,9 @@ type DetachPortalMachineByGuestParams struct {
 }
 
 // The destroy hook: the active record of a guest that was just destroyed. No row when
-// the guest was not handed over, or a migration is taking the handover elsewhere: what was
-// destroyed is then the copy left behind.
+// the guest was not handed over, a migration is taking the handover elsewhere (what was
+// destroyed is then the copy left behind), or a restore keeps the record (portal_restore_keeps):
+// staff's own restore of the container, done wrong, is destroyed and made again.
 func (q *Queries) DetachPortalMachineByGuest(ctx context.Context, arg DetachPortalMachineByGuestParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, detachPortalMachineByGuest, arg.ClusterID, arg.Vmid)
 	var id uuid.UUID
@@ -132,6 +134,7 @@ UPDATE portal_machines SET detached_at = now()
 WHERE cluster_id = $1 AND vmid = $2 AND detached_at IS NULL
   AND GREATEST(created_at, moved_at) <= $3::timestamptz
   AND NOT EXISTS (SELECT 1 FROM portal_moves pm WHERE pm.machine_id = portal_machines.id AND pm.state = 'pending')
+  AND NOT portal_restore_keeps(portal_machines.id)
 RETURNING id
 `
 
@@ -143,7 +146,8 @@ type DetachPortalMachineOfDestroyedGuestParams struct {
 
 // The collector's: a destroy task that started at started_at (the caller adds its clock-skew
 // margin) ended the guest, so the active record of that VMID, if handed over before, ends too. A
-// conversion to a template ends it the same way: a template cannot be handed over.
+// conversion to a template ends it the same way: a template cannot be handed over. Not one a restore
+// keeps (DetachPortalMachineByGuest).
 func (q *Queries) DetachPortalMachineOfDestroyedGuest(ctx context.Context, arg DetachPortalMachineOfDestroyedGuestParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, detachPortalMachineOfDestroyedGuest, arg.ClusterID, arg.Vmid, arg.StartedAt)
 	var id uuid.UUID
@@ -280,13 +284,16 @@ const listPortalAdminMachines = `-- name: ListPortalAdminMachines :many
 SELECT m.id, m.cluster_id, c.name AS cluster_name, m.vmid, m.guest_type, m.pve_uid, m.guest_first_seen,
        m.review_needed_at, m.suspended_at, m.display_name, m.restore_attention_at,
        COALESCE(v.name, '')::text AS guest_name, v.uid AS guest_uid, v.created_at AS guest_created_at,
-       v.type AS guest_row_type,
+       v.type AS guest_row_type, COALESCE(v.lock_state, '')::text AS guest_lock,
+       COALESCE(l.state, '')::text AS restore_state, COALESCE(l.outcome, '')::text AS restore_outcome,
        COALESCE(o.email, '')::text AS owner_email,
        COALESCE(o.password_hash = '' AND o.auth_source = 'local', false)::boolean AS owner_pending,
        (SELECT count(*) FROM portal_machine_users mu WHERE mu.machine_id = m.id)::bigint AS people_count
 FROM portal_machines m
 JOIN clusters c ON c.id = m.cluster_id
 LEFT JOIN vms v ON v.cluster_id = m.cluster_id AND v.vmid = m.vmid
+LEFT JOIN LATERAL (SELECT r.state, r.outcome FROM portal_restores r WHERE r.machine_id = m.id
+                   ORDER BY r.created_at DESC LIMIT 1) l ON true
 LEFT JOIN users o ON o.id = m.owner_id
 WHERE m.detached_at IS NULL
   AND ($1::uuid[] IS NULL OR m.cluster_id = ANY($1::uuid[]))
@@ -309,6 +316,9 @@ type ListPortalAdminMachinesRow struct {
 	GuestUid           pgtype.Text        `json:"guest_uid"`
 	GuestCreatedAt     pgtype.Timestamptz `json:"guest_created_at"`
 	GuestRowType       pgtype.Text        `json:"guest_row_type"`
+	GuestLock          string             `json:"guest_lock"`
+	RestoreState       string             `json:"restore_state"`
+	RestoreOutcome     string             `json:"restore_outcome"`
 	OwnerEmail         string             `json:"owner_email"`
 	OwnerPending       bool               `json:"owner_pending"`
 	PeopleCount        int64              `json:"people_count"`
@@ -342,6 +352,9 @@ func (q *Queries) ListPortalAdminMachines(ctx context.Context, clusterIds []uuid
 			&i.GuestUid,
 			&i.GuestCreatedAt,
 			&i.GuestRowType,
+			&i.GuestLock,
+			&i.RestoreState,
+			&i.RestoreOutcome,
 			&i.OwnerEmail,
 			&i.OwnerPending,
 			&i.PeopleCount,

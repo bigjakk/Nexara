@@ -230,6 +230,8 @@ func TestPortalListMachines(t *testing.T) {
 	gone.Row.Vmid, gone.VM.Vmid, gone.VM.Type = portaltest.Vmid+2, portaltest.Vmid+2, "lxc" // a different guest: detached, so skipped
 	_, noVM := f.Add()
 	noVM.Row.Vmid, noVM.VM, noVM.Row.DisplayName = portaltest.Vmid+3, nil, "linux04"
+	noVM.Row.RestoreAttentionAt = pgtype.Timestamptz{Time: portaltest.T0, Valid: true}
+	noVM.Restore = &db.GetPortalRestoreStateRow{State: "failed", Outcome: "failed_gone", CreatedAt: portaltest.T0}
 
 	status, body, raw := portalGet(t, portalApp(f, true, true, false, portal.MachineRead), "/portal/machines")
 	if status != 200 {
@@ -245,6 +247,9 @@ func TestPortalListMachines(t *testing.T) {
 	}
 	if last := items[2].(map[string]any); last["name"] != "linux04" || last["state"] != "unavailable" || last["available"] != false {
 		t.Errorf("a machine with no guest = %v, want the stored name and state unavailable", last)
+	}
+	if lost, _ := items[2].(map[string]any)["gone"].(map[string]any); first["gone"] != nil || lost["outcome"] != "failed_gone" || lost["attention"] != true {
+		t.Errorf("gone = %v and %v, want null and the restore that removed the machine", first["gone"], lost)
 	}
 	if items[1].(map[string]any)["suspended"] != true || first["suspended"] != false {
 		t.Errorf("suspended = %v and %v, want true for the held machine and false for the other", items[1].(map[string]any)["suspended"], first["suspended"])
@@ -353,7 +358,7 @@ func TestPortalGetMachine(t *testing.T) {
 // values the fixtures hold (node, cluster, pool, tags, HA) anywhere in a body.
 func TestPortalResponseShapes(t *testing.T) {
 	t.Parallel()
-	item := []string{"available", "id", "is_owner", "kind", "name", "permissions", "state", "suspended", "usage"}
+	item := []string{"available", "gone", "id", "is_owner", "kind", "name", "permissions", "state", "suspended", "usage"}
 	detail := append(slices.Clone(item), "cpu_count", "disk_bytes", "history", "memory_bytes", "memory_snapshots", "os", "restore", "snapshot_limit", "uptime_seconds")
 	slices.Sort(detail)
 	tests := []struct {

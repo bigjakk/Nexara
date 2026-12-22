@@ -36,6 +36,7 @@ type fakeQueries struct {
 	chosen  []string
 	vmids   []int32
 	tenure  time.Time                             // when every record's tenure began
+	kind    string                                // the portal guests' type; empty for qemu
 	pbs     []db.ListPortalBackupPBSCandidatesRow // answered as is: the SQL that derives them is not under test
 	facts   map[string]db.BackupFact              // by volid
 }

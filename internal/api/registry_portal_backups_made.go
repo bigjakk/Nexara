@@ -32,7 +32,8 @@ func (s *Server) portalBackupLimiter() fiber.Handler {
 func registerPortalBackupMadeEndpoints(reg *Registry, h *handlers.PortalBackupMadeHandler, rateLimit, readLimit fiber.Handler) {
 	machine := apischema.Properties{"machine_id": portalMachineIDParam}
 	const refusals = "409 backups_off (the provider offers none for this machine), backup_running, restore_running, " +
-		"machine_busy, needs_provider (a failed restore waits for the provider), backups_unavailable_now, machine_suspended or " +
+		"machine_busy, needs_provider (a failed restore waits for the provider), stop_first (a running container Proxmox can't " +
+		"snapshot), backups_unavailable_now, machine_suspended or " +
 		"machine_unavailable; 429 too_many_backups (the machine's Back up now requests of the day) or backups_busy (the " +
 		"cluster's backups running at once); 503 check_failed. An interactive session only: an API key gets 403."
 	reg.Register(Endpoint{
@@ -81,7 +82,8 @@ func registerPortalBackupMadeEndpoints(reg *Registry, h *handlers.PortalBackupMa
 		Path:   pathPrefix + "portal/machines/:machine_id/backup-schedule",
 		Description: "Set the machine's backup schedule: off, daily at hour, or weekly on weekday at hour (UTC; the minute is Nexara's). " +
 			"Answers the schedule as the GET does. A schedule turned on for a machine whose provider offers no backups, or whose " +
-			"guest is on a node the target is not enabled on, answers 409 backups_off. A run that cannot start (a backup or restore running, the cluster busy) waits, and one missed by more than " +
+			"guest is on a node the target is not enabled on, answers 409 backups_off; one for a container Proxmox can't snapshot, running " +
+			"or not, 409 no_live_backups, and 409 backups_unavailable_now when that can't be read. A run that cannot start (a backup or restore running, the cluster busy) waits, and one missed by more than " +
 			"six hours is skipped. An interactive session only: an API key gets 403.",
 		Group:       "Portal",
 		Permissions: Permissions{Portal: "backup.create"},

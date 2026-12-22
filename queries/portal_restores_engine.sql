@@ -83,6 +83,16 @@ WHERE a.cluster_id = sqlc.arg('cluster_id')
        OR starts_with(a.resource_id, 'vm/' || sqlc.arg('vmid')::int::text || '/'))
   AND a.created_at > sqlc.arg('since')::timestamptz;
 
+-- name: ListHeldPortalVMIDs :many
+-- The VMIDs of a cluster no new guest may take (portal.HeldVMIDs): those of the containers whose restore
+-- keeps their record (portal_restore_keeps). One being restored now is among them, as Proxmox may have
+-- removed it before the engine has seen the task fail.
+SELECT m.vmid, EXISTS (SELECT 1 FROM portal_restores r WHERE r.machine_id = m.id
+                       AND r.state IN ('dispatching', 'running', 'finalizing'))::boolean AS restoring
+FROM portal_machines m
+WHERE m.cluster_id = sqlc.arg('cluster_id')::uuid AND m.detached_at IS NULL AND portal_restore_keeps(m.id)
+ORDER BY m.vmid;
+
 -- name: GetPortalRestoreForResolve :one
 -- A restore of a machine, with whether it is the machine's newest.
 SELECT r.id, r.machine_id, r.state, r.outcome, r.before,
@@ -92,7 +102,8 @@ FROM portal_restores r
 WHERE r.id = sqlc.arg('id') AND r.machine_id = sqlc.arg('machine_id');
 
 -- name: ResolvePortalRestore :one
--- Staff resolve a flagged restore: it records who and when, and clears the machine's flag.
+-- Staff resolve a flagged restore: it records who and when, and clears the machine's flag. With
+-- confirmed it also ends the review staff's own restore of the container put the record in.
 WITH resolved AS (
     UPDATE portal_restores SET resolved_by = sqlc.arg('user_id'), resolved_at = now(), updated_at = now()
     WHERE portal_restores.id = sqlc.arg('id') AND portal_restores.machine_id = sqlc.arg('machine_id')
@@ -101,6 +112,9 @@ WITH resolved AS (
                                 ORDER BY l.created_at DESC, l.id DESC LIMIT 1)
     RETURNING machine_id
 )
-UPDATE portal_machines m SET restore_attention_at = NULL
+UPDATE portal_machines m
+SET restore_attention_at = NULL,
+    review_needed_at = CASE WHEN sqlc.arg('confirmed')::boolean THEN NULL ELSE m.review_needed_at END,
+    identity_confirmed_at = CASE WHEN sqlc.arg('confirmed')::boolean THEN now() ELSE m.identity_confirmed_at END
 FROM resolved WHERE m.id = resolved.machine_id
 RETURNING m.id;

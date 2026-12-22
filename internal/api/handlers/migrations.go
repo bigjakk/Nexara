@@ -358,6 +358,13 @@ func (h *MigrationHandler) Create(c fiber.Ctx, p *apischema.Params) error {
 		}
 	}
 
+	targetVMID := int(p.Int("target_vmid"))
+	if migrationType == migration.TypeCrossCluster && targetVMID > 0 { // 0: the job picks a free one
+		if err := refuseHeldVMID(c, h.queries, tgtClusterID, targetVMID); err != nil {
+			return err
+		}
+	}
+
 	storageMapJSON, err := migrationMapJSON(storageMap)
 	if err != nil {
 		return err
@@ -387,7 +394,7 @@ func (h *MigrationHandler) Create(c fiber.Ctx, p *apischema.Params) error {
 		Online:             online,
 		BwlimitKib:         safeconv.Int32(int(p.Int("bwlimit_kib"))),
 		DeleteSource:       p.Bool("delete_source"),
-		TargetVmid:         safeconv.Int32(int(p.Int("target_vmid"))),
+		TargetVmid:         safeconv.Int32(targetVMID),
 		CreatedBy:          createdBy,
 		MigrationMode:      migrationMode,
 		TargetStorage:      targetStorage,

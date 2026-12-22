@@ -567,10 +567,10 @@ func (m *mockQueries) SetVMIdentity(_ context.Context, arg db.SetVMIdentityParam
 	m.identityWrites = append(m.identityWrites, arg)
 	key := fmt.Sprintf("%s:%d", arg.ClusterID, arg.Vmid)
 	vm, ok := m.vms[key]
-	if !ok || (vm.Uid == arg.Uid && vm.Rtime == arg.Rtime) {
+	if !ok || (vm.Uid == arg.Uid && vm.Rtime == arg.Rtime && vm.LockState == arg.LockState) {
 		return 0, nil
 	}
-	vm.Uid, vm.Rtime = arg.Uid, arg.Rtime
+	vm.Uid, vm.Rtime, vm.LockState = arg.Uid, arg.Rtime, arg.LockState
 	m.vms[key] = vm
 	return 1, nil
 }

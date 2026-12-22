@@ -112,6 +112,9 @@ func TestDecide(t *testing.T) {
 	t.Parallel()
 	t0 := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	t1 := t0.Add(time.Hour)
+	lost := func(outcome string) Record { // a container whose restore ended so waits for staff
+		return Record{PveUID: "a", GuestFirstSeen: t0, GuestType: "lxc", RestoreFlagged: true, RestoreOutcome: outcome}
+	}
 	tests := []struct {
 		name string
 		rec  Record
@@ -121,6 +124,17 @@ func TestDecide(t *testing.T) {
 		{"1 no vms row", Record{GuestType: "qemu"}, nil, Decision{State: Unavailable}},
 		{"2 type differs", Record{GuestType: "qemu"}, &Guest{Type: "lxc"}, Decision{Detach: true, Rule: RuleTypeChanged}},
 		{"3 uids differ", Record{PveUID: "a", GuestType: "qemu"}, &Guest{UID: "b", Type: "qemu"}, Decision{Detach: true, Rule: RuleUIDChanged}},
+		{"3 uids differ, a VM's restore waits for staff", Record{PveUID: "a", GuestType: "qemu", RestoreFlagged: true, RestoreOutcome: "failed_unknown"}, &Guest{UID: "b", Type: "qemu"}, Decision{Detach: true, Rule: RuleUIDChanged}},
+		{"still being restored: a temporary uid", Record{PveUID: "a", GuestType: "qemu"}, &Guest{UID: "b", Type: "qemu", Lock: "create"}, Decision{State: Unavailable}},
+		{"still being restored: a temporary uid is not adopted", Record{GuestFirstSeen: t0, GuestType: "qemu"}, &Guest{UID: "b", CreatedAt: t0, Type: "qemu", Lock: "create"}, Decision{State: Unavailable}},
+		{"being restored in place", Record{PveUID: "a", GuestFirstSeen: t0, GuestType: "qemu", RestoreOpen: true}, &Guest{UID: "a", CreatedAt: t0, Type: "qemu", Lock: "create"}, Decision{State: Available}},
+		{"a container its restore removed, restored by staff", lost("failed_gone"), &Guest{UID: "a", CreatedAt: t0, Type: "lxc"}, Decision{State: Unavailable}},
+		{"a container nothing is known of", lost("failed_unknown"), &Guest{UID: "a", CreatedAt: t0, Type: "lxc"}, Decision{State: Unavailable}},
+		{"a container restored with other settings", lost("restored"), &Guest{UID: "a", CreatedAt: t0, Type: "lxc"}, Decision{State: Available}},
+		{"another uid while a flag is up", lost("failed_locked"), &Guest{UID: "b", Type: "lxc"}, Decision{State: Unavailable}},
+		{"another uid during a container's restore", Record{PveUID: "a", GuestType: "lxc", RestoreOpen: true}, &Guest{UID: "b", Type: "lxc"}, Decision{State: Unavailable}},
+		{"another type during a container's restore", Record{PveUID: "a", GuestType: "lxc", RestoreOpen: true}, &Guest{UID: "a", Type: "qemu"}, Decision{State: Unavailable}},
+		{"no uid yet during a container's restore", Record{PveUID: "a", GuestType: "lxc", RestoreOpen: true, ReviewNeeded: true}, &Guest{Type: "lxc"}, Decision{State: Unavailable}},
 		{"4 review needed", Record{PveUID: "a", GuestType: "qemu", ReviewNeeded: true}, &Guest{UID: "a", Type: "qemu"}, Decision{State: ReviewNeeded}},
 		{"5 uids equal", Record{PveUID: "a", GuestFirstSeen: t0, GuestType: "qemu"}, &Guest{UID: "a", CreatedAt: t0, Type: "qemu"}, Decision{State: Available}},
 		{"5 uids equal, created_at moved", Record{PveUID: "a", GuestFirstSeen: t0, GuestType: "qemu"}, &Guest{UID: "a", CreatedAt: t1, Type: "qemu"}, Decision{State: Available, Reanchor: true}},
@@ -266,6 +280,16 @@ func TestLoad(t *testing.T) {
 		{"reanchors", func(f *fakeQ) { f.access.PveUid, f.vm.Uid, f.vm.CreatedAt = "u1", "u1", t0.Add(time.Hour) }, nil, Available, "[reanchor:u1]"},
 		{"marks review", func(f *fakeQ) { f.vm.CreatedAt = t0.Add(time.Hour) }, nil, ReviewNeeded, "[review:@03:04]"},
 		{"detaches on a different guest", func(f *fakeQ) { f.access.PveUid, f.vm.Uid = "u1", "u2" }, ErrDetached, "", "[detach:u1@03:04]"},
+		{"leaves a container that is being restored", func(f *fakeQ) {
+			f.access.PveUid, f.vm.Uid, f.access.GuestType, f.vm.Type = "u1", "u2", "lxc", "lxc"
+			f.restore = &db.GetPortalRestoreStateRow{State: "running", IsOpen: true}
+		}, nil, Unavailable, "[]"},
+		{"leaves a container staff restored, whoever owned it when its restore failed", func(f *fakeQ) {
+			f.access.PveUid, f.vm.Uid, f.access.GuestType, f.vm.Type = "u1", "u1", "lxc", "lxc"
+			f.access.RestoreAttentionAt = pgtype.Timestamptz{Time: t0, Valid: true}
+			f.restore = &db.GetPortalRestoreStateRow{State: "failed", Outcome: "failed_gone", FormerOwners: true}
+		}, nil, Unavailable, "[]"},
+		{"leaves a guest whose lock says it is being restored", func(f *fakeQ) { f.access.PveUid, f.vm.Uid, f.vm.LockState = "u1", "u2", "create" }, nil, Unavailable, "[]"},
 		{"already detached by another request", func(f *fakeQ) { f.access.PveUid, f.vm.Uid, f.detachRows = "u1", "u2", 0 }, ErrNoAccess, "", "[detach:u1@03:04]"},
 		{"row uid blanked", func(f *fakeQ) { f.access.PveUid = "u1" }, nil, Unavailable, "[]"},
 		{"no vms row", func(f *fakeQ) { f.vmErr = pgx.ErrNoRows }, nil, Unavailable, "[]"},
@@ -334,6 +358,7 @@ func TestLoadCarriesTheRestore(t *testing.T) {
 		{"none", nil, false, true},
 		{"open", &db.GetPortalRestoreStateRow{State: "running", IsOpen: true, CreatedAt: t0}, true, false},
 		{"latest, ended", &db.GetPortalRestoreStateRow{State: "done", Outcome: "restored", CreatedAt: t0}, false, false},
+		{"an earlier owner's", &db.GetPortalRestoreStateRow{State: "done", Outcome: "restored", FormerOwners: true}, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
