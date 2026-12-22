@@ -225,7 +225,9 @@ func (h *PortalRestoreStaffHandler) Resolve(c fiber.Ctx, p *apischema.Params) er
 		"outcome": r.Outcome, "firewall_restored": wrote, "identity_confirmed": putBack}
 	if len(changed) > 0 {
 		extra["settings_changed"] = changed
-		withAcknowledged(extra, risks)
+		if len(risks) > 0 { // what the container reaches now; the yes names the settings only
+			extra["risks"] = risks
+		}
 	}
 	details, _ := json.Marshal(extra)
 	h.audit(c, clusterID, rec.ID, details)

@@ -233,7 +233,7 @@ func TestPortalRestoreResolveOfAGoneContainer(t *testing.T) {
 		{name: "restored with other settings, accepted", mutate: bigger, body: `{"accept_settings":["memory"]}`, wantStatus: 200, wantSays: `"settings_changed":["memory"]`},
 		{name: "changed again since the yes", mutate: reaching, body: `{"accept_settings":["memory"]}`, wantStatus: 409,
 			wantSays: `It would give its customer a path to the node. Send accept_settings with these names to give it to the customer as it is.","risks":["privileged","host_mount"],"settings":["memory","unprivileged"]`},
-		{name: "with a way to the node, accepted", mutate: reaching, body: `{"accept_settings":["unprivileged","memory"]}`, wantStatus: 200, wantSays: `"acknowledged_risks":["privileged","host_mount"]`},
+		{name: "with a way to the node, accepted", mutate: reaching, body: `{"accept_settings":["unprivileged","memory"]}`, wantStatus: 200, wantSays: `"risks":["privileged","host_mount"]`},
 		{name: "its ways to the node unreadable", mutate: func(w *resolveWorld) {
 			bigger(w)
 			w.node.FailPend = errRaceTransient

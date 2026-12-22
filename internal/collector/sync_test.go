@@ -278,7 +278,7 @@ func (m *mockQueries) UpsertVM(_ context.Context, arg db.UpsertVMParams) (db.Vm,
 	var rtime int64
 	if existing, ok := m.vms[key]; ok {
 		id, uid, rtime = existing.ID, existing.Uid, existing.Rtime // never the upsert's to write
-		if existing.LockState == "create" && uid != "" && lock == "" {
+		if existing.LockState == "create" && uid != "" {
 			lock = existing.LockState
 		}
 		// Like the real upsert's CASE (queries/vms.sql): a container kept

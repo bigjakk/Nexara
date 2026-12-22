@@ -68,6 +68,14 @@ function eventLabel(entry: HistoryEntry, t: TFunction): string | undefined {
   if (entry.category === "clone" && entry.vmid !== entry.subject_vmid) {
     return t("events.clonedFrom", { vmid: entry.vmid });
   }
+  // Staff stopping one of the guest's tasks is a "stop" too, but not of the guest.
+  if (
+    entry.kind === "audit" &&
+    entry.resource_type === "task" &&
+    entry.action === "stop"
+  ) {
+    return t("events.taskStopped");
+  }
   if (entry.resource_type === "ha_resource") {
     return t("events.haResource", { action: entry.action });
   }

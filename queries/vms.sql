@@ -30,9 +30,9 @@ ON CONFLICT (cluster_id, vmid) DO UPDATE SET
     ha_state = EXCLUDED.ha_state,
     pool = EXCLUDED.pool,
     -- The create lock of a guest being restored says that its uid is a temporary
-    -- one, so it ends with that uid, in SetVMIdentity.
+    -- one, so it ends with that uid, in SetVMIdentity, whatever lock follows it.
     lock_state = CASE
-        WHEN vms.lock_state = 'create' AND vms.uid <> '' AND EXCLUDED.lock_state = '' THEN vms.lock_state
+        WHEN vms.lock_state = 'create' AND vms.uid <> '' THEN vms.lock_state
         ELSE EXCLUDED.lock_state
     END,
     run_state = EXCLUDED.run_state,

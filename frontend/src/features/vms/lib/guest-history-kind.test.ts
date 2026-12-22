@@ -58,6 +58,7 @@ describe("the guest kind's event labels", () => {
       { resource_type: "ha_resource", action: "created" },
       "HA resource created",
     ],
+    [{ resource_type: "task", action: "stop" }, "Task stopped"],
     [
       { kind: "status" as const, from_status: "running", to_status: "stopped" },
       "Stopped, no task",

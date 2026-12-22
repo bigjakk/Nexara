@@ -84,7 +84,8 @@
     "became": "Became {{status}}, no task",
     "backupJob": "Back up (job)",
     "clonedFrom": "Cloned from VM {{vmid}}",
-    "haResource": "HA resource {{action}}"
+    "haResource": "HA resource {{action}}",
+    "taskStopped": "Task stopped"
   },
   "summaries": {
     "onNode": " on {{node}}",

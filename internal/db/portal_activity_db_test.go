@@ -83,7 +83,7 @@ func TestPortalActivityQueries(t *testing.T) {
 	audit("10", "nexara", &u1, "portal_machine", mach.String(), "portal_member_add", `{"via":"portal","target_user_id":"`+u2.String()+`"}`, nil, 7)
 	audit("11", "nexara", &u1, "portal_machine", mach.String(), "portal_member_add", `{"via":"portal"}`, &v301, 7)
 	audit("12", "nexara", &u1, "portal_machine", other.String(), "portal_member_add", `{"via":"portal"}`, nil, 7)
-	audit("13", "nexara", &u2, "task", "x", "stop", `{}`, &v301, 5) // staff stopped a task, not the machine
+	audit("13", "nexara", &u2, "task", "x", "stop", `{}`, &v301, 5)       // staff stopped a task, not the machine
 	for n, s := range map[string]int{"21": -7200, "22": -60, "23": -30} { // attempts: one outside the hour
 		audit(n, "nexara", &u1, "portal_machine", mach.String(), "portal_password_reset_attempt", `{"via":"portal"}`, &v301, s)
 	}

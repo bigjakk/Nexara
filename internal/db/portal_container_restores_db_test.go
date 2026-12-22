@@ -174,6 +174,7 @@ func TestPortalContainerRestores(t *testing.T) {
 		list("create")
 		listed("bbbbbbbbbbbbbbbbbbbb", "create")
 		list("")
+		list("backup") // a backup that starts as the restore ends
 		is("bbbbbbbbbbbbbbbbbbbb", "create")
 		listed(uid, "create") // the guest's own uid, with the lock still on it
 		listed(uid, "")
