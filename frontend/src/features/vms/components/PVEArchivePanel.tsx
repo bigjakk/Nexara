@@ -18,6 +18,7 @@ import { ShowMoreToggle } from "@/components/page/ShowMoreToggle";
 import { DateTime } from "@/components/DateTime";
 import { useShowMore } from "@/hooks/useShowMore";
 import { ApiClientError } from "@/lib/api-client";
+import { describeError } from "@/lib/api-error";
 import { formatBytes, formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
@@ -100,7 +101,7 @@ export function PVEArchivePanel({
     return (
       <Panel title={title}>
         <p className="text-sm text-destructive">
-          {error?.message ?? "Failed to load"}
+          {describeError(error) || "Failed to load"}
         </p>
       </Panel>
     );

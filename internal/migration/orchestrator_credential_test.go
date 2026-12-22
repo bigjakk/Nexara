@@ -47,6 +47,7 @@ type stubDBTX struct {
 	t       *testing.T
 	cluster db.Cluster
 	held    []db.ListHeldPortalVMIDsRow
+	job     db.MigrationJob // what a stopping instance reads again
 	// execs, when non-nil, records every write instead of rejecting it.
 	execs *[]execCall
 }
@@ -110,6 +111,9 @@ func (s stubDBTX) Query(_ context.Context, sql string, _ ...any) (pgx.Rows, erro
 
 func (s stubDBTX) QueryRow(_ context.Context, sql string, _ ...any) pgx.Row {
 	s.t.Helper()
+	if strings.Contains(sql, "-- name: GetMigrationJob ") {
+		return structRow{t: s.t, v: s.job}
+	}
 	if !strings.Contains(sql, "FROM clusters") {
 		s.t.Fatalf("stubDBTX: only the clusters read is faked, got: %s", sql)
 	}
@@ -142,7 +146,7 @@ func newCredTestOrchestrator(t *testing.T, serverURL string, execs *[]execCall, 
 	if err != nil {
 		t.Fatalf("crypto.Encrypt: %v", err)
 	}
-	stub := stubDBTX{t: t, execs: execs, cluster: db.Cluster{
+	stub := stubDBTX{t: t, execs: execs, job: db.MigrationJob{Upid: "UPID:x", MigrationMode: ModeLive}, cluster: db.Cluster{
 		ID:                   uuid.New(),
 		Name:                 "cluster02",
 		ApiUrl:               serverURL,
@@ -701,5 +705,72 @@ func TestFailJob_ScrubsAnArmedContextsCredential(t *testing.T) {
 	}
 	if !strings.Contains(got, credTestTokenID) {
 		t.Errorf("error_message = %q, want the token ID to survive; only the secret half is scrubbed", got)
+	}
+}
+
+// A cross-cluster job Proxmox refused, or that never got as far as asking, cannot be running: the
+// handover's pending move is dropped at once, before the job reads failed. A lost answer may
+// have started it, and a stopping Nexara leaves a started one running, so there the move stays
+// for internal/portalmove.
+func TestFailedCrossClusterJob_DropsTheMoveOnlyWhenNothingStarted(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		answer http.HandlerFunc // nil: never asked
+		stop   bool             // Nexara stops once the job has started
+		drops  bool
+		text   string
+	}{
+		"refused":               {answer: func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) }, drops: true},
+		"answer lost":           {answer: func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }},
+		"never asked":           {drops: true, text: "no answer"},
+		"started, then stopped": {answer: func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, `{"data":"UPID:x"}`) }, stop: true, text: "The guest may have moved all the same"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			mux := http.NewServeMux()
+			mux.HandleFunc("/api2/json/nodes/pve-01/qemu/100/config", func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, `{"data":{"scsi0":"store01:vm-100-disk-0,size=32G"}}`)
+			})
+			if tt.answer != nil {
+				mux.HandleFunc("/api2/json/nodes/pve-01/qemu/100/remote_migrate", tt.answer)
+			}
+			srv := httptest.NewServer(mux)
+			defer srv.Close()
+			execs := &[]execCall{}
+			o := newCredTestOrchestrator(t, srv.URL, execs)
+			job := db.MigrationJob{ID: uuid.New(), SourceClusterID: uuid.New(), TargetClusterID: uuid.New(), SourceNode: credTestNode, Vmid: credTestSourceVM,
+				VmType: VMTypeQEMU, MigrationType: TypeCrossCluster, NetworkMap: []byte(`{}`), StorageMap: []byte(`{}`), TargetVmid: 999}
+			mc := &migrationContext{job: job}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if tt.answer == nil {
+				o.failJob(ctx, job.ID, "source cluster client: no answer", mc)
+			} else {
+				client, cluster, err := o.clientForCluster(ctx, job.SourceClusterID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				upid, err := o.executeCrossCluster(ctx, client, cluster, job, mc)
+				if (err == nil) != tt.stop {
+					t.Fatalf("executeCrossCluster: %q, %v", upid, err)
+				}
+				if tt.stop {
+					cancel()
+					o.pollTaskStatus(ctx, client, credTestNode, upid, job.ID, mc)
+				} else {
+					o.failJob(ctx, job.ID, err.Error(), mc)
+				}
+			}
+			at := func(q string) int {
+				return slices.IndexFunc(*execs, func(e execCall) bool { return strings.Contains(e.sql, q) })
+			}
+			dropped, failed := at("DropPortalMoveOfJob"), at("CompleteMigrationJob")
+			if failed < 0 || (dropped >= 0) != tt.drops || dropped > failed {
+				t.Fatalf("dropped at %d, failed at %d; want dropped %v, before the job fails", dropped, failed, tt.drops)
+			}
+			if got := fmt.Sprint((*execs)[failed].args...); !strings.Contains(got, tt.text) {
+				t.Errorf("the job's error is %q, want it to say %q", got, tt.text)
+			}
+		})
 	}
 }

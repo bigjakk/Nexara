@@ -65,7 +65,7 @@ func TestMigrationRoutes_PortalHandover(t *testing.T) {
 	app, dbtx := open(fiber.MethodPost, migrationScope+"/:id/execute", staff,
 		func(h *handlers.MigrationHandler) func(fiber.Ctx, *apischema.Params) error { return h.Execute })
 	status, body := sendAs(t, app, http.MethodPost, migrationRoute(migrationScope+"/:id/execute"), "")
-	args := dbtx.askedWith["ClaimMigrationJob"]
+	args := dbtx.argsOf("ClaimMigrationJob")
 	if status != http.StatusOK || len(args) != 3 || args[1] != (pgtype.UUID{Bytes: machine, Valid: true}) || args[2] == uuid.Nil {
 		t.Errorf("execute answered %d %s with the claim %v", status, body, args)
 	}
@@ -78,7 +78,7 @@ func TestMigrationRoutes_PortalHandover(t *testing.T) {
 	app, dbtx = open(fiber.MethodPost, migrationScope+"/:id/execute", staff,
 		func(h *handlers.MigrationHandler) func(fiber.Ctx, *apischema.Params) error { return h.Execute })
 	status, body = sendAs(t, app, http.MethodPost, migrationRoute(migrationScope+"/:id/execute"), "")
-	if status != http.StatusConflict || dbtx.askedWith["ClaimMigrationJob"] != nil || strings.Contains(string(body), "customer") {
+	if status != http.StatusConflict || dbtx.argsOf("ClaimMigrationJob") != nil || strings.Contains(string(body), "customer") {
 		t.Errorf("execute with a move in the way answered %d %s", status, body)
 	}
 

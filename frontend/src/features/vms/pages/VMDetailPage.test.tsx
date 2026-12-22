@@ -7,6 +7,7 @@ import { useAuthStore } from "@/stores/auth-store";
 import { GUEST_ACTION_PERMISSIONS, grantPermissions } from "@/test/permissions";
 import { formatExactDateTime } from "@/lib/format";
 import { VMDetailPage } from "./VMDetailPage";
+import { ApiClientError } from "@/lib/api-client";
 import type { VMResponse } from "@/types/api";
 import type { GuestAgentResponse } from "../api/vm-queries";
 
@@ -33,6 +34,7 @@ const mockVM: VMResponse = {
   updated_at: "2024-01-01T00:00:00Z",
 };
 
+let mockVMError: Error | null = null;
 // What useVM serves for the current test; renderPage sets it.
 let mockCurrentVM: VMResponse = mockVM;
 // What useGuestAgentInfo serves for the current test.
@@ -81,7 +83,7 @@ vi.mock("../api/vm-queries", () => ({
   useVM: () => ({
     data: mockCurrentVM,
     isLoading: false,
-    error: null,
+    error: mockVMError,
   }),
   useVMAction: () => ({
     mutate: vi.fn(),
@@ -293,6 +295,7 @@ describe("VMDetailPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockCurrentVM = mockVM;
+    mockVMError = null;
     mockAgent = { running: false };
     mockHandedOver = false;
     grantPermissions(...GUEST_ACTION_PERMISSIONS);
@@ -345,6 +348,19 @@ describe("VMDetailPage", () => {
     mockCurrentVM = undefined as unknown as VMResponse;
     view.rerender(pageRoutes());
     expect(await screen.findByText("Inventory page")).toBeTruthy();
+  });
+
+  it.each([
+    // Over HTTP/2 an answer without a body has no status text either.
+    [new ApiClientError(429, { error: "unknown", message: "" }), "HTTP 429"],
+    [
+      new TypeError("Failed to fetch"),
+      "The request failed — check your connection and try again.",
+    ],
+  ])("says what failed when the answer does not (%s)", (error, text) => {
+    mockVMError = error;
+    renderPage();
+    expect(screen.getByText(text)).toBeInTheDocument();
   });
 
   it("names the guest, its state and where it sits", () => {

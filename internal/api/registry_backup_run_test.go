@@ -324,6 +324,14 @@ func (d *backupRunDBTX) Query(_ context.Context, sql string, args ...any) (pgx.R
 	return nil, errBackupRunUnexpectedQuery
 }
 
+// argsOf is what the named single-row query was last asked with, for a test whose handler still
+// works in the background.
+func (d *backupRunDBTX) argsOf(name string) []any {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.askedWith[name]
+}
+
 func (d *backupRunDBTX) QueryRow(_ context.Context, sql string, args ...any) pgx.Row {
 	d.mu.Lock()
 	defer d.mu.Unlock()

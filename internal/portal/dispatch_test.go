@@ -26,6 +26,7 @@ func TestDispatchAmbiguous(t *testing.T) {
 		{proxmox.ErrConnectionFailed, true}, {proxmox.ErrNoAnswerInTime, true}, {io.ErrUnexpectedEOF, true},
 		{&net.OpError{Op: "read", Err: errors.New("connection reset by peer")}, true}, {proxmox.ErrInvalidResponse, true},
 		{proxmox.ErrForbidden, false}, {proxmox.ErrInvalidInput, false},
+		{&proxmox.APIError{StatusCode: 500, Message: "can't lock file '/var/log/pve/tasks/.active.lock' - got timeout"}, true},
 	} {
 		if got := DispatchAmbiguous(fmt.Errorf("restore CT 101: %w", tt.err)); got != tt.want {
 			t.Errorf("%v: ambiguous = %v, want %v", tt.err, got, tt.want)

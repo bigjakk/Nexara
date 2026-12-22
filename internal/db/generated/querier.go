@@ -1154,6 +1154,9 @@ type Querier interface {
 	DismissNotificationDLQ(ctx context.Context, id uuid.UUID) error
 	// Removing a node feed keeps the row, so the node's login does not find it again.
 	DismissUpsNodeFeed(ctx context.Context, arg DismissUpsNodeFeedParams) (UpsFeed, error)
+	// For a job Proxmox never started: the machine is where it was. Kept when this job's claim took the
+	// place of an earlier move (both times are the claim's now()): that one's transfer may be what runs.
+	DropPortalMoveOfJob(ctx context.Context, jobID uuid.UUID) error
 	// Whether an account already has this address in any case: a new account whose
 	// address differs from an existing one only by case is refused as a duplicate. There
 	// is no unique index to say so (existing installs may hold such pairs).

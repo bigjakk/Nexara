@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strings"
 
 	"github.com/bigjakk/nexara/internal/proxmox"
 )
@@ -15,7 +16,8 @@ import (
 func DispatchAmbiguous(err error) bool {
 	var api *proxmox.APIError
 	if errors.As(err, &api) {
-		return answerLost(api.StatusCode)
+		// fork_worker takes the task list's lock once the worker is released, and dies when it cannot.
+		return answerLost(api.StatusCode) || api.StatusCode == http.StatusInternalServerError && strings.Contains(api.Message, "/tasks/.active.lock")
 	}
 	var ne net.Error
 	return errors.Is(err, proxmox.ErrConnectionFailed) || // a reset after the request was sent looks like a dial failure

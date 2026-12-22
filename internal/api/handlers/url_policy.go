@@ -16,7 +16,7 @@ import (
 // addressPolicyError is returned when the resolved host violates the SSRF
 // policy. HardReject means there is no legitimate use case (cloud metadata,
 // multicast, broadcast, Class E, unspecified) — the caller cannot override
-// it. Otherwise the caller may re-submit with the allow_private flag set.
+// it. Otherwise the caller may re-submit with allow_private_address set.
 type addressPolicyError struct {
 	HardReject bool
 	IP         string
@@ -114,7 +114,7 @@ func classifyIP(ip net.IP, allowPrivate bool) error {
 		return &addressPolicyError{
 			HardReject: false,
 			IP:         ip.String(),
-			Reason:     fmt.Sprintf("Address resolves to a private/loopback IP (%s). Self-hosted lab setups can re-submit with allow_private=true to confirm.", ip.String()),
+			Reason:     fmt.Sprintf("Address resolves to a private/loopback IP (%s). Self-hosted lab setups can re-submit with allow_private_address=true to confirm.", ip.String()),
 		}
 	}
 	return nil

@@ -159,6 +159,10 @@ type migrationContext struct {
 	// (allow-new-uid), and recorded with its audit entry; Execute sets it only
 	// for a source that knows the option.
 	allowNewUID bool
+
+	// mayRun is set from just before a cross-cluster job's call to Proxmox until Proxmox
+	// refuses it: while false, nothing of the job can be running.
+	mayRun bool
 }
 
 // ExecuteOptions are what the caller decides when it starts a job.
@@ -1262,6 +1266,7 @@ func (o *Orchestrator) executeCrossCluster(ctx context.Context, srcClient *proxm
 	}
 
 	var upid string
+	mc.mayRun = true
 	switch job.VmType {
 	case VMTypeQEMU:
 		params := proxmox.RemoteMigrateVMParams{
@@ -1321,6 +1326,7 @@ func (o *Orchestrator) executeCrossCluster(ctx context.Context, srcClient *proxm
 	// way TestExecuteCrossCluster_ScrubsTheTargetTokenFromTheFailure covers
 	// the two that exist.
 	if err != nil {
+		mc.mayRun = portal.DispatchAmbiguous(err)
 		return "", scrubEndpointSecret(err, endpoint.APIToken)
 	}
 	return upid, nil
@@ -1695,6 +1701,14 @@ func (o *Orchestrator) pollTaskStatus(ctx context.Context, client *proxmox.Clien
 }
 
 func (o *Orchestrator) failJob(ctx context.Context, jobID uuid.UUID, errMsg string, mc *migrationContext) {
+	if ctx.Err() != nil {
+		// This instance is stopping, whatever step the job was at: what it was doing may go on.
+		readCtx, done := cleanupCtxFor(ctx)
+		if job, err := o.queries.GetMigrationJob(readCtx, jobID); err == nil {
+			errMsg = lapsedMessage(job)
+		}
+		done()
+	}
 	// Scrubbed here as well as at executeCrossCluster's exit, because THIS is
 	// the function that writes to all three sinks and a caller reaching it by
 	// some other route would otherwise have to remember. Identity for every
@@ -1710,6 +1724,12 @@ func (o *Orchestrator) failJob(ctx context.Context, jobID uuid.UUID, errMsg stri
 	dbCtx, cancel := cleanupCtxFor(ctx)
 	defer cancel()
 	now := pgtype.Timestamptz{Time: time.Now(), Valid: true}
+	if mc == nil || mc.job.MigrationType == TypeCrossCluster && !mc.mayRun {
+		// Before the job reads failed: the customer of a guest that never left need not wait for the pass.
+		if err := o.queries.DropPortalMoveOfJob(dbCtx, jobID); err != nil {
+			o.logger.Warn("migration: could not drop the handover's move of a job that never started", "job_id", jobID, "error", err)
+		}
+	}
 	_ = o.queries.CompleteMigrationJob(dbCtx, db.CompleteMigrationJobParams{
 		ID:           jobID,
 		Status:       StatusFailed,
@@ -1897,7 +1917,7 @@ func (o *Orchestrator) ReconcileLapsed(ctx context.Context) error {
 	return nil
 }
 
-// lapsedMessage is a job's error once ReconcileLapsed ended it. What Proxmox
+// lapsedMessage is a job's error once ReconcileLapsed ended it, or its own instance as it stopped. What Proxmox
 // did after Nexara stopped following it is not known, so it says what may
 // have happened, by the kind of move.
 func lapsedMessage(job db.MigrationJob) string {

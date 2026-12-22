@@ -46,6 +46,14 @@ SELECT * FROM portal_machines WHERE id = $1 FOR UPDATE;
 UPDATE portal_moves SET state = sqlc.arg(state)::text, reason = sqlc.arg(reason)::text, settled_at = now()
 WHERE id = sqlc.arg(id)::uuid AND state = 'pending';
 
+-- name: DropPortalMoveOfJob :exec
+-- For a job Proxmox never started: the machine is where it was. Kept when this job's claim took the
+-- place of an earlier move (both times are the claim's now()): that one's transfer may be what runs.
+UPDATE portal_moves pm SET state = 'dropped', reason = 'not_started', settled_at = now()
+WHERE pm.job_id = $1 AND pm.state = 'pending'
+  AND NOT EXISTS (SELECT 1 FROM portal_moves old WHERE old.machine_id = pm.machine_id
+                  AND old.reason = 'superseded' AND old.settled_at = pm.created_at);
+
 -- name: HasPendingPortalMove :one
 SELECT EXISTS (SELECT 1 FROM portal_moves WHERE machine_id = $1 AND state = 'pending');
 

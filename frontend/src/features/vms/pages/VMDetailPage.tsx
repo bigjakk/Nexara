@@ -24,6 +24,7 @@ import {
 } from "@/components/page/Panel";
 import { Stat, StatStrip } from "@/components/page/StatStrip";
 import { ApiClientError } from "@/lib/api-client";
+import { describeError } from "@/lib/api-error";
 import { classifyOS } from "@/lib/os-classify";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -244,7 +245,10 @@ export function VMDetailPage() {
     return (
       <div>
         <p className="text-destructive">
-          {error?.message ?? "Resource not found"}
+          {error
+            ? describeError(error) ||
+              "The request failed — check your connection and try again."
+            : "Resource not found"}
         </p>
         <Button variant="link" asChild className="mt-2 px-0">
           <Link to="/inventory">Back to inventory</Link>

@@ -13,6 +13,20 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const dropPortalMoveOfJob = `-- name: DropPortalMoveOfJob :exec
+UPDATE portal_moves pm SET state = 'dropped', reason = 'not_started', settled_at = now()
+WHERE pm.job_id = $1 AND pm.state = 'pending'
+  AND NOT EXISTS (SELECT 1 FROM portal_moves old WHERE old.machine_id = pm.machine_id
+                  AND old.reason = 'superseded' AND old.settled_at = pm.created_at)
+`
+
+// For a job Proxmox never started: the machine is where it was. Kept when this job's claim took the
+// place of an earlier move (both times are the claim's now()): that one's transfer may be what runs.
+func (q *Queries) DropPortalMoveOfJob(ctx context.Context, jobID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, dropPortalMoveOfJob, jobID)
+	return err
+}
+
 const hasClusterBeenReadSince = `-- name: HasClusterBeenReadSince :one
 SELECT (EXISTS (SELECT 1 FROM vms v WHERE v.cluster_id = $1::uuid AND v.last_seen_at > $2::timestamptz)
     OR NOT EXISTS (SELECT 1 FROM vms v JOIN nodes o ON o.id = v.node_id AND o.status <> 'offline'

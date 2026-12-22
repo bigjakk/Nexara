@@ -243,6 +243,17 @@ func TestPortalMove(t *testing.T) {
 		t.Errorf("a second claim left %q, %v", states, err)
 	}
 	jobs[6] = again
+	// A job Proxmox never started gives its move up, but not one whose claim took an earlier
+	// move's place: that one's transfer may be what is running.
+	for job, want := range map[uuid.UUID]string{again: "pending", start(handOver(src, 181, "uid-refused"), 181, 281): "dropped"} {
+		if err := q.DropPortalMoveOfJob(ctx, job); err != nil {
+			t.Fatal(err)
+		}
+		var got string
+		if err := pool.QueryRow(ctx, `SELECT state FROM portal_moves WHERE job_id = $1`, job).Scan(&got); err != nil || got != want {
+			t.Errorf("a job that never started: its move is %q, %v, want %q", got, err, want)
+		}
+	}
 	// Neither a completed job's move nor a running one's gives way.
 	start(machines[4], 104, 304)
 	start(machines[6], 106, 406)
