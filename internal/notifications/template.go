@@ -67,7 +67,7 @@ var (
 // builtins return no string longer than one they were handed: len, index and
 // slice return a length, a byte or a substring; and, or, not and the
 // comparisons return one of their operands or a bool; call needs a func value,
-// and AlertPayload has no func field and no methods.
+// and AlertPayload has no func field and no exported methods.
 var templateFuncs = template.FuncMap{
 	"print":   bounded(fmt.Sprint),
 	"println": bounded(fmt.Sprintln),
@@ -253,9 +253,11 @@ func defaultMessage(payload AlertPayload) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "[%s] %s\n", strings.ToUpper(payload.Severity), payload.RuleName)
 	fmt.Fprintf(&sb, "Resource: %s\n", payload.ResourceName)
-	fmt.Fprintf(&sb, "Metric: %s %s %.2f (current: %.2f)\n",
-		payload.Metric, payload.Operator, payload.Threshold, payload.CurrentValue)
-	fmt.Fprintf(&sb, "State: %s\n", payload.State)
+	if !payload.isNotice() {
+		fmt.Fprintf(&sb, "Metric: %s %s %.2f (current: %.2f)\n",
+			payload.Metric, payload.Operator, payload.Threshold, payload.CurrentValue)
+		fmt.Fprintf(&sb, "State: %s\n", payload.State)
+	}
 	if payload.FiredAt != "" {
 		fmt.Fprintf(&sb, "Fired at: %s\n", payload.FiredAt)
 	}

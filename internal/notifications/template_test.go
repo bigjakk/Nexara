@@ -166,3 +166,45 @@ func TestTemplateFuncsBoundWhatTheyBuild(t *testing.T) {
 		}
 	}
 }
+
+// A notice, which no rule raised, has no condition: every built-in text shows its name, resource and
+// message, and only an alert's shows a threshold. An email keeps the message's lines.
+func TestBuiltInTextsShowAConditionOnlyForAnAlert(t *testing.T) {
+	t.Parallel()
+	alert := AlertPayload{RuleID: "1", RuleName: "rule01", Severity: "warning", State: "fired", Metric: "cpu_usage", Operator: ">", Threshold: 87.25,
+		CurrentValue: 91.5, ResourceName: "linux01", Message: "first <b>line\nsecond line"}
+	notice := alert
+	notice.RuleID = ""
+	texts := func(p AlertPayload) map[string]string {
+		out := map[string]string{"email": buildEmailBody(p)}
+		for name, body := range map[string]any{"slack": slackBody(slackConfig{}, p), "teams": teamsBody(teamsConfig{}, p),
+			"discord": discordBody(discordConfig{}, p), "telegram": telegramBody(telegramConfig{}, p)} {
+			raw, err := json.Marshal(body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out[name] = string(raw)
+		}
+		return out
+	}
+	for name, text := range texts(alert) {
+		if !strings.Contains(text, "87.25") || !strings.Contains(text, "91.50") {
+			t.Errorf("%s: an alert without its condition: %s", name, text)
+		}
+	}
+	for name, text := range texts(notice) {
+		for _, want := range []string{"rule01", "linux01", "first ", "second line"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s: a notice without %q: %s", name, want, text)
+			}
+		}
+		for _, not := range []string{"87.25", "91.50", "cpu_usage", "fired", "Alert", " alert"} {
+			if strings.Contains(text, not) {
+				t.Errorf("%s: a notice with %q: %s", name, not, text)
+			}
+		}
+	}
+	if !strings.Contains(buildEmailBody(notice), "first &lt;b&gt;line<br>\nsecond line") {
+		t.Error("the email runs the message's lines together, or does not escape it")
+	}
+}

@@ -31,6 +31,10 @@ type AlertPayload struct {
 	GuestKind string `json:"guest_kind,omitempty"`
 }
 
+// isNotice reports a notification no alert rule raised (a CVE or portal notice, a rolling update's):
+// it has no condition, value or state to show, and its message says it all.
+func (p AlertPayload) isNotice() bool { return p.RuleID == "" }
+
 // MetricCVEActionRequired is the metric a CVE notice's payload carries.
 const MetricCVEActionRequired = "cve_action_required"
 

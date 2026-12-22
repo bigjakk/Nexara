@@ -41,21 +41,21 @@ func slackBody(cfg slackConfig, payload AlertPayload) map[string]interface{} {
 
 	color := fmt.Sprintf("#%06x", severityColor(payload.Severity))
 
+	fields := []map[string]interface{}{
+		{"title": "Rule", "value": payload.RuleName, "short": true},
+		{"title": "Severity", "value": strings.ToUpper(payload.Severity), "short": true},
+		{"title": "Resource", "value": payload.ResourceName, "short": true},
+	}
+	if !payload.isNotice() {
+		fields = append(fields,
+			map[string]interface{}{"title": "Metric", "value": payload.Metric, "short": true},
+			map[string]interface{}{"title": "Value", "value": fmt.Sprintf("%.2f", payload.CurrentValue), "short": true},
+			map[string]interface{}{"title": "Threshold", "value": fmt.Sprintf("%s %.2f", payload.Operator, payload.Threshold), "short": true},
+		)
+	}
 	body := map[string]interface{}{
-		"text": fmt.Sprintf("%s %s", severityEmoji(payload.Severity), text),
-		"attachments": []map[string]interface{}{
-			{
-				"color": color,
-				"fields": []map[string]interface{}{
-					{"title": "Rule", "value": payload.RuleName, "short": true},
-					{"title": "Severity", "value": strings.ToUpper(payload.Severity), "short": true},
-					{"title": "Resource", "value": payload.ResourceName, "short": true},
-					{"title": "Metric", "value": payload.Metric, "short": true},
-					{"title": "Value", "value": fmt.Sprintf("%.2f", payload.CurrentValue), "short": true},
-					{"title": "Threshold", "value": fmt.Sprintf("%s %.2f", payload.Operator, payload.Threshold), "short": true},
-				},
-			},
-		},
+		"text":        fmt.Sprintf("%s %s", severityEmoji(payload.Severity), text),
+		"attachments": []map[string]interface{}{{"color": color, "fields": fields}},
 	}
 	if cfg.Channel != "" {
 		body["channel"] = cfg.Channel

@@ -74,6 +74,9 @@ func buildTelegramMessage(p AlertPayload, escape func(string) string) string {
 	if escape == nil {
 		escape = func(s string) string { return s }
 	}
+	if p.isNotice() {
+		return fmt.Sprintf("%s <b>%s</b>\n\n<b>Resource:</b> %s", severityEmoji(p.Severity), escape(p.RuleName), escape(p.ResourceName))
+	}
 	return fmt.Sprintf(
 		"%s <b>%s Alert</b>\n\n<b>Rule:</b> %s\n<b>Resource:</b> %s\n<b>Metric:</b> %s %s %.2f\n<b>Current:</b> %.2f\n<b>State:</b> %s",
 		severityEmoji(p.Severity),
