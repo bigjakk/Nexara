@@ -73,7 +73,11 @@ func (d *engineDB) Query(_ context.Context, sql string, args ...any) (pgx.Rows, 
 	return nil, errNoRow
 }
 
-func (d *engineDB) QueryRow(_ context.Context, sql string, args ...any) pgx.Row {
+// QueryRow refuses a call whose context is done, as pgx does, and does not record it.
+func (d *engineDB) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
+	if ctx.Err() != nil {
+		return replayRow{}
+	}
 	d.record(sql, args)
 	return replayRow{row: d.rows[queryName(sql)]}
 }

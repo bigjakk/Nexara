@@ -60,6 +60,7 @@ RETURNING id;
 
 -- name: SettlePortalRestoreFlagged :one
 -- SettlePortalRestore and the machine's flag in one statement, so nothing can lose the flag between them.
+-- A later failure dates the flag anew, so staff are told of it too (internal/portalnotice).
 WITH s AS (
     UPDATE portal_restores
     SET state = sqlc.arg('to_state')::text, outcome = sqlc.arg('outcome')::text, firewall_ok = sqlc.arg('firewall_ok')::boolean,
@@ -67,7 +68,7 @@ WITH s AS (
     WHERE portal_restores.id = sqlc.arg('id') AND portal_restores.state = sqlc.arg('from_state')::text
     RETURNING machine_id
 )
-UPDATE portal_machines m SET restore_attention_at = COALESCE(m.restore_attention_at, now())
+UPDATE portal_machines m SET restore_attention_at = now()
 FROM s WHERE m.id = s.machine_id
 RETURNING m.id;
 

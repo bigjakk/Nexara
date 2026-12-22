@@ -30,10 +30,11 @@
   },
   "notice": {
     "unavailable": "This machine can't be reached right now.",
-    "review": "Your provider is checking this machine. It will be back soon.",
+    "review": "This machine is waiting for your provider to check it.",
     "suspended": "Your provider has suspended this machine. You can look, but not change it.",
     "restoring": "A restore is running on this machine. You can look, but not change it.",
-    "held": "Your provider is looking at this machine after a restore. Power, rollbacks and restores wait until then."
+    "held": "Your provider is looking at this machine after a restore. Power, rollbacks and restores wait until then.",
+    "heldUntold": "Power, rollbacks and restores wait until your provider has looked at this machine. Contact your provider."
   },
   "usage": {
     "title": "Usage",
@@ -415,9 +416,24 @@
       "forbidden": "You can't do this on this machine.",
       "too_many_requests": "Too many requests for this machine. Try again in a minute.",
       "other": "The request failed. Try again later.",
-      "backup_held": "Your provider is looking at this machine. Try again later."
+      "backup_held": "This machine is waiting for your provider. Try again later."
     },
     "held": "Your provider is looking at this machine after a restore, so restores and backups wait.",
+    "heldUntold": "Restores and backups wait until your provider has looked at this machine. Contact your provider.",
+    "outcomeUntold": {
+      "failed_empty": "The restore failed and the machine has no disks now. Try again or pick another backup. Contact your provider.",
+      "failed_locked": "The restore did not finish. Contact your provider.",
+      "failed_unknown": "The restore did not finish. Contact your provider.",
+      "finalize_failed": "The restore did not finish. Contact your provider."
+    },
+    "outcomeHeldUntold": {
+      "restored": "The backup from {{time}} was restored. You can't start it until your provider has looked at it. Contact your provider.",
+      "failed_empty": "The restore failed and the machine has no disks now. Contact your provider."
+    },
+    "failedScheduled": "The scheduled backup on {{date}} failed.",
+    "failedByHand": "The backup on {{date}} failed.",
+    "failedRetry": "Try again, or contact your provider.",
+    "failedNext": "The next one runs {{date}}.",
     "outcomeHeld": {
       "restored": "The backup from {{time}} was restored. Your provider will look at the machine before you can start it.",
       "failed_empty": "The restore failed and the machine has no disks now. Your provider has been told and will look at the machine."
@@ -468,6 +484,7 @@
       }
     },
     "scheduleSaved": "Schedule saved",
-    "madeHeld": "Your provider is looking at this machine. Try again later."
+    "madeHeld": "Your provider is looking at this machine. Try again later.",
+    "madeHeldUntold": "Backups wait until your provider has looked at this machine. Contact your provider."
   }
 }

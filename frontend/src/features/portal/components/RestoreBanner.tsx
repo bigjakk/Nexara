@@ -14,6 +14,12 @@ const STAFF_FLAGGED: ReadonlySet<string> = new Set([
   "finalize_failed",
 ]);
 
+/** The outcomes whose plain sentence says the provider was told. */
+const TELLS_PROVIDER: ReadonlySet<string> = new Set([
+  "failed_empty",
+  ...STAFF_FLAGGED,
+]);
+
 /** What the overview says of the open restore, or of one that ended within a day. */
 export function RestoreBanner({ restore }: { restore: PortalRestore | null }) {
   const { t } = useTranslation("portal");
@@ -48,11 +54,13 @@ export function RestoreBanner({ restore }: { restore: PortalRestore | null }) {
   const held =
     restore.attention &&
     (restore.outcome === "restored" || restore.outcome === "failed_empty");
+  // These sentences say the provider was told, so they need that to be true.
+  const untold =
+    !restore.provider_told && (held || TELLS_PROVIDER.has(restore.outcome));
+  const group = `${held ? "outcomeHeld" : "outcome"}${untold ? "Untold" : ""}`;
   return (
     <p role="status" className="rounded-md bg-muted px-3 py-2 text-sm">
-      {t(`backups.${held ? "outcomeHeld" : "outcome"}.${restore.outcome}`, {
-        time,
-      })}
+      {t(`backups.${group}.${restore.outcome}`, { time })}
     </p>
   );
 }

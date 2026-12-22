@@ -737,6 +737,36 @@ func TestMarksAndSummary(t *testing.T) {
 	}
 }
 
+// The listing's last_failure is the machine's newest row only: a later run or success clears it.
+func TestSummaryLastFailure(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		rows []string // states, oldest first
+		want bool
+	}{
+		{"no backups", nil, false},
+		{"failed", []string{"failed"}, true},
+		{"failed after a success", []string{"present", "failed"}, true},
+		{"a success since", []string{"failed", "present"}, false},
+		{"running since", []string{"failed", "running"}, false},
+		{"succeeded and deleted since", []string{"failed", "deleted"}, false},
+	} {
+		w := newWorld(t)
+		for i, state := range tc.rows {
+			w.f.backups = append(w.f.backups, &db.PortalBackup{ID: uuid.New(), MachineID: w.machine, State: state, Scheduled: true,
+				CreatedAt: t0.Add(time.Duration(i-len(tc.rows)) * time.Hour)})
+		}
+		sum, err := w.eng.Summarize(context.Background(), w.machine)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := sum.LastFailure != nil; got != tc.want {
+			t.Errorf("%s: last failure %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
 // A backup the machine's finished backup made is the portal's in the listing at once, not only
 // after the reconcile's next pass marks it present.
 func TestMarksShowABackupBeforeTheReconcile(t *testing.T) {

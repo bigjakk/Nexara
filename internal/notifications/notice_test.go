@@ -86,6 +86,21 @@ func TestSendNotice(t *testing.T) {
 	}
 }
 
+// DeliverNotice answers with the send's own result, so nobody is said to be told by a notice
+// the channel did not take.
+func TestDeliverNoticeReportsTheSend(t *testing.T) {
+	t.Parallel()
+	for _, fail := range []error{nil, errors.New("refused")} {
+		d := recordingDispatcher{sent: make(chan AlertPayload, 1), err: fail}
+		e, fake, ch := newDispatchEngine(t, d)
+		e.retrySchedule = []time.Duration{}
+		got := e.DeliverNotice(context.Background(), ch.ID, uuid.New(), AlertPayload{})
+		if dl := len(fake.callsOf("InsertNotificationDLQ")); (got == nil) != (fail == nil) || len(d.sent) != 1 || (dl == 1) != (fail != nil) {
+			t.Errorf("send error %v: delivered %v, %d sends, %d dead letters", fail, got, len(d.sent), dl)
+		}
+	}
+}
+
 // A manual resolve sends what an automatic one does: "resolved", for an alert
 // that fired, to the step it reached; a pending one sends nothing.
 func TestNotifyResolved(t *testing.T) {
@@ -229,5 +244,42 @@ func TestAutoResolveRacedSendsNoSecondResolution(t *testing.T) {
 	}
 	if n := len(fake.callsOf("GetNotificationChannelEnabled")); n != 0 {
 		t.Errorf("looked up %d channels, want none", n)
+	}
+}
+
+// An operator's replay that goes out tells the machine and closes the notice's other failures.
+func TestReplayDLQSettlesPortalNotice(t *testing.T) {
+	t.Parallel()
+	machine, flag := uuid.New(), time.Date(2026, 12, 21, 12, 0, 0, 123456000, time.UTC)
+	p := AlertPayload{Metric: MetricPortalRestoreAttention, DedupKey: PortalDedupKey(machine, "restore_attention", flag)}
+	raw, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, fake, ch := newDispatchEngine(t, recordingDispatcher{sent: make(chan AlertPayload, 1)})
+	id := uuid.New()
+	fake.rows["GetNotificationDLQ"] = db.NotificationDlq{ID: id, ChannelID: pgtype.UUID{Bytes: ch.ID, Valid: true}, State: "pending", Payload: raw}
+	if err := e.ReplayDLQ(context.Background(), id); err != nil {
+		t.Fatal(err)
+	}
+	mark, closed := fake.callsOf("MarkPortalRestoreNotified"), fake.callsOf("ResolveNotificationDLQByDedupKey")
+	if len(mark) != 1 || mark[0][0] != machine || !mark[0][1].(time.Time).Equal(flag) || len(closed) != 1 || closed[0][0] != p.DedupKey {
+		t.Errorf("mark %v, closed %v", mark, closed)
+	}
+}
+
+// The send's own context may be what ended it; the dead letter is written all the same.
+func TestDeadLetterOutlivesTheSendsContext(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	e, fake, ch := newDispatchEngine(t, funcDispatcher(func(context.Context, AlertPayload) error {
+		cancel()
+		return errors.New("cut off")
+	}))
+	e.shutdownCtx = ctx
+	_ = e.DeliverNotice(context.Background(), ch.ID, uuid.New(), AlertPayload{})
+	if n := len(fake.callsOf("InsertNotificationDLQ")); n != 1 {
+		t.Errorf("dead letters = %d, want 1", n)
 	}
 }

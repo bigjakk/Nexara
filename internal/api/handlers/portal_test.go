@@ -281,7 +281,7 @@ func TestPortalGetMachine(t *testing.T) {
 	// The open restore, else the latest: only the state, the times and the outcome.
 	m.Restore = &db.GetPortalRestoreStateRow{State: "running", IsOpen: true, CreatedAt: portaltest.T0, BackupTime: portaltest.T0.Add(-time.Hour)}
 	_, body, raw = portalGet(t, app, "/portal/machines/"+id.String())
-	if r, _ := body["restore"].(map[string]any); len(r) != 5 || r["state"] != "running" || r["outcome"] != "" ||
+	if r, _ := body["restore"].(map[string]any); len(r) != 6 || r["state"] != "running" || r["outcome"] != "" ||
 		r["started_at"] != portaltest.T0.Format(time.RFC3339) || r["backup_time"] != portaltest.T0.Add(-time.Hour).Format(time.RFC3339) {
 		t.Errorf("restore in %s, want its state, times and an empty outcome", raw)
 	}
@@ -300,6 +300,28 @@ func TestPortalGetMachine(t *testing.T) {
 	if r, _ := body["restore"].(map[string]any); r["attention"] != true {
 		t.Errorf("a flagged machine: attention = %v, want true", r["attention"])
 	}
+	// The page says staff were told only once a notice of this flag went out (or, the flag cleared, of this restore).
+	at := func(d time.Duration) pgtype.Timestamptz {
+		return pgtype.Timestamptz{Time: portaltest.T0.Add(d), Valid: true}
+	}
+	for _, tc := range []struct {
+		name       string
+		flag, told pgtype.Timestamptz
+		want       bool
+	}{
+		{"not told", at(0), pgtype.Timestamptz{}, false},
+		{"told of an earlier flag", at(0), at(-time.Hour), false},
+		{"told", at(0), at(0), true},
+		{"resolved after being told", pgtype.Timestamptz{}, at(time.Minute), true},
+		{"told only of an earlier restore", pgtype.Timestamptz{}, at(-time.Hour), false},
+	} {
+		m.Row.RestoreAttentionAt, m.Row.RestoreAttentionNotifiedAt = tc.flag, tc.told
+		_, body, _ = portalGet(t, app, "/portal/machines/"+id.String())
+		if r, _ := body["restore"].(map[string]any); r["provider_told"] != tc.want {
+			t.Errorf("%s: provider_told = %v, want %v", tc.name, r["provider_told"], tc.want)
+		}
+	}
+	m.Row.RestoreAttentionNotifiedAt = pgtype.Timestamptz{}
 	m.Row.RestoreAttentionAt, m.Restore = pgtype.Timestamptz{}, nil
 
 	if len(f.Opened) != 0 {

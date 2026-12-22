@@ -22,6 +22,8 @@ const (
 	KeyDefaults    = "portal.defaults"
 	KeyPublicURL   = "portal.public_url"
 	KeyMailChannel = "portal.mail_channel_id"
+	// KeyStaffChannel is the channel staff are told through when a customer's machine needs them.
+	KeyStaffChannel = "portal.staff_channel_id"
 )
 
 // SettingsQuerier is the one query the readers use.
@@ -142,7 +144,9 @@ type Settings struct {
 	Enabled       bool
 	PublicURL     string    // "" until set; stored without a trailing slash
 	MailChannelID uuid.UUID // uuid.Nil: none chosen
-	Defaults      Defaults
+	// StaffChannelID is any channel, told of machines that need staff (uuid.Nil: nobody is told).
+	StaffChannelID uuid.UUID
+	Defaults       Defaults
 }
 
 // ConfigQuerier reads the settings and the channel the portal mails through.
@@ -151,7 +155,7 @@ type ConfigQuerier interface {
 	GetNotificationChannel(ctx context.Context, id uuid.UUID) (db.NotificationChannel, error)
 }
 
-// LoadSettings reads the four rows. A row that is unset, or holds a value of
+// LoadSettings reads the five rows. A row that is unset, or holds a value of
 // the wrong shape, reads as its default; a query error is returned.
 func LoadSettings(ctx context.Context, q SettingsQuerier) (Settings, error) {
 	var s Settings
@@ -179,14 +183,32 @@ func LoadSettings(ctx context.Context, q SettingsQuerier) (Settings, error) {
 		return Settings{}, err
 	}
 	if ok {
-		var id string
-		if json.Unmarshal(raw, &id) == nil {
-			if parsed, perr := uuid.Parse(id); perr == nil {
-				s.MailChannelID = parsed
-			}
-		}
+		s.MailChannelID = channelID(raw)
+	}
+	if s.StaffChannelID, err = StaffChannel(ctx, q); err != nil {
+		return Settings{}, err
 	}
 	return s, nil
+}
+
+// channelID reads a stored channel id; anything else is none.
+func channelID(raw json.RawMessage) uuid.UUID {
+	var v string
+	if json.Unmarshal(raw, &v) == nil {
+		if id, err := uuid.Parse(v); err == nil {
+			return id
+		}
+	}
+	return uuid.Nil
+}
+
+// StaffChannel is the channel staff are told through, uuid.Nil when none is chosen.
+func StaffChannel(ctx context.Context, q SettingsQuerier) (uuid.UUID, error) {
+	raw, ok, err := global(ctx, q, db.GetSettingParams{Key: KeyStaffChannel, Scope: "global", ScopeID: pgtype.UUID{}})
+	if err != nil || !ok {
+		return uuid.Nil, err
+	}
+	return channelID(raw), nil
 }
 
 // Ready says whether invites can go out: the address a link points at is set,
@@ -247,15 +269,16 @@ type SettingsWriter interface {
 }
 
 // SettingsUpdate is a subset of the writable settings; nil leaves a field
-// alone. MailChannelID points at uuid.Nil to clear the channel.
+// alone. MailChannelID and StaffChannelID point at uuid.Nil to clear the channel.
 type SettingsUpdate struct {
-	Enabled       *bool
-	PublicURL     *string // already normalized
-	MailChannelID *uuid.UUID
-	Defaults      *Defaults // the complete merged set
+	Enabled        *bool
+	PublicURL      *string // already normalized
+	MailChannelID  *uuid.UUID
+	StaffChannelID *uuid.UUID
+	Defaults       *Defaults // the complete merged set
 }
 
-// SaveSettings writes the update. These four keys are written only here (the
+// SaveSettings writes the update. These five keys are written only here (the
 // generic settings routes refuse them), and the caller has validated every
 // field; run it in one transaction so a partial write cannot be seen.
 func SaveSettings(ctx context.Context, w SettingsWriter, u SettingsUpdate) error {
@@ -286,6 +309,15 @@ func SaveSettings(ctx context.Context, w SettingsWriter, u SettingsUpdate) error
 			v = u.MailChannelID.String()
 		}
 		if err := put(db.UpsertSettingParams{Key: KeyMailChannel, Scope: "global", ScopeID: pgtype.UUID{}}, v); err != nil {
+			return err
+		}
+	}
+	if u.StaffChannelID != nil {
+		var v any // JSON null clears
+		if *u.StaffChannelID != uuid.Nil {
+			v = u.StaffChannelID.String()
+		}
+		if err := put(db.UpsertSettingParams{Key: KeyStaffChannel, Scope: "global", ScopeID: pgtype.UUID{}}, v); err != nil {
 			return err
 		}
 	}

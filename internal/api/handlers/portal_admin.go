@@ -23,8 +23,8 @@ import (
 )
 
 // PortalAdminHandler is the staff side of the self-service portal's install-wide
-// settings: the switch, the address links point at, the mail channel and the
-// defaults. The four settings rows are written only here (the generic settings
+// settings: the switch, the address links point at, the mail channel, the staff
+// channel and the defaults. The five settings rows are written only here (the generic settings
 // routes refuse them).
 type PortalAdminHandler struct {
 	pool     txOptionsBeginner
@@ -71,11 +71,13 @@ func portalDefaultsFrom(d portal.Defaults) portalDefaultsJSON {
 }
 
 type portalSettingsResponse struct {
-	Enabled       bool               `json:"enabled"`
-	PublicURL     string             `json:"public_url"`
-	MailChannelID *uuid.UUID         `json:"mail_channel_id"`
-	Defaults      portalDefaultsJSON `json:"defaults"`
-	Ready         struct {
+	Enabled       bool       `json:"enabled"`
+	PublicURL     string     `json:"public_url"`
+	MailChannelID *uuid.UUID `json:"mail_channel_id"`
+	// StaffChannelID is who is told when a customer's machine needs staff; null is nobody.
+	StaffChannelID *uuid.UUID         `json:"staff_channel_id"`
+	Defaults       portalDefaultsJSON `json:"defaults"`
+	Ready          struct {
 		PublicURL bool `json:"public_url"`
 		Mail      bool `json:"mail"`
 	} `json:"ready"`
@@ -96,6 +98,9 @@ func (h *PortalAdminHandler) settingsResponse(c fiber.Ctx) (portalSettingsRespon
 	}
 	if s.MailChannelID != uuid.Nil {
 		resp.MailChannelID = &s.MailChannelID
+	}
+	if s.StaffChannelID != uuid.Nil {
+		resp.StaffChannelID = &s.StaffChannelID
 	}
 	resp.Ready.PublicURL, resp.Ready.Mail = ready.PublicURL, ready.Mail
 	return resp, nil
@@ -187,6 +192,30 @@ func defaultsFromObject(obj map[string]any, base portal.Defaults) (merged portal
 	return base, errs
 }
 
+// portalChannelFields are the two settings that name a notification channel. They differ only in
+// which channels fit.
+var portalChannelFields = []struct {
+	param, seen, name, mustBe string
+	fits                      func(db.NotificationChannel) bool
+	set                       func(*portal.SettingsUpdate, uuid.UUID)
+	chosen                    func(portal.SettingsUpdate) *uuid.UUID
+}{
+	{
+		param: "mail_channel_id", seen: "mail_channel_updated_at", name: "mail channel",
+		mustBe: "must be an enabled email channel",
+		fits:   func(ch db.NotificationChannel) bool { return ch.Enabled && ch.ChannelType == "email" },
+		set:    func(u *portal.SettingsUpdate, id uuid.UUID) { u.MailChannelID = &id },
+		chosen: func(u portal.SettingsUpdate) *uuid.UUID { return u.MailChannelID },
+	},
+	{
+		param: "staff_channel_id", seen: "staff_channel_updated_at", name: "staff channel",
+		mustBe: "must be an enabled channel",
+		fits:   func(ch db.NotificationChannel) bool { return ch.Enabled },
+		set:    func(u *portal.SettingsUpdate, id uuid.UUID) { u.StaffChannelID = &id },
+		chosen: func(u portal.SettingsUpdate) *uuid.UUID { return u.StaffChannelID },
+	},
+}
+
 // UpdateSettings handles PUT /api/v1/portal-admin/settings: any subset of the
 // writable fields. Validated whole, then written in one transaction; an invalid
 // field answers 422 and writes nothing.
@@ -216,31 +245,35 @@ func (h *PortalAdminHandler) UpdateSettings(c fiber.Ctx, p *apischema.Params) er
 			changed["public_url"] = n
 		}
 	}
-	if v, ok := p.OptString("mail_channel_id"); ok || bodyHasNull(c, "mail_channel_id") {
+	for _, f := range portalChannelFields {
+		v, ok := p.OptString(f.param)
+		if !ok && !bodyHasNull(c, f.param) {
+			continue
+		}
 		id := uuid.Nil
 		if v != "" {
 			id, err = uuid.Parse(v)
 			if err != nil {
-				errs["mail_channel_id"] = "must be a channel id"
-			} else {
-				ch, cerr := h.queries.GetNotificationChannel(c.Context(), id)
-				switch {
-				case errors.Is(cerr, pgx.ErrNoRows):
-					errs["mail_channel_id"] = "must be an enabled email channel"
-				case cerr != nil:
-					return fiber.NewError(fiber.StatusInternalServerError, "Failed to read the mail channel")
-				case !ch.Enabled || ch.ChannelType != "email":
-					errs["mail_channel_id"] = "must be an enabled email channel"
-				}
+				errs[f.param] = "must be a channel id"
+				continue
+			}
+			ch, cerr := h.queries.GetNotificationChannel(c.Context(), id)
+			switch {
+			case errors.Is(cerr, pgx.ErrNoRows):
+				errs[f.param] = f.mustBe
+				continue
+			case cerr != nil:
+				return fiber.NewError(fiber.StatusInternalServerError, "Failed to read the "+f.name)
+			case !f.fits(ch):
+				errs[f.param] = f.mustBe
+				continue
 			}
 		}
-		if errs["mail_channel_id"] == "" {
-			upd.MailChannelID = &id
-			if id == uuid.Nil {
-				changed["mail_channel_id"] = nil
-			} else {
-				changed["mail_channel_id"] = id.String()
-			}
+		f.set(&upd, id)
+		if id == uuid.Nil {
+			changed[f.param] = nil
+		} else {
+			changed[f.param] = id.String()
 		}
 	}
 	if p.Has("defaults") {
@@ -293,22 +326,26 @@ func (h *PortalAdminHandler) UpdateSettings(c fiber.Ctx, p *apischema.Params) er
 			return fiber.NewError(fiber.StatusInternalServerError, "Failed to save the portal settings")
 		}
 		defer func() { _ = tx.Rollback(c.Context()) }()
-		if upd.MailChannelID != nil && *upd.MailChannelID != uuid.Nil {
+		for _, f := range portalChannelFields {
+			id := f.chosen(upd)
+			if id == nil || *id == uuid.Nil {
+				continue
+			}
 			// FOR SHARE: a change of this channel (which locks it FOR UPDATE and re-runs
 			// the portal guard) either finishes before we read it or waits for this commit.
-			ch, cerr := h.queries.WithTx(tx).GetNotificationChannelForShare(c.Context(), *upd.MailChannelID)
+			ch, cerr := h.queries.WithTx(tx).GetNotificationChannelForShare(c.Context(), *id)
 			switch {
-			case errors.Is(cerr, pgx.ErrNoRows) || (cerr == nil && (!ch.Enabled || ch.ChannelType != "email")):
-				return portalFieldErrors(c, map[string]string{"mail_channel_id": "must be an enabled email channel"})
+			case errors.Is(cerr, pgx.ErrNoRows) || (cerr == nil && !f.fits(ch)):
+				return portalFieldErrors(c, map[string]string{f.param: f.mustBe})
 			case cerr != nil:
-				return fiber.NewError(fiber.StatusInternalServerError, "Failed to read the mail channel")
+				return fiber.NewError(fiber.StatusInternalServerError, "Failed to read the "+f.name)
 			}
 			// The page chose the channel as it showed it: another edit since then (its host, its sender)
-			// may point invites somewhere the staff did not see.
-			if seen, ok := p.OptString("mail_channel_updated_at"); ok && seen != "" {
+			// may point messages somewhere the staff did not see.
+			if seen, ok := p.OptString(f.seen); ok && seen != "" {
 				if at, perr := time.Parse(time.RFC3339Nano, seen); perr != nil || !at.Equal(ch.UpdatedAt) {
 					return c.Status(fiber.StatusConflict).JSON(fiber.Map{
-						"error": "channel_changed", "message": "The mail channel changed since you chose it. Reload and choose it again.",
+						"error": "channel_changed", "message": "The " + f.name + " changed since you chose it. Reload and choose it again.",
 					})
 				}
 			}
@@ -374,8 +411,9 @@ func portalInvitesNotSetUp(c fiber.Ctx) error {
 	})
 }
 
-// requirePortalForMailChannel adds a second check to changing or deleting the notification
-// channel the portal sends invites through: the portal reads that channel's host and
+// requirePortalForMailChannel adds a second check to changing or deleting a notification
+// channel the portal uses: the one it sends invites through, or the one staff are told through
+// (whoever may edit it could silence those notices). For invites the portal reads that channel's host and
 // credentials at send time, so whoever may edit it could route every invite link to a server
 // of their own. It then needs manage:portal as well, which the caller asked before its
 // transaction (portalPerm: a cache miss must not take a second connection under the row lock).
@@ -385,7 +423,7 @@ func requirePortalForMailChannel(c fiber.Ctx, q portal.SettingsQuerier, channelI
 	if err != nil {
 		return fiber.NewError(fiber.StatusInternalServerError, "Failed to read the portal settings")
 	}
-	if s.MailChannelID != channelID {
+	if s.MailChannelID != channelID && s.StaffChannelID != channelID {
 		return nil
 	}
 	return portalPerm

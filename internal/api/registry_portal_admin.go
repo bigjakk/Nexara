@@ -13,13 +13,13 @@ const portalAdminScope = pathPrefix + "portal-admin"
 
 // registerPortalAdminEndpoints declares the portal's install-wide settings routes. All
 // three need manage:portal instance-wide, which only the built-in Admin role holds. The
-// four settings rows behind them are reserved from the generic settings routes.
+// five settings rows behind them are reserved from the generic settings routes.
 func registerPortalAdminEndpoints(reg *Registry, h *handlers.PortalAdminHandler) {
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
 		Path:   portalAdminScope + "/settings",
 		Description: "Read the portal's install-wide settings: whether it is on, the public address links point " +
-			"at, the email channel invites go through, the defaults a handed-over machine starts with, and " +
+			"at, the email channel invites go through, the channel staff are told through, the defaults a handed-over machine starts with, and " +
 			"whether invites can be sent yet (ready).",
 		Group:       "Portal administration",
 		Permissions: globalCheck("manage", "portal"),
@@ -30,7 +30,7 @@ func registerPortalAdminEndpoints(reg *Registry, h *handlers.PortalAdminHandler)
 		Path:   portalAdminScope + "/settings",
 		Description: "Change any subset of the portal's settings. public_url is an http or https address with a host " +
 			"and no credentials, query or fragment (stored without a trailing slash); mail_channel_id is an enabled " +
-			"email channel, and an empty string or null clears it; defaults takes any subset of snapshot_limit " +
+			"email channel; staff_channel_id is an enabled channel of any type; an empty string or null clears either; defaults takes any subset of snapshot_limit " +
 			"(0 to 100), people_limit (0 to 20), memory_snapshots, min_free_pct (0 to 99), invite_days (1 to 30), restore_limit (a machine's own-backup restores a day, 0 to 10, 0 turning them off; copied onto a machine at handover), restore_concurrency (the portal restores open on one cluster at once, 1 to 10), restore_bwlimit (KiB/s sent with each restore, 0 or more, 0 sending none; changing it to a value above 0 also needs manage:storage instance-wide, 403 otherwise), backup_limit (the backups a machine's people may keep, 0 to 20, 0 turning them off; copied onto a machine at handover) and backup_concurrency (the portal backups open on one cluster at once, 1 to 10). Answers 422 with one " +
 			"message per field under details, and writes nothing, when any field is invalid. A plain-http public_url " +
 			"answers 422 insecure_url_confirmation_required until the body carries allow_insecure_url true.",
@@ -44,7 +44,12 @@ func registerPortalAdminEndpoints(reg *Registry, h *handlers.PortalAdminHandler)
 				Description: "The email channel invites are sent through. An empty string or null clears it.",
 			},
 			"mail_channel_updated_at": optString(64, "<timestamp>", "The updated_at of the channel as the page showed it. When it differs from the stored one the save answers 409 channel_changed."),
-			"allow_insecure_url":      optFlag("Confirm a plain-http public_url: the set-password links in invite emails then lead to a page that is not encrypted."),
+			"staff_channel_id": {
+				Type: apischema.String, Optional: true, Pattern: emptyOrUUID, Typetext: "<uuid>",
+				Description: "The channel staff are told through when a customer's machine needs them. An empty string or null clears it.",
+			},
+			"staff_channel_updated_at": optString(64, "<timestamp>", "The updated_at of the staff channel as the page showed it. When it differs from the stored one the save answers 409 channel_changed."),
+			"allow_insecure_url":       optFlag("Confirm a plain-http public_url: the set-password links in invite emails then lead to a page that is not encrypted."),
 			"defaults": {
 				Type: apischema.Object, Optional: true, Typetext: "<object>",
 				Description: "A subset of snapshot_limit, people_limit, memory_snapshots, min_free_pct, invite_days, restore_limit, restore_concurrency, restore_bwlimit, backup_limit and backup_concurrency.",

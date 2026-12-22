@@ -4,14 +4,20 @@ import { DatabaseBackup, RotateCcw, Trash2 } from "lucide-react";
 
 import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
 import { Panel } from "@/components/page/Panel";
+import { WarningCallout } from "@/components/WarningCallout";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatBytes, formatDateTime } from "@/lib/format";
-import type { PortalBackup, PortalMachineDetail } from "@/types/api";
+import type {
+  PortalBackup,
+  PortalMachineDetail,
+  PortalOwnBackups,
+} from "@/types/api";
 import {
   usePortalBackupDelete,
   usePortalBackupNow,
+  usePortalBackupSchedule,
   usePortalBackups,
 } from "../api/portal-backups";
 import {
@@ -21,6 +27,48 @@ import {
 } from "../lib/machine-state";
 import { BackupSchedule } from "./BackupSchedule";
 import { RestoreDialog } from "./RestoreDialog";
+
+/**
+ * The newest backup failed: say so and, where backups can still be made here,
+ * what happens next.
+ */
+function LastFailure({
+  machineId,
+  failure,
+  available,
+  canRetry,
+}: {
+  machineId: string;
+  failure: NonNullable<PortalOwnBackups["last_failure"]>;
+  available: boolean;
+  canRetry: boolean;
+}) {
+  const { t } = useTranslation("portal");
+  const schedule = usePortalBackupSchedule(machineId).data;
+  const date = formatDateTime(failure.at);
+  const next =
+    available &&
+    failure.scheduled &&
+    schedule !== undefined &&
+    schedule.schedule !== "off"
+      ? schedule.next_at
+      : null;
+  return (
+    <div className="pb-3">
+      <WarningCallout>
+        {failure.scheduled
+          ? t("backups.failedScheduled", { date })
+          : t("backups.failedByHand", { date })}
+        {available &&
+          canRetry &&
+          !failure.scheduled &&
+          ` ${t("backups.failedRetry")}`}
+        {next !== null &&
+          ` ${t("backups.failedNext", { date: formatDateTime(next) })}`}
+      </WarningCallout>
+    </div>
+  );
+}
 
 /** The machine's own backups, newest first, and a restore from any that can be. */
 export function BackupsTab({ machine }: { machine: PortalMachineDetail }) {
@@ -67,7 +115,11 @@ export function BackupsTab({ machine }: { machine: PortalMachineDetail }) {
   const rawHeld = held || own?.held === true;
   const changesBlocked = readOnlyReason(machine) !== null || open || rawHeld;
   // The raw hold's own words (the machine read's hold has its line below), first: it holds Delete too.
-  const holdReason = rawHeld && !held ? t("backups.madeHeld") : null;
+  const told = machine.restore?.provider_told === true;
+  const holdReason =
+    rawHeld && !held
+      ? t(told ? "backups.madeHeld" : "backups.madeHeldUntold")
+      : null;
   const makeReason =
     holdReason ??
     (own?.running != null
@@ -123,8 +175,17 @@ export function BackupsTab({ machine }: { machine: PortalMachineDetail }) {
         )}
         {held && (
           <p role="status" className="pb-2 text-sm text-muted-foreground">
-            {t("backups.held")}
+            {t(told ? "backups.held" : "backups.heldUntold")}
           </p>
+        )}
+        {own?.last_failure != null && (
+          <LastFailure
+            machineId={machine.id}
+            failure={own.last_failure}
+            // Not while staff hold the machine either: neither retry can run.
+            available={ownOn && !rawHeld}
+            canRetry={canCreate}
+          />
         )}
         {data.checking_count > 0 && (
           <p role="status" className="pb-2 text-sm text-muted-foreground">

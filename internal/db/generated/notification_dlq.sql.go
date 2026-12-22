@@ -254,6 +254,21 @@ func (q *Queries) PurgeOldNotificationDLQ(ctx context.Context) error {
 	return err
 }
 
+const resolveNotificationDLQByDedupKey = `-- name: ResolveNotificationDLQByDedupKey :execrows
+UPDATE notification_dlq
+SET state = 'resolved', updated_at = now()
+WHERE state IN ('pending', 'rate_limited') AND payload->>'dedup_key' = $1::text
+`
+
+// Closes the open failures of a notice that has since gone out. One being replayed settles itself.
+func (q *Queries) ResolveNotificationDLQByDedupKey(ctx context.Context, dedupKey string) (int64, error) {
+	result, err := q.db.Exec(ctx, resolveNotificationDLQByDedupKey, dedupKey)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const updateNotificationDLQState = `-- name: UpdateNotificationDLQState :exec
 UPDATE notification_dlq
 SET state = $2, last_error = $3, attempt_count = $4, updated_at = now()

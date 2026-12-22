@@ -324,7 +324,7 @@ WITH s AS (
     WHERE portal_restores.id = $4 AND portal_restores.state = $5::text
     RETURNING machine_id
 )
-UPDATE portal_machines m SET restore_attention_at = COALESCE(m.restore_attention_at, now())
+UPDATE portal_machines m SET restore_attention_at = now()
 FROM s WHERE m.id = s.machine_id
 RETURNING m.id
 `
@@ -338,6 +338,7 @@ type SettlePortalRestoreFlaggedParams struct {
 }
 
 // SettlePortalRestore and the machine's flag in one statement, so nothing can lose the flag between them.
+// A later failure dates the flag anew, so staff are told of it too (internal/portalnotice).
 func (q *Queries) SettlePortalRestoreFlagged(ctx context.Context, arg SettlePortalRestoreFlaggedParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, settlePortalRestoreFlagged,
 		arg.ToState,

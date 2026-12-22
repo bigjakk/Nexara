@@ -359,6 +359,19 @@ func (f *fakeDB) AdvancePortalBackupNext(_ context.Context, a db.AdvancePortalBa
 	return 1, nil
 }
 
+func (f *fakeDB) GetNewestPortalBackupOfMachine(_ context.Context, id uuid.UUID) (db.GetNewestPortalBackupOfMachineRow, error) {
+	var newest *db.PortalBackup
+	for _, b := range f.backups {
+		if b.MachineID == id && !b.CreatedAt.Before(f.machines[id].TenureStartedAt) && (newest == nil || b.CreatedAt.After(newest.CreatedAt)) {
+			newest = b
+		}
+	}
+	if newest == nil {
+		return db.GetNewestPortalBackupOfMachineRow{}, pgx.ErrNoRows
+	}
+	return db.GetNewestPortalBackupOfMachineRow{State: newest.State, Scheduled: newest.Scheduled, CreatedAt: newest.CreatedAt}, nil
+}
+
 func (f *fakeDB) GetOpenPortalBackupOfMachine(_ context.Context, id uuid.UUID) (db.GetOpenPortalBackupOfMachineRow, error) {
 	for _, b := range f.backups {
 		if b.MachineID == id && open(b) {

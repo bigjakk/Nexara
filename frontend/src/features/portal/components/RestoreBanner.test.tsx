@@ -63,6 +63,25 @@ describe("RestoreBanner", () => {
       }),
       "The restore did not finish. Your provider has been told and will look at the machine.",
     ],
+    [
+      "not told, empty",
+      restore({
+        state: "failed",
+        outcome: "failed_empty",
+        provider_told: false,
+      }),
+      "The restore failed and the machine has no disks now. Try again or pick another backup. Contact your provider.",
+    ],
+    [
+      "not told, restored and held",
+      restore({
+        state: "done",
+        outcome: "restored",
+        attention: true,
+        provider_told: false,
+      }),
+      `The backup from ${when} was restored. You can't start it until your provider has looked at it. Contact your provider.`,
+    ],
   ])("says the %s sentence", (_n, r, text) => {
     renderWithProviders(<RestoreBanner restore={r} />);
     expect(screen.getByText(text)).toBeInTheDocument();

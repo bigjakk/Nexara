@@ -332,6 +332,104 @@ describe("customer-made backups", () => {
     next_at: null,
   };
   const dialogText = () => within(dialog());
+  const on = { ...saved, schedule: "daily", next_at: "2026-12-19T02:07:00Z" };
+
+  it.each([
+    [
+      "a scheduled one, with the next run",
+      true,
+      on,
+      /^The scheduled backup on .+ failed\. The next one runs .+\.$/,
+      true,
+    ],
+    [
+      "a scheduled one, the schedule off",
+      true,
+      saved,
+      /^The scheduled backup on .+ failed\.$/,
+      true,
+    ],
+    [
+      "one made by hand",
+      false,
+      on,
+      /^The backup on .+ failed\. Try again, or contact your provider\.$/,
+      true,
+    ],
+    [
+      "backups no longer to be had here",
+      false,
+      on,
+      /^The backup on .+ failed\.$/,
+      false,
+    ],
+    [
+      "held by staff, so no next run either",
+      true,
+      on,
+      /^The scheduled backup on .+ failed\.$/,
+      true,
+      true,
+    ],
+    [
+      "one made by hand, to someone who may not back up",
+      false,
+      on,
+      /^The backup on .+ failed\.$/,
+      true,
+      false,
+      ["backup.read"],
+    ],
+  ])(
+    "says that the last backup failed: %s",
+    async (
+      _n,
+      scheduled,
+      plan,
+      text,
+      available,
+      held = false,
+      permissions = ALL_PERMISSIONS,
+    ) => {
+      stubApi({
+        [LIST]: backups([], {
+          own_backups: ownBackups({
+            held,
+            available,
+            last_failure: { at: "2026-12-18T02:00:00Z", scheduled },
+          }),
+        }),
+        [SCHEDULE]: plan,
+      });
+      renderWithProviders(
+        <BackupsTab machine={{ ...machine, permissions: [...permissions] }} />,
+      );
+      // The next run would show only once the schedule is read.
+      if (held) await screen.findByText(/^Next/);
+      expect(await screen.findByText(text)).toBeInTheDocument();
+    },
+  );
+
+  it("does not say staff were told when no notice went out", async () => {
+    stubApi({
+      [LIST]: backups([], { own_backups: ownBackups({ held: true }) }),
+      [SCHEDULE]: saved,
+    });
+    const untold = restore({
+      state: "done",
+      outcome: "restored",
+      attention: true,
+      provider_told: false,
+    });
+    renderWithProviders(
+      <BackupsTab machine={{ ...machine, restore: untold }} />,
+    );
+    expect(
+      await screen.findByText(
+        /^Restores and backups wait until your provider has looked/,
+      ),
+    ).toBeInTheDocument();
+  });
 
   it("backs up now after a confirmation that says the oldest is replaced at the limit", async () => {
     const stub = stubApi(
@@ -461,7 +559,11 @@ describe("customer-made backups", () => {
         }),
         [SCHEDULE]: saved,
       });
-      renderWithProviders(<BackupsTab machine={{ ...machine, permissions }} />);
+      // A retryable failed restore: still held, and the provider was told of it.
+      const ended = restore({ state: "failed", outcome: "failed_empty" });
+      renderWithProviders(
+        <BackupsTab machine={{ ...machine, permissions, restore: ended }} />,
+      );
       expect(
         await screen.findByRole("button", { name: "Delete" }),
       ).toBeDisabled();
@@ -495,7 +597,7 @@ describe("customer-made backups", () => {
     await user.click(inDialog("Back up"));
     await waitFor(() => {
       expect(toast.error).toHaveBeenCalledWith(
-        "Your provider is looking at this machine. Try again later.",
+        "This machine is waiting for your provider. Try again later.",
       );
     });
     unmount();

@@ -255,6 +255,28 @@ func (q *Queries) GetLivePortalBackupTarget(ctx context.Context, arg GetLivePort
 	return storage, err
 }
 
+const getNewestPortalBackupOfMachine = `-- name: GetNewestPortalBackupOfMachine :one
+SELECT b.state, b.scheduled, b.created_at FROM portal_backups b
+JOIN portal_machines m ON m.id = b.machine_id
+WHERE b.machine_id = $1::uuid AND b.created_at >= m.tenure_started_at
+ORDER BY b.created_at DESC, b.id DESC
+LIMIT 1
+`
+
+type GetNewestPortalBackupOfMachineRow struct {
+	State     string    `json:"state"`
+	Scheduled bool      `json:"scheduled"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// The machine's newest backup row of the current tenure, whatever became of it.
+func (q *Queries) GetNewestPortalBackupOfMachine(ctx context.Context, machineID uuid.UUID) (GetNewestPortalBackupOfMachineRow, error) {
+	row := q.db.QueryRow(ctx, getNewestPortalBackupOfMachine, machineID)
+	var i GetNewestPortalBackupOfMachineRow
+	err := row.Scan(&i.State, &i.Scheduled, &i.CreatedAt)
+	return i, err
+}
+
 const getOpenPortalBackupOfMachine = `-- name: GetOpenPortalBackupOfMachine :one
 SELECT created_at, scheduled FROM portal_backups
 WHERE machine_id = $1::uuid AND state IN ('starting', 'running')

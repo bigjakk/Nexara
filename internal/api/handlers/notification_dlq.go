@@ -50,20 +50,22 @@ func NewNotificationDLQHandler(queries *db.Queries, alertEngine *notifications.E
 }
 
 type notificationDLQResponse struct {
-	ID           uuid.UUID       `json:"id"`
-	ChannelID    string          `json:"channel_id,omitempty"`
-	ChannelType  string          `json:"channel_type"`
-	ChannelName  string          `json:"channel_name"`
-	AlertID      string          `json:"alert_id,omitempty"`
-	RuleID       string          `json:"rule_id,omitempty"`
-	ClusterID    string          `json:"cluster_id,omitempty"`
-	Payload      json.RawMessage `json:"payload"`
-	LastError    string          `json:"last_error"`
-	AttemptCount int32           `json:"attempt_count"`
-	State        string          `json:"state"`
-	FailureKind  string          `json:"failure_kind"`
-	CreatedAt    string          `json:"created_at"`
-	UpdatedAt    string          `json:"updated_at"`
+	ID          uuid.UUID       `json:"id"`
+	ChannelID   string          `json:"channel_id,omitempty"`
+	ChannelType string          `json:"channel_type"`
+	ChannelName string          `json:"channel_name"`
+	AlertID     string          `json:"alert_id,omitempty"`
+	RuleID      string          `json:"rule_id,omitempty"`
+	ClusterID   string          `json:"cluster_id,omitempty"`
+	Payload     json.RawMessage `json:"payload"`
+	// PayloadHidden says why the payload is null: "cve_notice" or "portal_notice".
+	PayloadHidden string `json:"payload_hidden,omitempty"`
+	LastError     string `json:"last_error"`
+	AttemptCount  int32  `json:"attempt_count"`
+	State         string `json:"state"`
+	FailureKind   string `json:"failure_kind"`
+	CreatedAt     string `json:"created_at"`
+	UpdatedAt     string `json:"updated_at"`
 }
 
 func toNotificationDLQResponse(row db.NotificationDlq) notificationDLQResponse {
@@ -172,7 +174,7 @@ func (h *NotificationDLQHandler) List(c fiber.Ctx, p *apischema.Params) error {
 		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list DLQ entries")
 	}
 
-	cveReadable := cveNoticeReader(c)
+	hiddenPayload := hiddenPayloadReader(c)
 	out := make([]notificationDLQResponse, 0, len(rows))
 	for _, r := range rows {
 		// Cross-cluster view guard, unreachable while the DECLARED gate is
@@ -188,18 +190,35 @@ func (h *NotificationDLQHandler) List(c fiber.Ctx, p *apischema.Params) error {
 			continue
 		}
 		resp := toNotificationDLQResponse(r)
-		if isCVENotice(r) {
-			readable, err := cveReadable(r.ClusterID)
-			if err != nil {
-				return err
-			}
-			if !readable {
-				resp.Payload = nil
-			}
+		if resp.PayloadHidden, err = hiddenPayload(r); err != nil {
+			return err
+		}
+		if resp.PayloadHidden != "" {
+			resp.Payload = nil
 		}
 		out = append(out, resp)
 	}
 	return RespondItems(c, out)
+}
+
+// hiddenPayloadReader answers which kind of notice an entry is whose payload the caller may not
+// read, "" for one they may. The list and the replay both ask it.
+func hiddenPayloadReader(c fiber.Ctx) func(db.NotificationDlq) (string, error) {
+	cveReadable, portalReadable := cveNoticeReader(c), portalNoticeReader(c)
+	return func(r db.NotificationDlq) (string, error) {
+		why, readable, err := "", true, error(nil)
+		if isCVENotice(r) {
+			why = "cve_notice"
+			readable, err = cveReadable(r.ClusterID)
+		} else if kind, ok := portalNotice(r); ok {
+			why = "portal_notice"
+			readable, err = portalReadable(r.ClusterID, kind)
+		}
+		if err != nil || readable {
+			return "", err
+		}
+		return why, nil
+	}
 }
 
 // isCVENotice reports a dead letter of a CVE notice, whose payload lists a
@@ -233,6 +252,48 @@ func cveNoticeReader(c fiber.Ctx) func(cluster pgtype.UUID) (bool, error) {
 		}
 		seen[cluster] = ok
 		return ok, nil
+	}
+}
+
+// portalNotice reports a dead letter of a portal notice, whose payload names a customer's
+// machine, with the machine's guest kind ("" when the payload does not say).
+func portalNotice(r db.NotificationDlq) (kind string, ok bool) {
+	var p struct {
+		Metric    string `json:"metric"`
+		GuestKind string `json:"guest_kind"`
+	}
+	if r.RuleID.Valid || json.Unmarshal(r.Payload, &p) != nil ||
+		(p.Metric != notifications.MetricPortalRestoreAttention && p.Metric != notifications.MetricPortalMachineReview) {
+		return "", false
+	}
+	return p.GuestKind, true
+}
+
+// portalNoticeReader answers whether the caller may read a portal notice's payload: the rule of
+// the portal's machine list, manage:portal and view on the guest's kind in the cluster
+// (instance-wide for one with none). A kind the payload does not say needs both.
+func portalNoticeReader(c fiber.Ctx) func(cluster pgtype.UUID, kind string) (bool, error) {
+	return func(cluster pgtype.UUID, kind string) (bool, error) {
+		need := [][2]string{{"manage", "portal"}}
+		switch kind {
+		case "vm", "container":
+			need = append(need, [2]string{"view", kind})
+		default:
+			need = append(need, [2]string{"view", "vm"}, [2]string{"view", "container"})
+		}
+		for _, n := range need {
+			var ok bool
+			var err error
+			if cluster.Valid {
+				ok, err = hasClusterPerm(c, n[0], n[1], uuid.UUID(cluster.Bytes))
+			} else {
+				ok, err = hasGlobalPerm(c, n[0], n[1])
+			}
+			if err != nil || !ok {
+				return false, err
+			}
+		}
+		return true, nil
 	}
 }
 
@@ -291,6 +352,15 @@ func (h *NotificationDLQHandler) Retry(c fiber.Ctx, p *apischema.Params) error {
 		if err := requireClusterPerm(c, "manage", "notification_dlq", uuid.UUID(row.ClusterID.Bytes)); err != nil {
 			return err
 		}
+	}
+
+	// Nor may a caller send on what they may not read.
+	why, err := hiddenPayloadReader(c)(row)
+	if err != nil {
+		return err
+	}
+	if why != "" {
+		return fiber.NewError(fiber.StatusForbidden, "You may not read this notification, so you cannot send it again")
 	}
 
 	if err := h.alertEngine.ReplayDLQ(c.Context(), id); err != nil {

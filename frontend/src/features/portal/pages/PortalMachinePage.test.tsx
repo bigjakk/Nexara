@@ -335,23 +335,29 @@ describe("PortalMachinePage tabs", () => {
     expect(screen.queryByRole("button", { name: "Shut down" })).toBeNull();
   });
 
-  it("offers no power while staff hold the machine after a restore", async () => {
-    stub(
-      detail({
-        permissions: ALL_PERMISSIONS,
-        restore: restore({
-          state: "done",
-          outcome: "restored",
-          attention: true,
+  it.each([
+    [true, /looking at this machine after a restore/],
+    // Nothing says staff know until a notice went out.
+    [false, /wait until your provider has looked.+Contact your provider/],
+  ])(
+    "offers no power while staff hold the machine (told %s)",
+    async (told, text) => {
+      stub(
+        detail({
+          permissions: ALL_PERMISSIONS,
+          restore: restore({
+            state: "done",
+            outcome: "restored",
+            attention: true,
+            provider_told: told,
+          }),
         }),
-      }),
-    );
-    renderAt("/portal/machines/m1");
-    expect(
-      await screen.findByText(/looking at this machine after a restore/),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Shut down" })).toBeNull();
-  });
+      );
+      renderAt("/portal/machines/m1");
+      expect(await screen.findByText(text)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Shut down" })).toBeNull();
+    },
+  );
 
   it("has no Settings tab on a container", async () => {
     stub(detail({ kind: "container", permissions: ALL_PERMISSIONS }));

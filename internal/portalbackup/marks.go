@@ -136,6 +136,14 @@ type Summary struct {
 	Limit     int
 	LeftToday int
 	Running   *Running
+	// LastFailure is the machine's newest backup when it failed; nil once a later one ran or runs.
+	LastFailure *Failure
+}
+
+// Failure is a backup that failed.
+type Failure struct {
+	At        time.Time
+	Scheduled bool
 }
 
 // Summarize reads the machine's Summary.
@@ -159,6 +167,15 @@ func (e *Engine) Summarize(ctx context.Context, machineID uuid.UUID) (Summary, e
 		s.Running = &Running{StartedAt: open.CreatedAt, Scheduled: open.Scheduled}
 	case !errors.Is(err, pgx.ErrNoRows):
 		return Summary{}, fmt.Errorf("read the open backup: %w", err)
+	}
+	newest, err := e.q.GetNewestPortalBackupOfMachine(ctx, machineID)
+	switch {
+	case err == nil:
+		if newest.State == stateFailed {
+			s.LastFailure = &Failure{At: newest.CreatedAt, Scheduled: newest.Scheduled}
+		}
+	case !errors.Is(err, pgx.ErrNoRows):
+		return Summary{}, fmt.Errorf("read the newest backup: %w", err)
 	}
 	return s, nil
 }

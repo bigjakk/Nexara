@@ -5,6 +5,7 @@
   "channels": "Channels",
   "deadLetterQueue": "Dead-letter queue",
   "dlqPayloadHidden": "This CVE notice lists the cluster's vulnerabilities. Seeing them needs the vulnerability scan view permission (view:cve_scan) on that cluster.",
+  "dlqPortalPayloadHidden": "This notice names a customer's machine. Seeing it needs the portal permission (manage:portal) and view on that kind of guest (view:vm or view:container) on that cluster.",
   "notificationDLQTable": {
     "retryingTheNotificationToChannelName": "Retrying the notification to {{channelName}}",
     "retryFailed": "Retry failed",

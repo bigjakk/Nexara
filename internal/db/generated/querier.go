@@ -1480,6 +1480,8 @@ type Querier interface {
 	// NULL, and a node with no steps yet would scan a NULL into a time.Time
 	// instead of answering no rows.
 	GetNewestNodePressureTime(ctx context.Context, nodeID uuid.UUID) (time.Time, error)
+	// The machine's newest backup row of the current tenure, whatever became of it.
+	GetNewestPortalBackupOfMachine(ctx context.Context, machineID uuid.UUID) (GetNewestPortalBackupOfMachineRow, error)
 	GetNextPendingNode(ctx context.Context, jobID uuid.UUID) (RollingUpdateNode, error)
 	GetNode(ctx context.Context, id uuid.UUID) (Node, error)
 	GetNodeAddressByName(ctx context.Context, arg GetNodeAddressByNameParams) (string, error)
@@ -2959,6 +2961,10 @@ type Querier interface {
 	// The active machines an account owns, named as the staff list names them: what the refusal to
 	// delete the account lists, and what a delete that detaches them was confirmed for.
 	ListPortalMachinesOwnedBy(ctx context.Context, ownerID pgtype.UUID) ([]ListPortalMachinesOwnedByRow, error)
+	// Telling staff that a customer's machine needs them (internal/portalnotice; migration 000188).
+	// The active machines with a flag staff were not told of: a restore left it needing them, or its
+	// identity check put it in review. The notified column holds the time of the flag that was told.
+	ListPortalNoticesDue(ctx context.Context) ([]ListPortalNoticesDueRow, error)
 	// The members of a machine by address. first_opened_at says whether they have opened it yet.
 	ListPortalPeople(ctx context.Context, machineID uuid.UUID) ([]ListPortalPeopleRow, error)
 	// The clusters and guest types of the active portal machines an account owns or is a person
@@ -3547,6 +3553,9 @@ type Querier interface {
 	MarkPortalMachineReviewNeeded(ctx context.Context, arg MarkPortalMachineReviewNeededParams) (int64, error)
 	// The first time a member opens a machine; later opens change nothing.
 	MarkPortalMemberOpened(ctx context.Context, arg MarkPortalMemberOpenedParams) (int64, error)
+	// Compare-and-set on the flag that was told, so a newer one is told too.
+	MarkPortalRestoreNotified(ctx context.Context, arg MarkPortalRestoreNotifiedParams) (int64, error)
+	MarkPortalReviewNotified(ctx context.Context, arg MarkPortalReviewNotifiedParams) (int64, error)
 	MarkPortalSnapshotPresent(ctx context.Context, arg MarkPortalSnapshotPresentParams) error
 	// A UPS's runs nothing watches any more: unfinished well past the longest a
 	// run is watched, so the process that watched it stopped, or could not record
@@ -3819,6 +3828,8 @@ type Querier interface {
 	// same transaction.
 	ResetLocalPassword(ctx context.Context, arg ResetLocalPasswordParams) (int64, error)
 	ResolveAlert(ctx context.Context, arg ResolveAlertParams) (int64, error)
+	// Closes the open failures of a notice that has since gone out. One being replayed settles itself.
+	ResolveNotificationDLQByDedupKey(ctx context.Context, dedupKey string) (int64, error)
 	// Staff resolve a flagged restore: it records who and when, and clears the machine's flag.
 	ResolvePortalRestore(ctx context.Context, arg ResolvePortalRestoreParams) (uuid.UUID, error)
 	// Ties each worker appliance to the Veeam cluster whose inventory lists the
@@ -4175,6 +4186,7 @@ type Querier interface {
 	// Ends a restore: its final state ('done' or 'failed') and outcome, by the same compare-and-set.
 	SettlePortalRestore(ctx context.Context, arg SettlePortalRestoreParams) (uuid.UUID, error)
 	// SettlePortalRestore and the machine's flag in one statement, so nothing can lose the flag between them.
+	// A later failure dates the flag anew, so staff are told of it too (internal/portalnotice).
 	SettlePortalRestoreFlagged(ctx context.Context, arg SettlePortalRestoreFlaggedParams) (uuid.UUID, error)
 	// ShowFailedRoutinePBSTask puts the routine entry of a PBS task that failed back in the
 	// Activity feed, as ShowFailedRoutineTask does for PVE's. idx_audit_log_pbs_upid serves it.

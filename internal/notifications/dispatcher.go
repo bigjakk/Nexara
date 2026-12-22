@@ -27,10 +27,19 @@ type AlertPayload struct {
 	// DedupKey, when set, is the PagerDuty incident key of a notification no
 	// alert sent: each CVE notice's own.
 	DedupKey string `json:"dedup_key,omitempty"`
+	// GuestKind is "vm" or "container" on a portal notice: who may read its dead letter depends on it.
+	GuestKind string `json:"guest_kind,omitempty"`
 }
 
 // MetricCVEActionRequired is the metric a CVE notice's payload carries.
 const MetricCVEActionRequired = "cve_action_required"
+
+// MetricPortalRestoreAttention and MetricPortalMachineReview are the metrics a portal notice's
+// payload carries: a restore that left a customer's machine needing staff, and a machine in review.
+const (
+	MetricPortalRestoreAttention = "portal_restore_attention"
+	MetricPortalMachineReview    = "portal_machine_review"
+)
 
 // Dispatcher sends a notification to a configured channel.
 type Dispatcher interface {

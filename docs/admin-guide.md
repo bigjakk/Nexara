@@ -1012,6 +1012,7 @@ Open **Admin > Portal**. It needs `manage:portal` installation-wide, which the b
 - **Portal enabled** — while off, nobody can use the portal and customers see *The portal is not available.* Accounts and handovers are kept.
 - **Portal address** — the public address of this install. Invite links start with it. Use `https`; a plain `http` address asks you to confirm, because the set-password links and the new passwords would then travel unencrypted.
 - **Mail channel** — the enabled [email channel](#alert-configuration) invites go through. **Send a test email** sends a fixed message to your own address through the one chosen.
+- **Tell staff through** — the enabled [notification channel](#alert-configuration), of any kind, told when a customer's machine needs you: a restore that did not finish, or a machine in review. With **None**, nobody is told. Each is told once, and a later restore that fails is told again. Notices go out one at a time, about 15 seconds apart, the oldest first, so several machines at once take that long each. A send that fails appears under [dead letters](#alert-configuration) and is tried again after 10 minutes, then every hour, so a channel that stays broken adds an entry each time; choosing another channel, or editing this one, tries at once. A disabled channel is not tried. Once a notice goes out, whether Nexara sends it or you retry its entry, the entry's earlier failures are closed. The message names the machine, says what happened and what to do; it has no link. Changing or deleting this channel, like the mail channel, also needs `manage:portal`. A dead letter's content is shown only to someone who may see that machine here.
 - **Defaults for new handovers** — the limits each handed-over machine starts with: **Snapshots allowed** (3), **People per machine** (5, 0 to 20), **Allow memory snapshots** (off), **Minimum free space** (15 percent) and **Invite lifetime** (7 days, 1 to 30). The snapshot limit, restore limit, people limit and memory setting are copied onto a machine at handover, so changing them leaves machines already handed over as they are. The free-space floor is read at every snapshot or restore request, so a change applies to every machine at once. The invite lifetime applies to links sent from then on. The section **Backups customers can restore** below these chooses the backup storages; see [Backups and Restores](#backups-and-restores).
 - **Restore defaults** — **Restores a day** (3, 0 to 10, copied onto a machine at handover), **Restores at once per cluster** (2, 1 to 10) and **Restore bandwidth limit** (KiB/s; 0 sends none, so Proxmox's own restore limit applies). It slows restores from a file storage only: Proxmox does not rate-limit a restore from Proxmox Backup Server. The cluster cap and the bandwidth limit are read at every restore. Setting a new limit above 0 also needs `manage:storage` installation-wide, since one sent with a restore can lift the limits configured on the clusters; without it the field is read-only.
 - **Backup defaults** — **Backups kept per machine** (3, 0 to 20, copied onto a machine at handover; 0 turns customer-made backups off) and **Customer backups at once per cluster** (2, 1 to 10, read at every backup). See [Customer-made backups](#customer-made-backups).
@@ -1045,6 +1046,7 @@ A handover names the guest by its cluster and VMID, and Nexara also remembers th
 - A different kind of guest (a container where a VM was), or a different Proxmox identity, **detaches** the handover. The customer's access ends, the audit log says why, and you hand over again.
 - A guest that staff or Proxmox restored over, or whose record cannot be matched, goes into **review**. The customer sees the machine as *being checked* and can do nothing but look. The Portal tab shows what was handed over and what is on the VMID now: if it is the same machine, click **Confirm it's the same machine**.
 - When a destroy, a conversion to a template or a restore finishes, whoever started it, the handover ends (destroy, conversion) or goes to review (restore) as soon as Nexara records the task. The exception is a restore started from the portal: Nexara checked the backup is the machine's own, so it leaves the record alone, and the machine's History and **Activity** run on across it. A staff restore still counts as a new guest, because it may be another machine's backup.
+- A machine that goes into review is reported to the channel chosen as **Tell staff through** (see [Turning It On](#turning-it-on)).
 - A guest that cannot be read right now (a cluster that is down) is **Unavailable**: reads work, changes are refused until it is back.
 
 ### What the Customer Sees
@@ -1121,6 +1123,8 @@ A customer can restore their VM from your own backups of it, over the machine, o
 
 The last two, and a firewall Nexara could not put back, set **Needs attention** on the machine: a badge in the **Admin > Portal** machines list and a box on the guest's **Portal** tab, which also lists the last **Restores**.
 
+The channel chosen as **Tell staff through** (see [Turning It On](#turning-it-on)) is told of each machine flagged **Needs attention**, and of each machine that goes into review. The customer reads *Your provider has been told* only once such a notice has been sent; until then, and always with no channel chosen, they read *Contact your provider*.
+
 Staff clear the flag from the **Portal** tab:
 
 1. Read the box: the outcome and the backup.
@@ -1174,6 +1178,8 @@ A customer can also make backups of their VM from the portal: **Back up now**, a
 **Rotation.** When a new backup finishes and the machine holds more than **Backups kept**, Nexara deletes the oldest backups the portal made until it is at the limit, skipping any you protected. It never deletes a backup the portal did not make: a backup counts as the portal's only while Nexara's record of it holds, for the machine and the current owner, and anything uncertain is left alone. A backup you protect cannot be deleted by the customer (*Your provider protected this backup.*), and only a backup made in the portal can be (*Only backups made in the portal can be deleted.*).
 
 **The schedule.** The minute is chosen by Nexara per machine, so runs spread over the hour. At most one scheduled run a day: a slot less than 20 hours (daily) or 156 hours (weekly) after the last one counts as done, so moving the hour cannot add runs. A run that cannot start (a backup or a restore running, the cluster busy) is tried again each minute; one more than 6 hours late is skipped and appears in the customer's Activity as *A scheduled backup due at … was skipped*. Turning a schedule on needs backups to be on for the machine. An owner change turns the schedule off.
+
+**A backup that failed.** When the machine's newest backup failed, the customer's **Backups** tab says so above the list, with the date: for a scheduled one also when the next runs, for one made by hand *Try again, or contact your provider*. The line goes once a later backup runs. A skipped run makes no line. Staff are not told of a failed backup.
 
 **No notification.** Customer backups send no Proxmox notification to you: on a node of a known version that supports it Nexara asks for none, so your mail channels are not filled by customers' backups. A node of an unknown or older version gets no such parameter (Nexara never sends one a node may not know) and notifies as it is set to.
 
@@ -2633,7 +2639,7 @@ A template is checked when it is saved only for its length, `range`, `template` 
 
 Each alert is one PagerDuty incident: its firing, escalation and resolution share the alert's id (`alert_id` in a webhook's payload) as the dedup key. The resolution goes only to the escalation step the alert had reached, so the incident closes when that step is the PagerDuty channel. A manual **Resolve** sends the same resolution, to the same step.
 
-The generic webhook sends the method set on the channel, `POST` by default (`PUT` and `PATCH` are the others), with `Content-Type: application/json` plus the channel's custom headers, which can override it. With no body template the body is the notification as JSON, with the keys `alert_id` (left out when empty), `rule_name`, `rule_id`, `severity`, `state`, `metric`, `operator`, `threshold`, `current_value`, `resource_name`, `node_name`, `cluster_id`, `message`, `fired_at`, `escalation_level` and `dedup_key` (CVE notices only). The request times out after 10 seconds; a `timeout_seconds` of 1 to 30 in the channel's `config`, which only the API sets, changes that. Any response status of 300 or above is a failure, and redirects are not followed.
+The generic webhook sends the method set on the channel, `POST` by default (`PUT` and `PATCH` are the others), with `Content-Type: application/json` plus the channel's custom headers, which can override it. With no body template the body is the notification as JSON, with the keys `alert_id` (left out when empty), `rule_name`, `rule_id`, `severity`, `state`, `metric`, `operator`, `threshold`, `current_value`, `resource_name`, `node_name`, `cluster_id`, `message`, `fired_at`, `escalation_level`, `dedup_key` (CVE and portal notices only) and `guest_kind` (portal notices only: `vm` or `container`). The request times out after 10 seconds; a `timeout_seconds` of 1 to 30 in the channel's `config`, which only the API sets, changes that. Any response status of 300 or above is a failure, and redirects are not followed.
 
 ### Escalation Chains
 
@@ -2677,9 +2683,9 @@ From the **Alert history** tab:
 
 An alert rule's notification that cannot be delivered is not lost. Each dispatch goes through three layers — a per-channel rate limiter, three retry attempts with backoff, and finally the dead-letter queue — so a dead Slack endpoint or a flapping rule leaves a durable record instead of silence.
 
-This covers alert rules and CVE notices. A step whose channel has been disabled or deleted is logged and leaves no entry, and rolling update and report notifications are sent once: a failure there is in the server log and nowhere else.
+This covers alert rules, CVE notices and [portal notices](#turning-it-on). A step whose channel has been disabled or deleted is logged and leaves no entry, and rolling update and report notifications are sent once: a failure there is in the server log and nowhere else.
 
-The **Dead-letter queue** tab appears on the Alerts page for anyone holding `view:notification_dlq`, with a badge counting open entries. Each row carries the channel, the alert it belonged to, the failure reason (its kind, as a failed **Test** gives it; the server log has the detail), and a state, as below. A CVE notice's entry shows the CVEs it listed only to a holder of `view:cve_scan` on its cluster.
+The **Dead-letter queue** tab appears on the Alerts page for anyone holding `view:notification_dlq`, with a badge counting open entries. Each row carries the channel, the alert it belonged to, the failure reason (its kind, as a failed **Test** gives it; the server log has the detail), and a state, as below. A CVE notice's entry shows the CVEs it listed only to a holder of `view:cve_scan` on its cluster. A [portal notice](#turning-it-on)'s entry shows its content only to a holder of `manage:portal` who may view that kind of guest there. **Retry** takes the same right as reading the entry.
 
 | State | Meaning |
 |-------|---------|
@@ -2794,6 +2800,8 @@ The CVSS here is the one from [How Severity Is Decided](#how-severity-is-decided
 Tick one or more **Channels** — the same set serves whichever bands you enabled — set **Re-notify after** to bound repeats, and click **Save**. Any change that leaves at least one CVE notifies immediately; there is no all-clear message. The cooldown only gates re-notification while the same set is still present.
 
 A notice lists up to 20 of the CVEs, highest risk first, on every channel type. It is named `CVE: action required on <cluster>` with severity `critical` and metric `cve_action_required`, and its value is the number of CVEs; each message line reads `CVE-ID (package, risk 9.5)`, and a longer list ends with `…and N more`. It goes through the same rate limit, retries and dead-letter queue as an alert's notification. On PagerDuty each set of CVEs is its own incident: a new CVE opens a new incident, and a repeat of the same set after the cooldown joins the incident that set opened.
+
+The [portal's notices to staff](#turning-it-on) go the same way. They are named `Portal: a restore needs you` (metric `portal_restore_attention`) and `Portal: a machine is in review` (metric `portal_machine_review`), both with severity `warning`.
 
 ### Reviewing Vulnerabilities
 

@@ -377,6 +377,27 @@ func TestPortalSettings(t *testing.T) {
 		}
 	})
 
+	t.Run("the staff channel takes any enabled channel", func(t *testing.T) {
+		t.Parallel()
+		a := newApp(t)
+		for _, body := range []string{`{"staff_channel_id":"` + offID.String() + `"}`, `{"staff_channel_id":"` + uuid.NewString() + `"}`} {
+			status, resp := put(a, body)
+			if details, _ := resp["details"].(map[string]any); status != http.StatusUnprocessableEntity || details["staff_channel_id"] == nil {
+				t.Errorf("%s = %d %v, want 422 naming the field", body, status, resp)
+			}
+		}
+		stale := `{"staff_channel_id":"` + smsID.String() + `","staff_channel_updated_at":"2026-01-01T00:00:00Z"}`
+		if status, resp := put(a, stale); status != http.StatusConflict || resp["error"] != "channel_changed" {
+			t.Errorf("a stale channel = %d %v, want 409 channel_changed", status, resp)
+		}
+		if status, resp := put(a, `{"staff_channel_id":"`+smsID.String()+`"}`); status != http.StatusOK || resp["staff_channel_id"] != smsID.String() {
+			t.Errorf("a slack channel = %d %v, want 200 and the id", status, resp)
+		}
+		if status, resp := put(a, `{"staff_channel_id":null}`); status != http.StatusOK || resp["staff_channel_id"] != nil {
+			t.Errorf("null = %d %v, want it cleared", status, resp)
+		}
+	})
+
 	t.Run("a subset is written, merged, normalized and audited", func(t *testing.T) {
 		t.Parallel()
 		a := newApp(t)
@@ -679,10 +700,10 @@ func TestDeleteUserThatOwnsMachines(t *testing.T) {
 	}
 }
 
-// Changing or deleting the channel the portal mails through also needs manage:portal.
+// Changing or deleting a channel the portal uses (invites, staff notices) also needs manage:portal.
 func TestPortalMailChannelNeedsManagePortal(t *testing.T) {
 	t.Parallel()
-	portalChan, otherChan := uuid.New(), uuid.New()
+	portalChan, otherChan, staffChan := uuid.New(), uuid.New(), uuid.New()
 	for _, method := range []string{http.MethodPut, http.MethodDelete} {
 		for _, tc := range []struct {
 			name, role string
@@ -692,6 +713,7 @@ func TestPortalMailChannelNeedsManagePortal(t *testing.T) {
 			{"the portal's channel, without manage:portal", "viewer", portalChan, http.StatusForbidden},
 			{"another channel, without manage:portal", "viewer", otherChan, http.StatusNoContent},
 			{"the portal's channel, with manage:portal", "admin", portalChan, http.StatusNoContent},
+			{"the staff channel, without manage:portal", "viewer", staffChan, http.StatusForbidden},
 		} {
 			if method == http.MethodPut && tc.want == http.StatusNoContent {
 				continue // the update's own body is not this test's subject
@@ -701,7 +723,9 @@ func TestPortalMailChannelNeedsManagePortal(t *testing.T) {
 				store := newEpochStore()
 				store.putChannel(portalChan, db.NotificationChannel{Enabled: true, ChannelType: "email"})
 				store.putChannel(otherChan, db.NotificationChannel{Enabled: true, ChannelType: "email"})
+				store.putChannel(staffChan, db.NotificationChannel{Enabled: true, ChannelType: "slack"})
 				store.putSetting("portal.mail_channel_id", `"`+portalChan.String()+`"`)
+				store.putSetting("portal.staff_channel_id", `"`+staffChan.String()+`"`)
 				a := newEpochApp(t, store, epochOptions{})
 				resp := a.send(t, method, "/notification-channels/"+tc.channel.String(), "{}",
 					map[string]string{"X-Test-Acting-User": uuid.NewString(), "X-Test-Acting-Role": tc.role}, 20*time.Second)

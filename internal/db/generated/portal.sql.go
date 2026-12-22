@@ -103,7 +103,7 @@ func (q *Queries) FillBlankPortalMachineNames(ctx context.Context, arg FillBlank
 
 const getPortalAccess = `-- name: GetPortalAccess :one
 
-SELECT m.id, m.cluster_id, m.vmid, m.guest_type, m.pve_uid, m.guest_first_seen, m.owner_id, m.snapshot_limit, m.memory_snapshots, m.suspended_at, m.review_needed_at, m.detached_at, m.created_by, m.created_at, m.updated_at, m.display_name, m.identity_confirmed_at, m.tenure_started_at, m.people_limit, m.restore_limit, m.restore_attention_at, m.backup_limit, m.backup_schedule, m.backup_weekday, m.backup_hour, m.backup_next_at, COALESCE(m.owner_id = $1::uuid, false)::boolean AS is_owner, mu.permissions AS member_permissions
+SELECT m.id, m.cluster_id, m.vmid, m.guest_type, m.pve_uid, m.guest_first_seen, m.owner_id, m.snapshot_limit, m.memory_snapshots, m.suspended_at, m.review_needed_at, m.detached_at, m.created_by, m.created_at, m.updated_at, m.display_name, m.identity_confirmed_at, m.tenure_started_at, m.people_limit, m.restore_limit, m.restore_attention_at, m.backup_limit, m.backup_schedule, m.backup_weekday, m.backup_hour, m.backup_next_at, m.restore_attention_notified_at, m.review_notified_at, COALESCE(m.owner_id = $1::uuid, false)::boolean AS is_owner, mu.permissions AS member_permissions
 FROM portal_machines m
 LEFT JOIN portal_machine_users mu ON mu.machine_id = m.id AND mu.user_id = $1::uuid
 WHERE m.id = $2::uuid
@@ -117,34 +117,36 @@ type GetPortalAccessParams struct {
 }
 
 type GetPortalAccessRow struct {
-	ID                  uuid.UUID          `json:"id"`
-	ClusterID           uuid.UUID          `json:"cluster_id"`
-	Vmid                int32              `json:"vmid"`
-	GuestType           string             `json:"guest_type"`
-	PveUid              string             `json:"pve_uid"`
-	GuestFirstSeen      time.Time          `json:"guest_first_seen"`
-	OwnerID             pgtype.UUID        `json:"owner_id"`
-	SnapshotLimit       int32              `json:"snapshot_limit"`
-	MemorySnapshots     bool               `json:"memory_snapshots"`
-	SuspendedAt         pgtype.Timestamptz `json:"suspended_at"`
-	ReviewNeededAt      pgtype.Timestamptz `json:"review_needed_at"`
-	DetachedAt          pgtype.Timestamptz `json:"detached_at"`
-	CreatedBy           pgtype.UUID        `json:"created_by"`
-	CreatedAt           time.Time          `json:"created_at"`
-	UpdatedAt           time.Time          `json:"updated_at"`
-	DisplayName         string             `json:"display_name"`
-	IdentityConfirmedAt pgtype.Timestamptz `json:"identity_confirmed_at"`
-	TenureStartedAt     time.Time          `json:"tenure_started_at"`
-	PeopleLimit         int32              `json:"people_limit"`
-	RestoreLimit        int32              `json:"restore_limit"`
-	RestoreAttentionAt  pgtype.Timestamptz `json:"restore_attention_at"`
-	BackupLimit         int32              `json:"backup_limit"`
-	BackupSchedule      string             `json:"backup_schedule"`
-	BackupWeekday       int16              `json:"backup_weekday"`
-	BackupHour          int16              `json:"backup_hour"`
-	BackupNextAt        pgtype.Timestamptz `json:"backup_next_at"`
-	IsOwner             bool               `json:"is_owner"`
-	MemberPermissions   []string           `json:"member_permissions"`
+	ID                         uuid.UUID          `json:"id"`
+	ClusterID                  uuid.UUID          `json:"cluster_id"`
+	Vmid                       int32              `json:"vmid"`
+	GuestType                  string             `json:"guest_type"`
+	PveUid                     string             `json:"pve_uid"`
+	GuestFirstSeen             time.Time          `json:"guest_first_seen"`
+	OwnerID                    pgtype.UUID        `json:"owner_id"`
+	SnapshotLimit              int32              `json:"snapshot_limit"`
+	MemorySnapshots            bool               `json:"memory_snapshots"`
+	SuspendedAt                pgtype.Timestamptz `json:"suspended_at"`
+	ReviewNeededAt             pgtype.Timestamptz `json:"review_needed_at"`
+	DetachedAt                 pgtype.Timestamptz `json:"detached_at"`
+	CreatedBy                  pgtype.UUID        `json:"created_by"`
+	CreatedAt                  time.Time          `json:"created_at"`
+	UpdatedAt                  time.Time          `json:"updated_at"`
+	DisplayName                string             `json:"display_name"`
+	IdentityConfirmedAt        pgtype.Timestamptz `json:"identity_confirmed_at"`
+	TenureStartedAt            time.Time          `json:"tenure_started_at"`
+	PeopleLimit                int32              `json:"people_limit"`
+	RestoreLimit               int32              `json:"restore_limit"`
+	RestoreAttentionAt         pgtype.Timestamptz `json:"restore_attention_at"`
+	BackupLimit                int32              `json:"backup_limit"`
+	BackupSchedule             string             `json:"backup_schedule"`
+	BackupWeekday              int16              `json:"backup_weekday"`
+	BackupHour                 int16              `json:"backup_hour"`
+	BackupNextAt               pgtype.Timestamptz `json:"backup_next_at"`
+	RestoreAttentionNotifiedAt pgtype.Timestamptz `json:"restore_attention_notified_at"`
+	ReviewNotifiedAt           pgtype.Timestamptz `json:"review_notified_at"`
+	IsOwner                    bool               `json:"is_owner"`
+	MemberPermissions          []string           `json:"member_permissions"`
 }
 
 // Self-service portal (migrations/000177). A machine is keyed on (cluster_id,
@@ -182,6 +184,8 @@ func (q *Queries) GetPortalAccess(ctx context.Context, arg GetPortalAccessParams
 		&i.BackupWeekday,
 		&i.BackupHour,
 		&i.BackupNextAt,
+		&i.RestoreAttentionNotifiedAt,
+		&i.ReviewNotifiedAt,
 		&i.IsOwner,
 		&i.MemberPermissions,
 	)
@@ -189,7 +193,7 @@ func (q *Queries) GetPortalAccess(ctx context.Context, arg GetPortalAccessParams
 }
 
 const listPortalMachinesForUser = `-- name: ListPortalMachinesForUser :many
-SELECT m.id, m.cluster_id, m.vmid, m.guest_type, m.pve_uid, m.guest_first_seen, m.owner_id, m.snapshot_limit, m.memory_snapshots, m.suspended_at, m.review_needed_at, m.detached_at, m.created_by, m.created_at, m.updated_at, m.display_name, m.identity_confirmed_at, m.tenure_started_at, m.people_limit, m.restore_limit, m.restore_attention_at, m.backup_limit, m.backup_schedule, m.backup_weekday, m.backup_hour, m.backup_next_at, COALESCE(m.owner_id = $1::uuid, false)::boolean AS is_owner, mu.permissions AS member_permissions
+SELECT m.id, m.cluster_id, m.vmid, m.guest_type, m.pve_uid, m.guest_first_seen, m.owner_id, m.snapshot_limit, m.memory_snapshots, m.suspended_at, m.review_needed_at, m.detached_at, m.created_by, m.created_at, m.updated_at, m.display_name, m.identity_confirmed_at, m.tenure_started_at, m.people_limit, m.restore_limit, m.restore_attention_at, m.backup_limit, m.backup_schedule, m.backup_weekday, m.backup_hour, m.backup_next_at, m.restore_attention_notified_at, m.review_notified_at, COALESCE(m.owner_id = $1::uuid, false)::boolean AS is_owner, mu.permissions AS member_permissions
 FROM portal_machines m
 LEFT JOIN portal_machine_users mu ON mu.machine_id = m.id AND mu.user_id = $1::uuid
 WHERE m.detached_at IS NULL
@@ -198,34 +202,36 @@ ORDER BY m.created_at, m.id
 `
 
 type ListPortalMachinesForUserRow struct {
-	ID                  uuid.UUID          `json:"id"`
-	ClusterID           uuid.UUID          `json:"cluster_id"`
-	Vmid                int32              `json:"vmid"`
-	GuestType           string             `json:"guest_type"`
-	PveUid              string             `json:"pve_uid"`
-	GuestFirstSeen      time.Time          `json:"guest_first_seen"`
-	OwnerID             pgtype.UUID        `json:"owner_id"`
-	SnapshotLimit       int32              `json:"snapshot_limit"`
-	MemorySnapshots     bool               `json:"memory_snapshots"`
-	SuspendedAt         pgtype.Timestamptz `json:"suspended_at"`
-	ReviewNeededAt      pgtype.Timestamptz `json:"review_needed_at"`
-	DetachedAt          pgtype.Timestamptz `json:"detached_at"`
-	CreatedBy           pgtype.UUID        `json:"created_by"`
-	CreatedAt           time.Time          `json:"created_at"`
-	UpdatedAt           time.Time          `json:"updated_at"`
-	DisplayName         string             `json:"display_name"`
-	IdentityConfirmedAt pgtype.Timestamptz `json:"identity_confirmed_at"`
-	TenureStartedAt     time.Time          `json:"tenure_started_at"`
-	PeopleLimit         int32              `json:"people_limit"`
-	RestoreLimit        int32              `json:"restore_limit"`
-	RestoreAttentionAt  pgtype.Timestamptz `json:"restore_attention_at"`
-	BackupLimit         int32              `json:"backup_limit"`
-	BackupSchedule      string             `json:"backup_schedule"`
-	BackupWeekday       int16              `json:"backup_weekday"`
-	BackupHour          int16              `json:"backup_hour"`
-	BackupNextAt        pgtype.Timestamptz `json:"backup_next_at"`
-	IsOwner             bool               `json:"is_owner"`
-	MemberPermissions   []string           `json:"member_permissions"`
+	ID                         uuid.UUID          `json:"id"`
+	ClusterID                  uuid.UUID          `json:"cluster_id"`
+	Vmid                       int32              `json:"vmid"`
+	GuestType                  string             `json:"guest_type"`
+	PveUid                     string             `json:"pve_uid"`
+	GuestFirstSeen             time.Time          `json:"guest_first_seen"`
+	OwnerID                    pgtype.UUID        `json:"owner_id"`
+	SnapshotLimit              int32              `json:"snapshot_limit"`
+	MemorySnapshots            bool               `json:"memory_snapshots"`
+	SuspendedAt                pgtype.Timestamptz `json:"suspended_at"`
+	ReviewNeededAt             pgtype.Timestamptz `json:"review_needed_at"`
+	DetachedAt                 pgtype.Timestamptz `json:"detached_at"`
+	CreatedBy                  pgtype.UUID        `json:"created_by"`
+	CreatedAt                  time.Time          `json:"created_at"`
+	UpdatedAt                  time.Time          `json:"updated_at"`
+	DisplayName                string             `json:"display_name"`
+	IdentityConfirmedAt        pgtype.Timestamptz `json:"identity_confirmed_at"`
+	TenureStartedAt            time.Time          `json:"tenure_started_at"`
+	PeopleLimit                int32              `json:"people_limit"`
+	RestoreLimit               int32              `json:"restore_limit"`
+	RestoreAttentionAt         pgtype.Timestamptz `json:"restore_attention_at"`
+	BackupLimit                int32              `json:"backup_limit"`
+	BackupSchedule             string             `json:"backup_schedule"`
+	BackupWeekday              int16              `json:"backup_weekday"`
+	BackupHour                 int16              `json:"backup_hour"`
+	BackupNextAt               pgtype.Timestamptz `json:"backup_next_at"`
+	RestoreAttentionNotifiedAt pgtype.Timestamptz `json:"restore_attention_notified_at"`
+	ReviewNotifiedAt           pgtype.Timestamptz `json:"review_notified_at"`
+	IsOwner                    bool               `json:"is_owner"`
+	MemberPermissions          []string           `json:"member_permissions"`
 }
 
 func (q *Queries) ListPortalMachinesForUser(ctx context.Context, userID uuid.UUID) ([]ListPortalMachinesForUserRow, error) {
@@ -264,6 +270,8 @@ func (q *Queries) ListPortalMachinesForUser(ctx context.Context, userID uuid.UUI
 			&i.BackupWeekday,
 			&i.BackupHour,
 			&i.BackupNextAt,
+			&i.RestoreAttentionNotifiedAt,
+			&i.ReviewNotifiedAt,
 			&i.IsOwner,
 			&i.MemberPermissions,
 		); err != nil {

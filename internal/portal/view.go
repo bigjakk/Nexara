@@ -126,6 +126,8 @@ type RestoreView struct {
 	// Attention is true while the machine waits for its provider: power, Check and Restore answer
 	// needs_provider. False otherwise, a retryable failed restore included.
 	Attention bool `json:"attention"`
+	// ProviderTold is true once staff were sent a notice about it: only then may a page say so.
+	ProviderTold bool `json:"provider_told"`
 }
 
 // MachineDetail is one machine's page.
@@ -231,7 +233,7 @@ func RestoreViewOf(a Access) *RestoreView {
 		return nil
 	}
 	return &RestoreView{
-		State: r.State, StartedAt: r.StartedAt.UTC().Format(time.RFC3339), BackupTime: r.BackupTime.UTC().Format(time.RFC3339), Outcome: r.Outcome, Attention: a.RestoreNeedsProvider(),
+		State: r.State, StartedAt: r.StartedAt.UTC().Format(time.RFC3339), BackupTime: r.BackupTime.UTC().Format(time.RFC3339), Outcome: r.Outcome, Attention: a.RestoreNeedsProvider(), ProviderTold: a.ProviderTold,
 	}
 }
 

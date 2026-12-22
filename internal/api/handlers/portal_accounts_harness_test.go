@@ -414,6 +414,9 @@ func (a *epochApp) mountPortalAccounts(t *testing.T, app *fiber.App, rdb *redis.
 
 		"mail_channel_updated_at": {Type: apischema.String, Optional: true},
 
+		"staff_channel_id":         {Type: apischema.String, Optional: true, Pattern: apischema.Rule("uuid-or-empty")},
+		"staff_channel_updated_at": {Type: apischema.String, Optional: true},
+
 		"allow_insecure_url": {Type: apischema.Boolean, Optional: true, Default: false},
 	}, nil, a.portalAdmin.UpdateSettings))
 	alerts := &AlertHandler{queries: queries, pool: a.pool}

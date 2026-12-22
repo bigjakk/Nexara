@@ -144,6 +144,7 @@ export const ownBackups = (
   left_today: 3,
   running: null,
   held: false,
+  last_failure: null,
   ...over,
 });
 
@@ -153,5 +154,6 @@ export const restore = (over: Partial<PortalRestore> = {}): PortalRestore => ({
   backup_time: "2026-12-15T02:00:00Z",
   outcome: "",
   attention: false,
+  provider_told: true,
   ...over,
 });

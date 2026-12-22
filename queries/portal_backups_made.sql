@@ -293,3 +293,11 @@ SELECT COALESCE(b.due_at, b.created_at)::timestamptz AS due FROM portal_backups 
 JOIN portal_machines m ON m.id = b.machine_id
 WHERE b.machine_id = sqlc.arg(machine_id)::uuid AND b.scheduled AND b.created_at >= m.tenure_started_at
 ORDER BY COALESCE(b.due_at, b.created_at) DESC LIMIT 1;
+
+-- name: GetNewestPortalBackupOfMachine :one
+-- The machine's newest backup row of the current tenure, whatever became of it.
+SELECT b.state, b.scheduled, b.created_at FROM portal_backups b
+JOIN portal_machines m ON m.id = b.machine_id
+WHERE b.machine_id = sqlc.arg(machine_id)::uuid AND b.created_at >= m.tenure_started_at
+ORDER BY b.created_at DESC, b.id DESC
+LIMIT 1;

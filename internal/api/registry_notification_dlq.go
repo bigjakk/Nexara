@@ -138,6 +138,8 @@ func registerNotificationDLQEndpoints(reg *Registry, h *handlers.NotificationDLQ
 			"honoured. Requires manage:notification_channel as well as manage:notification_dlq — a replay " +
 			"sends a real notification on behalf of a channel the caller may not otherwise be allowed to " +
 			"test or modify — and, for an entry that names a cluster, manage:notification_dlq on that cluster too. " +
+			"A CVE or portal notice's entry also takes the right to read its payload (view:cve_scan; or manage:portal and view " +
+			"on the guest's kind, view:vm or view:container), else 403. " +
 			"An entry another replay is still sending is refused with 409, and nothing is sent.",
 		Group:       "Notification Channels",
 		Permissions: globalCheck("manage", "notification_dlq"),

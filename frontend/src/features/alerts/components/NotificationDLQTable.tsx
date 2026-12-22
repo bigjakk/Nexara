@@ -414,7 +414,11 @@ function DLQRow({
               {t("notificationDLQTable.storedPayload")}
             </div>
             {entry.payload === null ? (
-              <p className="text-muted-foreground">{t("dlqPayloadHidden")}</p>
+              <p className="text-muted-foreground">
+                {entry.payload_hidden === "portal_notice"
+                  ? t("dlqPortalPayloadHidden")
+                  : t("dlqPayloadHidden")}
+              </p>
             ) : (
               <pre className="whitespace-pre-wrap rounded-md bg-background p-2.5">
                 {JSON.stringify(entry.payload, null, 2)}

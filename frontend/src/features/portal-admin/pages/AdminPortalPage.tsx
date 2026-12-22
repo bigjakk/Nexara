@@ -97,10 +97,23 @@ function AccessSection({ settings }: { settings: PortalSettings }) {
 
   const [enabled, setEnabled] = useState(settings.enabled);
   const [url, setUrl] = useState(settings.public_url);
-  const [channel, setChannel] = useState(
-    settings.mail_channel_id ?? NO_CHANNEL,
-  );
+  // The channels the form was loaded or last saved with: only a change from
+  // these is sent, so a later re-read never makes an untouched form send one.
+  const [loaded, setLoaded] = useState({
+    mail: settings.mail_channel_id ?? NO_CHANNEL,
+    staff: settings.staff_channel_id ?? NO_CHANNEL,
+  });
+  const [channel, setChannel] = useState(loaded.mail);
   const chosenChannel = emailChannels.find((c) => c.id === channel);
+  // Staff are told through any kind of channel.
+  const enabledChannels = channels.data?.filter((c) => c.enabled) ?? [];
+  const [staff, setStaff] = useState(loaded.staff);
+  const chosenStaff = enabledChannels.find((c) => c.id === staff);
+  // A saved channel since disabled or deleted tells nobody either.
+  const nobodyTold =
+    settings.staff_channel_id === null ||
+    (channels.data !== undefined &&
+      !enabledChannels.some((c) => c.id === settings.staff_channel_id));
   const [error, setError] = useState<unknown>(null);
   const [saved, setSaved] = useState(false);
   const [insecure, setInsecure] = useState<ConfirmRequired | null>(null);
@@ -109,7 +122,8 @@ function AccessSection({ settings }: { settings: PortalSettings }) {
   const dirty =
     enabled !== settings.enabled ||
     url.trim() !== settings.public_url ||
-    channel !== (settings.mail_channel_id ?? NO_CHANNEL);
+    channel !== loaded.mail ||
+    staff !== loaded.staff;
 
   // `acknowledged` answers the plain-http prompt.
   const save = (acknowledged = false) => {
@@ -120,10 +134,24 @@ function AccessSection({ settings }: { settings: PortalSettings }) {
       update.mutateAsync({
         enabled,
         public_url: url.trim(),
-        mail_channel_id: channel === NO_CHANNEL ? null : channel,
-        // The channel as this page showed it: the server refuses it if it was edited since.
-        ...(chosenChannel
-          ? { mail_channel_updated_at: chosenChannel.updated_at }
+        // A channel is sent only when changed: a saved one since disabled or
+        // deleted would be refused, and the whole save with it. With it goes the
+        // channel as this page showed it, refused if it was edited since.
+        ...(channel !== loaded.mail
+          ? {
+              mail_channel_id: channel === NO_CHANNEL ? null : channel,
+              ...(chosenChannel
+                ? { mail_channel_updated_at: chosenChannel.updated_at }
+                : {}),
+            }
+          : {}),
+        ...(staff !== loaded.staff
+          ? {
+              staff_channel_id: staff === NO_CHANNEL ? null : staff,
+              ...(chosenStaff
+                ? { staff_channel_updated_at: chosenStaff.updated_at }
+                : {}),
+            }
           : {}),
         ...(acknowledged ? { allow_insecure_url: true } : {}),
       }),
@@ -134,6 +162,11 @@ function AccessSection({ settings }: { settings: PortalSettings }) {
           setEnabled(data.enabled);
           setUrl(data.public_url);
           setChannel(data.mail_channel_id ?? NO_CHANNEL);
+          setStaff(data.staff_channel_id ?? NO_CHANNEL);
+          setLoaded({
+            mail: data.mail_channel_id ?? NO_CHANNEL,
+            staff: data.staff_channel_id ?? NO_CHANNEL,
+          });
           setSaved(true);
         },
         onError: (e) => {
@@ -252,6 +285,29 @@ function AccessSection({ settings }: { settings: PortalSettings }) {
           </SelectContent>
         </Select>
         <FieldError message={fields["mail_channel_id"]} />
+      </SettingRow>
+      <SettingRow
+        label={t("page.staffChannel")}
+        description={t("page.staffChannelHint")}
+        htmlFor="portal-staff-channel"
+      >
+        <Select value={staff} onValueChange={setStaff}>
+          <SelectTrigger id="portal-staff-channel">
+            <SelectValue placeholder={t("page.selectStaffChannel")} />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={NO_CHANNEL}>{t("page.noChannel")}</SelectItem>
+            {enabledChannels.map((c) => (
+              <SelectItem key={c.id} value={c.id}>
+                {c.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <FieldError message={fields["staff_channel_id"]} />
+        {nobodyTold && (
+          <WarningCallout>{t("page.staffChannelNone")}</WarningCallout>
+        )}
       </SettingRow>
       <SettingsFooter>
         {error !== null && Object.keys(fields).length === 0 && (

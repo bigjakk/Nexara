@@ -15,6 +15,7 @@ const settings: PortalSettings = {
   enabled: false,
   public_url: "",
   mail_channel_id: null,
+  staff_channel_id: null,
   defaults: {
     snapshot_limit: 3,
     people_limit: 5,
@@ -56,10 +57,13 @@ const machine = {
   restore_attention_at: "2026-12-11T10:05:00Z",
 };
 
-function stub(writes: Record<string, unknown> = {}) {
+function stub(
+  writes: Record<string, unknown> = {},
+  saved: Partial<PortalSettings> = {},
+) {
   return stubApi(
     {
-      [SETTINGS]: settings,
+      [SETTINGS]: { ...settings, ...saved },
       "/api/v1/notification-channels": listOf([
         channel("a", "email"),
         channel("b", "webhook"),
@@ -150,6 +154,62 @@ describe("AdminPortalPage", () => {
         mail_channel_id: "a",
         mail_channel_updated_at: "2026-12-01T00:00:00Z",
       },
+    ]);
+  });
+
+  it("warns that nobody is told, and saves any enabled channel as the staff one", async () => {
+    stub({ [`PUT ${SETTINGS}`]: settings });
+    const user = userEvent.setup();
+    renderWithProviders(<AdminPortalPage />);
+
+    expect(
+      await screen.findByText(
+        "Nobody is told when a customer's machine needs you.",
+      ),
+    ).toBeInTheDocument();
+    await user.click(screen.getByLabelText("Tell staff through"));
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "None",
+      "email-a",
+      "webhook-b",
+    ]);
+    await user.click(screen.getByRole("option", { name: "webhook-b" }));
+    await user.click(
+      screen.getAllByRole("button", { name: "Save" }).at(0) as HTMLElement,
+    );
+    await waitFor(() => {
+      expect(bodiesOf("PUT", SETTINGS)).toEqual([
+        expect.objectContaining({
+          staff_channel_id: "b",
+          staff_channel_updated_at: "2026-12-01T00:00:00Z",
+        }),
+      ]);
+    });
+  });
+
+  // The server refuses a disabled channel, so an unchanged one must not ride along.
+  it("warns of saved channels since disabled, and saves past them", async () => {
+    const api = stub(
+      { [`PUT ${SETTINGS}`]: settings },
+      { mail_channel_id: "c", staff_channel_id: "c" },
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<AdminPortalPage />);
+
+    expect(
+      await screen.findByText(
+        "Nobody is told when a customer's machine needs you.",
+      ),
+    ).toBeInTheDocument();
+    await user.click(screen.getByLabelText("Portal enabled"));
+    await user.click(
+      screen.getAllByRole("button", { name: "Save" }).at(0) as HTMLElement,
+    );
+    await waitFor(() => {
+      expect(api.writes()).toEqual([`PUT ${SETTINGS}`]);
+    });
+    expect(bodiesOf("PUT", SETTINGS)).toEqual([
+      { enabled: true, public_url: "" },
     ]);
   });
 

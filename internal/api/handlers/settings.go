@@ -163,10 +163,11 @@ var reservedGlobalSettings = map[string]settingOwner{
 	virtioWinMirrorSettingKey: {Endpoint: "/api/v1/virtio-win/mirror", Action: "manage", Resource: "settings"},
 	// The self-service portal's settings. Phase 2 builds the endpoint; until then
 	// nothing writes them through the API, and the generic routes refuse them.
-	portal.KeyEnabled:     portalSettingsOwner,
-	portal.KeyDefaults:    portalSettingsOwner,
-	portal.KeyPublicURL:   portalSettingsOwner,
-	portal.KeyMailChannel: portalSettingsOwner,
+	portal.KeyEnabled:      portalSettingsOwner,
+	portal.KeyDefaults:     portalSettingsOwner,
+	portal.KeyPublicURL:    portalSettingsOwner,
+	portal.KeyMailChannel:  portalSettingsOwner,
+	portal.KeyStaffChannel: portalSettingsOwner,
 }
 
 var portalSettingsOwner = settingOwner{Endpoint: "/api/v1/portal-admin/settings", Action: "manage", Resource: "portal"}

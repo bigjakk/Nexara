@@ -540,8 +540,10 @@ export interface NotificationDLQEntry {
   channel_name: string;
   alert_id?: string;
   rule_id?: string;
-  /** null when hidden: a CVE notice's, without view:cve_scan on its cluster. */
+  /** null when hidden: see payload_hidden. */
   payload: Record<string, unknown> | null;
+  /** A CVE notice needs view:cve_scan; a portal notice manage:portal and view on the guest's kind. */
+  payload_hidden?: "cve_notice" | "portal_notice";
   last_error: string;
   attempt_count: number;
   state: DLQState;
@@ -1674,15 +1676,22 @@ export interface PortalSettings {
   enabled: boolean;
   public_url: string;
   mail_channel_id: string | null;
+  /** Who is told when a customer's machine needs staff; null is nobody. */
+  staff_channel_id: string | null;
   defaults: PortalDefaults;
   ready: { public_url: boolean; mail: boolean };
 }
 
 export type UpdatePortalSettings = Partial<
-  Pick<PortalSettings, "enabled" | "public_url" | "mail_channel_id"> & {
+  Pick<
+    PortalSettings,
+    "enabled" | "public_url" | "mail_channel_id" | "staff_channel_id"
+  > & {
     defaults: Partial<PortalDefaults>;
     /** The chosen channel's updated_at as the page showed it; a later edit answers 409 channel_changed. */
     mail_channel_updated_at: string;
+    /** The same for the staff channel. */
+    staff_channel_updated_at: string;
     /** Confirms a plain-http portal address. */
     allow_insecure_url: boolean;
   }
@@ -1767,6 +1776,8 @@ export interface PortalRestore {
   outcome: PortalRestoreOutcome;
   /** True while staff hold the machine after a restore: power, Check and Restore answer 409 needs_provider. */
   attention: boolean;
+  /** Staff were sent a notice about it: only then may the page say they were told. */
+  provider_told: boolean;
 }
 
 export interface PortalMachineDetail extends PortalMachine {
@@ -1843,6 +1854,8 @@ export interface PortalOwnBackups {
   running: { started_at: string; scheduled: boolean } | null;
   /** Staff hold the machine after a restore: backups and deletes wait, even when the restore may be retried. */
   held: boolean;
+  /** The newest backup, when it failed; null once a later one ran or is running. */
+  last_failure: { at: string; scheduled: boolean } | null;
 }
 
 export type PortalBackupScheduleKind = "off" | "daily" | "weekly";

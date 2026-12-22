@@ -196,7 +196,12 @@ export function PortalMachinePage({ tab = "overview" }: { tab?: MachineTab }) {
       )}
       {(reason ?? (held ? "held" : null)) !== null && (
         <p role="status" className="text-sm text-muted-foreground">
-          {t(`notice.${reason ?? "held"}`)}
+          {t(
+            `notice.${
+              reason ??
+              (m.restore?.provider_told === true ? "held" : "heldUntold")
+            }`,
+          )}
         </p>
       )}
       <Tabs

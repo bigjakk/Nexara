@@ -350,7 +350,8 @@ func TestPortalBackupListOwnBackups(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			w := newMadeWorld(t)
-			w.eng.summary = portalbackup.Summary{Count: 2, Limit: 3, LeftToday: 1, Running: &portalbackup.Running{StartedAt: w.now, Scheduled: true}}
+			w.eng.summary = portalbackup.Summary{Count: 2, Limit: 3, LeftToday: 1, Running: &portalbackup.Running{StartedAt: w.now, Scheduled: true},
+				LastFailure: &portalbackup.Failure{At: t0Made, Scheduled: true}}
 			if tc.edit != nil {
 				tc.edit(w)
 			}
@@ -362,6 +363,9 @@ func TestPortalBackupListOwnBackups(t *testing.T) {
 			first, _ := b[0].(map[string]any)
 			own, _ := out["own_backups"].(map[string]any)
 			run, _ := own["running"].(map[string]any)
+			if failed, _ := own["last_failure"].(map[string]any); failed["at"] != t0Made.Format(time.RFC3339) || failed["scheduled"] != true {
+				t.Errorf("last_failure in %s", raw)
+			}
 			if first["origin"] != tc.origin || first["status"] != tc.status || own["available"] != tc.available || own["held"] != tc.held || own["count"] != float64(2) ||
 				own["limit"] != float64(3) || own["left_today"] != float64(1) || run["scheduled"] != true || run["started_at"] != w.now.Format(time.RFC3339) {
 				t.Errorf("answer %s", raw)

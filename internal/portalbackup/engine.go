@@ -121,6 +121,7 @@ type Queries interface {
 	ListDuePortalBackupMachines(ctx context.Context, now time.Time) ([]db.ListDuePortalBackupMachinesRow, error)
 	AdvancePortalBackupNext(ctx context.Context, arg db.AdvancePortalBackupNextParams) (int64, error)
 	GetOpenPortalBackupOfMachine(ctx context.Context, machineID uuid.UUID) (db.GetOpenPortalBackupOfMachineRow, error)
+	GetNewestPortalBackupOfMachine(ctx context.Context, machineID uuid.UUID) (db.GetNewestPortalBackupOfMachineRow, error)
 
 	GetVMByClusterAndVmid(ctx context.Context, arg db.GetVMByClusterAndVmidParams) (db.Vm, error)
 	GetNode(ctx context.Context, id uuid.UUID) (db.Node, error)

@@ -1034,7 +1034,7 @@ func (e *Engine) dispatchToChannel(ctx context.Context, rule db.AlertRule, alert
 
 	payload.Message = e.ruleMessage(rule, payload, alertMessage(rule, resourceName, value))
 
-	e.deliver(ctx, channelID, payload, dlqRef{alertID: alertID, ruleID: rule.ID, clusterID: rule.ClusterID})
+	_ = e.deliver(ctx, channelID, payload, dlqRef{alertID: alertID, ruleID: rule.ID, clusterID: rule.ClusterID}, false)
 }
 
 // dlqRef is what a dispatch's dead letter is filed under: its alert and rule,
@@ -1051,19 +1051,36 @@ type dlqRef struct {
 // that was not is logged, and dead-lettered when the channel's settings could
 // not be read or its rate limit refused it.
 func (e *Engine) SendNotice(ctx context.Context, channelID, clusterID uuid.UUID, payload AlertPayload) bool {
-	return e.deliver(ctx, channelID, payload, dlqRef{clusterID: pgtype.UUID{Bytes: clusterID, Valid: clusterID != uuid.Nil}})
+	return e.deliver(ctx, channelID, payload, noticeRef(clusterID), false) == nil
 }
 
-// deliver hands payload to a channel. It reports whether the send was started.
-func (e *Engine) deliver(ctx context.Context, channelID uuid.UUID, payload AlertPayload, ref dlqRef) bool {
+// DeliverNotice is SendNotice that waits for the send, retries included: nil only if the channel
+// took the notice, for a caller that goes on to say someone was told. ErrRateLimited is a refusal
+// by the channel's rate limit, not a failure of the channel.
+func (e *Engine) DeliverNotice(ctx context.Context, channelID, clusterID uuid.UUID, payload AlertPayload) error {
+	return e.deliver(ctx, channelID, payload, noticeRef(clusterID), true)
+}
+
+func noticeRef(clusterID uuid.UUID) dlqRef {
+	return dlqRef{clusterID: pgtype.UUID{Bytes: clusterID, Valid: clusterID != uuid.Nil}}
+}
+
+// ErrRateLimited is a notice the channel's rate limit refused.
+var ErrRateLimited = errors.New("channel rate limit exceeded")
+
+var errNotSent = errors.New("notification not sent")
+
+// deliver hands payload to a channel. Its error says the send was not started, or with wait that
+// it did not succeed.
+func (e *Engine) deliver(ctx context.Context, channelID uuid.UUID, payload AlertPayload, ref dlqRef, wait bool) error {
 	if e.registry == nil || channelID == uuid.Nil {
-		return false
+		return errNotSent
 	}
 
 	channel, err := e.queries.GetNotificationChannelEnabled(ctx, channelID)
 	if err != nil {
 		e.logger.Warn("channel not found or disabled for dispatch", "channel_id", channelID, "error", err)
-		return false
+		return errNotSent
 	}
 
 	configJSON, err := crypto.Decrypt(channel.ConfigEncrypted, e.encryptionKey)
@@ -1071,13 +1088,13 @@ func (e *Engine) deliver(ctx context.Context, channelID uuid.UUID, payload Alert
 		e.logger.Error("failed to decrypt channel config", "channel_id", channelID, "error", err)
 		// Persistent failure — surface in DLQ so the operator can rotate the key.
 		e.writeDLQ(ctx, channel, ref, AlertPayload{}, "decrypt channel config: "+err.Error(), 0, "config_error")
-		return false
+		return errNotSent
 	}
 
 	dispatcher, ok := e.registry.Get(channel.ChannelType)
 	if !ok {
 		e.logger.Warn("no dispatcher for channel type", "type", channel.ChannelType)
-		return false
+		return errNotSent
 	}
 
 	// Per-channel rate-limit: a flapping rule shouldn't drown the channel.
@@ -1089,18 +1106,24 @@ func (e *Engine) deliver(ctx context.Context, channelID uuid.UUID, payload Alert
 		e.writeDLQ(ctx, channel, ref, payload,
 			"channel rate limit exceeded; flapping rule throttled",
 			0, "rate_limited")
-		return false
+		return ErrRateLimited
 	}
 
 	// Retry/backoff + DLQ on final failure happen in a detached goroutine so
 	// the evaluation tick is never blocked on a dead endpoint.
+	if wait {
+		if !e.sendWithRetry(channel, ref, payload, json.RawMessage(configJSON), dispatcher) {
+			return errNotSent
+		}
+		return nil
+	}
 	go e.sendWithRetry(channel, ref, payload, json.RawMessage(configJSON), dispatcher)
-	return true
+	return nil
 }
 
 // sendWithRetry runs the retry schedule for a single dispatch and persists
 // either the success (MarkAlertNotificationSent) or the final failure (DLQ
-// row). Splits out from dispatchToChannel for unit testing — the goroutine
+// row), and reports which. Splits out from dispatchToChannel for unit testing — the goroutine
 // is the boundary that makes the goroutine-internal cleanup ctx loadbearing.
 func (e *Engine) sendWithRetry(
 	channel db.NotificationChannel,
@@ -1108,7 +1131,7 @@ func (e *Engine) sendWithRetry(
 	payload AlertPayload,
 	configJSON json.RawMessage,
 	dispatcher Dispatcher,
-) {
+) bool {
 	// Derive from shutdownCtx so SIGTERM aborts in-flight retries before
 	// the pgx pool is torn down. The 60-second cap is well above the
 	// 5-second worst-case retry window and dispatcher HTTP timeouts.
@@ -1127,7 +1150,7 @@ func (e *Engine) sendWithRetry(
 		if ref.alertID != uuid.Nil {
 			_ = e.queries.MarkAlertNotificationSent(sendCtx, ref.alertID)
 		}
-		return
+		return true
 	}
 
 	e.logger.Error("notification dispatch failed",
@@ -1135,6 +1158,7 @@ func (e *Engine) sendWithRetry(
 		"attempts", attempts, "error", FailureReason(err, configJSON))
 	// The dead letter, which every Viewer reads, keeps the failure's class.
 	e.writeDLQ(sendCtx, channel, ref, payload, FailureClass(err, configJSON), attempts, "send_failed")
+	return false
 }
 
 // writeDLQ persists a failure record. Errors during the DLQ write itself are
@@ -1152,6 +1176,10 @@ func (e *Engine) writeDLQ(
 	attempts int,
 	failureKind string,
 ) {
+	// The send's own context may be what failed it, expired or cancelled.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+
 	state := "pending"
 	if failureKind == "rate_limited" {
 		state = "rate_limited"
@@ -1332,6 +1360,11 @@ func (e *Engine) ReplayDLQ(ctx context.Context, dlqID uuid.UUID) error {
 	_ = e.queries.MarkNotificationDLQResolved(done, dlqID)
 	if row.AlertID.Valid {
 		_ = e.queries.MarkAlertNotificationSent(done, uuidFromPgtype(row.AlertID))
+	}
+	if !row.RuleID.Valid {
+		if _, err := SettlePortalNotice(done, e.queries, payload); err != nil {
+			e.logger.Error("recording a replayed portal notice failed", "dlq_id", dlqID, "error", err)
+		}
 	}
 	e.logger.Info("DLQ entry replayed",
 		"dlq_id", dlqID, "channel_id", channelID, "attempts", attempts)

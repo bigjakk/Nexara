@@ -276,9 +276,13 @@ func ownBackups(ctx context.Context, eng portalBackupEngine, store portalBackupM
 	if sum.Running != nil {
 		running = fiber.Map{"started_at": sum.Running.StartedAt.UTC().Format(time.RFC3339), "scheduled": sum.Running.Scheduled}
 	}
+	var failed any
+	if f := sum.LastFailure; f != nil {
+		failed = fiber.Map{"at": f.At.UTC().Format(time.RFC3339), "scheduled": f.Scheduled}
+	}
 	// held is the raw hold after a restore (restore_attention_at), which backups wait for even when the
 	// customer may retry the restore.
-	return fiber.Map{"available": available, "count": sum.Count, "limit": sum.Limit, "left_today": sum.LeftToday, "running": running, "held": a.RestoreAttention}, nil
+	return fiber.Map{"available": available, "count": sum.Count, "limit": sum.Limit, "left_today": sum.LeftToday, "running": running, "held": a.RestoreAttention, "last_failure": failed}, nil
 }
 
 // portalBackupMarkKey is a listed backup's place, as the engine keys its rows.

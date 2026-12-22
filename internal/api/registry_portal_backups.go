@@ -75,10 +75,10 @@ func registerPortalBackupListEndpoint(reg *Registry, h *handlers.PortalBackupHan
 			"provider (a backup is marked as made in the portal only while Nexara's record of it holds). Only backups on the storages staff offer, taken after this owner's tenure began and read as " +
 			"this machine's own are listed; a backup not read yet is only counted in checking_count. restores_left_today is the " +
 			"machine's restores left in the day (its limit less those that reached running in the last 24 hours) and restore the " +
-			"open restore, else the latest, as {state, started_at, backup_time, outcome, attention}, or null (attention is true while the machine waits for its provider: power, Check and Restore then answer 409 needs_provider). own_backups is " +
+			"open restore, else the latest, as {state, started_at, backup_time, outcome, attention, provider_told}, or null (attention is true while the machine waits for its provider: power, Check and Restore then answer 409 needs_provider; provider_told is true only once a notice of it reached staff). own_backups is " +
 			"{available, held, count, limit, left_today, running}: whether Back up now and the schedule can be used, whether staff hold the " +
 			"machine after a restore (backups and deletes then wait, even when the restore may be retried), the backups made in the portal, " +
-			"the limit kept, the Back up now requests left today and the open backup as {started_at, scheduled} or null. Made from what " +
+			"the limit kept, the Back up now requests left today, the open backup as {started_at, scheduled} or null and last_failure, {at, scheduled} when the newest backup failed, else null. Made from what " +
 			"Nexara already holds: no Proxmox call. A machine whose identity is not known answers no backups and unavailable \"ask_provider\". Limited per user (its own bucket). An interactive session only: an API key gets 403.",
 		Group:       "Portal",
 		Permissions: Permissions{Portal: "backup.read"},

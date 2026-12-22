@@ -54,6 +54,12 @@ UPDATE notification_dlq
 SET state = 'resolved', updated_at = now()
 WHERE id = $1;
 
+-- name: ResolveNotificationDLQByDedupKey :execrows
+-- Closes the open failures of a notice that has since gone out. One being replayed settles itself.
+UPDATE notification_dlq
+SET state = 'resolved', updated_at = now()
+WHERE state IN ('pending', 'rate_limited') AND payload->>'dedup_key' = sqlc.arg(dedup_key)::text;
+
 -- name: DismissNotificationDLQ :exec
 UPDATE notification_dlq
 SET state = 'dismissed', updated_at = now()

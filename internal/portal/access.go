@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	db "github.com/bigjakk/nexara/internal/db/generated"
 )
@@ -67,6 +68,8 @@ type Access struct {
 	BackupLimit     int  // the backups made in the portal it keeps; 0 turns them off
 	// RestoreAttention is set while a restore left the machine needing staff (restore_attention_at).
 	RestoreAttention bool
+	// ProviderTold is set once staff were sent a notice of the flag (or, when it is cleared, of this restore).
+	ProviderTold bool
 
 	// Restore is the open restore of the machine, else its latest; nil when it has had none.
 	Restore *Restore
@@ -179,10 +182,24 @@ func Load(ctx context.Context, q Querier, userID, machineID uuid.UUID) (Access, 
 	case !errors.Is(err, pgx.ErrNoRows):
 		return Access{}, fmt.Errorf("portal restore state: %w", err)
 	}
+	a.ProviderTold = providerTold(row.RestoreAttentionAt, row.RestoreAttentionNotifiedAt, a.Restore)
 	if d.State == Available {
 		a.vm = &vm
 	}
 	return a, nil
+}
+
+// providerTold reports a notice of the current flag; told is the time of the flag that was told.
+// Once staff clear the flag it stays true only for the restore that was told: its flag was set when
+// it ended, so after it began, and before any later one did.
+func providerTold(flag, told pgtype.Timestamptz, r *Restore) bool {
+	if !told.Valid {
+		return false
+	}
+	if flag.Valid {
+		return told.Time.Equal(flag.Time)
+	}
+	return r != nil && !told.Time.Before(r.StartedAt)
 }
 
 // Holds reports whether the person holds p: machine.read always, an owner

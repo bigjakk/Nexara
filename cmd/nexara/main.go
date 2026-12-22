@@ -30,6 +30,7 @@ import (
 	"github.com/bigjakk/nexara/internal/debug"
 	"github.com/bigjakk/nexara/internal/migration"
 	"github.com/bigjakk/nexara/internal/portal"
+	"github.com/bigjakk/nexara/internal/portalnotice"
 	"github.com/bigjakk/nexara/internal/portalrestore"
 	"github.com/bigjakk/nexara/internal/scheduler"
 	"github.com/bigjakk/nexara/internal/ws"
@@ -1129,6 +1130,18 @@ func runScheduler(ctx context.Context, cfg *config.Config, application *app.App,
 			// guest's own reboot, which nothing here triggers or observes.
 			{name: "guest_tools_reconcile", every: 60 * time.Second, run: sched.RunGuestToolsReconcile},
 			{name: "ldap_sync", every: 1 * time.Minute, run: ldapSync, note: "the config's Sync Interval, default 60m"},
+		}
+		// Tells staff when a customer's machine needs them (a flagged restore, a review). Without an
+		// ENCRYPTION_KEY there is no channel to read.
+		if application.AlertEngine != nil {
+			engines = append(engines, struct {
+				name       string
+				every      time.Duration
+				run        func(context.Context)
+				perCluster bool
+				note       string
+			}{name: "portal_staff_notices", every: 15 * time.Second,
+				run: portalnotice.New(queries, application.AlertEngine, restorePub, logger).Run})
 		}
 		// The portal's customer-made backups: the schedule starts what is due (a minute apart is the
 		// resolution of the schedule), and the reconcile settles what was started, from the database.
