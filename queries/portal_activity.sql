@@ -31,6 +31,7 @@ WITH feed AS (
      LEFT JOIN portal_restores pr ON pr.id::text = (a.details->>'restore_id')
        AND pr.machine_id = sqlc.arg('machine_id')::uuid
      WHERE a.cluster_id = sqlc.arg('cluster_id') AND a.vmid = sqlc.arg('vmid')
+       AND a.resource_type <> 'task' -- staff stopping one of the guest's tasks is a 'stop' too, but not of the machine
        AND a.action = ANY(sqlc.arg('actions')::text[])
        AND (a.source = 'nexara' OR a.action = ANY(sqlc.arg('native_actions')::text[]))
        AND COALESCE(a.details->>'silent', '') <> 'true'

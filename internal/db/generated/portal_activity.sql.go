@@ -56,6 +56,7 @@ WITH feed AS (
      LEFT JOIN portal_restores pr ON pr.id::text = (a.details->>'restore_id')
        AND pr.machine_id = $2::uuid
      WHERE a.cluster_id = $3 AND a.vmid = $4
+       AND a.resource_type <> 'task' -- staff stopping one of the guest's tasks is a 'stop' too, but not of the machine
        AND a.action = ANY($5::text[])
        AND (a.source = 'nexara' OR a.action = ANY($6::text[]))
        AND COALESCE(a.details->>'silent', '') <> 'true'

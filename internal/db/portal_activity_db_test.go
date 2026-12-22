@@ -83,6 +83,7 @@ func TestPortalActivityQueries(t *testing.T) {
 	audit("10", "nexara", &u1, "portal_machine", mach.String(), "portal_member_add", `{"via":"portal","target_user_id":"`+u2.String()+`"}`, nil, 7)
 	audit("11", "nexara", &u1, "portal_machine", mach.String(), "portal_member_add", `{"via":"portal"}`, &v301, 7)
 	audit("12", "nexara", &u1, "portal_machine", other.String(), "portal_member_add", `{"via":"portal"}`, nil, 7)
+	audit("13", "nexara", &u2, "task", "x", "stop", `{}`, &v301, 5) // staff stopped a task, not the machine
 	for n, s := range map[string]int{"21": -7200, "22": -60, "23": -30} { // attempts: one outside the hour
 		audit(n, "nexara", &u1, "portal_machine", mach.String(), "portal_password_reset_attempt", `{"via":"portal"}`, &v301, s)
 	}
@@ -134,7 +135,7 @@ func TestPortalActivityQueries(t *testing.T) {
 
 	all := feed(at(0), false, time.Time{}, "")
 	// 31 is the one unexplained, known state; 10 the one people row with no VMID; 11 and 12 are
-	// the VMID's duplicate and another machine's; 02 is Proxmox's own start; 03, 04, 06, 07 are out.
+	// the VMID's duplicate and another machine's; 02 is Proxmox's own start; 03, 04, 06, 07, 13 are out.
 	check("after the tenure", all, "31", "10", "09", "05", "02", "01")
 	check("a cutoff included", feed(at(0), true, time.Time{}, ""), "31", "10", "09", "05", "02", "01", "08")
 	check("a later tenure", feed(at(2), false, time.Time{}, ""), "31", "10", "09", "05")
