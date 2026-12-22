@@ -28,7 +28,7 @@ import {
   readFirewallLog,
   type FirewallLogPage,
 } from "@/features/networks/api/firewall-extra-queries";
-import type { JournalRecords } from "../lib/journal";
+import { serviceUnit, type JournalRecords } from "../lib/journal";
 
 export function useCluster(id: string) {
   return useQuery({
@@ -754,6 +754,54 @@ export function useNodeJournal(
     gcTime: 0,
     refetchOnWindowFocus: false,
   });
+}
+
+/**
+ * The choices the journal's filters offer, read beside the log so that it never
+ * waits for them, and left out when they cannot be read: the identifiers
+ * present, and the host's installed services as the units.
+ *
+ * Never the journal's own list of units (units=1). It holds a session-N.scope
+ * for every SSH login the journal goes back to, tens of thousands on a cluster
+ * node, and listing them passes the 30 s Proxmox gives a request.
+ */
+export function useJournalChoices(host: HostRef): {
+  identifiers: string[];
+  units: string[];
+} {
+  const once = {
+    enabled: hostNamed(host),
+    staleTime: Infinity,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    retry: false,
+  };
+  const identifiers = useQuery({
+    ...once,
+    queryKey: journalKey(host, "identifiers"),
+    queryFn: () =>
+      apiClient.get<JournalRecords>(
+        hostJournalPath(
+          host,
+          new URLSearchParams({
+            structured: "1",
+            lastentries: "1",
+            identifiers: "1",
+          }),
+        ),
+      ),
+  });
+  const services = useQuery({
+    ...once,
+    queryKey: journalKey(host, "services"),
+    queryFn: () => apiClient.list<NodeServiceResponse>(hostServicesPath(host)),
+  });
+  return {
+    identifiers: identifiers.data?.identifiers ?? [],
+    units: (services.data ?? [])
+      .filter((s) => s["unit-state"] !== "not-found")
+      .map((s) => serviceUnit(s.service)),
+  };
 }
 
 /**

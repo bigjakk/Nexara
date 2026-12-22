@@ -21,6 +21,7 @@ import { formatDateValue, pad2 } from "@/lib/format";
 import type { HostRef } from "@/lib/host-ref";
 import { cn } from "@/lib/utils";
 import {
+  useJournalChoices,
   useNodeJournal,
   useNodeJournalReader,
 } from "../../api/cluster-queries";
@@ -104,11 +105,7 @@ export function JournalView({
     since: dayStart(dayValue(3)),
     until: dayStart(dayValue(0), 1),
   }));
-  // The identifiers and units present, asked for once, as Proxmox's view does.
-  const [choices, setChoices] = useState<{
-    identifiers: string[];
-    units: string[];
-  } | null>(null);
+  const choices = useJournalChoices(host);
   // Counts Update presses: an unchanged span is read again, as in Proxmox.
   const [readNo, setReadNo] = useState(0);
   const read = useNodeJournalReader(host);
@@ -118,15 +115,8 @@ export function JournalView({
     journalQuery(
       shown ? { kind: "span", ...shown } : { kind: "newest" },
       filters,
-      choices === null,
     ),
   );
-  useEffect(() => {
-    const d = base.data;
-    if (choices === null && (d?.identifiers || d?.units)) {
-      setChoices({ identifiers: d.identifiers ?? [], units: d.units ?? [] });
-    }
-  }, [base.data, choices]);
 
   const applyText = () => {
     setFilters((f) => ({
@@ -245,7 +235,7 @@ export function JournalView({
             onBlur={applyText}
           />
           <datalist id={`${ids}-units`}>
-            {choices?.units.map((u) => (
+            {choices.units.map((u) => (
               <option key={u} value={u} />
             ))}
           </datalist>
@@ -268,7 +258,7 @@ export function JournalView({
             onBlur={applyText}
           />
           <datalist id={`${ids}-identifiers`}>
-            {choices?.identifiers.map((id) => (
+            {choices.identifiers.map((id) => (
               <option key={id} value={id} />
             ))}
           </datalist>
@@ -376,7 +366,6 @@ function JournalLines({
                 ? { kind: "after", cursor: last.current }
                 : { kind: "newest" },
               filters,
-              false,
             ),
           );
           if (stopped) return;
@@ -423,7 +412,7 @@ function JournalLines({
     setOlderState("loading");
     try {
       const page = await read(
-        journalQuery({ kind: "before", cursor: first }, filters, false),
+        journalQuery({ kind: "before", cursor: first }, filters),
       );
       if (page.entries.length === 0) {
         setOlderState("none");

@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { act, screen, waitFor } from "@testing-library/react";
 import { renderWithProviders } from "@/test/test-utils";
-import { stubApi } from "@/test/fetch-stub";
+import { listOf, stubApi } from "@/test/fetch-stub";
 import { setupUser } from "@/test/user";
 import type { HostRef } from "@/lib/host-ref";
 import { JournalView } from "./JournalView";
@@ -9,7 +9,7 @@ import { JournalView } from "./JournalView";
 const HOST: HostRef = { kind: "pve-node", clusterId: "c1", node: "pve-01" };
 
 const JOURNAL = "/api/v1/clusters/c1/nodes/pve-01/journal";
-const FIRST = `${JOURNAL}?structured=1&lastentries=500&identifiers=1&units=1`;
+const FIRST = `${JOURNAL}?structured=1&lastentries=500`;
 const LINE = {
   time_us: 1764100000000000,
   identifier: "pveproxy",
@@ -29,7 +29,7 @@ const midnight = (days: number) => {
   d.setDate(d.getDate() + days);
   return String(Math.floor(d.getTime() / 1000));
 };
-const SPAN = `${JOURNAL}?structured=1&until=${midnight(1)}&lastentries=5000&identifiers=1&units=1`;
+const SPAN = `${JOURNAL}?structured=1&until=${midnight(1)}&lastentries=5000`;
 
 afterEach(() => {
   vi.useRealTimers();
@@ -37,7 +37,38 @@ afterEach(() => {
 });
 
 const reads = (sent: string[]) =>
-  sent.filter((r) => r.startsWith(`GET ${JOURNAL}?`)).length;
+  sent.filter((r) => r === `GET ${FIRST}`).length;
+
+// Listing a node's units passes Proxmox's 30 s limit once its journal holds
+// enough SSH logins, so the log is read without the filters' choices, and the
+// units offered are the node's services.
+it("reads the log apart from the filters' choices, and never the journal's units", async () => {
+  const api = stubApi({
+    [FIRST]: PAGE,
+    [`${JOURNAL}?structured=1&lastentries=1&identifiers=1`]: {
+      ...PAGE,
+      identifiers: ["pvedaemon", "pveproxy"],
+    },
+    "/api/v1/clusters/c1/nodes/pve-01/services": listOf([
+      { service: "pveproxy", "unit-state": "enabled" },
+      { service: "postfix", "unit-state": "enabled" },
+      { service: "chrony", "unit-state": "not-found" },
+    ]),
+  });
+  const { container } = renderWithProviders(<JournalView host={HOST} />);
+  await screen.findByText(/pveproxy: worker started$/);
+  const offered = () =>
+    [...container.querySelectorAll("datalist")].map((list) =>
+      [...list.options].map((o) => o.value),
+    );
+  await waitFor(() => {
+    expect(offered()).toEqual([
+      ["pveproxy", "postfix.service"],
+      ["pvedaemon", "pveproxy"],
+    ]);
+  });
+  expect(api.sent.filter((r) => r.includes("units="))).toEqual([]);
+});
 
 // The view builds on its reads, so an inventory event, which invalidates the
 // cluster's queries, must not read the journal again and throw away the lines
@@ -73,9 +104,12 @@ it("reads an unchanged time span again on Update", async () => {
 // the next tick reads the newest page again, as Proxmox's view does.
 it("reads the newest page again until a read carries a cursor", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
+  const answers = [{ first_cursor: "", last_cursor: "", entries: [] }, PAGE];
   stubApi({
-    [FIRST]: { first_cursor: "", last_cursor: "", entries: [] },
-    [`${JOURNAL}?structured=1&lastentries=500`]: PAGE,
+    [FIRST]: () =>
+      new Response(JSON.stringify(answers.shift()), {
+        headers: { "Content-Type": "application/json" },
+      }),
   });
   renderWithProviders(<JournalView host={HOST} />);
   await screen.findByText("Nothing logged.");

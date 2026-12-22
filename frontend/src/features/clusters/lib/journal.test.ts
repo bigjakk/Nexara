@@ -12,7 +12,7 @@ import {
 } from "./journal";
 
 // The reads Proxmox's JournalView makes: kernel-only leaves out the unit and
-// identifier, and only the first read asks for the filters' choices.
+// identifier.
 describe("journalQuery", () => {
   const filters: JournalFilters = {
     priority: "3",
@@ -20,39 +20,33 @@ describe("journalQuery", () => {
     identifier: "pve*",
     kernel: false,
   };
-  it.each<[string, JournalRead, JournalFilters, boolean, string]>([
+  it.each<[string, JournalRead, JournalFilters, string]>([
     [
-      "the newest page, first read",
+      "the newest page",
       { kind: "newest" },
       NO_JOURNAL_FILTERS,
-      true,
-      "structured=1&lastentries=500&identifiers=1&units=1",
+      "structured=1&lastentries=500",
     ],
     [
       "older, filtered",
       { kind: "before", cursor: "c1" },
       filters,
-      false,
       "structured=1&lastentries=500&endcursor=c1&priority=3&service=pve*&unit=pveproxy",
     ],
     [
       "newer, kernel only",
       { kind: "after", cursor: "c2" },
       { ...filters, kernel: true },
-      false,
       "structured=1&startcursor=c2&priority=3&kernel=1",
     ],
     [
       "a span, as its newest lines before until",
       { kind: "span", since: 100, until: 200 },
       NO_JOURNAL_FILTERS,
-      false,
       "structured=1&until=200&lastentries=5000",
     ],
-  ])("%s", (_, read, f, withChoices, want) => {
-    expect(
-      decodeURIComponent(journalQuery(read, f, withChoices).toString()),
-    ).toBe(want);
+  ])("%s", (_, read, f, want) => {
+    expect(decodeURIComponent(journalQuery(read, f).toString())).toBe(want);
   });
 });
 

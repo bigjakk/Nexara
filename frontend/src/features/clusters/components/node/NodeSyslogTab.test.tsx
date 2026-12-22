@@ -37,15 +37,16 @@ it.each([
   { version: "pve-manager/9.2.3/0123abcd", reads: "syslog" },
 ])("a node on $version reads its $reads", async ({ version, reads }) => {
   const api = stubApi({
-    [`${NODE}/journal?structured=1&lastentries=500&identifiers=1&units=1`]:
-      RECORDS,
+    [`${NODE}/journal?structured=1&lastentries=500`]: RECORDS,
     [`${NODE}/syslog?limit=500&since=24h`]: { items: [], total: 0 },
   });
   renderWithProviders(<SyslogTab host={HOST} version={version} />);
   await waitFor(() => {
-    expect(api.sent.map((r) => r.split("?")[0])).toEqual([
-      `GET ${NODE}/${reads}`,
-    ]);
+    expect(
+      ["journal", "syslog"].filter((log) =>
+        api.sent.some((r) => r.startsWith(`GET ${NODE}/${log}?`)),
+      ),
+    ).toEqual([reads]);
   });
   if (reads === "journal") {
     const line = await screen.findByText(

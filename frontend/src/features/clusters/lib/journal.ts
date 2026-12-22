@@ -23,7 +23,6 @@ export interface JournalRecords {
   last_cursor: string;
   host?: string;
   identifiers?: string[];
-  units?: string[];
   entries: JournalEntry[];
 }
 
@@ -42,6 +41,21 @@ export const NO_JOURNAL_FILTERS: JournalFilters = {
   identifier: "",
   kernel: false,
 };
+
+/**
+ * The services whose log is under another unit than the id Proxmox's service
+ * list gives them: as a filter, a bare postfix matches nothing on the Debian 13
+ * these filters need, and syslog is only an alias of rsyslog.
+ */
+const SERVICE_UNITS = new Map([
+  ["postfix", "postfix.service"],
+  ["syslog", "rsyslog.service"],
+]);
+
+/** The unit to filter the journal by for a service of the host's service list. */
+export function serviceUnit(service: string): string {
+  return SERVICE_UNITS.get(service) ?? service;
+}
 
 /**
  * Proxmox's Minimum Priority choices, "" being All: Emergency (0) to
@@ -99,16 +113,15 @@ export type JournalRead =
 
 /**
  * The query of one read, as JournalView's doLoad builds it: kernel-only
- * leaves out the unit and identifier, and the first read also asks for the
- * identifiers and units present, for the filters' choices. A span is read as
- * its newest JOURNAL_MAX_LINES (spanEntries): a whole span can pass what one
+ * leaves out the unit and identifier. Unlike Proxmox's, no read of the lines
+ * asks for the filters' choices (useJournalChoices). A span is read as its
+ * newest JOURNAL_MAX_LINES (spanEntries): a whole span can pass what one
  * answer may carry, and Proxmox caps a read only back from an end (its reader
  * refuses lastentries beside since).
  */
 export function journalQuery(
   read: JournalRead,
   filters: JournalFilters,
-  withChoices: boolean,
 ): URLSearchParams {
   const q = new URLSearchParams({ structured: "1" });
   if (read.kind === "newest" || read.kind === "before") {
@@ -126,10 +139,6 @@ export function journalQuery(
   } else {
     if (filters.identifier !== "") q.set("service", filters.identifier);
     if (filters.unit !== "") q.set("unit", filters.unit);
-  }
-  if (withChoices) {
-    q.set("identifiers", "1");
-    q.set("units", "1");
   }
   return q;
 }

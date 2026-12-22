@@ -806,19 +806,26 @@ describe("NodeDetailPage Services tab — Stop and Restart", () => {
   });
 
   // A node from pve-manager 9.2.4 has the journal's unit filter; an older one
-  // has the syslog reader, which takes the service instead.
+  // has the syslog reader, which takes the service instead. The journal logs
+  // postfix under its full unit name only.
   it.each([
-    { version: "pve-manager/9.3.1/0123abcd", route: "journal", param: "unit" },
+    {
+      version: "pve-manager/9.3.1/0123abcd",
+      route: "journal",
+      param: "unit",
+      sent: "postfix.service",
+    },
     {
       version: "pve-manager/9.2.3/0123abcd",
       route: "syslog",
       param: "service",
+      sent: "postfix",
     },
   ])(
     "opens a service's System log through the $route, filtered to it",
-    async ({ version, route, param }) => {
+    async ({ version, route, param, sent }) => {
       api = stubApi({
-        [SERVICES]: listOf([svc("pvestatd", "running")]),
+        [SERVICES]: listOf([svc("postfix", "running")]),
         [`/api/v1/clusters/${CLUSTER}/nodes`]: listOf([
           { id: "n1", name: NODE, pve_version: version },
         ]),
@@ -826,16 +833,17 @@ describe("NodeDetailPage Services tab — Stop and Restart", () => {
       const user = setupUser();
       renderWithProviders(<ServicesTab clusterId={CLUSTER} nodeName={NODE} />);
 
-      const row = (await screen.findByText("pvestatd")).closest("tr");
-      if (!(row instanceof HTMLElement)) throw new Error("no row for pvestatd");
+      const row = (await screen.findByText("postfix")).closest("tr");
+      if (!(row instanceof HTMLElement)) throw new Error("no row for postfix");
       await user.click(within(row).getByRole("button", { name: "System log" }));
-      await screen.findByRole("dialog", { name: "System log: pvestatd" });
+      await screen.findByRole("dialog", { name: "System log: postfix" });
       const prefix = `GET /api/v1/clusters/${CLUSTER}/nodes/${NODE}/${route}?`;
       await waitFor(() => {
-        const read = api.sent.find((r) => r.startsWith(prefix));
-        expect(new URLSearchParams(read?.slice(prefix.length)).get(param)).toBe(
-          "pvestatd",
-        );
+        // Every read of the lines; the one of the identifiers is not filtered.
+        const filters = api.sent
+          .filter((r) => r.startsWith(prefix) && !r.includes("identifiers=1"))
+          .map((r) => new URLSearchParams(r.slice(prefix.length)).get(param));
+        expect([...new Set(filters)]).toEqual([sent]);
       });
     },
   );

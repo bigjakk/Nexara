@@ -15,6 +15,7 @@ import {
   PVE_NODE_FEATURES,
 } from "@/lib/pve-version";
 import { useNodeSyslog } from "../../api/cluster-queries";
+import { serviceUnit } from "../../lib/journal";
 import { JournalView } from "./JournalView";
 
 // Sent to the API as relative offsets (`24h`), which it resolves server-side.
@@ -65,7 +66,11 @@ export function SyslogTab({
         isNodePVEAtLeast(version, PVE_NODE_FEATURES.JOURNAL_FILTERS)
       : pbsOffers(version, PBS_FEATURES.JOURNAL_FILTERS);
   return journal ? (
-    <JournalView host={host} unit={service} notice={notice} />
+    <JournalView
+      host={host}
+      unit={service === undefined ? undefined : serviceUnit(service)}
+      notice={notice}
+    />
   ) : (
     <SyslogReader host={host} service={service} notice={notice} />
   );

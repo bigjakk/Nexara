@@ -1325,7 +1325,7 @@ other's common case.
 | `service` | A syslog-identifier glob, such as `pve*` or `postfix/*`. |
 | `unit` | A systemd unit; the `.service` suffix is implied. |
 | `kernel` | Kernel messages only. |
-| `structured` | One record per entry instead of text lines (below). `identifiers` and `units` add the identifiers and units present, for a filter's choices. |
+| `structured` | One record per entry instead of text lines (below). `identifiers` and `units` add the identifiers and units present, for a filter's choices. Avoid `units` on a node in use: its journal holds a `session-N.scope` for every SSH login, and listing tens of thousands of them passes the 30 seconds Proxmox gives a read, which then fails with a `502`. The node's `services` route lists its services quickly. |
 
 `priority`, `service`, `unit`, `kernel`, `structured`, `identifiers` and `units`
 need pve-manager 9.2.4 on the node; a node known to be older is refused with a

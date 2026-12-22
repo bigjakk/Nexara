@@ -231,7 +231,9 @@ func journalParams() apischema.Properties {
 		"structured": optFlag("Answer one record per entry instead of text lines."),
 		"identifiers": optFlag("With structured, also list the syslog identifiers present, for a filter's " +
 			"choices."),
-		"units": optFlag("With structured, also list the systemd units present, for a filter's choices."),
+		"units": optFlag("With structured, also list the systemd units present, for a filter's choices. The journal " +
+			"holds one for every SSH login (session-N.scope), and on a host with tens of thousands the read times " +
+			"out; the host's service list is the quick source."),
 	}
 }
 
