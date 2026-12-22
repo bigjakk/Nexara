@@ -22,6 +22,7 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { NodeAptRepositories } from "../components/NodeAptRepositories";
 import { NodeHistoryTab } from "../components/NodeHistoryTab";
 import { NodePowerActions } from "../components/node/NodePowerActions";
+import { NodeWebUILink } from "../components/node/NodeWebUILink";
 import { WakeNodeButton } from "@/features/bulk/components/WakeNodeButton";
 import { NodeMetricsPanel } from "../components/node/NodeMetricsPanel";
 import { NodeGuestsPanel } from "../components/node/NodeGuestsPanel";
@@ -166,6 +167,8 @@ export function NodeDetailPage() {
     PVE_FEATURES.APT_HISTORY,
   );
   const pveVersion = node.pve_version.replace(/^pve-manager\/([^/]+).*$/, "$1");
+  // Offline too: a node that left the cluster's quorum still serves its own.
+  const webUI = <NodeWebUILink nodeName={node.name} address={node.address} />;
   const statusLabel =
     node.status.charAt(0).toUpperCase() + node.status.slice(1);
 
@@ -222,9 +225,13 @@ export function NodeDetailPage() {
                   Shell
                 </Button>
               )}
+              {webUI}
             </NodePowerActions>
           ) : (
-            <WakeNodeButton clusterId={clusterId} nodeName={node.name} />
+            <>
+              <WakeNodeButton clusterId={clusterId} nodeName={node.name} />
+              {webUI}
+            </>
           )
         }
       />

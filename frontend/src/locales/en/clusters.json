@@ -302,6 +302,10 @@
     "mounted": "Mounted",
     "wearout": "Wearout"
   },
+  "nodeWebUILink": {
+    "label": "Web UI",
+    "title": "Open the Proxmox web UI of {{nodeName}} in a new tab"
+  },
   "journalView": {
     "title": "System log",
     "loading": "Loading logs…",

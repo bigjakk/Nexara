@@ -333,9 +333,10 @@ A folder's page has **Overview** (its totals, subfolders and guests), **History*
 
 ## Node Management
 
-A node's tabs are **Summary**, **VMs**, **Network**, **Disks**, **Services**, **Firewall**, **Syslog**, **Access log** (Proxmox VE 9.2.31), **PCI devices**, **Updates**, **Replication**, **History** and **Task History**. While it is online, its header has **Shell** and **Enter maintenance** (or **Exit maintenance**); the rest are under **More actions** (**⋯**):
+A node's tabs are **Summary**, **VMs**, **Network**, **Disks**, **Services**, **Firewall**, **Syslog**, **Access log** (Proxmox VE 9.2.31), **PCI devices**, **Updates**, **Replication**, **History** and **Task History**. While it is online, its header has **Shell**, **Web UI** and **Enter maintenance** (or **Exit maintenance**); the rest are under **More actions** (**⋯**):
 
 - **Shell** — see [Consoles](#consoles)
+- **Web UI** — opens the node's own Proxmox web interface in a new tab, at `https://<address>:8006/` with the address Proxmox reports for the node; it is there while the node is offline too. Your browser has to reach the node itself, and you sign in to Proxmox there
 - **Enter maintenance** / **Exit maintenance** — see [Node Maintenance](#node-maintenance)
 - **Support bundle** (`manage:node`, audited) — downloads its `pvereport`, which discloses storage paths, network layout, packages and every guest's configuration. Nexara replaces with `<redacted>` the subscription key, server ID and signature, URL credentials, guests' cloud-init passwords, SDN tokens and keys, container environment and mount-option secrets, and Ceph options named like a credential, whatever the Proxmox version; the datacenter notes are blanked unless you also hold `manage:cluster`
 - **Evacuate** — see [Node Evacuation](#node-evacuation)

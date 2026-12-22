@@ -518,6 +518,23 @@ describe("NodeDetailPage timezone and DNS dialogs", () => {
   );
 });
 
+// A node the cluster has lost may still serve its own web UI, so the link stays.
+describe("NodeDetailPage Web UI link", () => {
+  it.each(["online", "offline"])("is offered on an %s node", async (status) => {
+    api = stubApi({
+      [NODES]: listOf([
+        node("n1", "pve-01", { status, address: "192.0.2.10" }),
+      ]),
+    });
+    renderPage();
+
+    expect(await screen.findByRole("link", { name: "Web UI" })).toHaveAttribute(
+      "href",
+      "https://192.0.2.10:8006/",
+    );
+  });
+});
+
 // A node's journal can hold a secret, so its Syslog tab needs manage:node.
 describe("NodeDetailPage Syslog tab", () => {
   it.each([
