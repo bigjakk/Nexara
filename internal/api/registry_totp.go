@@ -112,8 +112,10 @@ func registerTOTPEndpoints(reg *Registry, h *handlers.TOTPHandler) {
 			"recovery code and counting no failure; a change that lands after the code was checked is a " +
 			"401 that says to sign in again. Either way nothing is issued and the pending token is spent. " +
 			"429 with a Retry-After header (in seconds) while the account's codes are locked; 503 when the " +
-			"attempt cannot be counted, and the code is not checked, or when a recovery code cannot be " +
-			"looked up, which counts no attempt and spends no code.",
+			"attempt cannot be counted, and the code is not checked, or when the code cannot be looked up " +
+			"or marked used, which counts no attempt. An authenticator code is accepted once, on any of these " +
+			"routes: used again it is a 401 that says to wait for the next one, and counts as a wrong code. " +
+			"Each wrong code is audited as login_failed, and the lock as login_locked.",
 		Group:       "Two-Factor Authentication",
 		Permissions: Permissions{Public: "second factor of an in-progress login"},
 		Parameters: apischema.Properties{
@@ -207,8 +209,9 @@ func registerTOTPEndpoints(reg *Registry, h *handlers.TOTPHandler) {
 			"code, so a stolen access token alone cannot remove it. Codes count in a cooldown of the caller's " +
 			"session, apart from login's second step (429 with a Retry-After header while it lasts): five wrong " +
 			"ones in 10 minutes lock it; a code that cannot " +
-			"be counted (Redis cannot be reached) is answered 503 and not checked, and so is a recovery code that " +
-			"cannot be looked up, with nothing changed.",
+			"be counted (Redis cannot be reached) is answered 503 and not checked, and so is one that " +
+			"cannot be looked up or marked used, with nothing changed. A code already used, to sign in for " +
+			"example, is refused. A wrong or used code is a 403; the lock is audited as totp_locked.",
 		Group:       "Two-Factor Authentication",
 		Permissions: Permissions{SelfService: "disables the caller's own second factor"},
 		Parameters: apischema.Properties{

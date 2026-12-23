@@ -38,7 +38,14 @@ func epochTOTPUser(t *testing.T, email string, epoch int64) (db.User, string) {
 // epochVerifyBody is the body of the second step with a valid code.
 func epochVerifyBody(t *testing.T, token, plainSecret string) string {
 	t.Helper()
-	code, err := totp.GenerateCode(plainSecret, time.Now())
+	return epochVerifyBodyAt(t, token, plainSecret, time.Now())
+}
+
+// epochVerifyBodyAt is epochVerifyBody with the code of another moment: 30 seconds from
+// now is the next code, good already, for a second sign-in, as each code is good once.
+func epochVerifyBodyAt(t *testing.T, token, plainSecret string, at time.Time) string {
+	t.Helper()
+	code, err := totp.GenerateCode(plainSecret, at)
 	if err != nil {
 		t.Fatalf("generate a code: %v", err)
 	}

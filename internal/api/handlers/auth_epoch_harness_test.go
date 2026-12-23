@@ -318,6 +318,11 @@ func (s *epochStore) doExec(name string, args []any, remember func(func())) (pgc
 		remember(func() { *u = before })
 		u.LdapConfigID, u.LdapEntryID = pgtype.UUID{}, ""
 		return pgconn.NewCommandTag("UPDATE 1"), nil
+	case "SetTOTPSecret": // no undo: ConfirmSetup writes it outside a transaction
+		s.users[args[0].(uuid.UUID)].TotpSecret = args[1].(pgtype.Text)
+		return pgconn.NewCommandTag("UPDATE 1"), nil
+	case "InsertRecoveryCode":
+		return pgconn.NewCommandTag("INSERT 0 1"), nil
 	case "ClearTOTPSecret":
 		if u, ok := s.users[args[0].(uuid.UUID)]; ok {
 			was := u.TotpSecret
@@ -950,6 +955,7 @@ func newEpochApp(t *testing.T, store *epochStore, opts epochOptions) *epochApp {
 		app.Post("/auth/totp/setup", withRequestParams(t, apischema.Properties{
 			"current_password": {Type: apischema.String, Optional: true},
 		}, nil, a.totp.BeginSetup))
+		app.Post("/auth/totp/setup/verify", withRequestParams(t, totpConfirmSetupMirror(), nil, a.totp.ConfirmSetup))
 		app.Delete("/auth/totp", withRequestParams(t, totpDisableMirror(), nil, a.totp.Disable))
 		app.Delete("/users/:id/totp", withRequestParams(t, apischema.Properties{
 			"id": {Type: apischema.String, Format: "uuid", Source: apischema.SourcePath}}, []string{"id"}, a.totp.AdminReset))

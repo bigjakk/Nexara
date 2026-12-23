@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -241,7 +242,7 @@ func TestLDAPLogin_ASecondFactorAccountIsBoundOnlyAfterItsCode(t *testing.T) {
 	if store.user(carol.ID).LdapConfigID.Valid {
 		t.Fatal("the owner's password step bound the account before its code")
 	}
-	if resp := a.post(t, "/auth/totp/verify-login", epochVerifyBody(t, token, plain)); resp.StatusCode != http.StatusOK {
+	if resp := a.post(t, "/auth/totp/verify-login", epochVerifyBodyAt(t, token, plain, time.Now().Add(30*time.Second))); resp.StatusCode != http.StatusOK {
 		t.Fatalf("verify-login = %d", resp.StatusCode)
 	}
 	if u := store.user(carol.ID); u.LdapEntryID != entryOfCarol || !boundUnder(u.LdapConfigID, cfg) {

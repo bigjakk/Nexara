@@ -19,6 +19,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
+	"github.com/bigjakk/nexara/internal/audit"
 	"github.com/bigjakk/nexara/internal/auth"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/events"
@@ -30,6 +31,10 @@ const (
 	totpMaxAttempts      = 5 // max tries per pending login token before it self-destructs
 	totpSetupMaxAttempts = 5 // max tries per setup secret before it self-destructs
 	totpRecoveryCount    = 10
+
+	// totpUsedCodeTTL is how long a code that was accepted is remembered as used. A
+	// code is good for its own 30 seconds and the 30 either side, 90 at most.
+	totpUsedCodeTTL = 2 * time.Minute
 
 	// Per-user TOTP brute-force lockout — orthogonal to the per-IP auth limiter
 	// at the middleware layer. An attacker botnet distributing attempts across
@@ -422,7 +427,13 @@ func (h *TOTPHandler) ConfirmSetup(c fiber.Ctx, p *apischema.Params) error {
 		return fiber.NewError(fiber.StatusInternalServerError, "Failed to validate code")
 	}
 	if !valid {
-		return fiber.NewError(fiber.StatusUnauthorized, "Invalid TOTP code")
+		c.Locals(audit.LocalRefusalAudited, true) // a typo in one's own setup, not a refused request
+		return wrongCodeOfASession(codeWrong)
+	}
+	// The code that turns the second factor on does not sign anybody in after it.
+	if _, err := h.claimTOTPCode(c.Context(), userID, code); err != nil {
+		slog.Warn("totp setup: the code could not be marked used; two-factor stays off", "user_id", userID, "error", err)
+		return fiber.NewError(fiber.StatusServiceUnavailable, "Two-factor authentication could not be turned on right now. Try the code again shortly.")
 	}
 
 	// Validation succeeded — consume the secret + clear the counter.
@@ -492,23 +503,8 @@ func (h *TOTPHandler) Disable(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return err
 	}
-	validated, err := h.validateCodeOrRecovery(c.Context(), userID, row.TotpSecret.String, code, recoveryCode)
-	if errors.Is(err, errRecoveryCodesUnchecked) {
-		slog.Warn("totp disable: the recovery codes could not be checked; nothing was counted or spent", "user_id", userID, "error", err)
-		h.handBackTOTPAttempt(c, totpManageLockoutPolicy, passwordLockoutSubject(c, userID), userID, attempt)
-		return fiber.NewError(fiber.StatusServiceUnavailable, totpRecoveryUncheckedMessage)
-	}
-	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to validate code")
-	}
-	if !validated {
-		if attempt.admission == lockoutAdmittedLast {
-			return lockedFor(c, attempt.retryAfter, totpLockedMessage)
-		}
-		if code != "" {
-			return fiber.NewError(fiber.StatusUnauthorized, "Invalid TOTP code")
-		}
-		return fiber.NewError(fiber.StatusUnauthorized, "Invalid recovery code")
+	if err := h.checkManageCode(c, "disable", userID, row.TotpSecret.String, code, recoveryCode, attempt); err != nil {
+		return err
 	}
 
 	if err := h.queries.ClearTOTPSecret(c.Context(), userID); err != nil {
@@ -566,15 +562,8 @@ func (h *TOTPHandler) RegenerateRecoveryCodes(c fiber.Ctx, p *apischema.Params) 
 	if err != nil {
 		return err
 	}
-	valid, err := h.totpService.ValidateCode(row.TotpSecret.String, code)
-	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to validate code")
-	}
-	if !valid {
-		if attempt.admission == lockoutAdmittedLast {
-			return lockedFor(c, attempt.retryAfter, totpLockedMessage)
-		}
-		return fiber.NewError(fiber.StatusUnauthorized, "Invalid TOTP code")
+	if err := h.checkManageCode(c, "regenerate", userID, row.TotpSecret.String, code, "", attempt); err != nil {
+		return err
 	}
 	h.forgetTOTPFailures(c, totpManageLockoutPolicy, passwordLockoutSubject(c, userID), userID)
 
@@ -722,21 +711,22 @@ func (h *TOTPHandler) VerifyLogin(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return err
 	}
-	validated, verr := h.validateCodeOrRecovery(c.Context(), userID, user.TotpSecret.String, code, recoveryCode)
-	if errors.Is(verr, errRecoveryCodesUnchecked) {
+	verdict, verr := h.validateCodeOrRecovery(c.Context(), userID, user.TotpSecret.String, code, recoveryCode)
+	if errors.Is(verr, errCodeUnchecked) {
 		// Neither right nor wrong: both budgets get their attempt back and the pending
 		// sign-in stays, so the user can retry the same code.
-		slog.Warn("totp verify-login: the recovery codes could not be checked; nothing was counted or spent", "user_id", userID, "error", verr)
+		slog.Warn("totp verify-login: the code could not be checked; nothing was counted or spent", "user_id", userID, "error", verr)
 		h.handBackTOTPAttempt(c, policy, userID, userID, attempt)
 		ctx, cancel := context.WithTimeout(c.Context(), h.followUpDuration())
 		_ = givebackPendingAttempt.Run(ctx, h.rdb, []string{attemptKey}).Err()
 		cancel()
-		return fiber.NewError(fiber.StatusServiceUnavailable, totpRecoveryUncheckedMessage)
+		return fiber.NewError(fiber.StatusServiceUnavailable, totpUncheckedMessage)
 	}
 	if verr != nil {
 		return fiber.NewError(fiber.StatusInternalServerError, "Failed to validate code")
 	}
-	if !validated {
+	if verdict != codeAccepted {
+		h.recordWrongSignInCode(c, user, attempt, verdict)
 		if attempt.admission == lockoutAdmittedLast {
 			// Lockout just triggered — invalidate this pending session too so
 			// the attacker can't burn the rest of the per-token budget while
@@ -744,17 +734,11 @@ func (h *TOTPHandler) VerifyLogin(c fiber.Ctx, p *apischema.Params) error {
 			_ = h.rdb.Del(c.Context(), pendingKey, attemptKey).Err()
 			return lockedFor(c, attempt.retryAfter, lockedMessage)
 		}
-		if code != "" {
-			return fiber.NewError(fiber.StatusUnauthorized, "Invalid TOTP code")
-		}
-		return fiber.NewError(fiber.StatusUnauthorized, "Invalid recovery code")
+		return fiber.NewError(fiber.StatusUnauthorized, verdict.message())
 	}
 
-	// Validation succeeded — consume pending state. If two concurrent requests
-	// both validate, both will issue tokens (each producing a session for the
-	// same user with a real second factor); not a security hole, just an
-	// edge-case ergonomic. Race-detection via Del-result is deliberately not
-	// done because a recovery code might already be burned at this point.
+	// Validation succeeded — consume pending state. Of two concurrent requests with
+	// one code only one gets here: a code of either kind is accepted once.
 	_ = h.rdb.Del(c.Context(), pendingKey, attemptKey).Err()
 	h.forgetTOTPFailures(c, policy, userID, userID)
 
@@ -1068,41 +1052,159 @@ func (h *TOTPHandler) forgetTOTPFailures(c fiber.Ctx, policy lockoutPolicy, subj
 	}
 }
 
+// codeVerdict is what a second-factor code turned out to be. The zero value is a
+// refusal; every value but codeAccepted names its reason in the audit row.
+type codeVerdict int
+
+const (
+	codeWrong         codeVerdict = iota
+	codeReused                    // an authenticator code that was accepted before
+	codeWrongRecovery             // a recovery code that matches none of the user's
+	codeAccepted
+)
+
+func (v codeVerdict) reason() string {
+	switch v {
+	case codeReused:
+		return "code_reused"
+	case codeWrongRecovery:
+		return "wrong_recovery_code"
+	default:
+		return "wrong_code"
+	}
+}
+
+func (v codeVerdict) message() string {
+	switch v {
+	case codeReused:
+		return "That code has already been used. Wait for your authenticator app to show the next one."
+	case codeWrongRecovery:
+		return "Invalid recovery code"
+	default:
+		return "Invalid TOTP code"
+	}
+}
+
 // validateCodeOrRecovery checks an input TOTP code or recovery code against
-// the user's stored secret/recovery hashes. Returns (validated, internalErr).
-// `internalErr` is non-nil only for genuine internal errors (e.g. decryption
-// failure); a wrong code returns (false, nil) so the caller can register a
-// failure rather than a 500. A recovery code that could not be looked up or spent
-// is errRecoveryCodesUnchecked: it was neither right nor wrong, and nothing was
-// spent. Format checks on `code` are the caller's responsibility — call the regex
-// first, then this helper.
-func (h *TOTPHandler) validateCodeOrRecovery(ctx context.Context, userID uuid.UUID, encryptedSecret, code, recoveryCode string) (bool, error) {
+// the user's stored secret/recovery hashes, and spends the one it accepts: each code
+// of either kind is good once. The error is for a code that got no verdict:
+// errCodeUnchecked when it could not be looked up or spent (neither right nor wrong,
+// nothing spent), anything else an internal failure (e.g. decryption). Format checks
+// on `code` are the caller's responsibility — call the regex first, then this helper.
+func (h *TOTPHandler) validateCodeOrRecovery(ctx context.Context, userID uuid.UUID, encryptedSecret, code, recoveryCode string) (codeVerdict, error) {
 	if code != "" {
 		valid, err := h.totpService.ValidateCode(encryptedSecret, code)
-		if err != nil {
-			return false, err
+		if err != nil || !valid {
+			return codeWrong, err
 		}
-		return valid, nil
+		first, err := h.claimTOTPCode(ctx, userID, code)
+		if err != nil {
+			return codeWrong, fmt.Errorf("%w: %w", errCodeUnchecked, err)
+		}
+		if !first {
+			return codeReused, nil
+		}
+		return codeAccepted, nil
 	}
 	if err := h.consumeRecoveryCode(ctx, userID, recoveryCode); err != nil {
 		if errors.Is(err, errNoMatchingRecoveryCode) {
-			return false, nil
+			return codeWrongRecovery, nil
 		}
-		return false, fmt.Errorf("%w: %w", errRecoveryCodesUnchecked, err)
+		return codeWrongRecovery, fmt.Errorf("%w: %w", errCodeUnchecked, err)
 	}
-	return true, nil
+	return codeAccepted, nil
+}
+
+// claimTOTPCode reports whether this is the first use of a code that verified, and
+// marks it used (RFC 6238 section 5.2: a code is accepted once). Otherwise whoever
+// sees a code being typed, and has the password, could sign in with it too. Kept by
+// the code itself, not its time step, so a second factor set up again within the same
+// 30 seconds is not refused its first code. An error is never "first".
+func (h *TOTPHandler) claimTOTPCode(ctx context.Context, userID uuid.UUID, code string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, h.followUpDuration())
+	defer cancel()
+	return boundedByContext(ctx, func(ctx context.Context) (bool, error) {
+		return h.rdb.SetNX(ctx, "totp:used:"+userID.String()+":"+code, "1", totpUsedCodeTTL).Result()
+	})
+}
+
+// recordWrongSignInCode audits a second step refused for its code, as login_failed,
+// and the lock when this was the last of the budget, as login_locked: the password
+// before it was right, so nothing says louder that somebody else has it. A locked
+// attempt is refused before it gets here, so an account writes at most
+// totpLockoutThreshold of them a lock cycle and kind of code. Never the code.
+func (h *TOTPHandler) recordWrongSignInCode(c fiber.Ctx, user db.User, attempt lockoutReservation, verdict codeVerdict) {
+	slog.Warn("totp verify-login: the second factor was refused after a correct first step",
+		"user_id", user.ID, "ip", c.IP(), "reason", verdict.reason(), "attempt", attempt.attempts, "attempts_before_lock", totpLockoutThreshold)
+	h.auditSecondFactor(c, user.ID, "login_failed", map[string]any{
+		"email": user.Email, "ip": c.IP(), "method": "second_factor", "reason": verdict.reason(),
+	})
+	if attempt.admission == lockoutAdmittedLast {
+		budget := "authenticator"
+		if verdict == codeWrongRecovery {
+			budget = "recovery_code"
+		}
+		h.auditSecondFactor(c, user.ID, "login_locked", map[string]any{
+			"ip": c.IP(), "failed_attempts": attempt.attempts, "lockout_seconds": int(attempt.retryAfter / time.Second), "budget": budget,
+		})
+	}
+}
+
+// auditSecondFactor writes a row about an account's second factor under a deadline of
+// its own, so a refusal is recorded however long deciding it took.
+func (h *TOTPHandler) auditSecondFactor(c fiber.Ctx, userID uuid.UUID, action string, fields map[string]any) {
+	details, _ := json.Marshal(fields)
+	h.withFollowUp(c, func() {
+		AuditLogAs(c, h.queries, h.eventPub, userID, pgtype.UUID{}, "auth", userID.String(), action, details)
+	})
+}
+
+// checkManageCode is the code check of the two routes that change the second factor
+// from a signed-in session (what: "disable", "regenerate"), on an attempt already
+// counted: nil when the code was accepted, or the answer. Each wrong code leaves a
+// warning, and the one that locks the session's budget a totp_locked row, as a wrong
+// current password does (refuseWrongPassword).
+func (h *TOTPHandler) checkManageCode(c fiber.Ctx, what string, userID uuid.UUID, encryptedSecret, code, recoveryCode string, attempt lockoutReservation) error {
+	verdict, err := h.validateCodeOrRecovery(c.Context(), userID, encryptedSecret, code, recoveryCode)
+	if errors.Is(err, errCodeUnchecked) {
+		slog.Warn("totp "+what+": the code could not be checked; nothing was counted or spent", "user_id", userID, "error", err)
+		h.handBackTOTPAttempt(c, totpManageLockoutPolicy, passwordLockoutSubject(c, userID), userID, attempt)
+		return fiber.NewError(fiber.StatusServiceUnavailable, totpUncheckedMessage)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusInternalServerError, "Failed to validate code")
+	}
+	if verdict == codeAccepted {
+		return nil
+	}
+	slog.Warn("totp "+what+": the code was refused",
+		"user_id", userID, "ip", c.IP(), "reason", verdict.reason(), "attempt", attempt.attempts, "attempts_before_lock", totpLockoutThreshold)
+	if attempt.admission == lockoutAdmittedLast {
+		h.auditSecondFactor(c, userID, "totp_locked", map[string]any{
+			"ip": c.IP(), "failed_attempts": attempt.attempts, "lockout_seconds": int(attempt.retryAfter / time.Second), "route": what,
+		})
+		return lockedFor(c, attempt.retryAfter, totpLockedMessage)
+	}
+	return wrongCodeOfASession(verdict)
+}
+
+// wrongCodeOfASession answers a code a signed-in caller got wrong: 403, not 401, which
+// the SPA's client takes for an expired access token and sends the request again, so one
+// typo counted as two (refuseWrongPassword answers 403 for the same reason).
+func wrongCodeOfASession(v codeVerdict) error {
+	return fiber.NewError(fiber.StatusForbidden, v.message())
 }
 
 // errNoMatchingRecoveryCode is a recovery code that matches none of the user's, and
-// errRecoveryCodesUnchecked one the database could not check or spend.
+// errCodeUnchecked a code that could not be checked or spent.
 var (
 	errNoMatchingRecoveryCode = errors.New("no matching recovery code")
-	errRecoveryCodesUnchecked = errors.New("the recovery codes could not be checked")
+	errCodeUnchecked          = errors.New("the code could not be checked")
 )
 
-// totpRecoveryUncheckedMessage is the 503 of a recovery code the database could not
-// check: nothing was counted and no code was spent.
-const totpRecoveryUncheckedMessage = "The recovery code cannot be checked right now; nothing was counted or spent. Try again shortly."
+// totpUncheckedMessage is the 503 of a code that could not be checked: nothing was
+// counted and no code was spent.
+const totpUncheckedMessage = "The code cannot be checked right now; nothing was counted or spent. Try again shortly."
 
 // consumeRecoveryCode finds and deletes a matching recovery code.
 func (h *TOTPHandler) consumeRecoveryCode(ctx context.Context, userID uuid.UUID, inputCode string) error {

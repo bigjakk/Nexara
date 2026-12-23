@@ -242,8 +242,8 @@ describe("SecurityPage: turning 2FA off", () => {
     let fail: (reason: unknown) => void = () => {};
     mockedDelete
       .mockRejectedValueOnce(
-        new ApiClientError(401, {
-          error: "unauthorized",
+        new ApiClientError(403, {
+          error: "forbidden",
           message: "Invalid TOTP code",
         }),
       )

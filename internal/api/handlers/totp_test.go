@@ -137,8 +137,8 @@ func TestTOTP_ConfirmSetup_BadCodePreservesSetupSecret(t *testing.T) {
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	if resp.StatusCode != http.StatusUnauthorized {
-		t.Errorf("status = %d, want %d", resp.StatusCode, http.StatusUnauthorized)
+	if resp.StatusCode != http.StatusForbidden {
+		t.Errorf("status = %d, want %d", resp.StatusCode, http.StatusForbidden)
 	}
 
 	got, err := rdb.Get(context.Background(), setupKey).Result()
@@ -181,8 +181,8 @@ func TestTOTP_ConfirmSetup_BudgetExhaustionDestroysSecret(t *testing.T) {
 			t.Fatalf("request %d: %v", i, err)
 		}
 		_ = resp.Body.Close()
-		if resp.StatusCode != http.StatusUnauthorized {
-			t.Errorf("attempt %d status = %d, want %d", i, resp.StatusCode, http.StatusUnauthorized)
+		if resp.StatusCode != http.StatusForbidden {
+			t.Errorf("attempt %d status = %d, want %d", i, resp.StatusCode, http.StatusForbidden)
 		}
 		if _, err := rdb.Get(context.Background(), setupKey).Result(); err != nil {
 			t.Fatalf("secret destroyed early on attempt %d: %v", i, err)
@@ -426,8 +426,8 @@ func TestTOTP_AWrongCodeGivesItsCounterAnExpiry(t *testing.T) {
 	}
 	resp := a.send(t, http.MethodPost, "/auth/totp/recovery-codes/regenerate", `{"code":"000000"}`,
 		map[string]string{"X-Test-Acting-User": user.ID.String()}, 20*time.Second)
-	if resp.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("status = %d, want 401 for a wrong code", resp.StatusCode)
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403 for a wrong code", resp.StatusCode)
 	}
 	if ttl := a.redis.TTL(totpManageLockoutPolicy.failKey(user.ID)); ttl != totpLockoutWindow {
 		t.Errorf("the counter expires in %v, want its window, %v", ttl, totpLockoutWindow)
