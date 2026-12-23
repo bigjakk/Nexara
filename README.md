@@ -337,6 +337,8 @@ Example configs for nginx, Traefik and Caddy, and why each point matters: [Insta
 
 ## License
 
+Copyright (C) 2026 bigjakk
+
 [GNU Affero General Public License v3.0](LICENSE)
 
 ---
