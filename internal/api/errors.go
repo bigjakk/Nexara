@@ -48,7 +48,7 @@ func errorHandler(c fiber.Ctx, err error) error {
 // that can reach errorHandler needs a case: the ones Nexara's own code sends,
 // which TestGuard_EveryErrorStatusTheAPISendsHasASlug finds in the source, and
 // the ones Fiber sends through errorHandler on its own — its router's 404 and
-// 405, the 431 and 501 its serverErrorHandler makes of a request head fasthttp
+// 405, the 400 and 431 its serverErrorHandler makes of a request head fasthttp
 // cannot read, and the 408 it makes of one the read deadline cut short
 // (buildFiberConfig's ReadTimeout).
 //
@@ -113,23 +113,18 @@ func statusText(code int) string {
 // Server.ErrorHandler, whose one caller is Server.writeErrorResponse
 // (writeFastError, the one other way it answers on its own, writes fixed
 // text). Fiber installs App.serverErrorHandler there, which turns the error
-// into a fiber.Error — classifying it by errors.As and errors.Is and by two
-// strings in its text, "unsupported http request method" and "timeout" — runs
-// the Use middleware, and has errorHandler render it, the error's text as the
-// envelope's message. That text is built from the request. With
-// SecureErrorLogMessage set, fasthttp leaves out the snippet of the buffered
-// request it otherwise appends (headerErrorMsg), but not the bytes some errors
-// quote themselves: RequestHeader.parseFirstLine quotes the whole buffered
-// head — Cookie and Authorization included — for a request line with no HTTP
-// version, and the request URI with its query for one it will not accept;
-// parseHeaders quotes an invalid header value; the header scanner
-// (headerScanner.next, readContinuedLineSlice) quotes the whole line for a
-// header name with an invalid byte or a line with no colon; and parseHost,
-// under URI.parse, quotes a Host it cannot parse.
+// into a fiber.Error — classifying it by errors.As and errors.Is and by its
+// text (a broken chunk's "timeout", an unknown transfer coding) — runs the Use
+// middleware, and has errorHandler render it, the error's text as the
+// envelope's message. That text is built from the request: the buffered head,
+// Cookie and Authorization included, for a request line with no HTTP version,
+// the request URI with its query, a header line or value it will not accept.
+// With SecureErrorLogMessage set, fasthttp (since v1.83) leaves all of those
+// out, but parseHost, under URI.parse, still quotes a Host it cannot parse.
 //
 // So this wraps Fiber's handler rather than replacing it or rewriting the
 // error on the way in: Fiber's handler still classifies the error by its own
-// text — rewritten first, a 501 or a 408 would become a 400 — still runs the
+// text — rewritten first, a 408 could become a 400 — still runs the
 // middleware, and still sets the status and the headers. Then the body is
 // replaced with {error: statusText(code), message: fasthttp.StatusMessage(code)},
 // marked JSON — whatever the handler rendered, errorHandler's envelope or

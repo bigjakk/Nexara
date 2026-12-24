@@ -9,15 +9,15 @@ import (
 	"github.com/bigjakk/nexara/internal/config"
 )
 
-// bareErrorServer serves an app with the server's Fiber config and New's
-// SecureErrorLogMessage, and whatever mount adds to it. With nothing added it
-// is the precondition twin of the server New builds for
-// redactServerErrorBodies: its fasthttp errors go through Fiber's own handler,
-// App.serverErrorHandler, and errorHandler, without the redaction.
+// bareErrorServer serves an app with the server's Fiber config and whatever
+// mount adds to it, without New's SecureErrorLogMessage, under which fasthttp
+// (since v1.83) quotes no header itself. With nothing added it is the
+// precondition twin of the server New builds for redactServerErrorBodies: its
+// fasthttp errors go through Fiber's own handler, App.serverErrorHandler, and
+// errorHandler, without the redaction.
 func bareErrorServer(t *testing.T, mount ...func(*fiber.App)) string {
 	t.Helper()
 	app := fiber.New(buildFiberConfig(&config.Config{}))
-	app.Server().SecureErrorLogMessage = true
 	for _, m := range mount {
 		m(app)
 	}
@@ -31,7 +31,7 @@ func bareErrorServer(t *testing.T, mount ...func(*fiber.App)) string {
 // shows the canaries in the answer of the twin without the redaction, where fasthttp's error text reaches
 // the client as the envelope's message, which is what makes the case a quote of the request.
 // TestFiberSentErrorStatusesCarryTheirSlug holds the statuses Fiber classifies from the error's own text
-// (408, 431, 501), which the redaction must leave as they are.
+// (408, 431), which the redaction must leave as they are.
 func TestServerErrorsAnswerWithoutTheRequest(t *testing.T) {
 	const host = "Host: example.com\r\n"
 	const get = "GET /api/v1/version HTTP/1.1\r\n"
@@ -137,7 +137,6 @@ func TestServerErrorBodyIsTheEnvelopeWhateverFiberRendered(t *testing.T) {
 	serve := func(t *testing.T, redacted bool) string {
 		t.Helper()
 		app := fiber.New()
-		app.Server().SecureErrorLogMessage = true
 		if redacted {
 			redactServerErrorBodies(app)
 		}

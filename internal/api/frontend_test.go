@@ -199,7 +199,7 @@ func TestRegisterFrontend_StaleRevalidationGetsTheNewShell(t *testing.T) {
 			}
 			for _, tc := range cases {
 				req := httptest.NewRequest(http.MethodGet, tc.path, nil)
-				req.Header.Set("If-Modified-Since", modTime.AddDate(1, 0, 0).Format(http.TimeFormat))
+				req.Header.Set("If-Modified-Since", modTime.AddDate(0, 1, 0).Format(http.TimeFormat))
 				resp, err := s.App().Test(req)
 				if err != nil {
 					t.Fatalf("%s: request failed: %v", tc.path, err)

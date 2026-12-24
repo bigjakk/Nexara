@@ -99,7 +99,7 @@ var statusNamesTheAPISends = map[string]int{
 }
 
 // statusesFiberSendsThroughErrorHandler are the error statuses Fiber hands errorHandler on its own,
-// which no Nexara source names, read off Fiber v3.7.0 (the router in router.go, App.next, and
+// which no Nexara source names, read off Fiber v3.8.0 (the router in router.go, App.next, and
 // serverErrorHandler in app.go, which turns a request fasthttp could not read into a *fiber.Error).
 // TestFiberSentErrorStatusesCarryTheirSlug sends each one it can for real. One of serverErrorHandler's is
 // left out because this server cannot send it: the 413 it makes of fasthttp.ErrBodyTooLarge never comes,
@@ -112,7 +112,6 @@ var statusesFiberSendsThroughErrorHandler = map[int]string{
 	fiber.StatusRequestTimeout:              "serverErrorHandler: a head or read-ahead the read deadline cut short",
 	fiber.StatusMethodNotAllowed:            "the router: a route matches the path but not the method",
 	fiber.StatusRequestHeaderFieldsTooLarge: "serverErrorHandler: a head larger than ReadBufferSize",
-	fiber.StatusNotImplemented:              "serverErrorHandler: a method with a byte outside the token set",
 	fiber.StatusBadGateway:                  "serverErrorHandler: a network error while reading the request",
 }
 
@@ -343,7 +342,7 @@ func TestFiberSentErrorStatusesCarryTheirSlug(t *testing.T) {
 		{"a head larger than ReadBufferSize", "GET /api/v1/version HTTP/1.1\r\nHost: example.com\r\nX-Pad: " +
 			strings.Repeat("p", 20<<10) + "\r\n\r\n", fiber.StatusRequestHeaderFieldsTooLarge},
 		{"a method with a byte outside the token set", "G@T /api/v1/version HTTP/1.1\r\nHost: example.com\r\n\r\n",
-			fiber.StatusNotImplemented},
+			fiber.StatusBadRequest}, // 501 until Fiber v3.8
 		{"a head the client stops sending", "GET /api/v1/version HTTP/1.1\r\nHost: exa", fiber.StatusRequestTimeout},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

@@ -114,9 +114,9 @@ var requestMethodsRefused = map[string]string{
 }
 
 // requestMethodsKept are the rest of *fasthttp.Request's methods. They read the
-// body through Request.bodyBytes — c.Body()'s path, which reads it to its end,
-// or to the body deadline, which closes the connection — read the stream
-// without releasing it, or leave the body alone.
+// body to its end, or to the body deadline, which closes the connection
+// (bodyBytes, MultipartFormWithLimit), hand out the stream without releasing
+// it, or leave the body alone.
 var requestMethodsKept = []string{
 	"Body", "BodyGunzip", "BodyGunzipWithLimit", "BodyInflate", "BodyInflateWithLimit", "BodyStream",
 	"BodyUnbrotli", "BodyUnbrotliWithLimit", "BodyUncompressed", "BodyUncompressedWithLimit", "BodyUnzstd",
@@ -145,6 +145,7 @@ var headerMethodsRefused = map[string]string{
 	"SetMultipartFormBoundaryBytes": "rewrites the Content-Type the upload exemption is decided by",
 	"SetRequestURI":                 "rewrites the path the request is routed by",
 	"SetRequestURIBytes":            "rewrites the path the request is routed by",
+	"Swap":                          "trades the whole header for another's, framing included",
 }
 
 // headerMethodsKeyed are the methods of *fasthttp.RequestHeader that set,
@@ -170,7 +171,7 @@ var headerMethodsKept = []string{
 	"DelCookie", "DelCookieBytes", "DisableNormalizing", "EnableNormalizing", "EnableSpecialHeader",
 	"HasAcceptEncoding", "HasAcceptEncodingBytes", "Header", "Host", "IsConnect", "IsDelete", "IsGet", "IsHTTP11",
 	"IsHead", "IsOptions", "IsPatch", "IsPost", "IsPut", "IsQuery", "IsTrace", "Len", "Method", "MultipartFormBoundary",
-	"Peek", "PeekAll", "PeekAllTrailer", "PeekBytes", "PeekCanonical", "PeekKeys", "PeekTrailer", "PeekTrailerKeys",
+	"NormalizingDisabled", "Peek", "PeekAll", "PeekAllTrailer", "PeekBytes", "PeekCanonical", "PeekKeys", "PeekTrailer", "PeekTrailerKeys",
 	"Protocol", "RawHeaders", "Referer", "RequestURI",
 	"ResetConnectionClose", "SetByteRange", "SetConnectionClose", "SetContentEncoding", "SetContentEncodingBytes",
 	"SetCookie", "SetCookieBytesK", "SetCookieBytesKV", "SetHost", "SetHostBytes", "SetNoDefaultContentType",

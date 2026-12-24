@@ -247,8 +247,8 @@ func New(a *nexapp.App) *Server {
 	// the buffered request fasthttp would otherwise append to most of those
 	// errors (headerErrorMsg) out of the error's text, which Fiber's handler
 	// still reads to classify the error — so the request is not in the error
-	// for anything that ever does print it. It does not keep out the bytes a
-	// few errors quote themselves; see redactServerErrorBodies.
+	// for anything that ever does print it. It does not keep out a Host that
+	// cannot be parsed; see redactServerErrorBodies.
 	s.app.Server().SecureErrorLogMessage = true
 	s.setupMiddleware()
 	s.setupRoutes()
@@ -285,7 +285,7 @@ func New(a *nexapp.App) *Server {
 // Three minutes outlasts the longest. A proxy configured to keep them longer
 // than this should be lowered below it.
 //
-// What it bounds, read off fasthttp v1.79.0's Server.serveConn, is the wait for
+// What it bounds, read off fasthttp v1.83.0's Server.serveConn, is the wait for
 // the first byte of a connection's second and later requests, and nothing
 // else: serveConn arms it just before that wait, replaces it with ReadTimeout
 // (headReadTimeout) the moment a byte arrives, and when it expires closes the
@@ -317,7 +317,7 @@ const keepAliveIdleTimeout = 3 * time.Minute
 // before it starts the hijack handler (c.SetDeadline(zeroTime)); the websocket
 // middleware then sets a read deadline already past only to drain what
 // fasthttp read ahead of the socket, and clears it (coalescingConn.attach,
-// contrib websocket v1.2.14 coalesce.go).
+// contrib websocket v1.3.4 coalesce.go).
 const headReadTimeout = 60 * time.Second
 
 // bodyReadTimeout is how long a handler may spend reading a request's body,
@@ -332,7 +332,7 @@ const headReadTimeout = 60 * time.Second
 // both through c.Body()), so a client could declare a body, send its first
 // 8 KiB and stop, and hold a handler goroutine for as long as it liked. When
 // the deadline cuts a read, c.Body() hands the handler the read error's text
-// in place of the body (Request.bodyBytes), the handler answers as it does a
+// in place of the body, the handler answers as it does a
 // malformed body, and the connection is closed after the answer (see
 // closeConnectionsLeftMidBody). Five minutes is the operator's choice. Every
 // body it bounds is at most 10 MiB (the body-size guard), so it asks of a

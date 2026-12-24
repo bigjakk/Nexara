@@ -12,8 +12,8 @@ import (
 )
 
 // The fasthttp and Fiber internals this file names are those of the versions
-// go.mod pins, read from their source: fasthttp v1.79.0 (http.go,
-// streaming.go, server.go, header.go, headerscanner.go) and Fiber v3.7.0
+// go.mod pins, read from their source: fasthttp v1.83.0 (http.go,
+// streaming.go, server.go, header.go, headerscanner.go) and Fiber v3.8.0
 // (router.go, router_skip.go, ctx.go, req.go, path.go, app.go, internal/bodystream). The tests
 // in body_framing_test.go exercise that behaviour over real connections;
 // SkipUnmatchedRoutes, which is off, is the one thing named here that none of
@@ -89,22 +89,22 @@ import (
 //
 // After the handler, the connection is closed when the head was ambiguous,
 // when part of the body may still be on the connection (bodyMayBeLeftUnread),
-// and whenever the body deadline has passed. A read the deadline cuts fails,
-// and Request.bodyBytes — what c.Body() reads a Content-Length body within
-// BodyLimit through — closes the stream on that failure exactly as it does at
-// the end of the body, with the rest of the body still on the connection; once
-// the stream is closed nothing tells the two apart. So an answer given after the deadline closes the connection whether
-// or not a read was cut: a handler that read its whole body and then took
-// longer than bodyTimeout to answer loses its connection too, the safe way to
-// be wrong.
+// and whenever the body deadline has passed. A read the deadline cuts fails.
+// Since Fiber v3.8 c.Body() (internal/bodystream.Buffer) leaves the stream
+// attached then, but fasthttp's own Request.bodyBytes closes it exactly as it
+// does at the end of the body, with the rest of the body still on the
+// connection; once the stream is closed nothing tells the two apart. So an
+// answer given after the deadline closes the connection whether or not a read
+// was cut: a handler that read its whole body and then took longer than
+// bodyTimeout to answer loses its connection too, the safe way to be wrong.
 //
-// A read the deadline cuts changes what the handler sees as well: on the
-// failure Request.bodyBytes puts the read error's text where the body was, so
-// c.Body() — and c.BodyRaw(), and c.Bind(), which read through it — hand the
-// handler "read tcp <local address>-><peer address>: i/o timeout", the
-// server's own address and port among it. Every handler today parses a body
-// as JSON or multipart, which that text is not, and answers as it does a
-// malformed body. None may store a raw body or send one back.
+// A read the deadline cuts changes what the handler sees as well: c.Body() and
+// c.BodyRaw() hand it the read error's text where the body was, "read tcp
+// <local address>-><peer address>: i/o timeout", the server's own address and
+// port among it, and c.Bind() returns that error. Every handler today parses a
+// body as JSON or multipart, which that text is not, and answers as it does a
+// malformed body. None may store a raw body or send one, or c.Bind()'s error,
+// back.
 //
 // Setting Connection: close is all it takes: once the handler returns,
 // serveConn writes the answer, flushes it and, when the response header asks
@@ -180,18 +180,18 @@ func closeConnectionsLeftMidBody(app *fiber.App, bodyTimeout time.Duration) {
 //     cannot be the test: every bodiless POST a browser sends declares
 //     Content-Length: 0, and each would lose its connection.
 //   - A Content-Length body: the stream stays attached until something reads
-//     it to its end. c.Body() (Request.bodyBytes) copies it through and then
-//     closes it, which is what detaches it; a stream read part of the way is
-//     still attached. A handler that reads the stream itself — the storage
-//     upload, or a multipart form — leaves it attached even after reading
-//     every byte, and the connection is closed then too: the safe way to be
-//     wrong. bodyBytes closes the stream on a failed read as well; a read of
-//     a Content-Length body (requestStream.Read) fails either when the
-//     connection itself does, after which there is nothing left to parse, or
-//     at the body deadline, after which the connection is closed.
+//     it to its end. c.Body() (internal/bodystream.Buffer) copies it through
+//     and then detaches it; a stream read part of the way, or one whose read
+//     failed, is still attached. A handler that reads the stream itself, the storage
+//     upload, leaves it attached even after reading every byte, and the
+//     connection is closed then too: the safe way to be wrong. fasthttp's own Request.bodyBytes closes the stream on a failed
+//     read as well; a read of a Content-Length body (requestStream.Read) fails
+//     either when the connection itself does, after which there is nothing
+//     left to parse, or at the body deadline, after which the connection is
+//     closed.
 //   - A chunked body (-1): the connection is closed whether or not the stream
 //     is attached. The stream reports a malformed chunk as a read error,
-//     bodyBytes closes it on that error exactly as it does at the last chunk,
+//     Request.bodyBytes closes it on that error exactly as it does at the last chunk,
 //     and the rest of the body is then still on the connection — once the
 //     stream is closed, nothing tells the two apart. (Since Fiber v3.7 c.Body()
 //     reads a chunked stream itself and leaves a failed one attached, and
