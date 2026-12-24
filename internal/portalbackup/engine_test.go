@@ -173,6 +173,7 @@ func TestStart(t *testing.T) {
 		{"started", func(w *world) {}, StartRequest{}, "", true, 1},
 		{"no target storage", func(w *world) { delete(w.f.target, w.cluster) }, StartRequest{}, CodeBackupsOff, false, 0},
 		{"limit zero", func(w *world) { w.machineRow().BackupLimit = 0 }, StartRequest{}, CodeBackupsOff, false, 0},
+		{"turned off for the machine", func(w *world) { w.machineRow().DeniedPermissions = []string{"backup.create"} }, StartRequest{}, CodeBackupsOff, false, 0},
 		{"no uid on the record", func(w *world) { w.machineRow().PveUid = "" }, StartRequest{}, CodeBackupsOff, false, 0},
 		{"detached", func(w *world) { w.machineRow().DetachedAt = pgtype.Timestamptz{Time: t0, Valid: true} }, StartRequest{}, CodeBackupsOff, false, 0},
 		{"suspended", func(w *world) { w.machineRow().SuspendedAt = pgtype.Timestamptz{Time: t0, Valid: true} }, StartRequest{}, CodeMachineBusy, false, 0},
@@ -783,6 +784,7 @@ func TestRunSchedules(t *testing.T) {
 		{"missed by more than six hours: skipped, audited", func(*world) {}, t0.Add(-7 * time.Hour), "daily", false, true, "backup_skipped"},
 		{"off: the slot clears", func(*world) {}, due, "", false, true, ""},
 		{"backups off for the machine: moves on quietly", func(w *world) { w.machineRow().BackupLimit = 0 }, due, "daily", false, true, ""},
+		{"making backups turned off by staff: moves on quietly", func(w *world) { w.machineRow().DeniedPermissions = []string{"backup.create"} }, due, "daily", false, true, ""},
 		{"a restore is open: waits", func(w *world) { w.f.openRestores[w.machine] = 1 }, due, "daily", false, false, ""},
 		{"a failed restore waits for staff: waits", func(w *world) { w.machineRow().RestoreAttentionAt = pgtype.Timestamptz{Time: t0, Valid: true} }, due, "daily", false, false, ""},
 		{"the cluster is busy: waits", func(w *world) {

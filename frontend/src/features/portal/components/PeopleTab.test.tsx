@@ -56,6 +56,29 @@ describe("PeopleTab", () => {
     expect(screen.getAllByRole("button", { name: "Remove" })).toHaveLength(1);
   });
 
+  // Staff can turn an action off for the whole machine: the owner lacks it too.
+  it("says the owner holds what the provider allows, and why a box is locked", async () => {
+    const held = ALL_PERMISSIONS.filter((p) => p !== "backup.create");
+    const [owner, bob] = people().items;
+    stubApi({
+      [URL]: people([
+        { ...(owner ?? member()), permissions: held },
+        bob ?? member(),
+      ]),
+    });
+    const user = userEvent.setup();
+    renderWithProviders(
+      <PeopleTab machine={{ ...machine, permissions: held }} />,
+    );
+    expect(
+      await screen.findByText("Everything your provider allows"),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Invite someone" }));
+    expect(
+      screen.getByText("Turned off by your provider."),
+    ).toBeInTheDocument();
+  });
+
   it("explains why Invite is off when invites are not ready", async () => {
     stubApi({ [URL]: people(undefined, { invites_ready: false }) });
     renderWithProviders(<PeopleTab machine={machine} />);

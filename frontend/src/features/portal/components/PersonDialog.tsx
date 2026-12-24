@@ -21,6 +21,8 @@ interface PersonDialogProps {
   member: PortalMember | null;
   /** What the caller holds: the only boxes they may tick. */
   held: readonly string[];
+  /** The owner lacks only what the provider turned off. */
+  isOwner: boolean;
   kind: "vm" | "container";
   busy: boolean;
   onClose: () => void;
@@ -31,6 +33,7 @@ interface PersonDialogProps {
 export function PersonDialog({
   member,
   held,
+  isOwner,
   kind,
   busy,
   onClose,
@@ -78,6 +81,7 @@ export function PersonDialog({
             chosen={chosen}
             onChange={setChosen}
             held={held}
+            {...(isOwner ? { notHeldNote: t("perm.turnedOff") } : {})}
             kind={kind}
           />
         </div>

@@ -172,7 +172,9 @@
     "notHeld": "You don't hold this permission.",
     "implied": "Needed by another box.",
     "summaryAll": "Everything",
-    "summaryNone": "See only"
+    "summaryNone": "See only",
+    "turnedOff": "Turned off by your provider.",
+    "summaryAllowed": "Everything your provider allows"
   },
   "snapshots": {
     "title": "Snapshots",

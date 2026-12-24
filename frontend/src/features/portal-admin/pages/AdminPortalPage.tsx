@@ -45,6 +45,8 @@ import { ApiClientError } from "@/lib/api-client";
 import { describeError } from "@/lib/api-error";
 import type { PortalMachineRow, PortalSettings } from "@/types/api";
 import { fieldErrorsOf } from "../lib/portal-mail";
+import { sameDenied } from "../lib/denied-permissions";
+import { AllowedActions } from "../components/AllowedActions";
 import { FieldError } from "../components/FieldError";
 import { BackupStoragesSection } from "../components/BackupStoragesSection";
 import { GuestPortalTab } from "../components/GuestPortalTab";
@@ -380,6 +382,7 @@ function DefaultsSection({ settings }: { settings: PortalSettings }) {
   const [backupAtOnce, setBackupAtOnce] = useState(
     String(d.backup_concurrency),
   );
+  const [denied, setDenied] = useState(d.denied_permissions);
   const [error, setError] = useState<unknown>(null);
   const fields = fieldErrorsOf(error);
 
@@ -413,7 +416,8 @@ function DefaultsSection({ settings }: { settings: PortalSettings }) {
     restoreAtOnce !== String(d.restore_concurrency) ||
     restoreBw !== String(d.restore_bwlimit) ||
     backupLimit !== String(d.backup_limit) ||
-    backupAtOnce !== String(d.backup_concurrency);
+    backupAtOnce !== String(d.backup_concurrency) ||
+    !sameDenied(denied, d.denied_permissions);
 
   const save = () => {
     setError(null);
@@ -430,6 +434,7 @@ function DefaultsSection({ settings }: { settings: PortalSettings }) {
           ...(canSetBw ? { restore_bwlimit: numbers[6] ?? 0 } : {}),
           backup_limit: numbers[7] ?? 0,
           backup_concurrency: numbers[8] ?? 1,
+          denied_permissions: denied,
         },
       }),
       {
@@ -445,6 +450,7 @@ function DefaultsSection({ settings }: { settings: PortalSettings }) {
           setRestoreBw(String(data.defaults.restore_bwlimit));
           setBackupLimit(String(data.defaults.backup_limit));
           setBackupAtOnce(String(data.defaults.backup_concurrency));
+          setDenied(data.defaults.denied_permissions);
         },
         onError: setError,
       },
@@ -487,6 +493,16 @@ function DefaultsSection({ settings }: { settings: PortalSettings }) {
 
   return (
     <SettingsSection title={t("page.defaults")}>
+      <div className="py-3.5 first:pt-1">
+        <AllowedActions
+          idPrefix="portal-def"
+          denied={denied}
+          onChange={setDenied}
+          kind="vm"
+          hint={t("allow.defaultHint")}
+          error={fields["defaults.denied_permissions"]}
+        />
+      </div>
       {number(
         "portal-def-limit",
         t("page.snapshotLimit"),

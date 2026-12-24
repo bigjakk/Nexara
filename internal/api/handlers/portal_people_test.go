@@ -324,6 +324,8 @@ func TestPortalPeopleAdd(t *testing.T) {
 				t.Errorf("audit = %+v", w.rows)
 			}
 		}},
+		{"the owner grants what the provider turned off", nil, func(w *peopleWorld) { w.m.Row.DeniedPermissions = []string{pStart} }, body("amy@example.com", pStart), 403, "not_grantable", nil},
+		{"the owner, with inviting turned off", nil, func(w *peopleWorld) { w.m.Row.DeniedPermissions = []string{pCreate} }, body("amy@example.com"), 403, "", nil},
 		{"a member grants within their own", []string{pCreate, pStart}, nil, body("amy@example.com", pStart), 200, "", nil},
 		{"a member grants what they lack", []string{pCreate, pStart}, nil, body("amy@example.com", pStart, "control.stop"), 403, "not_grantable", nil},
 		{"a member without user.create", []string{pRead}, nil, body("amy@example.com", pStart), 403, "", nil},
@@ -486,6 +488,10 @@ func TestPortalPeopleUpdateAndRemove(t *testing.T) {
 	}{
 		{"owner changes a member", "PUT", nil, func(w *peopleWorld) uuid.UUID { return w.member("bob@example.com", pStart) },
 			`{"permissions":["control.stop","snapshot.delete"]}`, 200, "", []string{"control.stop", "snapshot.read", "snapshot.delete"}, false},
+		{"the owner gives a member what the provider turned off", "PUT", nil, func(w *peopleWorld) uuid.UUID {
+			w.m.Row.DeniedPermissions = []string{"control.stop"}
+			return w.member("bob@example.com", pStart)
+		}, `{"permissions":["control.stop"]}`, 403, "not_grantable", []string{pStart}, false},
 		{"a member changes one within their set", "PUT", []string{pUpdate, pStart, "control.stop"}, func(w *peopleWorld) uuid.UUID { return w.member("bob@example.com", pStart) },
 			`{"permissions":["control.stop"]}`, 200, "", []string{"control.stop"}, false},
 		{"a member grants beyond their own set", "PUT", []string{pUpdate, pStart}, func(w *peopleWorld) uuid.UUID { return w.member("bob@example.com", pStart) },

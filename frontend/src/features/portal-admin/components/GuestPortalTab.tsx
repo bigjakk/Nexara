@@ -34,9 +34,11 @@ import {
   type ExpectedIdentity,
 } from "../api/portal-admin-queries";
 import { riskCodesOf } from "../lib/container-risks";
+import { sameDenied } from "../lib/denied-permissions";
 import { isLost } from "../lib/lost-container";
 import { fieldErrorsOf, mailOutcomeKey } from "../lib/portal-mail";
 import { AddPersonDialog } from "./AddPersonDialog";
+import { AllowedActions } from "./AllowedActions";
 import { FieldError } from "./FieldError";
 import { RestoresPanel } from "./RestoresPanel";
 import { RiskLines, SaveError } from "./SaveError";
@@ -135,7 +137,7 @@ function HandoverForm({
 }: {
   risks: string[] | undefined;
   canGrant: boolean;
-  kind: string;
+  kind: "vm" | "container";
   clusterId: string;
   vmid: number;
   guestName: string;
@@ -151,6 +153,7 @@ function HandoverForm({
   const [memory, setMemory] = useState<boolean | null>(null);
   const [restores, setRestores] = useState<string | null>(null);
   const [backupsKept, setBackupsKept] = useState<string | null>(null);
+  const [deniedSet, setDeniedSet] = useState<string[] | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [pending, setPending] = useState<string | null>(null);
   // The request a container_risks refusal turned down, with the inputs it was made from: Hand over
@@ -166,6 +169,7 @@ function HandoverForm({
   const peopleText =
     people ?? (defaults === undefined ? "" : String(defaults.people_limit));
   const memoryOn = memory ?? defaults?.memory_snapshots ?? false;
+  const denied = deniedSet ?? defaults?.denied_permissions ?? [];
   const restoresText =
     restores ?? (defaults === undefined ? "" : String(defaults.restore_limit));
   const restoresValue = Number.parseInt(restoresText, 10);
@@ -192,6 +196,7 @@ function HandoverForm({
     memoryOn,
     restoresText,
     backupsText,
+    denied,
   ]);
   const submit = (body: UpdateStaffPortal) => {
     setError(null);
@@ -215,6 +220,7 @@ function HandoverForm({
       memory_snapshots: memoryOn,
       restore_limit: restoresValue,
       backup_limit: backupsValue,
+      denied_permissions: denied,
     });
   };
   // A risk refusal says nothing about inputs that have changed since.
@@ -255,8 +261,17 @@ function HandoverForm({
           />
           <FieldError message={fields["owner_email"]} />
         </div>
+        <AllowedActions
+          idPrefix="portal-handover"
+          denied={denied}
+          onChange={setDeniedSet}
+          kind={kind}
+          hint={t("allow.hint")}
+          error={fields["denied_permissions"]}
+        />
         <LimitFields
           idPrefix="portal-handover"
+          denied={denied}
           limit={limitText}
           people={peopleText}
           memory={memoryOn}
@@ -329,6 +344,10 @@ function scheduleSentence(
           hour,
           day: tPortal(`backups.schedule.days.${String(m.backup_weekday)}`),
         });
+  // As the engine does: a schedule stays stored while staff have backups off, and does not run.
+  if (m.backup_limit === 0 || m.denied_permissions.includes("backup.create")) {
+    return t("guest.scheduleStopped", { when });
+  }
   return m.backup_next_at === null
     ? when
     : `${when}, ${t("guest.scheduleNext", { time: formatDateTime(m.backup_next_at) })}`;
@@ -336,6 +355,7 @@ function scheduleSentence(
 
 function LimitFields({
   idPrefix,
+  denied,
   limit,
   people,
   memory,
@@ -350,6 +370,8 @@ function LimitFields({
 }: {
   errors: Record<string, string>;
   idPrefix: string;
+  /** What is off for the customer: a limit on something they can't do is held. */
+  denied: readonly string[];
   limit: string;
   people: string;
   memory: boolean;
@@ -362,6 +384,7 @@ function LimitFields({
   onBackups: (v: string) => void;
 }) {
   const { t } = useTranslation("portal-admin");
+  const noSnapshots = denied.includes("snapshot.create");
   return (
     <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
       <div className="space-y-2">
@@ -372,6 +395,7 @@ function LimitFields({
           min={0}
           className="w-28"
           value={limit}
+          disabled={noSnapshots}
           onChange={(e) => {
             onLimit(e.target.value);
           }}
@@ -404,6 +428,7 @@ function LimitFields({
           max={10}
           className="w-28"
           value={restores}
+          disabled={denied.includes("backup.restore")}
           onChange={(e) => {
             onRestores(e.target.value);
           }}
@@ -419,6 +444,7 @@ function LimitFields({
           max={20}
           className="w-28"
           value={backups}
+          disabled={denied.includes("backup.create")}
           onChange={(e) => {
             onBackups(e.target.value);
           }}
@@ -429,6 +455,7 @@ function LimitFields({
         <Switch
           id={`${idPrefix}-memory`}
           checked={memory}
+          disabled={noSnapshots}
           onCheckedChange={onMemory}
         />
         <Label htmlFor={`${idPrefix}-memory`}>
@@ -542,6 +569,9 @@ function HandedOver({
   const [backupsText, setBackupsText] = useState(
     String(machine?.backup_limit ?? 0),
   );
+  // Only an edit is held here, and only an edit is sent: a tab left open must not turn back on
+  // what a colleague turned off since.
+  const [deniedEdit, setDeniedEdit] = useState<string[] | null>(null);
   const [newOwner, setNewOwner] = useState("");
   const [error, setError] = useState<unknown>(null);
   const [pendingOwner, setPendingOwner] = useState<string | null>(null);
@@ -561,6 +591,10 @@ function HandedOver({
 
   if (!machine || !owner) return null;
 
+  const denied = deniedEdit ?? machine.denied_permissions;
+  const deniedChanged = !sameDenied(denied, machine.denied_permissions);
+  if (deniedEdit !== null && !deniedChanged) setDeniedEdit(null);
+
   const fields = fieldErrorsOf(error);
   const limitValue = Number.parseInt(limit, 10);
   const peopleValue = Number.parseInt(peopleText, 10);
@@ -578,7 +612,8 @@ function HandedOver({
     backupsValue !== machine.backup_limit ||
     limitValue !== machine.snapshot_limit ||
     peopleValue !== machine.people_limit ||
-    memory !== machine.memory_snapshots;
+    memory !== machine.memory_snapshots ||
+    deniedChanged;
   const scheduleText = scheduleSentence(machine, t, tPortal);
   const people = portal.people ?? [];
   // A lowered limit keeps everyone, so "over" is full too.
@@ -831,8 +866,17 @@ function HandedOver({
 
       <Panel title={t("guest.limits")}>
         <div className="space-y-4">
+          <AllowedActions
+            idPrefix="portal-limits"
+            denied={denied}
+            onChange={setDeniedEdit}
+            kind={kind}
+            hint={t("allow.hint")}
+            error={fields["denied_permissions"]}
+          />
           <LimitFields
             idPrefix="portal-limits"
+            denied={denied}
             limit={limit}
             people={peopleText}
             memory={memory}
@@ -859,6 +903,7 @@ function HandedOver({
                   memory_snapshots: memory,
                   restore_limit: restoresValue,
                   backup_limit: backupsValue,
+                  ...(deniedChanged ? { denied_permissions: denied } : {}),
                 },
                 () => undefined,
               );
@@ -980,6 +1025,7 @@ function HandedOver({
           guestName={guestName}
           kind={kind}
           ownerId={owner.user_id}
+          denied={machine.denied_permissions}
           onClose={() => {
             setAdding(false);
           }}

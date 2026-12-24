@@ -77,8 +77,8 @@
     "removeFor": "Remove {{email}}",
     "removeTitle": "Remove {{email}}?",
     "removeBody": "They lose access to this guest straight away.",
-    "limits": "Limits",
-    "saveLimits": "Save limits",
+    "limits": "Permissions and limits",
+    "saveLimits": "Save",
     "restoreLimit": "Restores a day",
     "restores": "Restores",
     "restoreBackup": "backup from {{when}}",
@@ -143,7 +143,8 @@
     "scheduleDaily": "Daily at {{hour}} UTC",
     "scheduleWeekly": "Weekly on {{day}} at {{hour}} UTC",
     "scheduleNext": "next run {{time}}",
-    "scheduleNote": "The customer sets this; staff cannot change it here."
+    "scheduleNote": "The customer sets this; staff cannot change it here.",
+    "scheduleStopped": "{{when}}, not running while backups are off"
   },
   "page": {
     "title": "Portal",
@@ -219,5 +220,19 @@
   "roleAck": {
     "title": "This account uses the portal",
     "confirm": "Assign anyway"
+  },
+  "allow": {
+    "title": "What the customer can do",
+    "hint": "For the owner and everyone they add. What is off is not shown in their portal.",
+    "defaultHint": "What a new handover starts with. You can change it for each guest.",
+    "off": "Turned off for this guest.",
+    "groups": {
+      "control": "Console and power",
+      "snapshots": "Snapshots",
+      "backups": "Backups",
+      "settings": "Reset passwords",
+      "users": "People",
+      "activity": "Activity"
+    }
   }
 }

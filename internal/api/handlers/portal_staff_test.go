@@ -172,7 +172,7 @@ func (w *staffWorld) SetPortalMachineBackupLimit(_ context.Context, a db.SetPort
 func (w *staffWorld) InsertPortalMachine(_ context.Context, a db.InsertPortalMachineParams) error {
 	w.machine = &db.PortalMachine{
 		ID: a.ID, ClusterID: a.ClusterID, Vmid: a.Vmid, GuestType: a.GuestType, PveUid: a.PveUid, GuestFirstSeen: a.GuestFirstSeen,
-		SnapshotLimit: a.SnapshotLimit, PeopleLimit: a.PeopleLimit, MemorySnapshots: a.MemorySnapshots, DisplayName: a.DisplayName, CreatedBy: a.CreatedBy,
+		SnapshotLimit: a.SnapshotLimit, PeopleLimit: a.PeopleLimit, MemorySnapshots: a.MemorySnapshots, DeniedPermissions: a.DeniedPermissions, DisplayName: a.DisplayName, CreatedBy: a.CreatedBy,
 	}
 	w.Machine, w.Owner, w.Guest = a.ID, a.OwnerID.Bytes, a.DisplayName
 	return nil
@@ -187,6 +187,9 @@ func (w *staffWorld) UpdatePortalMachineLimits(_ context.Context, a db.UpdatePor
 	}
 	if a.MemorySnapshots.Valid {
 		w.machine.MemorySnapshots = a.MemorySnapshots.Bool
+	}
+	if a.DeniedPermissions != nil { // NULL leaves it, an empty array clears it
+		w.machine.DeniedPermissions = a.DeniedPermissions
 	}
 	return 1, nil
 }
@@ -285,13 +288,14 @@ func staffApp(t *testing.T, w *staffWorld, perms ...auth.ScopedPermission) *fibe
 		return out
 	}
 	body := apischema.Properties{
-		"owner_email":       {Type: apischema.String, Optional: true},
-		"snapshot_limit":    {Type: apischema.Integer, Optional: true},
-		"people_limit":      {Type: apischema.Integer, Optional: true},
-		"restore_limit":     {Type: apischema.Integer, Optional: true},
-		"backup_limit":      {Type: apischema.Integer, Optional: true},
-		"memory_snapshots":  {Type: apischema.Boolean, Optional: true},
-		"acknowledge_risks": {Type: apischema.Boolean, Optional: true},
+		"owner_email":        {Type: apischema.String, Optional: true},
+		"snapshot_limit":     {Type: apischema.Integer, Optional: true},
+		"people_limit":       {Type: apischema.Integer, Optional: true},
+		"restore_limit":      {Type: apischema.Integer, Optional: true},
+		"backup_limit":       {Type: apischema.Integer, Optional: true},
+		"memory_snapshots":   {Type: apischema.Boolean, Optional: true},
+		"acknowledge_risks":  {Type: apischema.Boolean, Optional: true},
+		"denied_permissions": {Type: apischema.Array, Optional: true, Items: &apischema.Property{Type: apischema.String}},
 	}
 	gp, up := []string{"cluster_id", "vmid"}, []string{"cluster_id", "vmid", "user_id"}
 	const base = "/clusters/:cluster_id/guests/:vmid/portal"
@@ -427,6 +431,27 @@ func TestPortalStaffPut(t *testing.T) {
 			wantAudit: []string{"portal_limits_update"}, check: func(t *testing.T, w *staffWorld) {
 				if w.machine.BackupLimit != 0 || w.machine.SnapshotLimit != 3 || !strings.Contains(w.rows[0].details, `"backup_limit":0`) {
 					t.Errorf("record %+v, audit %s", w.machine, w.rows[0].details)
+				}
+			}},
+		{name: "an unknown permission to turn off", body: `{"owner_email":"alice@example.com","denied_permissions":["backup.fly"]}`, want: 422, wantError: "invalid_request", wantDetail: "denied_permissions"},
+		{name: "a handover takes what the defaults turn off", prep: func(w *staffWorld) {
+			w.Settings[portal.KeyDefaults] = json.RawMessage(`{"denied_permissions":["activity.read"]}`)
+		}, body: `{"owner_email":"alice@example.com"}`, want: 200, wantMail: "sent", check: func(t *testing.T, w *staffWorld) {
+			if !slices.Equal(w.machine.DeniedPermissions, []string{"activity.read"}) || !strings.Contains(w.rows[0].details, `"denied_permissions":["activity.read"]`) {
+				t.Errorf("off %v, audit %s", w.machine.DeniedPermissions, w.rows[0].details)
+			}
+		}},
+		{name: "turning backups off for a machine", prep: func(w *staffWorld) { w.handedOver() }, body: `{"denied_permissions":["backup.read"]}`, want: 200, wantMail: "none",
+			wantAudit: []string{"portal_limits_update"}, check: func(t *testing.T, w *staffWorld) {
+				if !slices.Equal(w.machine.DeniedPermissions, []string{"backup.read", "backup.create", "backup.restore", "backup.delete"}) || w.machine.SnapshotLimit != 3 ||
+					!strings.Contains(w.rows[0].details, `"denied_permissions":["backup.read"`) {
+					t.Errorf("record %+v, audit %s", w.machine, w.rows[0].details)
+				}
+			}},
+		{name: "an empty list turns everything back on", prep: func(w *staffWorld) { w.handedOver(); w.machine.DeniedPermissions = []string{"control.console"} },
+			body: `{"denied_permissions":[]}`, want: 200, wantMail: "none", wantAudit: []string{"portal_limits_update"}, check: func(t *testing.T, w *staffWorld) {
+				if len(w.machine.DeniedPermissions) != 0 {
+					t.Errorf("still off: %v", w.machine.DeniedPermissions)
 				}
 			}},
 		{name: "a restore limit alone", prep: func(w *staffWorld) { w.handedOver() }, body: `{"restore_limit":9}`, want: 200, wantMail: "none",
@@ -637,6 +662,8 @@ func TestPortalStaffActions(t *testing.T) {
 					t.Errorf("audit details %s: want the account's id and never the address", d)
 				}
 			}},
+		{name: "add a person with what is turned off for the machine", method: "POST", suffix: "/users", body: `{"email":"bob@example.com","permissions":["snapshot.create"],"expected_owner_id":"$OWNER"}`,
+			prep: func(w *staffWorld) string { w.machine.DeniedPermissions = []string{"snapshot.create"}; return "" }, want: 422, wantError: "invalid_request", wantField: "permissions"},
 		{name: "add the owner's address", method: "POST", suffix: "/users", body: `{"email":"Owner@Example.com","permissions":[],"expected_owner_id":"$OWNER"}`,
 			want: 409, wantError: "already_member", check: func(t *testing.T, w *staffWorld) {
 				if len(w.Members) != 0 || len(w.Sent) != 0 {
@@ -892,6 +919,7 @@ func TestPortalStaffGet(t *testing.T) {
 		t.Errorf("a machine with no restore: %v, restores %v", machine, out["restores"])
 	}
 	w.machine.RestoreLimit = 4
+	w.machine.DeniedPermissions = []string{"snapshot.read"}
 	w.machine.BackupLimit, w.machine.BackupSchedule, w.machine.BackupHour = 5, "daily", 3
 	w.machine.BackupNextAt = pgtype.Timestamptz{Time: staffT0, Valid: true}
 	w.machine.RestoreAttentionAt = pgtype.Timestamptz{Time: staffT0, Valid: true}
@@ -907,6 +935,10 @@ func TestPortalStaffGet(t *testing.T) {
 		first["outcome"] != "failed_empty" || first["finished_at"] != nil || machine["tenure_started_at"] != staffT0.Format(time.RFC3339) ||
 		machine["backup_limit"] != float64(5) || machine["backup_schedule"] != "daily" || machine["backup_hour"] != float64(3) || machine["backup_next_at"] != staffT0.Format(time.RFC3339) {
 		t.Errorf("GET = %v, want the limit, the flag and 5 restores", out)
+	}
+	// What is off is listed for the machine and left out of what its people may do.
+	if p, _ := out["people"].([]any)[0].(map[string]any); fmt.Sprint(machine["denied_permissions"], p["permissions"]) != "[snapshot.read] [control.start]" {
+		t.Errorf("off %v, the person's permissions %v", machine["denied_permissions"], p["permissions"])
 	}
 	// The volume id names a storage: only a caller who may view the cluster's storage sees it.
 	if first["volid"] != nil || first["storage"] != nil {

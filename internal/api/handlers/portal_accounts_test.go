@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -321,6 +322,8 @@ func TestPortalSettings(t *testing.T) {
 			`{"defaults":{"restore_concurrency":0}}`:               "defaults.restore_concurrency",
 			`{"defaults":{"restore_bwlimit":-1}}`:                  "defaults.restore_bwlimit",
 			`{"defaults":{"colour":1}}`:                            "defaults.colour",
+			`{"defaults":{"denied_permissions":["x"]}}`:            "defaults.denied_permissions",
+			`{"defaults":{"denied_permissions":"user.read"}}`:      "defaults.denied_permissions",
 			`{"enabled":true,"defaults":{"memory_snapshots":"x"}}`: "defaults.memory_snapshots",
 		} {
 			status, resp := put(a, body)
@@ -401,13 +404,14 @@ func TestPortalSettings(t *testing.T) {
 	t.Run("a subset is written, merged, normalized and audited", func(t *testing.T) {
 		t.Parallel()
 		a := newApp(t)
-		status, resp := put(a, `{"enabled":true,"public_url":"https://portal.example.com/","mail_channel_id":"`+chanID.String()+`","defaults":{"invite_days":14,"restore_bwlimit":2048}}`)
+		status, resp := put(a, `{"enabled":true,"public_url":"https://portal.example.com/","mail_channel_id":"`+chanID.String()+`","defaults":{"invite_days":14,"restore_bwlimit":2048,"denied_permissions":["backup.create"]}}`)
 		ready, _ := resp["ready"].(map[string]any)
 		defaults, _ := resp["defaults"].(map[string]any)
 		if status != http.StatusOK || resp["enabled"] != true || resp["public_url"] != "https://portal.example.com" ||
 			resp["mail_channel_id"] != chanID.String() || ready["public_url"] != true || ready["mail"] != true ||
 			defaults["invite_days"] != float64(14) || defaults["snapshot_limit"] != float64(3) || defaults["people_limit"] != float64(5) ||
-			defaults["restore_limit"] != float64(3) || defaults["restore_concurrency"] != float64(2) || defaults["restore_bwlimit"] != float64(2048) {
+			defaults["restore_limit"] != float64(3) || defaults["restore_concurrency"] != float64(2) || defaults["restore_bwlimit"] != float64(2048) ||
+			fmt.Sprint(defaults["denied_permissions"]) != "[backup.create]" {
 			t.Fatalf("PUT = %d %v", status, resp)
 		}
 		if got, _ := a.store.setting("portal.public_url"); string(got) != `"https://portal.example.com"` {

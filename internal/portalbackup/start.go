@@ -289,6 +289,9 @@ func (e *Engine) Claim(ctx context.Context, req StartRequest, at Found) (db.Port
 			return refuse(CodeBackupsOff, "no_uid")
 		case lm.BackupLimit == 0:
 			return refuse(CodeBackupsOff, "limit_zero")
+		case portal.Denied(lm.DeniedPermissions, portal.BackupCreate):
+			// A schedule set before staff turned backups off stays stored, and runs again when they allow them.
+			return refuse(CodeBackupsOff, "permission_denied")
 		}
 		target, err = q.GetPortalBackupTarget(ctx, lm.ClusterID)
 		if errors.Is(err, pgx.ErrNoRows) {

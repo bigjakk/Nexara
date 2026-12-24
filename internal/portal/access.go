@@ -56,7 +56,8 @@ type Access struct {
 	GuestType   string
 	DisplayName string // the name stored at handover (filled in once if blank then), for a machine whose guest is not available
 	IsOwner     bool
-	Permissions []Permission // the member's stored set, normalized
+	Permissions []Permission // what the person holds on the machine (Held)
+	Denied      []string     // what the provider turned off for the machine, for everyone on it
 	Suspended   bool
 	State       State
 
@@ -195,7 +196,8 @@ func Load(ctx context.Context, q Querier, userID, machineID uuid.UUID) (Access, 
 		GuestType:   row.GuestType,
 		DisplayName: row.DisplayName,
 		IsOwner:     row.IsOwner,
-		Permissions: normalizeStored(row.MemberPermissions),
+		Permissions: Held(row.IsOwner, row.MemberPermissions, row.DeniedPermissions),
+		Denied:      row.DeniedPermissions,
 		Suspended:   row.SuspendedAt.Valid,
 		State:       d.State,
 
@@ -233,30 +235,17 @@ func providerTold(flag, told pgtype.Timestamptz, r *Restore) bool {
 	return r != nil && !told.Time.Before(r.StartedAt)
 }
 
-// Holds reports whether the person holds p: machine.read always, an owner
-// every checkbox permission, a member their stored set. A permission outside
-// the vocabulary is held by nobody, and a zero Access holds nothing.
+// Holds reports whether the person holds p: machine.read always, else what
+// Held gave them. A permission outside the vocabulary is held by nobody, and a
+// zero Access holds nothing.
 func (a Access) Holds(p Permission) bool {
-	if !a.loaded {
-		return false
-	}
-	if p == MachineRead {
-		return true
-	}
-	if !slices.Contains(checkbox, p) {
-		return false
-	}
-	return a.IsOwner || slices.Contains(a.Permissions, p)
+	return a.loaded && (p == MachineRead || slices.Contains(a.Permissions, p))
 }
 
-// Effective is the set to show as the person's own: every checkbox permission
-// for an owner, the stored set for a member.
+// Effective is the set to show as the person's own.
 func (a Access) Effective() []Permission {
 	if !a.loaded {
 		return []Permission{}
-	}
-	if a.IsOwner {
-		return Checkbox()
 	}
 	return slices.Clone(a.Permissions)
 }

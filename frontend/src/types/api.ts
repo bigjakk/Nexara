@@ -1565,6 +1565,8 @@ export interface StaffPortal {
     restore_limit: number;
     /** Customer-made backups kept; 0 turns them off. */
     backup_limit: number;
+    /** Portal permissions turned off for everyone on the machine, its owner included. */
+    denied_permissions: string[];
     /** The customer's schedule, read-only here: UTC, weekday 0 is Sunday, next_at null when off. */
     backup_schedule: PortalBackupScheduleKind;
     backup_weekday: number;
@@ -1597,6 +1599,7 @@ export interface StaffPortal {
     memory_snapshots: boolean;
     restore_limit: number;
     backup_limit: number;
+    denied_permissions: string[];
   };
   /** Only on the answer to a PUT. */
   mail?: PortalMailOutcome;
@@ -1631,6 +1634,8 @@ export interface UpdateStaffPortal {
   restore_limit?: number;
   /** 0 to 20; 0 turns customer-made backups off. */
   backup_limit?: number;
+  /** Replaces what is turned off for the machine; an empty list turns everything on. */
+  denied_permissions?: string[];
 }
 
 /** POST …/guests/:vmid/portal/restores/:restore_id/resolve. */
@@ -1678,6 +1683,8 @@ export interface PortalDefaults {
   backup_limit: number;
   /** Customer backups open on one cluster at once, 1 to 10. */
   backup_concurrency: number;
+  /** What a new handover starts with turned off for its customer. */
+  denied_permissions: string[];
 }
 
 export interface PortalSettings {

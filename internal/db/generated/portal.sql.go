@@ -106,7 +106,7 @@ func (q *Queries) FillBlankPortalMachineNames(ctx context.Context, arg FillBlank
 
 const getPortalAccess = `-- name: GetPortalAccess :one
 
-SELECT m.id, m.cluster_id, m.vmid, m.guest_type, m.pve_uid, m.guest_first_seen, m.owner_id, m.snapshot_limit, m.memory_snapshots, m.suspended_at, m.review_needed_at, m.detached_at, m.created_by, m.created_at, m.updated_at, m.display_name, m.identity_confirmed_at, m.tenure_started_at, m.people_limit, m.restore_limit, m.restore_attention_at, m.backup_limit, m.backup_schedule, m.backup_weekday, m.backup_hour, m.backup_next_at, m.restore_attention_notified_at, m.review_notified_at, m.moved_at, COALESCE(m.owner_id = $1::uuid, false)::boolean AS is_owner, mu.permissions AS member_permissions,
+SELECT m.id, m.cluster_id, m.vmid, m.guest_type, m.pve_uid, m.guest_first_seen, m.owner_id, m.snapshot_limit, m.memory_snapshots, m.suspended_at, m.review_needed_at, m.detached_at, m.created_by, m.created_at, m.updated_at, m.display_name, m.identity_confirmed_at, m.tenure_started_at, m.people_limit, m.restore_limit, m.restore_attention_at, m.backup_limit, m.backup_schedule, m.backup_weekday, m.backup_hour, m.backup_next_at, m.restore_attention_notified_at, m.review_notified_at, m.moved_at, m.denied_permissions, COALESCE(m.owner_id = $1::uuid, false)::boolean AS is_owner, mu.permissions AS member_permissions,
        -- The job of a pending move to another cluster, '' when there is none.
        -- A running job whose instance has stopped beating reads as failed already.
        COALESCE((SELECT CASE WHEN j.status = 'migrating' AND j.heartbeat_at < now() - interval '2 minutes'
@@ -155,6 +155,7 @@ type GetPortalAccessRow struct {
 	RestoreAttentionNotifiedAt pgtype.Timestamptz `json:"restore_attention_notified_at"`
 	ReviewNotifiedAt           pgtype.Timestamptz `json:"review_notified_at"`
 	MovedAt                    pgtype.Timestamptz `json:"moved_at"`
+	DeniedPermissions          []string           `json:"denied_permissions"`
 	IsOwner                    bool               `json:"is_owner"`
 	MemberPermissions          []string           `json:"member_permissions"`
 	MoveJobStatus              string             `json:"move_job_status"`
@@ -198,6 +199,7 @@ func (q *Queries) GetPortalAccess(ctx context.Context, arg GetPortalAccessParams
 		&i.RestoreAttentionNotifiedAt,
 		&i.ReviewNotifiedAt,
 		&i.MovedAt,
+		&i.DeniedPermissions,
 		&i.IsOwner,
 		&i.MemberPermissions,
 		&i.MoveJobStatus,
@@ -206,7 +208,7 @@ func (q *Queries) GetPortalAccess(ctx context.Context, arg GetPortalAccessParams
 }
 
 const listPortalMachinesForUser = `-- name: ListPortalMachinesForUser :many
-SELECT m.id, m.cluster_id, m.vmid, m.guest_type, m.pve_uid, m.guest_first_seen, m.owner_id, m.snapshot_limit, m.memory_snapshots, m.suspended_at, m.review_needed_at, m.detached_at, m.created_by, m.created_at, m.updated_at, m.display_name, m.identity_confirmed_at, m.tenure_started_at, m.people_limit, m.restore_limit, m.restore_attention_at, m.backup_limit, m.backup_schedule, m.backup_weekday, m.backup_hour, m.backup_next_at, m.restore_attention_notified_at, m.review_notified_at, m.moved_at, COALESCE(m.owner_id = $1::uuid, false)::boolean AS is_owner, mu.permissions AS member_permissions
+SELECT m.id, m.cluster_id, m.vmid, m.guest_type, m.pve_uid, m.guest_first_seen, m.owner_id, m.snapshot_limit, m.memory_snapshots, m.suspended_at, m.review_needed_at, m.detached_at, m.created_by, m.created_at, m.updated_at, m.display_name, m.identity_confirmed_at, m.tenure_started_at, m.people_limit, m.restore_limit, m.restore_attention_at, m.backup_limit, m.backup_schedule, m.backup_weekday, m.backup_hour, m.backup_next_at, m.restore_attention_notified_at, m.review_notified_at, m.moved_at, m.denied_permissions, COALESCE(m.owner_id = $1::uuid, false)::boolean AS is_owner, mu.permissions AS member_permissions
 FROM portal_machines m
 LEFT JOIN portal_machine_users mu ON mu.machine_id = m.id AND mu.user_id = $1::uuid
 WHERE m.detached_at IS NULL
@@ -244,6 +246,7 @@ type ListPortalMachinesForUserRow struct {
 	RestoreAttentionNotifiedAt pgtype.Timestamptz `json:"restore_attention_notified_at"`
 	ReviewNotifiedAt           pgtype.Timestamptz `json:"review_notified_at"`
 	MovedAt                    pgtype.Timestamptz `json:"moved_at"`
+	DeniedPermissions          []string           `json:"denied_permissions"`
 	IsOwner                    bool               `json:"is_owner"`
 	MemberPermissions          []string           `json:"member_permissions"`
 }
@@ -287,6 +290,7 @@ func (q *Queries) ListPortalMachinesForUser(ctx context.Context, userID uuid.UUI
 			&i.RestoreAttentionNotifiedAt,
 			&i.ReviewNotifiedAt,
 			&i.MovedAt,
+			&i.DeniedPermissions,
 			&i.IsOwner,
 			&i.MemberPermissions,
 		); err != nil {

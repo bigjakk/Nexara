@@ -295,7 +295,7 @@ func TestInviteEnforcesItsOwnLimits(t *testing.T) {
 		{"a member makes an owner", InviteRequest{Role: RoleOwner}, ErrForbidden},
 		{"a member grants what they lack", InviteRequest{Role: RoleMember, Permissions: ps("control.stop"), InviterPermissions: ps("control.start")}, ErrForbidden},
 		{"a member grants what they hold", InviteRequest{Role: RoleMember, Permissions: ps("control.start"), InviterPermissions: ps("control.start")}, nil},
-		{"an owner grants anything", InviteRequest{Role: RoleMember, Permissions: ps("control.stop"), InviterIsOwner: true}, nil},
+		{"an owner grants anything", InviteRequest{Role: RoleMember, Permissions: ps("control.stop"), InviterPermissions: Held(true, nil, nil)}, nil},
 		{"staff are not held to it", InviteRequest{Role: RoleOwner, InviterIsStaff: true}, nil},
 	}
 	for _, tc := range tests {

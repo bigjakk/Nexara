@@ -129,11 +129,51 @@ func normalizeStored(in []string) []Permission {
 // vocabulary grants nothing, and the result is closed and in Checkbox order.
 func ParseStored(in []string) []Permission { return normalizeStored(in) }
 
-// MayGrant reports whether someone may hand out requested: an owner anything,
-// a member only what they hold themselves.
-func MayGrant(granterIsOwner bool, granter, requested []Permission) bool {
-	return granterIsOwner || subset(requested, granter)
+// NormalizeDenied validates the set a provider turns off for a machine. The closure runs the other
+// way than Normalize's: a read that is off takes with it everything that needs it.
+func NormalizeDenied(in []Permission) ([]Permission, error) {
+	names := make([]string, len(in))
+	for i, p := range in {
+		if !slices.Contains(checkbox, p) {
+			return nil, fmt.Errorf("unknown portal permission %q", p)
+		}
+		names[i] = string(p)
+	}
+	out := []Permission{}
+	for _, p := range checkbox {
+		if Denied(names, p) {
+			out = append(out, p)
+		}
+	}
+	return out, nil
 }
+
+// Denied reports whether p is off on a machine whose stored set is denied: p itself, or the read
+// it needs.
+func Denied(denied []string, p Permission) bool {
+	read := implied(p)
+	return slices.Contains(denied, string(p)) || read != "" && slices.Contains(denied, string(read))
+}
+
+// Held is what a person holds on a machine: the owner every checkbox permission, a member their
+// stored set, both less what the provider turned off for the machine. Everything that asks what
+// someone may do or pass on starts here, so the owner is held to it like anyone else.
+func Held(isOwner bool, stored, denied []string) []Permission {
+	set := checkbox
+	if !isOwner {
+		set = normalizeStored(stored)
+	}
+	out := make([]Permission, 0, len(set))
+	for _, p := range set {
+		if !Denied(denied, p) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// MayGrant reports whether someone may hand out requested: only what they hold themselves (Held).
+func MayGrant(granter, requested []Permission) bool { return subset(requested, granter) }
 
 // MayManage reports whether an editor may change or remove a person holding
 // target: an owner any member, a member only someone whose set is within

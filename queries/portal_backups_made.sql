@@ -5,7 +5,7 @@
 -- The row lock that serializes the caps of one machine, with what the claim and the delete need of it.
 SELECT id, cluster_id, vmid, guest_type, pve_uid, tenure_started_at, backup_limit, owner_id,
        suspended_at, review_needed_at, detached_at, backup_schedule, backup_weekday, backup_hour, backup_next_at,
-       restore_attention_at
+       restore_attention_at, denied_permissions
 FROM portal_machines
 WHERE id = sqlc.arg(machine_id)::uuid
 FOR UPDATE;
@@ -14,7 +14,7 @@ FOR UPDATE;
 -- The same, read without the lock.
 SELECT id, cluster_id, vmid, guest_type, pve_uid, tenure_started_at, backup_limit, owner_id,
        suspended_at, review_needed_at, detached_at, backup_schedule, backup_weekday, backup_hour, backup_next_at,
-       restore_attention_at
+       restore_attention_at, denied_permissions
 FROM portal_machines
 WHERE id = sqlc.arg(machine_id)::uuid;
 

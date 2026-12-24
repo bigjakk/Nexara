@@ -10,6 +10,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -91,13 +93,50 @@ func TestGrantRules(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := MayGrant(tc.owner, held, tc.set); got != tc.want {
+			granter := held
+			if tc.owner {
+				granter = Held(true, nil, nil)
+			}
+			if got := MayGrant(granter, tc.set); got != tc.want {
 				t.Errorf("MayGrant = %v, want %v", got, tc.want)
 			}
 			if got := MayManage(tc.owner, held, tc.set, false); got != tc.want {
 				t.Errorf("MayManage = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+// What the provider turned off is held by nobody on the machine, the owner included, and a read
+// that is off takes what needs it along.
+func TestDeniedPermissions(t *testing.T) {
+	t.Parallel()
+	off, err := NormalizeDenied(ps("backup.read", "control.console", "control.console"))
+	if want := "[control.console backup.read backup.create backup.restore backup.delete]"; err != nil || fmt.Sprint(off) != want {
+		t.Fatalf("NormalizeDenied = %v, %v; want %s", off, err, want)
+	}
+	for _, bad := range []Permission{MachineRead, "control.fly", ""} {
+		if _, err := NormalizeDenied([]Permission{bad}); err == nil {
+			t.Errorf("NormalizeDenied took %q", bad)
+		}
+	}
+	tests := []struct {
+		name           string
+		owner          bool
+		stored, denied []string
+		want           string
+	}{
+		{"an owner, nothing off", true, nil, nil, fmt.Sprint(Checkbox())},
+		{"an owner", true, nil, []string{"control.console", "snapshot.read", "backup.read", "user.read", "settings.password"},
+			"[control.start control.stop control.restart activity.read]"},
+		{"a member", false, []string{"control.console", "snapshot.create", "backup.create"}, []string{"snapshot.create", "backup.read"},
+			"[control.console snapshot.read]"},
+		{"a member, an unknown entry turns nothing off", false, []string{"control.start"}, []string{"", "control.fly"}, "[control.start]"},
+	}
+	for _, tc := range tests {
+		if got := fmt.Sprint(Held(tc.owner, tc.stored, tc.denied)); got != tc.want {
+			t.Errorf("%s: Held = %s, want %s", tc.name, got, tc.want)
+		}
 	}
 }
 
@@ -157,7 +196,8 @@ func TestDecide(t *testing.T) {
 func TestAllow(t *testing.T) {
 	t.Parallel()
 	member := Access{Permissions: ps("control.start", "snapshot.read"), State: Available, loaded: true}
-	owner := Access{IsOwner: true, State: Available, loaded: true}
+	owner := Access{IsOwner: true, Permissions: Held(true, nil, nil), State: Available, loaded: true}
+	limited := Access{IsOwner: true, Permissions: Held(true, nil, []string{"snapshot.read"}), State: Available, loaded: true}
 	with := func(a Access, s State, susp bool) Access { a.State, a.Suspended = s, susp; return a }
 	tests := []struct {
 		name string
@@ -169,6 +209,7 @@ func TestAllow(t *testing.T) {
 		{"member lacks", member, ControlStop, ErrForbidden},
 		{"implicit read", member, MachineRead, nil},
 		{"owner holds all", owner, UserDelete, nil},
+		{"owner, turned off by the provider", limited, SnapshotCreate, ErrForbidden},
 		{"owner unknown permission", owner, Permission("control.fly"), ErrForbidden},
 		{"owner machine.read", owner, MachineRead, nil},
 		{"zero Access holds nothing", Access{IsOwner: true, State: Available}, MachineRead, ErrForbidden},
@@ -252,6 +293,21 @@ func (f *fakeQ) DetachPortalMachine(_ context.Context, a db.DetachPortalMachineP
 
 func (f *fakeQ) MarkPortalMachineReviewNeeded(_ context.Context, a db.MarkPortalMachineReviewNeededParams) (int64, error) {
 	return f.effect("review:" + a.ExpectedPveUid + "@" + a.ExpectedFirstSeen.Format("15:04"))
+}
+
+// Every gate, the console and the live socket read what Load gives: what the provider turned off
+// is gone there already, for the owner and for a member who was given it.
+func TestLoadLeavesOutWhatIsTurnedOff(t *testing.T) {
+	t.Parallel()
+	for _, owner := range []bool{true, false} {
+		q := &fakeQ{access: db.GetPortalAccessRow{ID: uuid.New(), GuestType: "qemu", IsOwner: owner,
+			MemberPermissions: []string{"snapshot.create", "control.start"}, DeniedPermissions: []string{"snapshot.create"}},
+			vm: db.Vm{Type: "qemu"}}
+		a, err := Load(context.Background(), q, uuid.New(), uuid.New())
+		if err != nil || a.Holds(SnapshotCreate) || slices.Contains(a.Effective(), SnapshotCreate) || !a.Holds(ControlStart) {
+			t.Errorf("owner %v: %v, holds %v; want no snapshot.create and control.start", owner, err, a.Effective())
+		}
+	}
 }
 
 func TestLoad(t *testing.T) {
@@ -445,13 +501,15 @@ func TestLoadDefaults(t *testing.T) {
 		{"unset", "", def},
 		{"not an object", `[1]`, def},
 		{"all null", `{"snapshot_limit":null,"memory_snapshots":null,"min_free_pct":null,"invite_days":null}`, def},
-		{"partial override", `{"snapshot_limit":5,"memory_snapshots":true}`, Defaults{5, 5, true, 15, 7, 3, 2, 0, 3, 2}},
+		{"partial override", `{"snapshot_limit":5,"memory_snapshots":true}`, Defaults{5, 5, true, 15, 7, 3, 2, 0, 3, 2, nil}},
 		{"out of range falls back", `{"snapshot_limit":-1,"people_limit":21,"min_free_pct":100,"invite_days":0}`, def},
 		{"wrong type falls back", `{"snapshot_limit":"5","people_limit":"9","invite_days":2.5,"memory_snapshots":1}`, def},
-		{"zero limit is valid", `{"snapshot_limit":0,"people_limit":0}`, Defaults{0, 0, false, 15, 7, 3, 2, 0, 3, 2}},
-		{"people limit in range", `{"people_limit":20}`, Defaults{3, 20, false, 15, 7, 3, 2, 0, 3, 2}},
-		{"restore values read", `{"restore_limit":0,"restore_concurrency":10,"restore_bwlimit":4096}`, Defaults{3, 5, false, 15, 7, 0, 10, 4096, 3, 2}},
-		{"backup values read", `{"backup_limit":20,"backup_concurrency":10}`, Defaults{3, 5, false, 15, 7, 3, 2, 0, 20, 10}},
+		{"zero limit is valid", `{"snapshot_limit":0,"people_limit":0}`, Defaults{0, 0, false, 15, 7, 3, 2, 0, 3, 2, nil}},
+		{"people limit in range", `{"people_limit":20}`, Defaults{3, 20, false, 15, 7, 3, 2, 0, 3, 2, nil}},
+		{"restore values read", `{"restore_limit":0,"restore_concurrency":10,"restore_bwlimit":4096}`, Defaults{3, 5, false, 15, 7, 0, 10, 4096, 3, 2, nil}},
+		{"backup values read", `{"backup_limit":20,"backup_concurrency":10}`, Defaults{3, 5, false, 15, 7, 3, 2, 0, 20, 10, nil}},
+		{"what is off is read and closed", `{"denied_permissions":["user.read"]}`, Defaults{3, 5, false, 15, 7, 3, 2, 0, 3, 2, ps("user.read", "user.create", "user.update", "user.delete")}},
+		{"an unknown permission falls back", `{"denied_permissions":["user.read","x"]}`, def},
 		{"backup values out of range fall back", `{"backup_limit":21,"backup_concurrency":0}`, def},
 		{"restore values out of range fall back", `{"restore_limit":11,"restore_concurrency":0,"restore_bwlimit":-1}`, def},
 	}
@@ -463,7 +521,7 @@ func TestLoadDefaults(t *testing.T) {
 				f.val = json.RawMessage(tc.val)
 			}
 			got, err := LoadDefaults(context.Background(), f)
-			if err != nil || got != tc.want {
+			if err != nil || !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("got %+v, %v; want %+v", got, err, tc.want)
 			}
 		})

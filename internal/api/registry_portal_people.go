@@ -10,12 +10,17 @@ import (
 // portalPermissionsParam is a person's portal permissions in a request body; refusals is what the
 // route answers for a list it refuses.
 func portalPermissionsParam(refusals string) apischema.Property {
+	return portalPermissionList("The portal permissions the person holds", "The implied reads are added. "+refusals)
+}
+
+// portalPermissionList is an array of portal permission strings.
+func portalPermissionList(what, rules string) apischema.Property {
 	return apischema.Property{
 		Type: apischema.Array, Typetext: "<permission>[,<permission>…]", MaxLength: apischema.Ptr(32),
 		Items: &apischema.Property{Type: apischema.String, MaxLength: apischema.Ptr(64)},
-		Description: "The portal permissions the person holds (control.console, control.start, control.stop, " +
+		Description: what + " (control.console, control.start, control.stop, " +
 			"control.restart, snapshot.read, snapshot.create, snapshot.rollback, snapshot.delete, backup.read, backup.create, backup.restore, backup.delete, settings.password, " +
-			"user.read, user.create, user.update, user.delete, activity.read). The implied reads are added. " + refusals,
+			"user.read, user.create, user.update, user.delete, activity.read). " + rules,
 	}
 }
 

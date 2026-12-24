@@ -274,7 +274,7 @@ func ownBackups(ctx context.Context, eng portalBackupEngine, store portalBackupM
 		return nil, err
 	}
 	available := false
-	if !set.Empty && a.BackupLimit > 0 && set.Scope.PveUid != "" {
+	if !set.Empty && a.BackupLimit > 0 && !portal.Denied(a.Denied, portal.BackupCreate) && set.Scope.PveUid != "" {
 		target := db.GetLivePortalBackupTargetParams{ClusterID: set.Scope.ClusterID, NodeID: set.Node.ID}
 		if _, terr := store.GetLivePortalBackupTarget(ctx, target); terr == nil {
 			available = true

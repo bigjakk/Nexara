@@ -155,6 +155,8 @@ type staffMachineJSON struct {
 	PeopleLimit     int       `json:"people_limit"`
 	MemorySnapshots bool      `json:"memory_snapshots"`
 	RestoreLimit    int       `json:"restore_limit"`
+	// DeniedPermissions is what staff turned off for everyone on the machine, its owner included.
+	DeniedPermissions []string `json:"denied_permissions"`
 	// BackupLimit is the customer-made backups kept; the schedule is the customer's (read-only here), in UTC,
 	// weekday 0 being Sunday, BackupNextAt null when it is off.
 	BackupLimit    int     `json:"backup_limit"`
@@ -228,11 +230,12 @@ type staffPortalJSON struct {
 type staffNotHandedOverJSON struct {
 	HandedOver bool `json:"handed_over"`
 	Defaults   struct {
-		SnapshotLimit   int  `json:"snapshot_limit"`
-		PeopleLimit     int  `json:"people_limit"`
-		MemorySnapshots bool `json:"memory_snapshots"`
-		RestoreLimit    int  `json:"restore_limit"`
-		BackupLimit     int  `json:"backup_limit"`
+		SnapshotLimit     int      `json:"snapshot_limit"`
+		PeopleLimit       int      `json:"people_limit"`
+		MemorySnapshots   bool     `json:"memory_snapshots"`
+		RestoreLimit      int      `json:"restore_limit"`
+		BackupLimit       int      `json:"backup_limit"`
+		DeniedPermissions []string `json:"denied_permissions"`
 	} `json:"defaults"`
 	Risks *[]string `json:"risks,omitempty"`
 }
@@ -306,6 +309,7 @@ func portalStaffView(ctx context.Context, q portalStaffRead, m db.PortalMachine)
 		SnapshotLimit: int(m.SnapshotLimit), PeopleLimit: int(m.PeopleLimit), MemorySnapshots: m.MemorySnapshots, CreatedAt: m.CreatedAt.Format(time.RFC3339),
 		RestoreLimit: int(m.RestoreLimit), BackupLimit: int(m.BackupLimit), BackupSchedule: portalScheduleName(m.BackupSchedule),
 		BackupWeekday: int(m.BackupWeekday), BackupHour: int(m.BackupHour), TenureStartedAt: m.TenureStartedAt.UTC().Format(time.RFC3339),
+		DeniedPermissions: append([]string{}, m.DeniedPermissions...),
 	}
 	if m.BackupNextAt.Valid {
 		t := m.BackupNextAt.Time.UTC().Format(time.RFC3339)
@@ -355,13 +359,9 @@ func portalStaffView(ctx context.Context, q portalStaffRead, m db.PortalMachine)
 		out.Restores = append(out.Restores, item)
 	}
 	for _, mu := range members {
-		perms := mu.Permissions
-		if perms == nil {
-			perms = []string{}
-		}
 		out.People = append(out.People, staffPersonJSON{
 			staffOwnerJSON: staffOwnerJSON{UserID: mu.UserID, Email: mu.Email, DisplayName: mu.DisplayName, Status: accountStatus(mu.Pending)},
-			Permissions:    perms,
+			Permissions:    portalStrings(portal.Held(false, mu.Permissions, m.DeniedPermissions)), // what they can do now
 		})
 	}
 	return out, nil
@@ -703,6 +703,7 @@ func (h *PortalStaffHandler) Get(c fiber.Ctx, p *apischema.Params) error {
 		var out staffNotHandedOverJSON
 		out.Defaults.SnapshotLimit, out.Defaults.PeopleLimit, out.Defaults.MemorySnapshots = d.SnapshotLimit, d.PeopleLimit, d.MemorySnapshots
 		out.Defaults.RestoreLimit, out.Defaults.BackupLimit = d.RestoreLimit, d.BackupLimit
+		out.Defaults.DeniedPermissions = portalStrings(d.DeniedPermissions)
 		out.Risks = h.risksForView(c, sc)
 		return c.JSON(out)
 	}
@@ -778,6 +779,7 @@ type handover struct {
 	backup     *int32 // the customer-made backups kept
 	people     *int32
 	memory     *bool
+	denied     []string // what is turned off for the machine's people; nil: not sent
 	defaults   portal.Defaults
 	acked      []string // the container risks the caller acknowledged
 	riskRead   bool     // the container's risks were read for an owner change or handover
@@ -823,11 +825,15 @@ func (h *PortalStaffHandler) prelude(ctx context.Context, tx portalStaffTx, sc *
 		if ho.memory != nil {
 			memory = *ho.memory
 		}
+		denied := portalStrings(ho.defaults.DeniedPermissions)
+		if ho.denied != nil {
+			denied = ho.denied
+		}
 		// The caller is the owner until the invite sets the real one, in this same transaction.
 		if err := tx.InsertPortalMachine(ctx, db.InsertPortalMachineParams{
 			ID: ho.machineID, ClusterID: sc.clusterID, Vmid: sc.vmid, GuestType: vm.Type, PveUid: vm.Uid,
 			GuestFirstSeen: vm.CreatedAt, OwnerID: pgtype.UUID{Bytes: sc.caller, Valid: true},
-			SnapshotLimit: limit, PeopleLimit: people, MemorySnapshots: memory, DisplayName: portal.GuestDisplayName(vm.Name),
+			SnapshotLimit: limit, PeopleLimit: people, MemorySnapshots: memory, DeniedPermissions: denied, DisplayName: portal.GuestDisplayName(vm.Name),
 			CreatedBy: pgtype.UUID{Bytes: sc.caller, Valid: true},
 		}); err != nil {
 			return false, fmt.Errorf("insert machine: %w", err)
@@ -846,7 +852,7 @@ func (h *PortalStaffHandler) prelude(ctx context.Context, tx portalStaffTx, sc *
 		if _, err := tx.SetPortalMachineBackupLimit(ctx, db.SetPortalMachineBackupLimitParams{ID: ho.machineID, BackupLimit: backup}); err != nil {
 			return false, fmt.Errorf("set backup limit: %w", err)
 		}
-		extra := map[string]any{"snapshot_limit": limit, "people_limit": people, "memory_snapshots": memory, "restore_limit": restore, "backup_limit": backup}
+		extra := map[string]any{"snapshot_limit": limit, "people_limit": people, "memory_snapshots": memory, "restore_limit": restore, "backup_limit": backup, "denied_permissions": denied}
 		withAcknowledged(extra, ho.acked)
 		sc.owe(ho.machineID, "portal_handover", extra)
 		ho.invited = true
@@ -892,7 +898,7 @@ func (h *PortalStaffHandler) prelude(ctx context.Context, tx portalStaffTx, sc *
 			invite = true
 		}
 	}
-	if ho.limit != nil || ho.people != nil || ho.memory != nil || ho.restore != nil || ho.backup != nil {
+	if ho.limit != nil || ho.people != nil || ho.memory != nil || ho.restore != nil || ho.backup != nil || ho.denied != nil {
 		arg := db.UpdatePortalMachineLimitsParams{ID: rec.ID}
 		extra := map[string]any{}
 		if ho.limit != nil {
@@ -906,6 +912,10 @@ func (h *PortalStaffHandler) prelude(ctx context.Context, tx portalStaffTx, sc *
 		if ho.memory != nil {
 			arg.MemorySnapshots = pgtype.Bool{Bool: *ho.memory, Valid: true}
 			extra["memory_snapshots"] = *ho.memory
+		}
+		if ho.denied != nil {
+			arg.DeniedPermissions = ho.denied
+			extra["denied_permissions"] = ho.denied
 		}
 		n, err := tx.UpdatePortalMachineLimits(ctx, arg)
 		if err != nil {
@@ -1036,6 +1046,14 @@ func (h *PortalStaffHandler) Put(c fiber.Ctx, p *apischema.Params) error {
 	}
 	if v, ok := p.OptBool("memory_snapshots"); ok {
 		ho.memory = &v
+	}
+	if p.Has("denied_permissions") {
+		off, err := portal.NormalizeDenied(portalPermissions(p.Strings("denied_permissions")))
+		if err != nil {
+			problems["denied_permissions"] = "must be portal permissions"
+		} else {
+			ho.denied = portalStrings(off) // never nil: an empty list turns everything back on
+		}
 	}
 	ctx := c.Context()
 	existing, err := h.q.GetActivePortalMachineByGuest(ctx, db.GetActivePortalMachineByGuestParams{ClusterID: sc.clusterID, Vmid: sc.vmid})
@@ -1366,6 +1384,8 @@ func (h *PortalStaffHandler) AddPerson(c fiber.Ctx, p *apischema.Params) error {
 	perms, err := permissionsOf(p)
 	if err != nil {
 		problems["permissions"] = "must be portal permissions"
+	} else if !portal.MayGrant(portal.Held(true, nil, rec.DeniedPermissions), perms) {
+		problems["permissions"] = "includes one that is turned off for this machine"
 	}
 	if len(problems) > 0 {
 		return portalFail(c, fiber.StatusUnprocessableEntity, "invalid_request", "Some of the fields are not valid.", problems)

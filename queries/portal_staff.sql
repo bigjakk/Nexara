@@ -12,10 +12,10 @@ FOR UPDATE;
 
 -- name: InsertPortalMachine :exec
 INSERT INTO portal_machines (id, cluster_id, vmid, guest_type, pve_uid, guest_first_seen, owner_id,
-                             snapshot_limit, people_limit, memory_snapshots, display_name, created_by)
+                             snapshot_limit, people_limit, memory_snapshots, denied_permissions, display_name, created_by)
 VALUES (sqlc.arg(id), sqlc.arg(cluster_id), sqlc.arg(vmid), sqlc.arg(guest_type), sqlc.arg(pve_uid),
         sqlc.arg(guest_first_seen), sqlc.arg(owner_id), sqlc.arg(snapshot_limit), sqlc.arg(people_limit),
-        sqlc.arg(memory_snapshots),
+        sqlc.arg(memory_snapshots), COALESCE(sqlc.narg(denied_permissions)::text[], '{}'),
         sqlc.arg(display_name), sqlc.arg(created_by));
 
 -- name: UpdatePortalMachineLimits :execrows
@@ -23,7 +23,8 @@ VALUES (sqlc.arg(id), sqlc.arg(cluster_id), sqlc.arg(vmid), sqlc.arg(guest_type)
 UPDATE portal_machines
 SET snapshot_limit = COALESCE(sqlc.narg(snapshot_limit)::int, snapshot_limit),
     people_limit = COALESCE(sqlc.narg(people_limit)::int, people_limit),
-    memory_snapshots = COALESCE(sqlc.narg(memory_snapshots)::boolean, memory_snapshots)
+    memory_snapshots = COALESCE(sqlc.narg(memory_snapshots)::boolean, memory_snapshots),
+    denied_permissions = COALESCE(sqlc.narg(denied_permissions)::text[], denied_permissions)
 WHERE id = sqlc.arg(id) AND detached_at IS NULL;
 
 -- name: RemoveAllPortalMachineMembers :execrows

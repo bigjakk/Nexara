@@ -14,17 +14,14 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PermissionBoxes } from "@/features/portal/components/PermissionBoxes";
-import { PERMISSION_GROUPS } from "@/features/portal/lib/permissions";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import type { AddStaffPortalPerson, PortalMailOutcome } from "@/types/api";
 import { useAddPortalPerson } from "../api/portal-admin-queries";
 import { riskCodesOf } from "../lib/container-risks";
+import { allowedOf } from "../lib/denied-permissions";
 import { fieldErrorsOf } from "../lib/portal-mail";
 import { FieldError } from "./FieldError";
 import { SaveError } from "./SaveError";
-
-// Every box is open to staff: the server asks them for the whole handover set instead.
-const EVERY_BOX = PERMISSION_GROUPS.flatMap((g) => g.permissions);
 
 interface AddPersonDialogProps {
   clusterId: string;
@@ -33,6 +30,8 @@ interface AddPersonDialogProps {
   kind: "vm" | "container";
   /** The owner the tab showed as the dialog opened: the person is for their machine. */
   ownerId: string;
+  /** What is off for the machine: the only boxes staff may not tick. */
+  denied: readonly string[];
   onClose: () => void;
   /** The person was added; what became of their email. */
   onAdded: (mail: PortalMailOutcome) => void;
@@ -45,6 +44,7 @@ export function AddPersonDialog({
   guestName,
   kind,
   ownerId,
+  denied,
   onClose,
   onAdded,
 }: AddPersonDialogProps) {
@@ -131,7 +131,8 @@ export function AddPersonDialog({
           <PermissionBoxes
             chosen={chosen}
             onChange={setChosen}
-            held={EVERY_BOX}
+            held={allowedOf(denied)}
+            notHeldNote={t("allow.off")}
             kind={kind}
           />
           <FieldError message={fields["permissions"]} />

@@ -425,7 +425,7 @@ func (q *Queries) GetPortalBackupTarget(ctx context.Context, clusterID uuid.UUID
 const getPortalMachineBackupState = `-- name: GetPortalMachineBackupState :one
 SELECT id, cluster_id, vmid, guest_type, pve_uid, tenure_started_at, backup_limit, owner_id,
        suspended_at, review_needed_at, detached_at, backup_schedule, backup_weekday, backup_hour, backup_next_at,
-       restore_attention_at
+       restore_attention_at, denied_permissions
 FROM portal_machines
 WHERE id = $1::uuid
 `
@@ -447,6 +447,7 @@ type GetPortalMachineBackupStateRow struct {
 	BackupHour         int16              `json:"backup_hour"`
 	BackupNextAt       pgtype.Timestamptz `json:"backup_next_at"`
 	RestoreAttentionAt pgtype.Timestamptz `json:"restore_attention_at"`
+	DeniedPermissions  []string           `json:"denied_permissions"`
 }
 
 // The same, read without the lock.
@@ -470,6 +471,7 @@ func (q *Queries) GetPortalMachineBackupState(ctx context.Context, machineID uui
 		&i.BackupHour,
 		&i.BackupNextAt,
 		&i.RestoreAttentionAt,
+		&i.DeniedPermissions,
 	)
 	return i, err
 }
@@ -969,7 +971,7 @@ const lockPortalMachineForBackup = `-- name: LockPortalMachineForBackup :one
 
 SELECT id, cluster_id, vmid, guest_type, pve_uid, tenure_started_at, backup_limit, owner_id,
        suspended_at, review_needed_at, detached_at, backup_schedule, backup_weekday, backup_hour, backup_next_at,
-       restore_attention_at
+       restore_attention_at, denied_permissions
 FROM portal_machines
 WHERE id = $1::uuid
 FOR UPDATE
@@ -992,6 +994,7 @@ type LockPortalMachineForBackupRow struct {
 	BackupHour         int16              `json:"backup_hour"`
 	BackupNextAt       pgtype.Timestamptz `json:"backup_next_at"`
 	RestoreAttentionAt pgtype.Timestamptz `json:"restore_attention_at"`
+	DeniedPermissions  []string           `json:"denied_permissions"`
 }
 
 // Backups customers make through the portal (migration 000185, portal_backups): the claim's caps, the
@@ -1017,6 +1020,7 @@ func (q *Queries) LockPortalMachineForBackup(ctx context.Context, machineID uuid
 		&i.BackupHour,
 		&i.BackupNextAt,
 		&i.RestoreAttentionAt,
+		&i.DeniedPermissions,
 	)
 	return i, err
 }

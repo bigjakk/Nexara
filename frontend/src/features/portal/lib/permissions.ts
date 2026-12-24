@@ -72,6 +72,11 @@ const CHECKBOXES: readonly string[] = PERMISSION_GROUPS.flatMap(
   (g) => g.permissions,
 );
 
+/** Nothing is off: an owner on a machine whose provider limits nothing. */
+export function holdsEverything(permissions: readonly string[]): boolean {
+  return CHECKBOXES.every((p) => permissions.includes(p));
+}
+
 /**
  * A person's permissions as one line: the boxes they hold, less a read another
  * box implies and a password reset on a container (which has none).

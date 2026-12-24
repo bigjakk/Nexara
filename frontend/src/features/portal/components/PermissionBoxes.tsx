@@ -15,6 +15,8 @@ interface PermissionBoxesProps {
   onChange: Dispatch<SetStateAction<string[]>>;
   /** What the one giving them holds: the only boxes they may tick. */
   held: readonly string[];
+  /** Why the other boxes are locked; by default, that the one giving them lacks them. */
+  notHeldNote?: string;
   kind: "vm" | "container";
 }
 
@@ -26,6 +28,7 @@ export function PermissionBoxes({
   chosen,
   onChange,
   held,
+  notHeldNote,
   kind,
 }: PermissionBoxesProps) {
   const { t } = useTranslation("portal");
@@ -57,7 +60,7 @@ export function PermissionBoxes({
               const notHeld = !held.includes(p);
               const id = `portal-perm-${p}`;
               const note = notHeld
-                ? t("perm.notHeld")
+                ? (notHeldNote ?? t("perm.notHeld"))
                 : implied
                   ? t("perm.implied")
                   : p === "control.console" && kind === "container"

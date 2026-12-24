@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { screen, waitFor, within } from "@testing-library/react";
+import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/test-utils";
 import { bodiesOf, listOf, stubApi } from "@/test/fetch-stub";
@@ -7,6 +7,9 @@ import { grantPermissions, grantScopedPermissions } from "@/test/permissions";
 import { useAuthStore } from "@/stores/auth-store";
 import type { PortalSettings } from "@/types/api";
 import { AdminPortalPage } from "./AdminPortalPage";
+
+// A page of many controls: a lookup by role takes long under a loaded run.
+configure({ asyncUtilTimeout: 5000 });
 
 const SETTINGS = "/api/v1/portal-admin/settings";
 const STORAGES = "/api/v1/clusters/c1/portal/backup-storages";
@@ -27,6 +30,7 @@ const settings: PortalSettings = {
     restore_bwlimit: 0,
     backup_limit: 4,
     backup_concurrency: 2,
+    denied_permissions: [],
   },
   ready: { public_url: false, mail: false },
 };
@@ -335,6 +339,7 @@ describe("AdminPortalPage", () => {
     );
     await user.clear(backupsAtOnce);
     await user.type(backupsAtOnce, "3");
+    await user.click(screen.getByRole("switch", { name: "Activity" }));
     await user.click(
       screen.getAllByRole("button", { name: "Save" }).at(1) as HTMLElement,
     );
@@ -352,6 +357,7 @@ describe("AdminPortalPage", () => {
             restore_bwlimit: 51200,
             backup_limit: 9,
             backup_concurrency: 3,
+            denied_permissions: ["activity.read"],
           },
         },
       ]);
@@ -495,6 +501,7 @@ describe("AdminPortalPage", () => {
             id: "m2",
             state: "unavailable",
             people_limit: 5,
+            denied_permissions: [],
             backup_schedule: "off",
             backup_next_at: null,
             restore_attention_at: null,

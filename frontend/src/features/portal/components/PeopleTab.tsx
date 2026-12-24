@@ -17,7 +17,7 @@ import {
   usePortalPersonRemove,
   usePortalPersonSave,
 } from "../api/portal-people";
-import { permissionSummary } from "../lib/permissions";
+import { holdsEverything, permissionSummary } from "../lib/permissions";
 import { PersonDialog } from "./PersonDialog";
 
 function summary(
@@ -25,9 +25,10 @@ function summary(
   t: TFunction<"portal">,
   kind: "vm" | "container",
 ): string {
-  return m.is_owner
+  if (!m.is_owner) return permissionSummary(t, m.permissions, kind);
+  return holdsEverything(m.permissions)
     ? t("perm.summaryAll")
-    : permissionSummary(t, m.permissions, kind);
+    : t("perm.summaryAllowed");
 }
 
 /** The people on the machine: invite, edit, remove, resend. */
@@ -194,6 +195,7 @@ export function PeopleTab({ machine }: { machine: PortalMachineDetail }) {
           key={dialog === "invite" ? "invite" : dialog.id}
           member={dialog === "invite" ? null : dialog}
           held={machine.permissions}
+          isOwner={machine.is_owner}
           kind={machine.kind}
           busy={save.isPending}
           onClose={() => {

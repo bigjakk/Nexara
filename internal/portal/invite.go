@@ -81,9 +81,8 @@ type InviteRequest struct {
 	Role           InviteRole
 	Permissions    []Permission // a member's; ignored for an owner (who holds every one)
 
-	// What a non-staff inviter holds on the machine (Access.Effective and IsOwner):
-	// they may grant only what they hold. Ignored for staff.
-	InviterIsOwner     bool
+	// What a non-staff inviter holds on the machine (Access.Effective): they may
+	// grant only what they hold. Ignored for staff.
 	InviterPermissions []Permission
 
 	// InviteeID, set by a resend, is the account the address must still name: its address
@@ -197,7 +196,7 @@ func Invite(ctx context.Context, deps InviteDeps, req InviteRequest) (InviteResu
 			return InviteResult{}, fmt.Errorf("%w: %w", ErrInvalidInvite, err)
 		}
 		// Nobody grants a permission they do not hold (invariant 4).
-		if !req.InviterIsStaff && !MayGrant(req.InviterIsOwner, req.InviterPermissions, perms) {
+		if !req.InviterIsStaff && !MayGrant(req.InviterPermissions, perms) {
 			return InviteResult{}, ErrForbidden
 		}
 	default:

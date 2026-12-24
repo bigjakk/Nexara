@@ -59,6 +59,8 @@ type portalDefaultsJSON struct {
 	// the portal backups open on a cluster at once.
 	BackupLimit       int `json:"backup_limit"`
 	BackupConcurrency int `json:"backup_concurrency"`
+	// DeniedPermissions is what a new handover starts with turned off for its customer.
+	DeniedPermissions []string `json:"denied_permissions"`
 }
 
 func portalDefaultsFrom(d portal.Defaults) portalDefaultsJSON {
@@ -66,7 +68,7 @@ func portalDefaultsFrom(d portal.Defaults) portalDefaultsJSON {
 		SnapshotLimit: d.SnapshotLimit, PeopleLimit: d.PeopleLimit, MemorySnapshots: d.MemorySnapshots,
 		MinFreePct: d.MinFreePct, InviteDays: d.InviteDays,
 		RestoreLimit: d.RestoreLimit, RestoreConcurrency: d.RestoreConcurrency, RestoreBWLimit: d.RestoreBWLimit,
-		BackupLimit: d.BackupLimit, BackupConcurrency: d.BackupConcurrency,
+		BackupLimit: d.BackupLimit, BackupConcurrency: d.BackupConcurrency, DeniedPermissions: portalStrings(d.DeniedPermissions),
 	}
 }
 
@@ -185,11 +187,36 @@ func defaultsFromObject(obj map[string]any, base portal.Defaults) (merged portal
 				continue
 			}
 			base.MemorySnapshots = b
+		case "denied_permissions":
+			off, ok := deniedFromAny(v)
+			if !ok {
+				errs["defaults."+key] = "must be a list of portal permissions"
+				continue
+			}
+			base.DeniedPermissions = off
 		default:
 			errs["defaults."+key] = "is not a setting"
 		}
 	}
 	return base, errs
+}
+
+// deniedFromAny reads a JSON list of portal permissions to turn off.
+func deniedFromAny(v any) ([]portal.Permission, bool) {
+	list, ok := v.([]any)
+	if !ok {
+		return nil, false
+	}
+	names := make([]portal.Permission, len(list))
+	for i, e := range list {
+		s, ok := e.(string)
+		if !ok {
+			return nil, false
+		}
+		names[i] = portal.Permission(s)
+	}
+	off, err := portal.NormalizeDenied(names)
+	return off, err == nil
 }
 
 // portalChannelFields are the two settings that name a notification channel. They differ only in

@@ -164,10 +164,17 @@ func portalStrings(in []portal.Permission) []string {
 // standing is the caller's rights on the machine, read under its lock.
 type standing struct {
 	isOwner bool
-	perms   []portal.Permission // what the caller holds (every checkbox for the owner)
+	perms   []portal.Permission // what the caller holds (portal.Held)
+	denied  []string            // what the provider turned off for the machine
 }
 
-func (s standing) holds(p portal.Permission) bool { return s.isOwner || slices.Contains(s.perms, p) }
+func (s standing) holds(p portal.Permission) bool { return slices.Contains(s.perms, p) }
+
+// mayManage: the caller may change or remove the person whose stored set is stored, compared by what
+// both hold on the machine now.
+func (s standing) mayManage(stored []string) bool {
+	return portal.MayManage(s.isOwner, s.perms, portal.Held(false, stored, s.denied), false)
+}
 
 // lock takes the machine's row lock and reads the caller's standing from the database, so a
 // person removed (or cut down) since the gate cannot act on what the gate saw. need "" asks
@@ -187,10 +194,7 @@ func lockPortalMachine(ctx context.Context, tx portalPeopleTx, caller, machineID
 	if err != nil {
 		return m, standing{}, fmt.Errorf("read caller: %w", err)
 	}
-	st := standing{isOwner: row.IsOwner, perms: portal.ParseStored(row.MemberPermissions)}
-	if row.IsOwner {
-		st.perms = portal.Checkbox()
-	}
+	st := standing{isOwner: row.IsOwner, perms: portal.Held(row.IsOwner, row.MemberPermissions, row.DeniedPermissions), denied: row.DeniedPermissions}
 	if need != "" {
 		// Removing a person only takes access away: it works while suspended.
 		if row.SuspendedAt.Valid && need != portal.UserDelete {
@@ -284,11 +288,11 @@ func (h *PortalPeopleHandler) List(c fiber.Ctx, _ *apischema.Params) error {
 		slog.Error("portal people: reading the invite settings failed", "error", err)
 		return fiber.NewError(fiber.StatusServiceUnavailable, "Portal check failed")
 	}
-	st := standing{isOwner: a.IsOwner, perms: a.Effective()}
+	st := standing{isOwner: a.IsOwner, perms: a.Effective(), denied: a.Denied}
 	// The owner opened the machine by definition: only members are ever "invited".
-	items := []portalPersonJSON{viewOf(caller, st, owner.ID, owner.Email, portal.Checkbox(), true, true)}
+	items := []portalPersonJSON{viewOf(caller, st, owner.ID, owner.Email, portal.Held(true, nil, a.Denied), true, true)}
 	for _, m := range members {
-		items = append(items, viewOf(caller, st, m.UserID, m.Email, portal.ParseStored(m.Permissions), false, m.FirstOpenedAt.Valid))
+		items = append(items, viewOf(caller, st, m.UserID, m.Email, portal.Held(false, m.Permissions, a.Denied), false, m.FirstOpenedAt.Valid))
 	}
 	return c.JSON(fiber.Map{"items": items, "limit": a.PeopleLimit, "invites_ready": ready})
 }
@@ -311,12 +315,15 @@ func (h *PortalPeopleHandler) invitesReady(ctx context.Context) (bool, error) {
 
 // permissionsOf reads the body's permission list through portal.Normalize.
 func permissionsOf(p *apischema.Params) ([]portal.Permission, error) {
-	raw := p.Strings("permissions")
-	in := make([]portal.Permission, len(raw))
-	for i, s := range raw {
-		in[i] = portal.Permission(s)
+	return portal.Normalize(portalPermissions(p.Strings("permissions")))
+}
+
+func portalPermissions(names []string) []portal.Permission {
+	out := make([]portal.Permission, len(names))
+	for i, s := range names {
+		out[i] = portal.Permission(s)
 	}
-	return portal.Normalize(in)
+	return out
 }
 
 func invalidPermissions(c fiber.Ctx) error {
@@ -349,7 +356,7 @@ func (h *PortalPeopleHandler) Add(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return invalidPermissions(c)
 	}
-	if !portal.MayGrant(a.IsOwner, a.Effective(), perms) {
+	if !portal.MayGrant(a.Effective(), perms) {
 		return peopleError(c, errPeopleNotGrantable)
 	}
 	if h.mailer == nil {
@@ -360,7 +367,7 @@ func (h *PortalPeopleHandler) Add(c fiber.Ctx, p *apischema.Params) error {
 		if err != nil {
 			return err
 		}
-		if !portal.MayGrant(st.isOwner, st.perms, perms) {
+		if !portal.MayGrant(st.perms, perms) {
 			return errPeopleNotGrantable
 		}
 		// No row lock here: the invite takes the inviter's lock first and the account rows
@@ -377,7 +384,7 @@ func (h *PortalPeopleHandler) Add(c fiber.Ctx, p *apischema.Params) error {
 	}
 	res, err := portal.Invite(c.Context(), h.inviteDeps(pre), portal.InviteRequest{
 		InviterID: caller, MachineID: a.MachineID, Email: email, Role: portal.RoleMember, Permissions: perms,
-		InviterIsOwner: a.IsOwner, InviterPermissions: a.Effective(),
+		InviterPermissions: a.Effective(),
 	})
 	if err != nil {
 		return peopleError(c, err)
@@ -385,7 +392,7 @@ func (h *PortalPeopleHandler) Add(c fiber.Ctx, p *apischema.Params) error {
 	h.audit(c, guest, a.MachineID, "portal_member_add", map[string]any{
 		"target_user_id": res.UserID.String(), "permissions": portalStrings(perms),
 	})
-	st := standing{isOwner: a.IsOwner, perms: a.Effective()}
+	st := standing{isOwner: a.IsOwner, perms: a.Effective(), denied: a.Denied}
 	return c.JSON(fiber.Map{
 		"person": viewOf(caller, st, res.UserID, email, perms, false, false),
 		"mail":   mailWord(res.Mail),
@@ -460,7 +467,7 @@ func (h *PortalPeopleHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 		if err != nil {
 			return err
 		}
-		if !portal.MayGrant(st.isOwner, st.perms, perms) {
+		if !portal.MayGrant(st.perms, perms) {
 			return errPeopleNotGrantable
 		}
 		n, err := tx.UpdatePortalMemberPermissions(c.Context(), db.UpdatePortalMemberPermissionsParams{
@@ -504,8 +511,8 @@ func (h *PortalPeopleHandler) lockTarget(ctx context.Context, tx portalPeopleTx,
 	if err != nil {
 		return m, st, nil, row, fmt.Errorf("read person: %w", err)
 	}
-	old := portal.ParseStored(row.Permissions)
-	if !portal.MayManage(st.isOwner, st.perms, old, false) {
+	old := portal.ParseStored(row.Permissions) // for the audit row: all that is stored
+	if !st.mayManage(row.Permissions) {
 		return m, st, old, row, errPeopleNotAllowed
 	}
 	return m, st, old, row, nil
@@ -647,14 +654,14 @@ func (h *PortalPeopleHandler) Resend(c fiber.Ctx, p *apischema.Params) error {
 		}
 		// A new link replaces the person's earlier ones, on every machine they are invited to:
 		// only someone who may manage them may do that.
-		if !portal.MayManage(st.isOwner, st.perms, portal.ParseStored(now.Permissions), false) {
+		if !st.mayManage(now.Permissions) {
 			return errPeopleNotAllowed
 		}
 		return nil
 	}
 	res, err := portal.Invite(c.Context(), h.inviteDeps(pre), portal.InviteRequest{
 		InviterID: caller, MachineID: a.MachineID, Email: person.Email, Role: portal.RoleMember,
-		InviterIsOwner: a.IsOwner, InviterPermissions: a.Effective(), InviteeID: target,
+		InviterPermissions: a.Effective(), InviteeID: target,
 	})
 	if err != nil {
 		return peopleError(c, err)

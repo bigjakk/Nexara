@@ -1102,6 +1102,7 @@ type PortalMachine struct {
 	RestoreAttentionNotifiedAt pgtype.Timestamptz `json:"restore_attention_notified_at"`
 	ReviewNotifiedAt           pgtype.Timestamptz `json:"review_notified_at"`
 	MovedAt                    pgtype.Timestamptz `json:"moved_at"`
+	DeniedPermissions          []string           `json:"denied_permissions"`
 }
 
 type PortalMachineUser struct {

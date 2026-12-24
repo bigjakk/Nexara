@@ -613,6 +613,28 @@ describe("customer-made backups", () => {
     });
   });
 
+  // Staff turned Make backups off with a schedule on: it does not run, so no next run is promised.
+  it("shows no schedule that does not run to someone who can't turn it off", async () => {
+    stubApi({
+      [LIST]: backups([], { own_backups: ownBackups({ available: false }) }),
+      [SCHEDULE]: { ...saved, schedule: "daily", hour: 3 },
+    });
+    const { queryClient } = renderWithProviders(
+      <BackupsTab
+        machine={{
+          ...machine,
+          permissions: ALL_PERMISSIONS.filter((p) => p !== "backup.create"),
+        }}
+      />,
+    );
+    await waitFor(() => {
+      expect(
+        queryClient.getQueriesData({}).map(([, data]) => data),
+      ).toContainEqual(expect.objectContaining({ schedule: "daily" }));
+    });
+    expect(screen.queryByText("Schedule")).toBeNull();
+  });
+
   // Delete waits too, so its reason comes first and reaches a member who may only delete.
   it.each<[string, string[], number]>([
     ["every permission", ALL_PERMISSIONS, 3],

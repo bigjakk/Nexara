@@ -42,7 +42,8 @@ export function BackupSchedule({
   const { t } = useTranslation("portal");
   const query = usePortalBackupSchedule(machine.id);
   if (query.data === undefined) return null;
-  if (!available && query.data.schedule === "off") return null;
+  // A schedule that does not run is shown only to someone who can turn it off.
+  if (!available && (query.data.schedule === "off" || !canEdit)) return null;
   // Keyed on the saved schedule, so the form restarts from it after a save.
   return (
     <ScheduleForm

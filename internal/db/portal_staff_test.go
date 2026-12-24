@@ -130,6 +130,13 @@ func TestPortalStaffQueries(t *testing.T) {
 		if inv, err := q.GetPortalMachineForInvite(ctx, active.ID); err != nil || inv.PeopleLimit != 1 {
 			t.Errorf("invite read people limit %d (%v), want 1 kept", inv.PeopleLimit, err)
 		}
+		// What is turned off: kept by an update that omits it (NULL), cleared by an empty list.
+		for _, step := range []struct{ send, want []string }{{[]string{"backup.create"}, []string{"backup.create"}}, {nil, []string{"backup.create"}}, {[]string{}, nil}} {
+			rows(q.UpdatePortalMachineLimits(ctx, gen.UpdatePortalMachineLimitsParams{ID: active.ID, DeniedPermissions: step.send}))
+			if m, err := q.GetPortalMachineBackupState(ctx, active.ID); err != nil || !slices.Equal(m.DeniedPermissions, step.want) {
+				t.Errorf("sent %v: %v is off (%v), want %v", step.send, m.DeniedPermissions, err, step.want)
+			}
+		}
 		rows(q.SuspendPortalMachine(ctx, m2))
 		first, _ := q.GetActivePortalMachineByGuest(ctx, gen.GetActivePortalMachineByGuestParams{ClusterID: c2, Vmid: 202})
 		rows(q.SuspendPortalMachine(ctx, m2))

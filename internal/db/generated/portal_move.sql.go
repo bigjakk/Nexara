@@ -255,7 +255,7 @@ func (q *Queries) LockPendingPortalMove(ctx context.Context, id uuid.UUID) (Lock
 }
 
 const lockPortalMoveMachine = `-- name: LockPortalMoveMachine :one
-SELECT id, cluster_id, vmid, guest_type, pve_uid, guest_first_seen, owner_id, snapshot_limit, memory_snapshots, suspended_at, review_needed_at, detached_at, created_by, created_at, updated_at, display_name, identity_confirmed_at, tenure_started_at, people_limit, restore_limit, restore_attention_at, backup_limit, backup_schedule, backup_weekday, backup_hour, backup_next_at, restore_attention_notified_at, review_notified_at, moved_at FROM portal_machines WHERE id = $1 FOR UPDATE
+SELECT id, cluster_id, vmid, guest_type, pve_uid, guest_first_seen, owner_id, snapshot_limit, memory_snapshots, suspended_at, review_needed_at, detached_at, created_by, created_at, updated_at, display_name, identity_confirmed_at, tenure_started_at, people_limit, restore_limit, restore_attention_at, backup_limit, backup_schedule, backup_weekday, backup_hour, backup_next_at, restore_attention_notified_at, review_notified_at, moved_at, denied_permissions FROM portal_machines WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockPortalMoveMachine(ctx context.Context, id uuid.UUID) (PortalMachine, error) {
@@ -291,6 +291,7 @@ func (q *Queries) LockPortalMoveMachine(ctx context.Context, id uuid.UUID) (Port
 		&i.RestoreAttentionNotifiedAt,
 		&i.ReviewNotifiedAt,
 		&i.MovedAt,
+		&i.DeniedPermissions,
 	)
 	return i, err
 }

@@ -42,6 +42,7 @@ const notHandedOver = {
     memory_snapshots: true,
     restore_limit: 3,
     backup_limit: 4,
+    denied_permissions: ["activity.read"],
   },
 };
 
@@ -59,6 +60,7 @@ const handedOver = (
     memory_snapshots: false,
     restore_limit: 3,
     backup_limit: 4,
+    denied_permissions: [],
     backup_schedule: "weekly",
     backup_weekday: 1,
     backup_hour: 3,
@@ -143,6 +145,7 @@ describe("GuestPortalTab - not handed over", () => {
         memory_snapshots: true,
         restore_limit: 3,
         backup_limit: 4,
+        denied_permissions: ["activity.read"],
       },
     ]);
     // The defaults come on the guest's own read: no settings request.
@@ -459,6 +462,7 @@ describe("GuestPortalTab - handed over", () => {
     });
   });
 
+  // What is off is not sent unless it was edited: a stale tab would turn it back on.
   it("saves edited limits without an owner", async () => {
     stubApi({ [PORTAL]: handedOver() }, { [`PUT ${PORTAL}`]: handedOver() });
     const user = userEvent.setup();
@@ -479,7 +483,7 @@ describe("GuestPortalTab - handed over", () => {
     ).toBeInTheDocument();
     await user.clear(kept);
     await user.type(kept, "7");
-    await user.click(screen.getByRole("button", { name: "Save limits" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => {
       expect(bodiesOf("PUT", PORTAL)).toEqual([
         {
@@ -491,6 +495,47 @@ describe("GuestPortalTab - handed over", () => {
         },
       ]);
     });
+  });
+
+  it("turns a whole area or one action off for the customer, and holds the limits that go with it", async () => {
+    stubApi({ [PORTAL]: handedOver() }, { [`PUT ${PORTAL}`]: handedOver() });
+    const user = userEvent.setup();
+    renderTab();
+    await user.click(await screen.findByRole("switch", { name: "Backups" }));
+    await user.click(screen.getByRole("checkbox", { name: "Take snapshots" }));
+    expect(screen.queryByRole("checkbox", { name: "Make backups" })).toBeNull();
+    for (const limit of [
+      "Backups kept",
+      "Restores a day",
+      "Snapshots allowed",
+    ]) {
+      expect(screen.getByLabelText(limit)).toBeDisabled();
+    }
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(bodiesOf("PUT", PORTAL)).toMatchObject([
+        {
+          denied_permissions: [
+            "snapshot.create",
+            "backup.read",
+            "backup.create",
+            "backup.restore",
+            "backup.delete",
+          ],
+          backup_limit: 4,
+        },
+      ]);
+    });
+  });
+
+  it("says a customer's schedule does not run while making backups is off", async () => {
+    stubApi({
+      [PORTAL]: handedOver({ denied_permissions: ["backup.create"] }),
+    });
+    renderTab();
+    expect(
+      await screen.findByText(/03:07 UTC, not running while backups are off/),
+    ).toBeInTheDocument();
   });
 
   // An owner change's 409s that are not about a field, in our words.
@@ -666,13 +711,15 @@ describe("GuestPortalTab - adding a person", () => {
 
   it("adds a person with the boxes ticked and says what the email did", async () => {
     const api = stubApi(
-      { [PORTAL]: handedOver() },
+      { [PORTAL]: handedOver({ denied_permissions: ["snapshot.delete"] }) },
       { [`POST ${USERS}`]: { mail: "sent" } },
     );
     const user = userEvent.setup();
     renderTab();
     // The people there say what they hold, and the count reads against the limit.
-    expect(await screen.findByText("Start")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Start", { selector: "div" }),
+    ).toBeInTheDocument();
     expect(screen.getByText("1 of 5 allowed")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Add person" }));
@@ -681,6 +728,11 @@ describe("GuestPortalTab - adding a person", () => {
       within(dialog).getByLabelText("Email address"),
       "carol@example.com",
     );
+    // What is off for the machine can't be given to anyone.
+    expect(within(dialog).getByLabelText("Delete snapshots")).toBeDisabled();
+    expect(
+      within(dialog).getByText("Turned off for this guest."),
+    ).toBeInTheDocument();
     await user.click(within(dialog).getByLabelText("Take snapshots"));
     await user.click(within(dialog).getByRole("button", { name: "Add" }));
 

@@ -30,17 +30,21 @@ func registerPortalStaffEndpoints(reg *Registry, h *handlers.PortalStaffHandler)
 		})
 	}
 	userParam := apischema.Properties{"user_id": portalUserIDParam}
+	denied := portalPermissionList("The portal permissions turned off for everyone on the machine, its owner included",
+		"A read turned off takes what needs it along. The list replaces the one before: an empty one turns everything back on. "+
+			"422 invalid_request for any other string.")
+	denied.Optional = true
 
 	route(fiber.MethodGet, "", "Read a guest's portal handover: its owner and people (each with their real status, "+
 		"invited until they set a password), the machine's state, suspension and snapshot limits, and the identity "+
-		"check's two sides: what the record stored and the guest now on the VMID, the restore limit, the backup limit and the customer's backup schedule (backup_schedule, backup_weekday and backup_hour in UTC, backup_next_at; read-only), the machine's last 5 own-backup restores "+
+		"check's two sides: what the record stored and the guest now on the VMID, denied_permissions (what staff turned off for everyone on the machine, its owner included; people's permissions leave it out), the restore limit, the backup limit and the customer's backup schedule (backup_schedule, backup_weekday and backup_hour in UTC, backup_next_at; read-only), the machine's last 5 own-backup restores "+
 		"(id, state, outcome, backup_time, created_at, finished_at, and volid and storage, where a container was before, for a caller who may view the cluster's storage), restore_attention_at, set while a restore left the machine needing staff, and tenure_started_at, when its owner got it. Needs view on the guest's kind, and on the "+
 		"record's when a guest of the other kind now holds the VMID. A guest that is "+
-		"not handed over answers handed_over false and the install's defaults for a handover (restore_limit and backup_limit among them). For a container, risks lists "+
+		"not handed over answers handed_over false and the install's defaults for a handover (restore_limit, backup_limit and denied_permissions among them). For a container, risks lists "+
 		"its host-level access (privileged, host_mount, device, raw_lxc), empty when none; it is left out when the "+
 		"configuration could not be read.", h.Get, nil)
-	route(fiber.MethodPut, "", "Hand a guest over, change its owner, or change its limits. The first handover needs "+
-		"owner_email; an omitted limit (snapshot, people, restore or backup) takes the install default on a new handover and stays as it is after. A "+
+	route(fiber.MethodPut, "", "Hand a guest over, change its owner, its limits, or what its people may do (denied_permissions). The first handover needs "+
+		"owner_email; an omitted limit (snapshot, people, restore or backup) or denied_permissions takes the install default on a new handover and stays as it is after. A "+
 		"different owner_email makes that person the owner and removes every person the old owner had added. The "+
 		"record, the owner and the invite are one transaction: when the invite cannot be made, the record and the "+
 		"account are not written, and the email itself is sent after it commits. A handover, a new owner and "+
@@ -72,8 +76,9 @@ func registerPortalStaffEndpoints(reg *Registry, h *handlers.PortalStaffHandler)
 				Type: apischema.Integer, Optional: true, Typetext: "<integer>",
 				Description: "The most backups made in the portal the machine keeps (the oldest is replaced past it), 0 to 20; 0 turns them off for it. Out of range answers 422.",
 			},
-			"memory_snapshots":  optTristateBool("Whether the owner may take snapshots that include memory."),
-			"acknowledge_risks": optTristateBool("Hand a container over although it carries host-level access (the container_risks refusal)."),
+			"denied_permissions": denied,
+			"memory_snapshots":   optTristateBool("Whether the owner may take snapshots that include memory."),
+			"acknowledge_risks":  optTristateBool("Hand a container over although it carries host-level access (the container_risks refusal)."),
 		})
 	// Every action on a handed-over machine also needs view on its kind (requireMachineView).
 	const machineView = " Needs view on the machine's kind (vm or container) at the cluster as well."
@@ -111,7 +116,7 @@ func registerPortalStaffEndpoints(reg *Registry, h *handlers.PortalStaffHandler)
 		"per field; 429 too_many_invites.", h.AddPerson,
 		apischema.Properties{
 			"email":       {Type: apischema.String, MaxLength: apischema.Ptr(254), Typetext: "<email>", Description: "The person's email address."},
-			"permissions": portalPermissionsParam("422 invalid_request for any other string."),
+			"permissions": portalPermissionsParam("422 invalid_request for any other string, and for one turned off for the machine (denied_permissions)."),
 			"expected_owner_id": {
 				Type: apischema.String, Format: "uuid", Typetext: "<uuid>",
 				Description: "The owner the caller saw, as GET's owner.user_id gave it: a new owner starts with nobody.",

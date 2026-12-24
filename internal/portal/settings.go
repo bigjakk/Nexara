@@ -70,6 +70,8 @@ type Defaults struct {
 	// the portal backups open on one cluster at once.
 	BackupLimit       int
 	BackupConcurrency int
+	// DeniedPermissions is what a new handover starts with turned off for its customer.
+	DeniedPermissions []Permission
 }
 
 // global reads one shared-scope row. Each caller builds the params itself so
@@ -135,6 +137,12 @@ func LoadDefaults(ctx context.Context, q SettingsQuerier) (Defaults, error) {
 	var mem *bool
 	if json.Unmarshal(m["memory_snapshots"], &mem) == nil && mem != nil {
 		d.MemorySnapshots = *mem
+	}
+	var denied []Permission
+	if json.Unmarshal(m["denied_permissions"], &denied) == nil {
+		if off, derr := NormalizeDenied(denied); derr == nil {
+			d.DeniedPermissions = off
+		}
 	}
 	return d, nil
 }
@@ -333,6 +341,7 @@ func SaveSettings(ctx context.Context, w SettingsWriter, u SettingsUpdate) error
 			"restore_bwlimit":     u.Defaults.RestoreBWLimit,
 			"backup_limit":        u.Defaults.BackupLimit,
 			"backup_concurrency":  u.Defaults.BackupConcurrency,
+			"denied_permissions":  u.Defaults.DeniedPermissions,
 		}
 		if err := put(db.UpsertSettingParams{Key: KeyDefaults, Scope: "global", ScopeID: pgtype.UUID{}}, d); err != nil {
 			return err
