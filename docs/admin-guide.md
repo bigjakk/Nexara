@@ -3097,6 +3097,8 @@ Both live on the **Events** page in the navigation rail: the **Audit log** tab, 
 
 Filter the audit log by cluster, resource type, user, action, source, severity and time range. What you see is scoped to the clusters your roles reach.
 
+An entry about another person names them: *Shared with alice@example.com*, *Portal invite for …*, *Reset 2FA for …*, in the Activity panel, the audit log and every History. Only someone who may view users (`view:user`, which the Operator role lacks) sees the name; to anyone else the entry holds an id. The person who did it is its user, as for any entry. Someone whose account has been deleted is no longer named.
+
 An entry names its guest as Nexara knew it: a restore to a new VMID records no name and shows the VMID alone, and a VMID that Proxmox reuses before Nexara has seen its guest go (within seconds, or about five minutes with `RESOURCE_SYNC_INTERVAL` at `0`) keeps that guest's record, so the earlier guest's entries that recorded no name show the new guest's.
 
 ### HA and migration markers

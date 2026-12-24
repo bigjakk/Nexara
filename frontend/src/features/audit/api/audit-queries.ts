@@ -15,6 +15,11 @@ export interface AuditLogEntry {
   source: string;
   user_email: string;
   user_display_name: string;
+  // The account the entry was about, when it is not the one who made it: whom a
+  // machine was shared with, whose 2FA was reset. Absent for none, a
+  // deleted one, or a reader without view:user.
+  target_user_email?: string;
+  target_user_display_name?: string;
   cluster_name: string;
   // True when cluster_id names a cluster that no longer exists: the entry keeps
   // the id it was written with, and cluster_name is the name the cluster had

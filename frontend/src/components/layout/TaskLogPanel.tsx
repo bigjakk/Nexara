@@ -30,6 +30,7 @@ import {
   pbsTaskOf,
   pinRunningFirst,
   summarizeActivity,
+  targetUserLabel,
   type ActivityFilter,
   type ActivityRowData,
   type ActivitySortKey,
@@ -179,6 +180,11 @@ function ActivityRow({
                   <DetailField label="Node">{details.node}</DetailField>
                 )}
                 <DetailField label="User">{row.actorLabel || "—"}</DetailField>
+                {targetUserLabel(entry) !== "" && (
+                  <DetailField label="Other person">
+                    {targetUserLabel(entry)}
+                  </DetailField>
+                )}
                 <DetailField label="Time">
                   <DateTime value={entry.created_at} />
                 </DetailField>

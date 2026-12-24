@@ -269,6 +269,38 @@ func (q *Queries) ListPortalPlacesOf(ctx context.Context, userID uuid.UUID) ([]L
 	return items, nil
 }
 
+const listUserNames = `-- name: ListUserNames :many
+SELECT id, email, display_name FROM users WHERE id = ANY($1::uuid[])
+`
+
+type ListUserNamesRow struct {
+	ID          uuid.UUID `json:"id"`
+	Email       string    `json:"email"`
+	DisplayName string    `json:"display_name"`
+}
+
+// The accounts a page of audit entries names in its details (attachTargetUsers).
+// A deleted one has no row, so its entry names nobody.
+func (q *Queries) ListUserNames(ctx context.Context, ids []uuid.UUID) ([]ListUserNamesRow, error) {
+	rows, err := q.db.Query(ctx, listUserNames, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUserNamesRow{}
+	for rows.Next() {
+		var i ListUserNamesRow
+		if err := rows.Scan(&i.ID, &i.Email, &i.DisplayName); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUsers = `-- name: ListUsers :many
 SELECT id, email, password_hash, display_name, is_active, totp_secret, created_at, updated_at, role, auth_source, auth_epoch, deactivated_by_directory, ldap_login_name, oidc_issuer, oidc_subject, ldap_config_id, ldap_entry_id FROM users ORDER BY created_at DESC
 `

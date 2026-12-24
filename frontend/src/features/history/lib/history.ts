@@ -8,7 +8,9 @@ import type { LinkedTaskRole } from "@/components/layout/linked-task";
 import type { TFunction } from "i18next";
 import {
   deriveActor,
+  entryActionLabel,
   formatAction,
+  targetUserLabel,
 } from "@/components/layout/activity-columns";
 import { formatTimestampLong, formatTimestampShort } from "@/lib/format";
 import { detailPairs } from "@/features/events/lib/audit-details";
@@ -329,6 +331,7 @@ export function historyEventLabel(
     });
   }
   if (entry.kind === "audit" && entry.source === "nexara") {
+    if (targetUserLabel(entry) !== "") return entryActionLabel(entry);
     return lookup(t, "actions", entry.action) ?? formatAction(entry.action);
   }
   return (
@@ -542,7 +545,12 @@ export function historySourceLabel(entry: HistoryEntry, t: TFunction): string {
 /** Who did it — see deriveActor; "Proxmox" for an ingested task naming nobody.
  *  Nobody, for what Nexara only saw. */
 export function historyActor(entry: HistoryEntry): string {
-  if (entry.kind === "status" || entry.kind === "observed" || entry.kind === "power") return "";
+  if (
+    entry.kind === "status" ||
+    entry.kind === "observed" ||
+    entry.kind === "power"
+  )
+    return "";
   const actor = deriveActor(entry, parseDetails(entry.details));
   if (actor === "System" && entry.source === "proxmox") return "Proxmox";
   return actor;

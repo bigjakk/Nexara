@@ -59,6 +59,9 @@ export interface HistoryEntry {
   user_id: string;
   user_email: string;
   user_display_name: string;
+  /** The account the entry was about, as in AuditLogEntry. */
+  target_user_email?: string;
+  target_user_display_name?: string;
   /** The audit row's details JSON, "{}" for the other kinds. */
   details: string;
   upid: string;

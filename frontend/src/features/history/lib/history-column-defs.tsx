@@ -77,6 +77,7 @@ export const HISTORY_COLUMNS: ColumnDef<
           {/* Beside a marker the name stays whole and the marker gives way. */}
           <span
             className={`font-medium ${ctx.linkedRole ? "shrink-0" : "truncate"}`}
+            title={ctx.label}
           >
             {ctx.label}
           </span>

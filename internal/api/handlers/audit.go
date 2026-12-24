@@ -60,6 +60,7 @@ type auditLogResponse struct {
 	Source          string     `json:"source"`
 	UserEmail       string     `json:"user_email"`
 	UserDisplayName string     `json:"user_display_name"`
+	targetUser
 	// ClusterName is the cluster's name: the one it had when it was removed, once
 	// the cluster is gone. Empty for an entry that has no cluster, or whose
 	// cluster's name was not kept.
@@ -227,6 +228,7 @@ func toAdvancedAuditResponse(a db.ListAuditLogAdvancedRow, visible map[string]bo
 		u := uuid.UUID(a.UserID.Bytes)
 		resp.UserID = &u
 	}
+	resp.id = targetUserID(a.UserID, resp.Details)
 	if a.ClusterID.Valid {
 		s := uuid.UUID(a.ClusterID.Bytes).String()
 		resp.ClusterID = &s
@@ -452,6 +454,7 @@ func (h *AuditHandler) List(c fiber.Ctx, p *apischema.Params) error {
 	if err := h.addTaskOutcomes(c.Context(), resp); err != nil {
 		return err
 	}
+	attachTargetUsers(c.Context(), c, h.queries, resp, auditTarget)
 
 	return RespondList(c, resp, total)
 }
@@ -494,6 +497,7 @@ func (h *AuditHandler) ListRecent(c fiber.Ctx, _ *apischema.Params) error {
 		}
 		resp = append(resp, toRecentAuditResponse(a, visible))
 	}
+	attachTargetUsers(c.Context(), c, h.queries, resp, auditTarget)
 
 	return RespondItems(c, resp)
 }
@@ -521,6 +525,7 @@ func toRecentAuditResponse(a db.ListRecentAuditLogEnrichedRow, visible map[strin
 		u := uuid.UUID(a.UserID.Bytes)
 		resp.UserID = &u
 	}
+	resp.id = targetUserID(a.UserID, resp.Details)
 	if a.ClusterID.Valid {
 		s := uuid.UUID(a.ClusterID.Bytes).String()
 		resp.ClusterID = &s
@@ -619,6 +624,7 @@ func (h *AuditHandler) ListByCluster(c fiber.Ctx, p *apischema.Params) error {
 	if err := h.addTaskOutcomes(c.Context(), resp); err != nil {
 		return err
 	}
+	attachTargetUsers(c.Context(), c, h.queries, resp, auditTarget)
 
 	return RespondList(c, resp, total)
 }
@@ -763,6 +769,7 @@ func (h *AuditHandler) exportJSON(c fiber.Ctx, items []db.ListAuditLogAdvancedRo
 	for i, a := range items {
 		resp[i] = toAdvancedAuditResponse(a, visible)
 	}
+	attachTargetUsers(c.Context(), c, h.queries, resp, auditTarget)
 
 	c.Set("Content-Type", "application/json; charset=utf-8")
 	c.Set("Content-Disposition", fmt.Sprintf("attachment; filename=audit-log-%s.json", timestamp))

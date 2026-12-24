@@ -655,21 +655,22 @@ type historyEntry struct {
 	VMID int32 `json:"vmid"`
 	// SubjectVMID is the guest the entry is filed under; 0 for an object's
 	// own row.
-	SubjectVMID     int32    `json:"subject_vmid,omitempty"`
-	UserID          string   `json:"user_id"`
-	UserEmail       string   `json:"user_email"`
-	UserDisplayName string   `json:"user_display_name"`
-	Details         string   `json:"details"`
-	UPID            string   `json:"upid"`
-	Node            string   `json:"node"`
-	Description     string   `json:"description"`
-	TaskType        string   `json:"task_type"`
-	Outcome         string   `json:"outcome"`
-	ExitStatus      string   `json:"exit_status"`
-	Progress        *float64 `json:"progress,omitempty"`
-	FinishedAt      *string  `json:"finished_at"`
-	FromStatus      string   `json:"from_status,omitempty"`
-	ToStatus        string   `json:"to_status,omitempty"`
+	SubjectVMID     int32  `json:"subject_vmid,omitempty"`
+	UserID          string `json:"user_id"`
+	UserEmail       string `json:"user_email"`
+	UserDisplayName string `json:"user_display_name"`
+	targetUser
+	Details     string   `json:"details"`
+	UPID        string   `json:"upid"`
+	Node        string   `json:"node"`
+	Description string   `json:"description"`
+	TaskType    string   `json:"task_type"`
+	Outcome     string   `json:"outcome"`
+	ExitStatus  string   `json:"exit_status"`
+	Progress    *float64 `json:"progress,omitempty"`
+	FinishedAt  *string  `json:"finished_at"`
+	FromStatus  string   `json:"from_status,omitempty"`
+	ToStatus    string   `json:"to_status,omitempty"`
 	// LastSeenAt is, for a status change, when the guest was last seen in
 	// FromStatus, and for an observed change when the object was last seen as
 	// it was: the change happened after it and by OccurredAt.
@@ -1131,6 +1132,7 @@ func (r *HistoryRoute) List(c fiber.Ctx, p *apischema.Params) error {
 	if err := r.attachAlsoChanged(ctx, &page, params); err != nil {
 		return err
 	}
+	attachTargetUsers(ctx, c, r.h.queries, page.Items, func(e *historyEntry) *targetUser { return &e.targetUser })
 	return c.JSON(page)
 }
 
@@ -1236,6 +1238,7 @@ func toHistoryEntry(r db.ListHistoryRow, visible map[string]bool, showExitText b
 	if r.UserID.Valid {
 		e.UserID = uuid.UUID(r.UserID.Bytes).String()
 	}
+	e.id = targetUserID(r.UserID, e.Details)
 	if e.Node == "" {
 		e.Node = r.TaskNode
 	}

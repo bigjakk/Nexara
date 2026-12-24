@@ -73,7 +73,7 @@ func auditFilterParams(extra apischema.Properties) apischema.Properties {
 			Typetext: "<info|warning|error>",
 			Description: "Narrow to the entries the audit page marks with this severity: error for a recorded error " +
 				"or failed status, or an action naming an error or failure; warning for a delete, destroy, disable, " +
-				"revoke, reset, stop, shutdown, suspend or cancel; info for the rest. Empty or omitted returns every severity.",
+				"revoke, reset, stop, shutdown, suspend or cancel, or a refusal; info for the rest. Empty or omitted returns every severity.",
 		},
 		"start_time": {
 			Type:        apischema.String,

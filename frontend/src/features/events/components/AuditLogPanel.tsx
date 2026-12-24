@@ -25,7 +25,9 @@ import type { ApiPath } from "@/lib/api-path";
 import {
   deriveActor,
   deriveSeverity,
+  entryActionLabel,
   refusedRoute,
+  targetUserLabel,
   formatAction,
   userLabel,
   type Severity,
@@ -260,7 +262,7 @@ function EventRow({
               role={linkedTaskRole(parseDetails(entry.details))}
               requester={requester}
             />
-            {formatAction(entry.action)}
+            {entryActionLabel(entry)}
             <TaskOutcome entry={entry} />
           </span>
         </TableCell>
@@ -340,6 +342,18 @@ function EventRow({
                   </span>
                 )}
               </DetailField>
+              {targetUserLabel(entry) !== "" && (
+                <DetailField label="Other person">
+                  {targetUserLabel(entry)}
+                  {entry.target_user_display_name &&
+                    entry.target_user_display_name !==
+                      targetUserLabel(entry) && (
+                      <span className="ml-1 text-muted-foreground">
+                        ({entry.target_user_display_name})
+                      </span>
+                    )}
+                </DetailField>
+              )}
               <DetailField label="Resource ID" variant="mono">
                 <span className="break-all text-xs">{entry.resource_id}</span>
               </DetailField>

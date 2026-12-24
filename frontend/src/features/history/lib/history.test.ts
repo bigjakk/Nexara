@@ -294,6 +294,19 @@ describe("a run", () => {
   });
 });
 
+it("names whom a machine was shared with in a History", () => {
+  const kind = historyKind("probe", { categories: {} }, { icons: {} });
+  const shared = entry({
+    kind: "audit",
+    source: "nexara",
+    action: "portal_member_add",
+    target_user_email: "bob@example.com",
+  });
+  expect(
+    historyEventLabel(kind, shared, i18n.getFixedT("en", "history-guest")),
+  ).toBe("Shared with bob@example.com");
+});
+
 describe("historyExclusions", () => {
   const kind = { routine: ["updates", "hardware"] };
   it.each([

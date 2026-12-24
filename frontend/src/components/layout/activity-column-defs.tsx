@@ -114,7 +114,10 @@ export const ACTIVITY_COLUMN_DEFS: ColumnDef<
     // within a run of identically-named actions.
     sortValue: activityLabel,
     cell: (row) => (
-      <div className="flex items-center gap-x-2 overflow-hidden">
+      <div
+        className="flex items-center gap-x-2 overflow-hidden"
+        title={activityLabel(row)}
+      >
         {/* A task filed through the API is the filing's entry, task_recorded,
             whose actor is who filed it: "Filed by" until whoever ran the task
             takes its row over, and then that one's source (a filing whose
@@ -132,7 +135,9 @@ export const ACTIVITY_COLUMN_DEFS: ColumnDef<
           requester={row.haRequester}
           compact
         />
-        <span className="shrink-0 font-medium">{row.actionLabel}</span>
+        <span className="max-w-full shrink-0 truncate font-medium">
+          {row.actionLabel}
+        </span>
         {row.resourceLabel && (
           <span className="truncate text-muted-foreground">
             — {row.resourceLabel}

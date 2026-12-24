@@ -123,6 +123,20 @@ describe("AuditLogPanel", () => {
     expect(screen.getByText("cluster01 (removed)")).toBeInTheDocument();
   });
 
+  it("names whom a machine was shared with", () => {
+    renderFor(
+      ["view:audit"],
+      [
+        {
+          ...removedClusterEntry,
+          action: "portal_member_add",
+          target_user_email: "bob@example.com",
+        },
+      ],
+    );
+    expect(screen.getByText("Shared with bob@example.com")).toBeInTheDocument();
+  });
+
   it("names the route a refused request asked for", () => {
     renderFor(
       ["view:audit"],

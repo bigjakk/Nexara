@@ -167,3 +167,8 @@ WHERE m.detached_at IS NULL
   AND (m.owner_id = sqlc.arg(user_id)::uuid
        OR EXISTS (SELECT 1 FROM portal_machine_users mu WHERE mu.machine_id = m.id AND mu.user_id = sqlc.arg(user_id)::uuid))
 ORDER BY m.cluster_id, m.guest_type;
+
+-- name: ListUserNames :many
+-- The accounts a page of audit entries names in its details (attachTargetUsers).
+-- A deleted one has no row, so its entry names nobody.
+SELECT id, email, display_name FROM users WHERE id = ANY(sqlc.arg(ids)::uuid[]);

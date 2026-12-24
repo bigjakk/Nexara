@@ -46,6 +46,35 @@ export function formatAction(action: string): string {
   });
 }
 
+/**
+ * The account an entry was about, when it is not the one who made it; "" for none. By
+ * address first: people pick their own display name, so it does not say who has access.
+ */
+export function targetUserLabel(
+  entry: Pick<AuditLogEntry, "target_user_email" | "target_user_display_name">,
+): string {
+  return entry.target_user_email || entry.target_user_display_name || "";
+}
+
+/**
+ * formatAction for one entry: a row about somebody else names them ("Shared with
+ * alice@example.com", common:auditActionsFor; any other action, the action and the name).
+ */
+export function entryActionLabel(
+  entry: Pick<
+    AuditLogEntry,
+    "action" | "target_user_email" | "target_user_display_name"
+  >,
+): string {
+  const person = targetUserLabel(entry);
+  if (person === "") return formatAction(entry.action);
+  return i18n.t(`auditActionsFor.${entry.action}`, {
+    ns: "common",
+    person,
+    defaultValue: `${formatAction(entry.action)}: ${person}`,
+  });
+}
+
 export type Severity = "info" | "warning" | "error";
 
 /**
@@ -228,7 +257,7 @@ export function decorateActivity(
       entry.task_status === "running" && live?.status === "running",
     severity,
     progress,
-    actionLabel: formatAction(entry.action),
+    actionLabel: entryActionLabel(entry),
     resourceLabel,
     actorLabel: deriveActor(entry, details),
     exitStatusText,

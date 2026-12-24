@@ -3314,6 +3314,9 @@ type Querier interface {
 	// or set by hand.
 	ListUpsOnRollingUpdateHosts(ctx context.Context) ([]uuid.UUID, error)
 	ListUserIDsByRole(ctx context.Context, roleID uuid.UUID) ([]uuid.UUID, error)
+	// The accounts a page of audit entries names in its details (attachTargetUsers).
+	// A deleted one has no row, so its entry names nobody.
+	ListUserNames(ctx context.Context, ids []uuid.UUID) ([]ListUserNamesRow, error)
 	ListUserRoles(ctx context.Context, userID uuid.UUID) ([]ListUserRolesRow, error)
 	ListUserSessions(ctx context.Context, userID uuid.UUID) ([]Session, error)
 	ListUsers(ctx context.Context) ([]User, error)

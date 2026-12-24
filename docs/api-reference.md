@@ -3161,6 +3161,15 @@ The History routes of a storage, a PBS server, a Veeam server, job or run, and a
 
 A run in the Veeam run listing, `GET /veeam-servers/:id/sessions`, names its job as `job_veeam_id`.
 
+#### Entries about another person
+
+An entry whose details name an account other than the one that made it (whom a machine
+was shared with, whose 2FA was reset) carries that account's `target_user_email` and
+`target_user_display_name`, in the audit log's lists, its JSON export and every History.
+They are left out when there is none, the account is gone, or the caller lacks a
+global `view:user`. The CSV and syslog exports
+keep only the id in the details.
+
 #### Entries of a removed cluster
 
 Removing a cluster does not delete or change its audit entries. An entry keeps

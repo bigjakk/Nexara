@@ -9,6 +9,7 @@ import {
   summarizeActivity,
   userLabel,
   type LiveTaskStatus,
+  entryActionLabel,
   formatAction,
   decorateActivities,
 } from "./activity-columns";
@@ -468,6 +469,24 @@ describe("formatAction", () => {
     ["convert-to-template", "Convert to template"],
   ])("labels %j as %j", (action, want) => {
     expect(formatAction(action)).toBe(want);
+  });
+});
+
+describe("entryActionLabel", () => {
+  const who = "bob@example.com";
+  it.each([
+    ["portal_member_add", { target_user_email: who }, `Shared with ${who}`],
+    [
+      "portal_member_add",
+      { target_user_email: who, target_user_display_name: "Bob" },
+      `Shared with ${who}`,
+    ],
+    // By address, whatever they call themselves. An action with no wording of its own still names the person.
+    ["role_assigned", { target_user_email: who }, `Role assigned: ${who}`],
+    // Nobody else, or an account that is gone.
+    ["portal_member_add", {}, "Machine shared"],
+  ])("labels %j about %j as %j", (action, target, want) => {
+    expect(entryActionLabel({ action, ...target })).toBe(want);
   });
 });
 
