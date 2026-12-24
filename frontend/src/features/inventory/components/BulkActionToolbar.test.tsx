@@ -1,11 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, screen, waitFor } from "@testing-library/react";
-import type { Table } from "@tanstack/react-table";
+import type { InventoryTable } from "../lib/inventory-table";
 import { apiClient } from "@/lib/api-client";
 import { renderWithProviders } from "@/test/test-utils";
 import { setupUser } from "@/test/user";
 import { GUEST_ACTION_PERMISSIONS, grantPermissions } from "@/test/permissions";
-import type { InventoryRow } from "../types/inventory";
 import { BulkActionToolbar } from "./BulkActionToolbar";
 
 vi.mock("@/lib/api-client", async () =>
@@ -25,7 +24,7 @@ function tableOf(rows: { original: object }[]) {
   return {
     getFilteredSelectedRowModel: () => ({ rows }),
     resetRowSelection: vi.fn(),
-  } as unknown as Table<InventoryRow>;
+  } as unknown as InventoryTable;
 }
 const table = tableOf([row]);
 

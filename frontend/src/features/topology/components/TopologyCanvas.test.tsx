@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { act, fireEvent, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
-import type { Node, NodeChange } from "@xyflow/react";
+import { NodeChangeset, type Node, type NodesStore } from "@xyflow/react";
 import { renderWithProviders } from "@/test/test-utils";
 import { makeCluster, makeNode } from "@/test/cluster.fixtures";
 import type { TopologyInput } from "../lib/topology-transform";
@@ -12,13 +12,13 @@ import { TopologyCanvas } from "./TopologyCanvas";
 // keeps what the canvas hands it and the change handler it is given.
 const flow = vi.hoisted(() => ({
   nodes: [] as Node[],
-  onNodesChange: null as ((changes: NodeChange[]) => void) | null,
+  onNodesChange: null as ((changes: NodeChangeset) => void) | null,
 }));
 vi.mock("@xyflow/react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@xyflow/react")>()),
   ReactFlow: (p: {
     nodes: Node[];
-    onNodesChange: (c: NodeChange[]) => void;
+    onNodesChange: (c: NodeChangeset) => void;
     children: ReactNode;
   }) => {
     flow.nodes = p.nodes;
@@ -32,7 +32,9 @@ vi.mock("@xyflow/react", async (importOriginal) => ({
     <button onClick={p.onClick}>{p["aria-label"]}</button>
   ),
   useReactFlow: () => ({ fitView: () => Promise.resolve(true) }),
-  useStore: () => false,
+  useNodesStore: (select: (s: Partial<NodesStore>) => unknown) =>
+    select({ nodes: [], nodeLookup: new Map() }),
+  useViewportStore: () => false,
 }));
 
 function input(): TopologyInput {
@@ -63,12 +65,13 @@ function dragged() {
   );
   const laidOut = where();
   act(() => {
-    flow.onNodesChange?.([
-      { id: "host-n1", type: "position", position: to, dragging: true },
-    ]);
-    flow.onNodesChange?.([
-      { id: "host-n1", type: "position", position: to, dragging: false },
-    ]);
+    for (const dragging of [true, false]) {
+      flow.onNodesChange?.(
+        new NodeChangeset([
+          { id: "host-n1", type: "position", position: to, dragging },
+        ]),
+      );
+    }
   });
   return { ...view, laidOut };
 }

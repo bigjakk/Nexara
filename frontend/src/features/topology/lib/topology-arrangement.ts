@@ -14,7 +14,7 @@ export type Arrangement = Map<string, XYPosition>;
  */
 export function noteDrags(
   arrangement: Arrangement,
-  changes: readonly NodeChange[],
+  changes: Iterable<NodeChange>,
 ): boolean {
   let ended = false;
   for (const change of changes) {

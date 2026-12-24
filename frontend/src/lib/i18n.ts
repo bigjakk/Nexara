@@ -145,6 +145,9 @@ void i18n.use(initReactI18next).init({
   fallbackLng: "en",
   defaultNS,
   ns: Object.keys(resources.en),
+  // A blank string is meant: Ceph's monitor card says nothing for a state it
+  // does not know. i18next 27 would show the key instead.
+  returnEmptyString: true,
   interpolation: {
     escapeValue: false, // React already escapes
   },

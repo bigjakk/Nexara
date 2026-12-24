@@ -61,8 +61,7 @@ import {
   nodePVEVersion,
   PVE_NODE_FEATURES,
 } from "@/lib/pve-version";
-import type { InventoryRow } from "../types/inventory";
-import type { Row } from "@tanstack/react-table";
+import type { InventoryTableRow } from "../lib/inventory-table";
 import { ArrowLeftRight, CheckCircle2, XCircle, Loader2 } from "lucide-react";
 import { contentAllows } from "@/features/storage/lib/content-types";
 
@@ -71,7 +70,7 @@ type WizardStep = "config" | "preflight" | "progress";
 interface BulkMigrateDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  rows: Row<InventoryRow>[];
+  rows: InventoryTableRow[];
   onComplete: () => void;
 }
 
@@ -771,7 +770,7 @@ export function BulkMigrateDialog({
 // ---------------------------------------------------------------------------
 
 interface ConfigStepProps {
-  rows: Row<InventoryRow>[];
+  rows: InventoryTableRow[];
   migrationType: MigrationType;
   setMigrationType: (v: MigrationType) => void;
   migrationMode: MigrationMode;

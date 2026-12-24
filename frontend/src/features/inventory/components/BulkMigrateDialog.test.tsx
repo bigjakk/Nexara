@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClientProvider } from "@tanstack/react-query";
-import type { Row } from "@tanstack/react-table";
+import type { InventoryTableRow } from "../lib/inventory-table";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { clearTokens } from "@/lib/api-client";
@@ -19,7 +19,6 @@ import {
 import { emptyPerSessionStores } from "@/test/per-session-stores";
 import type { User } from "@/types/api";
 import { useAuthStore } from "@/stores/auth-store";
-import type { InventoryRow } from "../types/inventory";
 import { BulkMigrateDialog } from "./BulkMigrateDialog";
 
 /**
@@ -55,7 +54,7 @@ const ROWS = [
       haState: "",
     },
   },
-] as unknown as Row<InventoryRow>[];
+] as unknown as InventoryTableRow[];
 
 let server: FakeServer;
 let created: ReturnType<typeof deferred<Response>>;
@@ -189,7 +188,7 @@ describe("BulkMigrateDialog, a stopped HA guest", () => {
     const [row] = ROWS;
     const stopped = [
       { original: { ...row?.original, status: "stopped", haState: "stopped" } },
-    ] as unknown as Row<InventoryRow>[];
+    ] as unknown as InventoryTableRow[];
     server.routes[`GET /api/v1/clusters/${CLUSTER}/ha/status`] = () =>
       json({
         items: [{ id: "fencing", type: "fencing", status: "", ...fencing }],
@@ -281,7 +280,7 @@ describe("BulkMigrateDialog, containers", () => {
     const rows = [
       container(201, "running"),
       container(202, "stopped"),
-    ] as unknown as Row<InventoryRow>[];
+    ] as unknown as InventoryTableRow[];
     await signInAs(ADMIN);
     const user = userEvent.setup();
     render(

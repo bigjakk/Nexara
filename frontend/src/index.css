@@ -332,6 +332,7 @@
   --xy-controls-button-background-color: hsl(var(--card));
   --xy-controls-button-background-color-hover: hsl(var(--accent));
   --xy-controls-button-color: hsl(var(--foreground));
+  --xy-controls-button-color-hover: hsl(var(--foreground));
   --xy-controls-button-border-color: hsl(var(--border));
   --xy-minimap-background-color: hsl(var(--card));
   --xy-minimap-mask-background-color: hsl(var(--background) / 0.65);

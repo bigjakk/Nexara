@@ -9,11 +9,12 @@ import {
   MiniMap,
   getNodesBounds,
   useNodesState,
+  useNodesStore,
   useReactFlow,
-  useStore,
+  useViewportStore,
   BackgroundVariant,
 } from "@xyflow/react";
-import type { Node, Edge, NodeChange, XYPosition } from "@xyflow/react";
+import type { Node, Edge, NodeChangeset, XYPosition } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { useNavigate } from "react-router-dom";
 import type { AggregatedMetrics } from "@/types/ws";
@@ -103,7 +104,7 @@ function FitOnChange({
   const { fitView } = useReactFlow();
   const [fitted, setFitted] = useState<string | null>(null);
   const pending = fitted !== shape;
-  const applied = useStore(
+  const applied = useNodesStore(
     (s) =>
       pending &&
       s.nodes.length === count &&
@@ -155,9 +156,10 @@ function minimapColor(node: Node): string {
  * corner of the first.
  */
 function MiniMapWhenOutOfView() {
-  const outOfView = useStore((s) => {
-    if (s.nodes.length === 0 || s.width === 0) return false;
-    const bounds = getNodesBounds(s.nodes);
+  const nodes = useNodesStore((s) => s.nodes);
+  const bounds = useMemo(() => getNodesBounds(nodes), [nodes]);
+  const outOfView = useViewportStore((s) => {
+    if (nodes.length === 0 || s.width === 0) return false;
     const [x, y, zoom] = s.transform;
     return (
       bounds.x * zoom + x < -1 ||
@@ -272,7 +274,7 @@ export function TopologyCanvas({
   ].join("|");
   const arrangedFor = useRef(basis);
   const handleNodesChange = useCallback(
-    (changes: NodeChange[]) => {
+    (changes: NodeChangeset) => {
       if (noteDrags(arrangement.current, changes)) setIsArranged(true);
       onNodesChange(changes);
     },
@@ -424,6 +426,9 @@ export function TopologyCanvas({
         maxZoom={2}
         proOptions={{ hideAttribution: true }}
         ariaLabelConfig={ARIA_LABELS}
+        // The app's own colors are laid over the light set in both themes
+        // (index.css); without this the canvas follows the .dark ancestor.
+        forceColorMode="light"
       >
         <FitOnChange
           shape={shape}

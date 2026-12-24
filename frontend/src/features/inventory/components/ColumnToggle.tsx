@@ -8,8 +8,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import type { Table } from "@tanstack/react-table";
-import type { InventoryRow } from "../types/inventory";
+import type { InventoryTable } from "../lib/inventory-table";
 
 const COLUMN_LABELS: Record<string, string> = {
   type: "Type",
@@ -32,7 +31,7 @@ const COLUMN_LABELS: Record<string, string> = {
 };
 
 interface ColumnToggleProps {
-  table: Table<InventoryRow>;
+  table: InventoryTable;
 }
 
 export function ColumnToggle({ table }: ColumnToggleProps) {

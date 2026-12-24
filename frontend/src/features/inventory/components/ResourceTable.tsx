@@ -11,17 +11,12 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import {
-  useReactTable,
-  getCoreRowModel,
-  getSortedRowModel,
-  getPaginationRowModel,
-  getFilteredRowModel,
+  useTable,
   flexRender,
   createColumnHelper,
   type Column,
   type SortingState,
-  type ColumnDef,
-  type VisibilityState,
+  type ColumnVisibilityState,
   type RowSelectionState,
   type OnChangeFn,
 } from "@tanstack/react-table";
@@ -57,6 +52,10 @@ import { OSIcon } from "@/components/OSIcon";
 import { classifyOS } from "@/lib/os-classify";
 import { guestState, isFaultState, isHaltedState } from "@/lib/guest-state";
 import { cn } from "@/lib/utils";
+import {
+  inventoryFeatures,
+  type InventoryColumnDef,
+} from "../lib/inventory-table";
 import { MetricMiniBar } from "./MetricMiniBar";
 import { ColumnToggle } from "./ColumnToggle";
 import { BulkActionToolbar } from "./BulkActionToolbar";
@@ -224,7 +223,10 @@ function SortHeader({
   column,
   children,
 }: {
-  column: Column<InventoryRow>;
+  column: Pick<
+    Column<typeof inventoryFeatures, InventoryRow>,
+    "getIsSorted" | "toggleSorting"
+  >;
   children: ReactNode;
 }) {
   const sorted = column.getIsSorted();
@@ -562,7 +564,10 @@ function RowContextMenu({
   );
 }
 
-const columnHelper = createColumnHelper<InventoryRow>();
+const columnHelper = createColumnHelper<
+  typeof inventoryFeatures,
+  InventoryRow
+>();
 
 function buildColumns(
   isMobile: boolean,
@@ -573,7 +578,7 @@ function buildColumns(
     y: number,
     opener: HTMLElement | null,
   ) => void,
-): ColumnDef<InventoryRow>[] {
+): InventoryColumnDef[] {
   const selectColumn = columnHelper.display({
     id: "select",
     header: ({ table }) => (
@@ -621,6 +626,7 @@ function buildColumns(
 
   const dataColumns = [
     columnHelper.accessor("name", {
+      sortFn: "alphanumeric",
       header: ({ column }) => <SortHeader column={column}>Name</SortHeader>,
       cell: ({ row, getValue }) => {
         const r = row.original;
@@ -653,13 +659,13 @@ function buildColumns(
         );
       },
       enableHiding: true,
-    }) as ColumnDef<InventoryRow>,
+    }) as InventoryColumnDef,
     columnHelper.accessor("type", {
       header: "Type",
       enableSorting: false,
       cell: ({ row }) => <TypeCell row={row.original} />,
       enableHiding: true,
-    }) as ColumnDef<InventoryRow>,
+    }) as InventoryColumnDef,
     // A blank (a node's VMID, a stopped guest's load) is undefined, not null,
     // for sortUndefined to keep it last both ways: as null it sorted first.
     columnHelper.accessor((row) => row.vmid ?? undefined, {
@@ -675,11 +681,12 @@ function buildColumns(
       },
       sortUndefined: "last",
       enableHiding: true,
-    }) as ColumnDef<InventoryRow>,
+    }) as InventoryColumnDef,
     ...(singleCluster
       ? []
       : [
           columnHelper.accessor("clusterName", {
+            sortFn: "alphanumeric",
             header: ({ column }) => (
               <SortHeader column={column}>Cluster</SortHeader>
             ),
@@ -687,32 +694,33 @@ function buildColumns(
               <span className="text-muted-foreground">{getValue()}</span>
             ),
             enableHiding: true,
-          }) as ColumnDef<InventoryRow>,
+          }) as InventoryColumnDef,
         ]),
     columnHelper.accessor("nodeName", {
+      sortFn: "alphanumeric",
       header: ({ column }) => <SortHeader column={column}>Node</SortHeader>,
       cell: ({ getValue }) => (
         <span className="text-muted-foreground">{getValue()}</span>
       ),
       enableHiding: true,
-    }) as ColumnDef<InventoryRow>,
+    }) as InventoryColumnDef,
     columnHelper.accessor("cpuCount", {
       header: "CPUs",
       enableSorting: false,
       enableHiding: true,
-    }) as ColumnDef<InventoryRow>,
+    }) as InventoryColumnDef,
     columnHelper.accessor("memTotal", {
       header: "Memory size",
       enableSorting: false,
       cell: ({ getValue }) => formatBytes(getValue()),
       enableHiding: true,
-    }) as ColumnDef<InventoryRow>,
+    }) as InventoryColumnDef,
     columnHelper.accessor("diskTotal", {
       header: "Disk size",
       enableSorting: false,
       cell: ({ getValue }) => formatBytes(getValue()),
       enableHiding: true,
-    }) as ColumnDef<InventoryRow>,
+    }) as InventoryColumnDef,
     columnHelper.accessor((row) => live(row, row.cpuPercent) ?? undefined, {
       id: "cpuPercent",
       header: ({ column }) => <SortHeader column={column}>CPU</SortHeader>,
@@ -721,7 +729,7 @@ function buildColumns(
       ),
       sortUndefined: "last",
       enableHiding: true,
-    }) as ColumnDef<InventoryRow>,
+    }) as InventoryColumnDef,
     columnHelper.accessor((row) => live(row, row.memPercent) ?? undefined, {
       id: "memPercent",
       header: ({ column }) => <SortHeader column={column}>Memory</SortHeader>,
@@ -730,7 +738,7 @@ function buildColumns(
       ),
       sortUndefined: "last",
       enableHiding: true,
-    }) as ColumnDef<InventoryRow>,
+    }) as InventoryColumnDef,
     columnHelper.accessor(
       (row) =>
         row.netInBps === null && row.netOutBps === null
@@ -752,7 +760,7 @@ function buildColumns(
         sortUndefined: "last",
         enableHiding: true,
       },
-    ) as ColumnDef<InventoryRow>,
+    ) as InventoryColumnDef,
     columnHelper.accessor(
       (row) =>
         row.diskReadBps === null && row.diskWriteBps === null
@@ -774,7 +782,7 @@ function buildColumns(
         sortUndefined: "last",
         enableHiding: true,
       },
-    ) as ColumnDef<InventoryRow>,
+    ) as InventoryColumnDef,
     columnHelper.accessor("uptime", {
       header: ({ column }) => <SortHeader column={column}>Uptime</SortHeader>,
       cell: ({ getValue }) =>
@@ -786,7 +794,7 @@ function buildColumns(
           EMPTY
         ),
       enableHiding: true,
-    }) as ColumnDef<InventoryRow>,
+    }) as InventoryColumnDef,
     columnHelper.accessor("tags", {
       header: "Tags",
       enableSorting: false,
@@ -796,25 +804,25 @@ function buildColumns(
         return <GuestTags tags={tags} clusterId={row.original.clusterId} />;
       },
       enableHiding: true,
-    }) as ColumnDef<InventoryRow>,
+    }) as InventoryColumnDef,
     columnHelper.accessor("haState", {
       header: "HA state",
       enableSorting: false,
       cell: ({ getValue }) => getValue() || EMPTY,
       enableHiding: true,
-    }) as ColumnDef<InventoryRow>,
+    }) as InventoryColumnDef,
     columnHelper.accessor("pool", {
       header: "Pool",
       enableSorting: false,
       cell: ({ getValue }) => getValue() || EMPTY,
       enableHiding: true,
-    }) as ColumnDef<InventoryRow>,
+    }) as InventoryColumnDef,
     columnHelper.accessor("template", {
       header: "Template",
       enableSorting: false,
       cell: ({ getValue }) => (getValue() ? "Yes" : "No"),
       enableHiding: true,
-    }) as ColumnDef<InventoryRow>,
+    }) as InventoryColumnDef,
   ];
 
   // The checkbox leads on a desktop; a phone has no bulk selection. The
@@ -928,7 +936,7 @@ export function ResourceTable({
   }, [isMobile]);
 
   const [columnVisibility, setColumnVisibility] =
-    useState<VisibilityState>(savedVisibility);
+    useState<ColumnVisibilityState>(savedVisibility);
 
   // Swap to the form factor's own column set when crossing the breakpoint —
   // mobile and desktop layouts persist independently.
@@ -938,7 +946,9 @@ export function ResourceTable({
 
   // Persist only user-driven changes (ColumnToggle): the breakpoint swap
   // above must not write one form factor's layout into the other's key.
-  const handleColumnVisibilityChange = useCallback<OnChangeFn<VisibilityState>>(
+  const handleColumnVisibilityChange = useCallback<
+    OnChangeFn<ColumnVisibilityState>
+  >(
     (updater) => {
       setColumnVisibility((prev) => {
         const next = typeof updater === "function" ? updater(prev) : updater;
@@ -1015,7 +1025,8 @@ export function ResourceTable({
     setContextMenu(null);
   }, []);
 
-  const table = useReactTable({
+  const table = useTable({
+    features: inventoryFeatures,
     data: filteredData,
     columns,
     state: {
@@ -1027,12 +1038,8 @@ export function ResourceTable({
     onSortingChange: setSorting,
     onColumnVisibilityChange: handleColumnVisibilityChange,
     onRowSelectionChange: setRowSelection,
-    getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: getSortedRowModel(),
-    getPaginationRowModel: getPaginationRowModel(),
-    getFilteredRowModel: getFilteredRowModel(),
     initialState: {
-      pagination: { pageSize: PAGE_SIZE },
+      pagination: { pageIndex: 0, pageSize: PAGE_SIZE },
     },
   });
 
@@ -1245,7 +1252,7 @@ export function ResourceTable({
             {pageCount > 1 && (
               <div className="flex items-center gap-1.5">
                 <p className="mr-1.5 text-[12.5px] tabular-nums text-muted-foreground">
-                  Page {String(table.getState().pagination.pageIndex + 1)} of{" "}
+                  Page {String(table.state.pagination.pageIndex + 1)} of{" "}
                   {String(pageCount)}
                 </p>
                 <Button

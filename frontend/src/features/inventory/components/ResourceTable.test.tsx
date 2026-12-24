@@ -298,25 +298,23 @@ describe("ResourceTable", () => {
     expect(names).toEqual(["linux01", "linux02", "pve-01"]);
   });
 
-  it("sorts by name column", async () => {
+  // Left to pick a sort, the table goes by the first ten rows: none of these
+  // ten has a digit, which put linux10 before linux2.
+  it("sorts names in natural order", async () => {
     const user = userEvent.setup();
-    const data = [
-      makeRow({ key: "c1:vm:1", name: "charlie" }),
-      makeRow({ key: "c1:vm:2", name: "alpha" }),
-      makeRow({ key: "c1:vm:3", name: "bravo" }),
-    ];
+    const plain = "j i h g f e d c b a".split(" ").map((c) => `guest-${c}`);
+    const data = [...plain, "linux10", "linux2"].map((name) =>
+      makeRow({ key: name, name }),
+    );
     renderWithProviders(<ResourceTable data={data} />);
 
-    const nameHeader = screen.getByRole("button", { name: /Name/ });
-    await user.click(nameHeader);
+    await user.click(screen.getByRole("button", { name: /Name/ }));
 
-    const rows = screen.getAllByRole("row");
-    // First row is header, then sorted data rows
-    const firstDataRow = rows[1];
-    expect(firstDataRow).toBeDefined();
-    if (firstDataRow) {
-      expect(within(firstDataRow).getByText("alpha")).toBeInTheDocument();
-    }
+    const names = screen
+      .getAllByRole("row")
+      .slice(1)
+      .map((r) => (/guest-[a-j]|linux\d+/.exec(r.textContent) ?? [""])[0]);
+    expect(names).toEqual([...plain.reverse(), "linux2", "linux10"]);
   });
 });
 

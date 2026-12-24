@@ -27,13 +27,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import type { Table } from "@tanstack/react-table";
 import { useVMAction, useDestroyVM } from "@/features/vms/api/vm-queries";
 import {
   useGuestActionAllowed,
   type GuestAction,
 } from "@/features/vms/lib/vm-action-defs";
-import type { InventoryRow } from "../types/inventory";
+import type { InventoryTable } from "../lib/inventory-table";
 import type { ResourceKind } from "@/features/vms/types/vm";
 import { BulkMigrateDialog } from "./BulkMigrateDialog";
 import { forEachLimited } from "../lib/for-each-limited";
@@ -43,7 +42,7 @@ import { forEachLimited } from "../lib/for-each-limited";
 const BULK_IN_FLIGHT = 4;
 
 interface BulkActionToolbarProps {
-  table: Table<InventoryRow>;
+  table: InventoryTable;
 }
 
 export function BulkActionToolbar({ table }: BulkActionToolbarProps) {
