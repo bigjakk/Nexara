@@ -18,6 +18,22 @@ const decodeNamedReference = createRequire(import.meta.url).resolve(
   "decode-named-character-reference",
 );
 
+/** The vendor chunk a module is split into; the bundler places the rest. */
+function vendorChunk(id: string): string | undefined {
+  if (!id.includes("node_modules")) return undefined;
+  if (
+    /node_modules\/(react|react-dom|react-router|react-router-dom)\//.test(id)
+  )
+    return "vendor-react";
+  if (id.includes("node_modules/@tanstack/")) return "vendor-tanstack";
+  if (id.includes("node_modules/@radix-ui/")) return "vendor-ui";
+  if (id.includes("node_modules/recharts/")) return "vendor-charts";
+  if (id.includes("node_modules/@xyflow/")) return "vendor-flow";
+  if (id.includes("node_modules/@xterm/")) return "vendor-terminal";
+  if (/node_modules\/(i18next|react-i18next)\//.test(id)) return "vendor-i18n";
+  return undefined;
+}
+
 export default defineConfig({
   plugins: [react(), nexaraDocs(docsDir)],
   resolve: {
@@ -34,23 +50,11 @@ export default defineConfig({
     // floor is top-level await (used by noVNC's WebCodecs probe), which
     // cannot be transpiled away: Chrome/Edge/Firefox 89, Safari 15.
     target: ["chrome89", "edge89", "firefox89", "safari15"],
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        // Vite 7 / rolldown requires manualChunks as a function (the object
-        // form is rollup-only). Keyed off the module path to preserve the
-        // same deliberate vendor splits.
-        manualChunks: (id: string) => {
-          if (!id.includes("node_modules")) return undefined;
-          if (/node_modules\/(react|react-dom|react-router|react-router-dom)\//.test(id))
-            return "vendor-react";
-          if (id.includes("node_modules/@tanstack/")) return "vendor-tanstack";
-          if (id.includes("node_modules/@radix-ui/")) return "vendor-ui";
-          if (id.includes("node_modules/recharts/")) return "vendor-charts";
-          if (id.includes("node_modules/@xyflow/")) return "vendor-flow";
-          if (id.includes("node_modules/@xterm/")) return "vendor-terminal";
-          if (/node_modules\/(i18next|react-i18next)\//.test(id))
-            return "vendor-i18n";
-          return undefined;
+        // The vendor splits, keyed off the module path.
+        codeSplitting: {
+          groups: [{ name: vendorChunk }],
         },
       },
     },

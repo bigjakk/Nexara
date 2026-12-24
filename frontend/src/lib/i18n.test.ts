@@ -106,9 +106,7 @@ describe("i18n configuration", () => {
 
   it("every namespace has at least one key", () => {
     for (const [, translations] of Object.entries(resources.en)) {
-      expect(
-        Object.keys(translations as Record<string, string>).length,
-      ).toBeGreaterThan(0);
+      expect(Object.keys(translations).length).toBeGreaterThan(0);
     }
   });
 

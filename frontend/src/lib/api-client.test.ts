@@ -373,8 +373,6 @@ describe("openApiRequest()", () => {
     expect(() => {
       (xhr as XMLHttpRequest).open = () => undefined;
     }).toThrow(TypeError);
-    expect(
-      Reflect.deleteProperty(xhr as unknown as Record<string, unknown>, "open"),
-    ).toBe(false);
+    expect(Reflect.deleteProperty(xhr, "open")).toBe(false);
   });
 });

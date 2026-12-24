@@ -26,7 +26,7 @@ import { ssoErrorKey } from "../lib/sso-error";
 function useLoginSchema() {
   const { t } = useTranslation("auth");
   return z.object({
-    email: z.email({ message: t("invalidEmailAddress") }),
+    email: z.email({ error: t("invalidEmailAddress") }),
     password: z.string().min(1, t("passwordRequired")),
   });
 }

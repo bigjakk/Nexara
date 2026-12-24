@@ -22,7 +22,7 @@ function useRegisterSchema() {
   const { t } = useTranslation("auth");
   return z
     .object({
-      email: z.email({ message: t("invalidEmailAddress") }),
+      email: z.email({ error: t("invalidEmailAddress") }),
       display_name: z.string().min(1, t("displayNameRequired")),
       password: z
         .string()
@@ -35,7 +35,7 @@ function useRegisterSchema() {
       confirm_password: z.string(),
     })
     .refine((data) => data.password === data.confirm_password, {
-      message: t("passwordsDoNotMatch"),
+      error: t("passwordsDoNotMatch"),
       path: ["confirm_password"],
     });
 }
