@@ -56,7 +56,7 @@ jobs:
       - name: Lint
         uses: golangci/golangci-lint-action@v9
         with:
-          version: v2.14.0
+          version: v2.16.0
 
       - name: Test
         # -timeout 30m: see the same override in ci.yml. A slow hosted runner
@@ -87,7 +87,7 @@ jobs:
           fi
           docker run --rm --pull=always -e CGO_ENABLED=0 \
             -v "$PWD:/src:ro" -w /src "$GO_IMAGE" \
-            sh -c 'go version && go install golang.org/x/vuln/cmd/govulncheck@v1.9.0 && govulncheck ./...'
+            sh -c 'go version && go install golang.org/x/vuln/cmd/govulncheck@v1.11.0 && govulncheck ./...'
 
   frontend-ci:
     runs-on: ubuntu-26.04
@@ -99,7 +99,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: "24"
+          node-version: "26"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 

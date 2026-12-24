@@ -7,12 +7,12 @@ Thank you for your interest in contributing to Nexara! This guide covers the dev
 ### Prerequisites
 
 - **Go** 1.27+ — [install](https://go.dev/doc/install)
-- **Node.js** 24 — [install](https://nodejs.org/) (CI builds on 24; the hard floor is `^20.19.0 || ^22.13.0 || >=24`, set by eslint 10 and jsdom)
+- **Node.js** 26 — [install](https://nodejs.org/) (CI builds on 26; the hard floor is `^22.22.2 || ^24.15.0 || >=26.0.0`, set by jsdom 31)
 - **PostgreSQL** 16 with TimescaleDB — or use Docker
 - **Redis** 8 — or use Docker
 - **sqlc** — `go install github.com/sqlc-dev/sqlc/cmd/sqlc@latest`
 - **golang-migrate** — `go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@latest`
-- **golangci-lint** v2 — `go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0` (the `/v2` path matters: `.golangci.yml` is a v2-schema config and a v1 binary rejects it; CI pins v2.14.0)
+- **golangci-lint** v2 — `go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0` (the `/v2` path matters: `.golangci.yml` is a v2-schema config and a v1 binary rejects it; CI pins v2.16.0)
 - **govulncheck** (only for `make audit`) — `go install golang.org/x/vuln/cmd/govulncheck@latest`
 
 ### Quick Start
