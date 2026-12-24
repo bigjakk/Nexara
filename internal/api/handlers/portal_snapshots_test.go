@@ -76,7 +76,7 @@ type fakeSnapBackend struct {
 	failWith error
 	created  []proxmox.SnapshotParams
 	rolled   []string
-	tags     []string // the tags each rollback was handed
+	keeps    []portalRollbackKeep // what each rollback was told to put back
 	deleted  []string
 }
 
@@ -106,9 +106,9 @@ func (f *fakeSnapBackend) Create(_ fiber.Ctx, _ db.Vm, p proxmox.SnapshotParams)
 	}
 	return f.failWith
 }
-func (f *fakeSnapBackend) Rollback(_ fiber.Ctx, _ db.Vm, n, tags string) error {
+func (f *fakeSnapBackend) Rollback(_ fiber.Ctx, _ db.Vm, n string, keep portalRollbackKeep) error {
 	if f.failWith == nil {
-		f.rolled, f.tags = append(f.rolled, n), append(f.tags, tags)
+		f.rolled, f.keeps = append(f.rolled, n), append(f.keeps, keep)
 	}
 	return f.failWith
 }
@@ -327,6 +327,11 @@ func TestPortalSnapshotRules(t *testing.T) {
 			{"a disk's volume and size only", vm, with(vm, "scsi0", "store09:vm-9-disk-3,size=64G,iops_rd=100"), false},
 			{"an unused volume on the current side only", vm, with(vm, "unused0", "store01:vm-1-disk-9"), false},
 			{"a disk added since", vm, with(vm, "scsi1", "store01:vm-1-disk-1"), true},
+			{"a CD-ROM drive removed, and from the boot order", with(with(vm, "ide3", "store01:iso/a.iso,media=cdrom"), "boot", "order=scsi0;ide3"), with(vm, "boot", "order=scsi0"), false},
+			{"a hot-unplugged SCSI CD-ROM drive still in the boot order", with(with(vm, "scsi3", "none,media=cdrom"), "boot", "order=scsi0;scsi3"), with(vm, "boot", "order=scsi0;scsi3"), false},
+			{"the host's own drive attached", vm, with(vm, "ide2", "cdrom,media=cdrom"), true},
+			{"the host's own drive removed", with(vm, "ide2", "/dev/sr0,media=cdrom"), vm, true},
+			{"a cloud-init drive removed", with(vm, "ide0", "store01:vm-1-cloudinit,media=cdrom"), vm, true},
 			{"a container's console mode", ct, with(ct, "cmode", "shell"), true},
 			{"a container's raw lxc key removed", ct, with(ct, "lxc.cap.drop", nil), true},
 			{"a bind mount's host path", ct, with(ct, "mp0", "/etc,mp=/mnt"), true},
@@ -731,8 +736,21 @@ func TestPortalSnapshotTenure(t *testing.T) {
 type tagsClient struct {
 	statuses []proxmox.TaskStatus
 	cfg      proxmox.VMConfig
+	later    proxmox.VMConfig // laid over cfg by a write, taken or refused
 	wrote    []map[string]string
-	ct       bool // the container calls were used
+	refusals []error // what the first writes are answered
+	ct       bool    // the container calls were used
+}
+
+func (f *tagsClient) write(fields map[string]string) error {
+	f.wrote = append(f.wrote, fields)
+	maps.Copy(f.cfg, f.later)
+	if len(f.refusals) == 0 {
+		return nil
+	}
+	err := f.refusals[0]
+	f.refusals = f.refusals[1:]
+	return err
 }
 
 func (f *tagsClient) GetTaskStatus(context.Context, string, string) (*proxmox.TaskStatus, error) {
@@ -750,44 +768,61 @@ func (f *tagsClient) GetCTConfig(context.Context, string, int) (proxmox.VMConfig
 	return f.cfg, nil
 }
 func (f *tagsClient) SetVMConfig(_ context.Context, _ string, _ int, fields map[string]string) error {
-	f.wrote = append(f.wrote, fields)
-	return nil
+	return f.write(fields)
 }
 func (f *tagsClient) SetContainerConfig(_ context.Context, _ string, _ int, fields map[string]string) error {
-	f.ct, f.wrote = true, append(f.wrote, fields)
-	return nil
+	f.ct = true
+	return f.write(fields)
 }
 
-// A rollback takes the snapshot's tags: the provider's go back once it succeeded, guarded by the
-// digest, and nothing is written when they did not change or the rollback failed.
-func TestKeepTagsAfterRollback(t *testing.T) {
+// A rollback takes the snapshot's tags and CD-ROM drives: the provider's go back once it ended, guarded by
+// the digest. One that failed starting the VM has the snapshot's too, one that failed before has not. A
+// refused write is tried again, but never over an edit made meanwhile.
+func TestPutBackAfterRollback(t *testing.T) {
 	t.Parallel()
 	running, ok := proxmox.TaskStatus{Status: "running"}, proxmox.TaskStatus{Status: "stopped", ExitStatus: "OK"}
+	broken := proxmox.TaskStatus{Status: "stopped", ExitStatus: "volume 'store01:iso/a.iso' does not exist"}
+	locked := errors.New("VM is locked (backup)")
+	tag, disc := map[string]string{"tags": "tag01", "digest": "d1"}, map[string]string{"ide2": "none,media=cdrom", "digest": "d1"}
+	const none, isoA, isoB = "none,media=cdrom", "store01:iso/a.iso,media=cdrom", "store01:iso/b.iso,media=cdrom"
+	type cfg = proxmox.VMConfig
 	for name, tc := range map[string]struct {
-		statuses      []proxmox.TaskStatus
-		kind          string
-		before, after string
-		want          map[string]string // the write; nil for none
+		task            proxmox.TaskStatus
+		kind            string
+		keep, snap, now cfg // now is what a read answers
+		later           cfg // what one answers after the first write
+		refusals        []error
+		want            []map[string]string // the writes
+		err             error
 	}{
-		"the provider's tags go back once it ends": {[]proxmox.TaskStatus{running, ok}, "qemu", "tag01;tag02", "tag01", map[string]string{"tags": "tag01;tag02", "digest": "d1"}},
-		"a container's, through its own config":    {[]proxmox.TaskStatus{ok}, "lxc", "tag01", "", map[string]string{"tags": "tag01", "digest": "d1"}},
-		"none before: the snapshot's go":           {[]proxmox.TaskStatus{ok}, "qemu", "", "tag01", map[string]string{"delete": "tags", "digest": "d1"}},
-		"unchanged: no write":                      {[]proxmox.TaskStatus{ok}, "qemu", "tag01", "tag01", nil},
-		"a failed rollback: no write":              {[]proxmox.TaskStatus{{Status: "stopped", ExitStatus: "rollback failed"}}, "qemu", "tag01", "tag02", nil},
+		"the provider's tags go back":            {task: ok, kind: "qemu", keep: cfg{"tags": "tag01"}, snap: cfg{"tags": "tag02"}, now: cfg{"tags": "tag02"}, want: []map[string]string{tag}},
+		"a container's, through its own config":  {task: ok, kind: "lxc", keep: cfg{"tags": "tag01"}, want: []map[string]string{tag}},
+		"none before: the snapshot's go":         {task: ok, kind: "qemu", snap: cfg{"tags": "tag01"}, now: cfg{"tags": "tag01"}, want: []map[string]string{{"delete": "tags", "digest": "d1"}}},
+		"unchanged: no write":                    {task: ok, kind: "qemu", keep: cfg{"tags": "tag01", "ide2": isoA}, snap: cfg{"tags": "tag01", "ide2": isoA}, now: cfg{"tags": "tag01", "ide2": isoA}},
+		"a CD-ROM drive as the provider left it": {task: ok, kind: "qemu", keep: cfg{"ide2": none}, snap: cfg{"ide2": isoA}, now: cfg{"ide2": isoA}, later: cfg{"ide2": none}, want: []map[string]string{disc}},
+		"a rollback that failed starting the VM": {task: broken, kind: "qemu", keep: cfg{"ide2": none}, snap: cfg{"ide2": isoA}, now: cfg{"ide2": isoA}, later: cfg{"ide2": none}, want: []map[string]string{disc}},
+		"one that failed before: no write":       {task: broken, kind: "qemu", keep: cfg{"tags": "tag01", "ide2": none}, snap: cfg{"tags": "tag02", "ide2": isoA}, now: cfg{"tags": "tag01", "ide2": none}},
+		"a locked guest is tried again":          {task: ok, kind: "qemu", keep: cfg{"ide2": none}, snap: cfg{"ide2": isoA}, now: cfg{"ide2": isoA}, refusals: []error{locked}, want: []map[string]string{disc, disc}},
+		"staff's edit between two tries stays":   {task: ok, kind: "qemu", keep: cfg{"ide2": none}, snap: cfg{"ide2": isoA}, now: cfg{"ide2": isoA}, later: cfg{"ide2": isoB}, refusals: []error{locked}, want: []map[string]string{disc}, err: portal.ErrEditedMeanwhile},
+		"staff's tags between two tries stay":    {task: ok, kind: "qemu", keep: cfg{"tags": "tag01"}, snap: cfg{"tags": "tag02"}, now: cfg{"tags": "tag02"}, later: cfg{"tags": "tag03"}, refusals: []error{locked}, want: []map[string]string{tag}, err: portal.ErrEditedMeanwhile},
+		"staff's tags stay, the drive goes back": {task: ok, kind: "qemu", keep: cfg{"tags": "tag01", "ide2": none}, snap: cfg{"tags": "tag02", "ide2": isoA}, now: cfg{"tags": "tag03", "ide2": isoA}, later: cfg{"ide2": none}, want: []map[string]string{disc}, err: portal.ErrEditedMeanwhile},
+		"one that stays locked is given up":      {task: ok, kind: "qemu", keep: cfg{"ide2": none}, snap: cfg{"ide2": isoA}, now: cfg{"ide2": isoA}, refusals: slices.Repeat([]error{locked}, rollbackKeepTries), want: slices.Repeat([]map[string]string{disc}, rollbackKeepTries), err: locked},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			px := &tagsClient{statuses: tc.statuses, cfg: proxmox.VMConfig{"tags": tc.after, "digest": "d1"}}
-			keepTagsAfterRollback(context.Background(), px, tc.kind, "pve-01", "UPID:pve-01:00000001:00000001:00000001:qmrollback:100:root@pam:", 100, tc.before, 0)
-			if tc.want == nil && len(px.wrote) != 0 || tc.want != nil && (len(px.wrote) != 1 || !maps.Equal(px.wrote[0], tc.want)) || px.ct != (tc.kind == "lxc") {
-				t.Errorf("wrote %v (container calls %v), want %v", px.wrote, px.ct, tc.want)
+			px := &tagsClient{statuses: []proxmox.TaskStatus{running, tc.task}, refusals: tc.refusals, cfg: cfg{"digest": "d1"}, later: tc.later}
+			maps.Copy(px.cfg, tc.now)
+			err := putBackAfterRollback(context.Background(), px, tc.kind, "pve-01", "UPID:pve-01:00000001:00000001:00000001:qmrollback:100:root@pam:", 100, portalRollbackKeepOf(tc.kind, tc.keep, tc.snap), 0)
+			if !errors.Is(err, tc.err) || !slices.EqualFunc(px.wrote, tc.want, maps.Equal[map[string]string]) || px.ct != (tc.kind == "lxc") {
+				t.Errorf("%v, wrote %v (container calls %v), want %v, %v", err, px.wrote, px.ct, tc.err, tc.want)
 			}
 		})
 	}
 }
 
-// A rollback is handed the provider's tags as the handler read them, to put back once it has ended.
-func TestPortalRollbackHandsOnTheProvidersTags(t *testing.T) {
+// A rollback is handed the provider's tags and CD-ROM drives as the handler read them, to put back once it
+// has ended; a drive removed from a running VM is gone only in the pending view.
+func TestPortalRollbackHandsOnWhatToPutBack(t *testing.T) {
 	t.Parallel()
 	w := newSnapWorld(t)
 	w.back.listed = []proxmox.Snapshot{portalSnapAt("staff-one", 3*time.Hour, 0), portalSnapAt("portal-mine", time.Hour, 0), {Name: "current", Parent: "portal-mine"}}
@@ -795,7 +830,13 @@ func TestPortalRollbackHandsOnTheProvidersTags(t *testing.T) {
 	w.back.cfg["tags"] = "tag01"
 	w.back.snapCfg = maps.Clone(w.back.cfg)
 	w.back.snapCfg["tags"] = "tag02" // the snapshot's, which the rollback would leave
-	if status, _, raw := w.do(t, "POST", "/snapshots/staff-one/rollback", ""); status != 202 || !slices.Equal(w.back.tags, []string{"tag01"}) {
-		t.Errorf("status %d %s, tags %v; want 202 and the provider's tags handed on", status, raw, w.back.tags)
+	w.back.pending = maps.Clone(w.back.cfg)
+	w.back.cfg["ide3"] = "store01:iso/a.iso,media=cdrom"
+	status, _, raw := w.do(t, "POST", "/snapshots/staff-one/rollback", "")
+	if status != 202 || len(w.back.keeps) != 1 {
+		t.Fatalf("status %d %s, %d rollbacks sent", status, raw, len(w.back.keeps))
+	}
+	if keep := w.back.keeps[0]; keep.Tags != "tag01" || keep.SnapshotTags != "tag02" || keep.CDROMs == nil || len(keep.CDROMs.Drives) != 0 {
+		t.Errorf("keep %+v, want the provider's tags and no CD-ROM drive", keep)
 	}
 }

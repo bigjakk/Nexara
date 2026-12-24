@@ -140,6 +140,7 @@
     "portal_person_removed": "Machine no longer shared, by staff",
     "portal_machine_moved": "Customer access moved",
     "portal_machine_move_failed": "Customer access not moved",
+    "portal_rollback_put_back_failed": "Tags or CD drives not put back after a customer's rollback",
     "drs_migrate_running": "DRS migration",
     "drs_migrate": "DRS migration done",
     "drs_migrate_failed": "DRS migration failed",

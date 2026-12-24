@@ -124,8 +124,8 @@ func registerPortalRestoreEndpoints(reg *Registry, h *handlers.PortalRestoreHand
 		Method: fiber.MethodPost,
 		Path:   pathPrefix + "portal/machines/:machine_id/backups/:backup_id/check",
 		Description: "Check, without restoring, whether the backup can be restored over the machine now: the machine " +
-			"must be stopped and not locked, and nothing may differ from the backup in its settings, disks, storages, " +
-			"snapshots or HA. A container must also have every volume in the backup, all of them on one storage, and no " +
+			"must be stopped and not locked, and nothing may differ from the backup in its settings, disks (CD-ROM drives " +
+			"apart), storages, snapshots or HA. A container must also have every volume in the backup, all of them on one storage, and no " +
 			"unused volume, bind or device mount, or raw lxc line. Reads the machine live and the backup's facts Nexara holds. Answers 200 {ok: true, " +
 			"snapshots} (snapshots is how many of the machine's own snapshots a restore deletes) or one of the " +
 			"refusals: " + refusals,

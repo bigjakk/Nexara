@@ -1083,7 +1083,7 @@ A person holding the snapshot read permission sees the machine's snapshots, who 
 - The limit counts the current owner's portal snapshots. Snapshots you take in Nexara or Proxmox show as the provider's: they can be rolled back but not deleted in the portal. Any from before the current owner's tenure can be neither.
 - A memory snapshot is offered only for a VM, and only when you allowed it for the machine.
 - A snapshot is refused when any storage the guest's disks sit on has less than the **Minimum free space** free. For a memory snapshot the storage that holds the memory state is checked too. A storage Nexara cannot read the size of counts as unknown and the request is refused as unavailable.
-- **Roll back** asks the customer to type the snapshot's name. It is refused when you changed the machine's settings after the snapshot was taken (*config changed*), since a rollback would undo your change, and for a snapshot from before the current owner's tenure began. Where a disk's storage can roll back only to the newest snapshot, any other is refused. Proxmox keeps the machine's description through a rollback; its tags would be the snapshot's, so Nexara puts yours back once the rollback has finished.
+- **Roll back** asks the customer to type the snapshot's name. It is refused when you changed the machine's settings after the snapshot was taken (*config changed*), since a rollback would undo your change (a CD-ROM drive does not count), and for a snapshot from before the current owner's tenure began. Where a disk's storage can roll back only to the newest snapshot, any other is refused. Proxmox keeps the machine's description through a rollback; its tags and CD-ROM drives would be the snapshot's, so Nexara puts yours back once the rollback has finished. Until then, a few seconds, the snapshot's disc is in the drive. If Nexara can't put them back, the audit log and the guest's History have a warning.
 - Snapshot names starting with `portal-` belong to the portal, which uses the prefix to tell its snapshots from yours. Creating one in the admin pages is refused, and a [schedule](#scheduled-tasks) whose name prefix starts with it takes `auto` instead.
 - A machine takes 10 snapshot requests a minute, whoever asks.
 
@@ -1107,9 +1107,9 @@ A customer can restore their machine, a VM or a container, from your own backups
 | *This backup isn't offered for this machine now.* | The backup is gone, or not this machine's now |
 | *Shut the machine down first.* | The machine runs |
 | *The machine is busy. Try again in a minute.* | It holds a Proxmox lock, or changed while the checks ran |
-| *Your provider changed the machine since this backup. Ask them to restore it.* | A setting, disk, size, CD-ROM or cloud-init drive differs from the backup |
+| *Your provider changed the machine since this backup. Ask them to restore it.* | A setting, disk, size or cloud-init drive differs from the backup. CD-ROM drives do not count |
 | *Your provider has a snapshot of this machine. Ask them before restoring.* | A snapshot you or Proxmox took exists; a restore would delete it |
-| *Ask your provider to restore this backup.* | Pending changes, protection, hibernation, a restore flagged **Needs attention**, an HA resource that is not requested stopped, a passthrough disk, disks spread over several storages, or **Restores a day** set to 0. For a container also anything **What a container needs** (below) rules out |
+| *Ask your provider to restore this backup.* | Pending changes (other than to CD-ROM drives), protection, hibernation, a restore flagged **Needs attention**, an HA resource that is not requested stopped, a passthrough disk or host CD drive, disks spread over several storages, or **Restores a day** set to 0. For a container also anything **What a container needs** (below) rules out |
 | *Restores are unavailable right now.* | A target storage would fall under **Minimum free space**, or Proxmox refused the call |
 | *This backup can't be restored.* | The backup changed since it was read |
 | *Something could not be read. Try again later.* | A check could not answer, or the backup has gone: Nexara refuses rather than guess |
@@ -1130,7 +1130,7 @@ You can restore such a container yourself, but it loses the same things then: co
 - **Restore bandwidth limit** is sent with each restore when above 0. It slows restores from a file storage only; Proxmox ignores it for Proxmox Backup Server, so the per-machine and per-cluster caps are what bound those.
 - Check and Restore share one budget of 10 requests a minute per person.
 
-**What Nexara puts back.** A backup carries the settings of its day, and Nexara keeps the provider's. After the restore it writes the machine's firewall (options, rules, aliases and IP sets), description and tags back as they were before. It then compares the restored settings with the earlier ones and sets **Needs attention** on any difference, which holds the machine's power, Check and Restore until staff **Resolve**.
+**What Nexara puts back.** A backup carries the settings of its day, and Nexara keeps the provider's. After the restore it writes the machine's firewall (options, rules, aliases and IP sets), description, tags and a VM's CD-ROM drives back as they were before, so a disc you took out does not return. It then compares the restored settings with the earlier ones and sets **Needs attention** on any difference, which holds the machine's power, Check and Restore until staff **Resolve**.
 
 **A restore that failed.** The customer reads one of four fixed sentences:
 

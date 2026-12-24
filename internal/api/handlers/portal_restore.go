@@ -532,15 +532,19 @@ func portalConfigText(cfg proxmox.VMConfig, key string) string {
 }
 
 // buildPortalBefore is the guest as the call finds it: the facts of its live configuration (cipassword
-// masked there), the description and tags to put back, the digest for the last look, the firewall and
-// a container's volumes.
-func buildPortalBefore(cfg proxmox.VMConfig, guestType string, fw portalrestore.Firewall) portalrestore.Before {
+// masked there), the description, tags and CD-ROM drives to put back, the digest for the last look, the
+// firewall and a container's volumes. pending is that configuration with its pending changes in it: a
+// removed CD-ROM drive can still wait there for the VM to stop.
+func buildPortalBefore(cfg, pending proxmox.VMConfig, guestType string, fw portalrestore.Firewall) portalrestore.Before {
 	b := portalrestore.Before{
 		Facts: portal.FactsFromLive(cfg, guestType), Description: portalConfigText(cfg, "description"),
 		Tags: portalConfigText(cfg, "tags"), Digest: portalConfigDigest(cfg), Firewall: &fw,
 	}
 	if guestType == portal.GuestLXC {
 		b.Volumes = portalrestore.ContainerVolumes(cfg)
+	} else {
+		cd := portal.CDROMsOf(pending)
+		b.CDROMs = &cd
 	}
 	return b
 }
@@ -799,7 +803,7 @@ func (h *PortalRestoreHandler) dispatch(r *restoreRun, live liveRead, dec portal
 		slog.Warn("portal restore: the firewall read failed", "machine_id", r.a.MachineID, "error", err)
 		return h.refuse(r, portal.CodeCheckFailed, reasonFirewallRead, "")
 	}
-	before := buildPortalBefore(live.current, r.set.Scope.GuestType, fw)
+	before := buildPortalBefore(live.current, live.input.Pending, r.set.Scope.GuestType, fw)
 	if dec.OverPlaceholder && live.prior != nil {
 		// Nothing of the guest's firewall may have changed since the failed restore put it back.
 		if !fw.Equal(*live.prior.Firewall) {
@@ -809,6 +813,7 @@ func (h *PortalRestoreHandler) dispatch(r *restoreRun, live liveRead, dec portal
 		// The live configuration is Proxmox's placeholder, not the provider's machine: what finalize puts
 		// back is what the failed restore found. The digest and the firewall are the guest's now.
 		before.Facts, before.Description, before.Tags = live.prior.Facts, live.prior.Description, live.prior.Tags
+		before.CDROMs = live.prior.CDROMs
 	}
 	rawBefore, err := json.Marshal(before)
 	if err != nil {

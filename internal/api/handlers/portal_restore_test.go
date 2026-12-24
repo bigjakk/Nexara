@@ -296,7 +296,7 @@ func flagRestore(w *restoreWorld) {
 func placeholderWorld(w *restoreWorld, policy map[string]string) {
 	prior := portalrestore.Before{
 		Facts: portal.FactsFromLive(w.back.cfg, portal.GuestQemu), Description: "the provider's note", Tags: "web;prod",
-		Digest: "digest-old", Firewall: &portalrestore.Firewall{Options: policy},
+		Digest: "digest-old", Firewall: &portalrestore.Firewall{Options: policy}, CDROMs: &portal.CDROMs{Boot: "order=scsi0"},
 	}
 	w.store.placeholder = &prior
 	placeholder := proxmox.VMConfig{"memory": "128", "meta": "uid=" + restoreUID, "digest": "digest-ph"}
@@ -478,6 +478,8 @@ func TestPortalRestoreDispatch(t *testing.T) {
 	t.Parallel()
 	w := newRestoreWorld(t)
 	w.store.defaults.RestoreBWLimit = 2048
+	w.back.pending = maps.Clone(w.back.cfg)
+	w.back.pending["ide2"] = "none,media=cdrom" // the provider took the disc out since the backup
 	w.back.fw = portalrestore.Firewall{
 		Options: map[string]string{"policy_in": "DROP"},
 		Rules:   []portalrestore.FirewallRule{{Type: "in", Action: "ACCEPT", Dport: "22"}},
@@ -510,7 +512,8 @@ func TestPortalRestoreDispatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	if before.Digest != "digest-1" || before.Description != "the provider's note" || before.Tags != "web;prod" || before.Facts.UID != restoreUID ||
-		before.Firewall.Options["policy_in"] != "DROP" || len(before.Firewall.Rules) != 1 {
+		before.Firewall.Options["policy_in"] != "DROP" || len(before.Firewall.Rules) != 1 ||
+		before.CDROMs == nil || before.CDROMs.Drives["ide2"] != "none,media=cdrom" || before.CDROMs.Boot != "order=scsi0" {
 		t.Errorf("before = %s", w.store.before)
 	}
 	if strings.Contains(string(w.store.before), "plainsecret") {
@@ -795,7 +798,7 @@ func TestPortalRestoreOverAPlaceholderKeepsThePriorBefore(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got.Description != "the provider's note" || got.Tags != "web;prod" || len(got.Facts.Disks) != len(prior.Facts.Disks) || len(got.Facts.Disks) == 0 ||
-		got.Digest != "digest-ph" || got.Firewall.Options["policy_in"] != "DROP" {
-		t.Errorf("before = %s, want the prior facts, description and tags, with the live digest and firewall", w.store.before)
+		got.CDROMs == nil || got.CDROMs.Boot != "order=scsi0" || got.Digest != "digest-ph" || got.Firewall.Options["policy_in"] != "DROP" {
+		t.Errorf("before = %s, want the prior facts, description, tags and CD-ROM drives, with the live digest and firewall", w.store.before)
 	}
 }

@@ -88,8 +88,22 @@ func TestRestoreCheck(t *testing.T) {
 		{"5 a drive removed", func(in *portal.RestoreInput) { both(in, "scsi1", nil) }, portal.CodeChangedSinceBackup, portal.ReasonDisksChanged, "scsi1"},
 		{"5 a drive resized", func(in *portal.RestoreInput) { both(in, "scsi1", "store02:vm-100-disk-1,size=128G") }, portal.CodeChangedSinceBackup, portal.ReasonDisksChanged, "scsi1"},
 		{"5 a drive's option", func(in *portal.RestoreInput) { both(in, "scsi0", "store01:vm-100-disk-0,iothread=0,size=32G") }, portal.CodeChangedSinceBackup, portal.ReasonDisksChanged, "scsi0"},
-		{"5 CD-ROM volume", func(in *portal.RestoreInput) { both(in, "ide2", "store01:iso/other.iso,media=cdrom,size=1M") }, portal.CodeChangedSinceBackup, portal.ReasonCDROMChanged, "ide2"},
-		{"5 CD-ROM ejected", func(in *portal.RestoreInput) { both(in, "ide2", "none,media=cdrom") }, portal.CodeChangedSinceBackup, portal.ReasonCDROMChanged, "ide2"},
+		{"5 another disc", func(in *portal.RestoreInput) { both(in, "ide2", "store01:iso/other.iso,media=cdrom,size=1M") }, "", "", ""},
+		{"5 a CD-ROM drive removed, and from the boot order", func(in *portal.RestoreInput) {
+			both(in, "ide2", nil)
+			both(in, "boot", "order=scsi0;net0")
+		}, "", "", ""},
+		{"5 a removed CD-ROM drive waits for the VM to stop", func(in *portal.RestoreInput) {
+			delete(in.Pending, "ide2")
+			in.Pending["boot"] = "order=scsi0;net0"
+		}, "", "", ""},
+		{"5 a CD-ROM drive added, and to the boot order", func(in *portal.RestoreInput) {
+			both(in, "ide3", "none,media=cdrom")
+			both(in, "boot", "order=ide3;scsi0;ide2;net0")
+		}, "", "", ""},
+		{"5 a disk in the CD-ROM drive's place", func(in *portal.RestoreInput) { both(in, "ide2", "store01:vm-100-disk-2,size=8G") }, portal.CodeChangedSinceBackup, portal.ReasonDisksChanged, "ide2"},
+		{"5 the host's own drive", func(in *portal.RestoreInput) { both(in, "ide2", "cdrom,media=cdrom") }, portal.CodeChangedSinceBackup, portal.ReasonDisksChanged, "ide2"},
+		{"6 the boot order of the disks", func(in *portal.RestoreInput) { both(in, "boot", "order=net0;ide2;scsi0") }, portal.CodeChangedSinceBackup, portal.ReasonSettingsChanged, "boot"},
 		{"5 cloud-init storage", func(in *portal.RestoreInput) { both(in, "ide0", "store02:vm-100-cloudinit,media=cdrom,size=4M") }, portal.CodeChangedSinceBackup, portal.ReasonCloudInit, "ide0"},
 		{"5 cloud-init gone", func(in *portal.RestoreInput) { both(in, "ide0", nil) }, portal.CodeChangedSinceBackup, portal.ReasonDisksChanged, "ide0"},
 		{"5 backup=0", func(in *portal.RestoreInput) {

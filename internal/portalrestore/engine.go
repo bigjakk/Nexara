@@ -423,10 +423,16 @@ func (e *Engine) finalize(ctx context.Context, r db.ListOpenPortalRestoresRow) {
 	default:
 		fwOK = true
 	}
-	// 4. Description and tags: only after a task that succeeded, and only if nobody edited the
+	// 4. Description, tags and CD-ROM drives: only after a task that succeeded, and only if nobody edited the
 	// configuration since it was read (a conflict is flagged, never retried over staff's edit).
 	if succeeded {
-		if err := e.putBackNotes(ctx, c, r, node, cfg, before); err != nil {
+		err := e.putBackNotes(ctx, c, r, node, cfg, before)
+		if err == nil && before.CDROMs != nil {
+			err = before.CDROMs.PutBack(nil,
+				func() (proxmox.VMConfig, error) { return readConfig(ctx, c, r, node) },
+				func(fields map[string]string) error { return writeConfig(ctx, c, r, node, fields) })
+		}
+		if err != nil {
 			if errors.Is(err, errNotesConflict) {
 				e.settleFinal(ctx, r, OutcomeFinalizeFailed, true, fwOK, map[string]any{"reason": "notes_changed_meanwhile"})
 				return
@@ -494,22 +500,29 @@ func (e *Engine) putBackNotes(ctx context.Context, c Client, r db.ListOpenPortal
 	if d, ok := cfg["digest"].(string); ok && d != "" {
 		fields["digest"] = d
 	}
+	if err := writeConfig(ctx, c, r, node, fields); err != nil {
+		return fmt.Errorf("put back the description and tags: %w", err)
+	}
+	return nil
+}
+
+// writeConfig is one write of the guest's configuration, errNotesConflict when it changed since the
+// digest among the fields was read.
+func writeConfig(ctx context.Context, c Client, r db.ListOpenPortalRestoresRow, node string, fields map[string]string) error {
 	callCtx, cancel := context.WithTimeout(ctx, stepTimeout)
 	defer cancel()
 	write := c.SetVMConfig
 	if r.GuestType == portal.GuestLXC {
 		write = c.SetContainerConfig
 	}
-	if err := write(callCtx, node, int(r.Vmid), fields); err != nil {
-		if strings.Contains(strings.ToLower(err.Error()), "modified") {
-			return fmt.Errorf("%w: %v", errNotesConflict, err)
-		}
-		return fmt.Errorf("put back the description and tags: %w", err)
+	err := write(callCtx, node, int(r.Vmid), fields)
+	if proxmox.IsConfigStale(err) {
+		return fmt.Errorf("%w: %v", errNotesConflict, err)
 	}
-	return nil
+	return err
 }
 
-// errNotesConflict is Proxmox refusing the notes write because the configuration changed since it was read.
+// errNotesConflict is Proxmox refusing a write because the configuration changed since it was read.
 var errNotesConflict = errors.New("the configuration changed since it was read")
 
 var errStaffChanged = errors.New("staff changed the guest's firewall after the dispatch")

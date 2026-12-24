@@ -158,6 +158,26 @@ func successPutsBack(t *testing.T, kind string) {
 	}
 }
 
+// The restore brought back a CD-ROM drive the provider had removed: it goes again, and is no difference to flag.
+func TestSuccessPutsBackTheProvidersCDROMDrives(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "completed")
+	var b Before
+	if err := json.Unmarshal(w.row.Before, &b); err != nil {
+		t.Fatal(err)
+	}
+	b.CDROMs = &portal.CDROMs{Drives: map[string]string{"ide2": "none,media=cdrom"}}
+	w.row.Before, _ = json.Marshal(b)
+	w.node.Cfg["ide2"], w.node.Cfg["ide3"] = "store01:iso/a.iso,media=cdrom", "store01:iso/b.iso,media=cdrom"
+	got := w.run()
+	if got.Outcome != OutcomeRestored || w.db.attention[w.row.MachineID] {
+		t.Errorf("outcome %s, attention %v; want restored, not flagged", got.Outcome, w.db.attention[w.row.MachineID])
+	}
+	if _, there := w.node.Cfg["ide3"]; there || w.node.Cfg["ide2"] != "none,media=cdrom" {
+		t.Errorf("drives after: ide2 %v, ide3 %v; want the provider's", w.node.Cfg["ide2"], w.node.Cfg["ide3"])
+	}
+}
+
 // The restore must have kept the record's guest: a different uid is finalize_failed and nothing is
 // written to that guest.
 func TestSuccessOnAnotherGuestWritesNothing(t *testing.T) {
@@ -347,12 +367,26 @@ func TestNotesAreWrittenWithTheDigestAndAConflictIsFlagged(t *testing.T) {
 	if got := w.run(); got.State != "done" || len(w.node.SetCfgs) != 1 || w.node.SetCfgs[0]["digest"] != "dg1" {
 		t.Fatalf("state %s, writes %v; want done with the digest sent", got.State, w.node.SetCfgs)
 	}
-	c := newWorld(t, "completed")
-	c.node.Cfg["digest"] = "dg1"
-	c.node.FailSet = errors.New("detected modified configuration - file changed by other user")
-	c.row.State = "finalizing"
-	if got := c.run(); got.State != "failed" || got.Outcome != OutcomeFinalizeFailed || !c.db.attention[c.row.MachineID] || !c.db.fwOK[c.row.MachineID] || len(c.node.SetCfgs) != 1 {
-		t.Errorf("a conflict: %s / %s, flagged %v, one write expected, got %d", got.State, got.Outcome, c.db.attention[c.row.MachineID], len(c.node.SetCfgs))
+	for kind, refusal := range map[string]string{
+		"lxc": "detected modified configuration - file changed by other user? Try again.", "qemu": "checksum mismatch (file change by other user?)",
+	} {
+		c := newWorldOf(t, "completed", kind)
+		c.node.Cfg["digest"] = "dg1"
+		c.node.FailSet = errors.New(refusal)
+		c.row.State = "finalizing"
+		if got := c.run(); got.State != "failed" || got.Outcome != OutcomeFinalizeFailed || !c.db.attention[c.row.MachineID] || !c.db.fwOK[c.row.MachineID] || len(c.node.SetCfgs) != 1 {
+			t.Errorf("%s, a conflict: %s / %s, flagged %v, one write expected, got %d", kind, got.State, got.Outcome, c.db.attention[c.row.MachineID], len(c.node.SetCfgs))
+		}
+	}
+}
+
+// A before from an older Nexara hashed the boot order with the CD-ROM drives in it: no difference.
+func TestSettingsDiffAcrossLayoutsLeavesOutTheBootOrder(t *testing.T) {
+	t.Parallel()
+	now := portal.BackupFacts{Version: portal.FactsVersion, Settings: map[string]string{"boot": "a", "memory": "1"}}
+	before := portal.BackupFacts{Version: portal.FactsVersion - 1, Settings: map[string]string{"boot": "b", "memory": "2"}}
+	if got := SettingsDiff(now, before); !slices.Equal(got, []string{"memory"}) {
+		t.Errorf("differs in %v, want memory alone", got)
 	}
 }
 

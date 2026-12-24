@@ -107,7 +107,7 @@ func TestFactsFromConfig(t *testing.T) {
 	// Stored rows are compared with new reads: a VM's facts change only with FactsVersion.
 	raw, _ := json.Marshal(f)
 	liveRaw, _ := json.Marshal(live)
-	const want = "6bdee5c21a2be14d87acbe4dcc6d3a153400053bc27de6809cfb75feefbb02ca"
+	const want = "d029b24519a8475faee2ab9c59a1b05264e019c3d1e9932992b8106be9fe581d"
 	if h := sha256.Sum256(append(raw, liveRaw...)); hex.EncodeToString(h[:]) != want {
 		t.Errorf("a VM's facts changed without a new FactsVersion: %x\n%s", h, raw)
 	}

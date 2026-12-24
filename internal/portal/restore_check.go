@@ -52,7 +52,6 @@ const (
 	ReasonGuestType        = "guest_type"
 	ReasonTemplate         = "template"
 	ReasonDisksChanged     = "disks_changed"
-	ReasonCDROMChanged     = "cdrom_changed"
 	ReasonCloudInit        = "cloudinit_changed"
 	ReasonBackupFlag       = "backup_disabled"
 	ReasonPassthrough      = "passthrough"
@@ -162,12 +161,12 @@ func isPlaceholder(cfg proxmox.VMConfig) bool {
 func IsPlaceholder(cfg proxmox.VMConfig) bool { return isPlaceholder(cfg) }
 
 // pendingDiffers reports whether the pending view differs from the current one in anything but the
-// file's digest: a pending resize or volume change counts, which ConfigChanged's normalization
+// file's digest and the CD-ROM drives: a pending resize or volume change counts, which ConfigChanged's normalization
 // would hide.
 func pendingDiffers(cur, pend proxmox.VMConfig) bool {
 	view := func(c proxmox.VMConfig) map[string]string {
 		out := make(map[string]string, len(c))
-		for k, v := range c {
+		for k, v := range withoutCDROMs(c) {
 			if k != "digest" && k != "pending" {
 				out[k] = valueString(v)
 			}
@@ -371,8 +370,8 @@ func checkVolumes(backup, live BackupFacts, cur proxmox.VMConfig, vmid int, d *R
 	return nil
 }
 
-// sameDrives refuses unless both sides hold the same drive keys, CD-ROMs included, and each regular
-// drive the same size and options.
+// sameDrives refuses unless both sides hold the same drive keys, and each regular drive the same size
+// and options.
 func sameDrives(backup, live BackupFacts) *RestoreDecision {
 	var only []string
 	for k := range backup.Disks {
@@ -388,7 +387,7 @@ func sameDrives(backup, live BackupFacts) *RestoreDecision {
 	if len(only) == 0 {
 		only = diffKeys(slices.Sorted(maps.Keys(live.Disks)), func(k string) bool {
 			b, l := backup.Disks[k], live.Disks[k]
-			if b.CDROM || l.CDROM || b.CloudInit || l.CloudInit {
+			if b.CloudInit || l.CloudInit {
 				return false
 			}
 			return b.Size != l.Size || b.OptionsSHA != l.OptionsSHA
@@ -402,6 +401,7 @@ func sameDrives(backup, live BackupFacts) *RestoreDecision {
 }
 
 func checkDisks(backup, live BackupFacts, d *RestoreDecision) *RestoreDecision {
+	backup, live = backup.WithoutCDROMs(), live.WithoutCDROMs()
 	if r := sameDrives(backup, live); r != nil {
 		return r
 	}
@@ -415,10 +415,6 @@ func checkDisks(backup, live BackupFacts, d *RestoreDecision) *RestoreDecision {
 	}
 	checks := []*RestoreDecision{}
 	add := func(r *RestoreDecision) { checks = append(checks, r) }
-	// CD-ROMs: same drive and volume. Then cloud-init.
-	add(fail(CodeChangedSinceBackup, ReasonCDROMChanged, func(b, l DiskFact) bool {
-		return (b.CDROM || l.CDROM) && (b.CDROM != l.CDROM || b.Volume != l.Volume || b.OptionsSHA != l.OptionsSHA)
-	}))
 	add(fail(CodeChangedSinceBackup, ReasonCloudInit, func(b, l DiskFact) bool {
 		return (b.CloudInit || l.CloudInit) && (b.CloudInit != l.CloudInit || b.Storage != l.Storage || b.OptionsSHA != l.OptionsSHA)
 	}))
@@ -433,7 +429,7 @@ func checkDisks(backup, live BackupFacts, d *RestoreDecision) *RestoreDecision {
 	// Storage: the backup's map decides where the volumes go, unless one storage is sent.
 	var data []string
 	for _, k := range keys {
-		if l := live.Disks[k]; !l.CDROM && !l.CloudInit {
+		if !live.Disks[k].CloudInit {
 			data = append(data, k)
 		}
 	}

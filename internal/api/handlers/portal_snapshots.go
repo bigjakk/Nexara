@@ -22,6 +22,8 @@ import (
 	"golang.org/x/sync/singleflight"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
+	"github.com/bigjakk/nexara/internal/audit"
+	"github.com/bigjakk/nexara/internal/auth"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/events"
 	"github.com/bigjakk/nexara/internal/portal"
@@ -93,8 +95,8 @@ type portalSnapshotBackend interface {
 	// CanSnapshot is Proxmox's own feature check.
 	CanSnapshot(c fiber.Ctx, guest db.Vm) (bool, error)
 	Create(c fiber.Ctx, guest db.Vm, params proxmox.SnapshotParams) error
-	// Rollback is given the guest's tags now, which it puts back once the rollback has finished.
-	Rollback(c fiber.Ctx, guest db.Vm, name, tags string) error
+	// Rollback puts keep back once the rollback has finished.
+	Rollback(c fiber.Ctx, guest db.Vm, name string, keep portalRollbackKeep) error
 	Delete(c fiber.Ctx, guest db.Vm, name string) error
 }
 
@@ -404,7 +406,7 @@ func (b *portalSnapshotProxmox) Create(c fiber.Ctx, guest db.Vm, params proxmox.
 	return nil
 }
 
-func (b *portalSnapshotProxmox) Rollback(c fiber.Ctx, guest db.Vm, name, tags string) error {
+func (b *portalSnapshotProxmox) Rollback(c fiber.Ctx, guest db.Vm, name string, keep portalRollbackKeep) error {
 	call, err := b.call(c, guest)
 	var upid string
 	if err == nil {
@@ -419,27 +421,50 @@ func (b *portalSnapshotProxmox) Rollback(c fiber.Ctx, guest db.Vm, name, tags st
 		return err
 	}
 	TrackTask(c, b.q, b.pub, b.tracked(c, guest, call, "snapshot_rollback", name, upid, map[string]any{}))
-	ctx, cancel := context.WithTimeout(context.Background(), rollbackTagsWait)
+	ctx, cancel := context.WithTimeout(context.Background(), rollbackKeepWait)
 	go func() {
 		defer cancel()
 		defer func() {
 			if r := recover(); r != nil {
-				slog.Error("portal snapshot: putting the tags back after a rollback panicked", "vmid", guest.Vmid, "panic", r)
+				slog.Error("portal snapshot: putting the provider's settings back after a rollback panicked", "vmid", guest.Vmid, "panic", r)
 			}
 		}()
-		keepTagsAfterRollback(ctx, call.px, guest.Type, call.node.Name, upid, int(guest.Vmid), tags, rollbackTagsPoll)
+		if err := putBackAfterRollback(ctx, call.px, guest.Type, call.node.Name, upid, int(guest.Vmid), keep, rollbackKeepPoll); err != nil {
+			slog.Warn("portal snapshot: putting the provider's settings back after a rollback failed", "vmid", guest.Vmid, "upid", upid, "error", err)
+			b.notPutBack(guest, call, name)
+		}
 	}()
 	return nil
 }
 
-// How long a rollback's tags wait for its task, and how often the task is read meanwhile.
+// portalRollbackKeep is the provider's, read just before a rollback that would replace it with the
+// snapshot's, and the snapshot's. The CD-ROM drives are nil for a container.
+type portalRollbackKeep struct {
+	Tags, SnapshotTags     string
+	CDROMs, SnapshotCDROMs *portal.CDROMs
+}
+
+// portalRollbackKeepOf reads it. view has the pending changes in it: a removed drive may still wait there
+// for the VM to stop.
+func portalRollbackKeepOf(guestType string, view, snap proxmox.VMConfig) portalRollbackKeep {
+	keep := portalRollbackKeep{Tags: portalConfigText(view, "tags"), SnapshotTags: portalConfigText(snap, "tags")}
+	if guestType != "lxc" {
+		now, old := portal.CDROMsOf(view), portal.CDROMsOf(snap)
+		keep.CDROMs, keep.SnapshotCDROMs = &now, &old
+	}
+	return keep
+}
+
+// How long putting them back waits for the rollback's task, how often the task is read meanwhile, and how
+// often a failed write is tried, the wait doubling from the poll's: six minutes in all.
 const (
-	rollbackTagsWait = 30 * time.Minute
-	rollbackTagsPoll = 3 * time.Second
+	rollbackKeepWait  = 30 * time.Minute
+	rollbackKeepPoll  = 3 * time.Second
+	rollbackKeepTries = 8
 )
 
-// portalTagsClient is what keepTagsAfterRollback reads and writes.
-type portalTagsClient interface {
+// portalRollbackClient is what putBackAfterRollback reads and writes.
+type portalRollbackClient interface {
 	GetTaskStatus(ctx context.Context, node, upid string) (*proxmox.TaskStatus, error)
 	GetVMConfig(ctx context.Context, node string, vmid int) (proxmox.VMConfig, error)
 	GetCTConfig(ctx context.Context, node string, vmid int) (proxmox.VMConfig, error)
@@ -447,50 +472,88 @@ type portalTagsClient interface {
 	SetContainerConfig(ctx context.Context, node string, vmid int, fields map[string]string) error
 }
 
-// keepTagsAfterRollback puts the provider's tags back once a customer's rollback has succeeded: Proxmox
-// keeps the guest's description through a rollback but takes the snapshot's tags, which would undo the
-// provider's later ones (a restore puts both back: portalrestore). before is the tags read just before
-// the dispatch. The write carries the digest of the read it was compared with, so an edit made since is
-// never overwritten. Best effort: a task that does not end within ctx, or a failed read or write, is
-// logged and leaves the snapshot's tags.
-func keepTagsAfterRollback(ctx context.Context, px portalTagsClient, guestType, node, upid string, vmid int, before string, poll time.Duration) {
-	for {
-		st, err := px.GetTaskStatus(ctx, node, upid)
-		if err == nil && st.Status == "stopped" {
-			if !proxmox.TaskSucceeded(st.ExitStatus) {
-				return
-			}
-			break
-		}
+// notPutBack tells staff that the guest was left with the snapshot's tags or CD-ROM drives.
+func (b *portalSnapshotProxmox) notPutBack(guest db.Vm, call portalSnapshotCall, name string) {
+	ctx, cancel := context.WithTimeout(context.Background(), portalSnapshotBudget)
+	defer cancel()
+	details, _ := json.Marshal(map[string]any{"vmid": guest.Vmid, "via": "portal", "snap_name": name})
+	if err := audit.Write(ctx, b.q, b.pub, db.InsertAuditLogParams{
+		ClusterID: ClusterUUID(guest.ClusterID), UserID: pgtype.UUID{Bytes: auth.SystemUserID, Valid: true},
+		ResourceType: call.resourceType, ResourceID: guest.ID.String(), Action: "portal_rollback_put_back_failed", Details: details,
+	}); err != nil {
+		slog.Error("portal snapshot: writing an audit row failed", "vmid", guest.Vmid, "error", err)
+	}
+}
+
+// putBackAfterRollback puts the provider's tags and CD-ROM drives back once a customer's rollback has
+// ended: Proxmox keeps the guest's description through a rollback but takes the rest of the snapshot's
+// configuration, which would undo the provider's later changes (a restore puts them back too: portalrestore).
+// So does one that failed starting the VM; one that failed before finds nothing to write. Only a value
+// that is still the snapshot's is written, so an edit made since stays. The error is what kept it from
+// finishing.
+func putBackAfterRollback(ctx context.Context, px portalRollbackClient, guestType, node, upid string, vmid int, keep portalRollbackKeep, poll time.Duration) error {
+	getConfig, setConfig := px.GetVMConfig, px.SetVMConfig
+	if guestType == "lxc" {
+		getConfig, setConfig = px.GetCTConfig, px.SetContainerConfig
+	}
+	read := func() (proxmox.VMConfig, error) { return getConfig(ctx, node, vmid) }
+	write := func(fields map[string]string) error { return setConfig(ctx, node, vmid, fields) }
+	pause := func(d time.Duration) error {
 		select {
 		case <-ctx.Done():
-			slog.Warn("portal snapshot: a rollback did not end in time; its guest keeps the snapshot's tags", "vmid", vmid, "upid", upid)
-			return
-		case <-time.After(poll):
+			return ctx.Err()
+		case <-time.After(d):
+			return nil
 		}
 	}
-	read, write := px.GetVMConfig, px.SetVMConfig
-	if guestType == "lxc" {
-		read, write = px.GetCTConfig, px.SetContainerConfig
+	for {
+		if st, err := px.GetTaskStatus(ctx, node, upid); err == nil && st.Status == "stopped" {
+			break
+		}
+		if pause(poll) != nil {
+			return errors.New("the rollback did not end in time")
+		}
 	}
-	cfg, err := read(ctx, node, vmid)
+	left := []func() error{func() error { return putBackTags(read, write, keep) }}
+	if keep.CDROMs != nil {
+		left = append(left, func() error { return keep.CDROMs.PutBack(keep.SnapshotCDROMs, read, write) })
+	}
+	var edited error // what somebody edited is left; the other part is still put back
+	for try, wait := 1, poll; ; try, wait = try+1, wait*2 {
+		var refused error
+		left = slices.DeleteFunc(left, func(putBack func() error) bool {
+			err := putBack()
+			if errors.Is(err, portal.ErrEditedMeanwhile) {
+				edited = err
+				return true
+			}
+			refused = cmp.Or(refused, err)
+			return err == nil
+		})
+		if len(left) == 0 || try == rollbackKeepTries || pause(wait) != nil {
+			return cmp.Or(refused, edited)
+		}
+	}
+}
+
+func putBackTags(read func() (proxmox.VMConfig, error), write func(map[string]string) error, keep portalRollbackKeep) error {
+	cfg, err := read()
 	if err != nil {
-		slog.Warn("portal snapshot: reading the tags after a rollback failed", "vmid", vmid, "error", err)
-		return
+		return err
 	}
-	if have, _ := cfg["tags"].(string); have == before {
-		return
-	}
-	fields := map[string]string{"tags": before}
-	if before == "" {
+	fields := map[string]string{"tags": keep.Tags}
+	switch have := portalConfigText(cfg, "tags"); {
+	case have == keep.Tags:
+		return nil
+	case have != keep.SnapshotTags:
+		return portal.ErrEditedMeanwhile
+	case keep.Tags == "":
 		fields = map[string]string{"delete": "tags"}
 	}
-	if d, ok := cfg["digest"].(string); ok && d != "" {
+	if d := portalConfigDigest(cfg); d != "" {
 		fields["digest"] = d
 	}
-	if err := write(ctx, node, vmid, fields); err != nil {
-		slog.Warn("portal snapshot: putting the tags back after a rollback failed", "vmid", vmid, "error", err)
-	}
+	return write(fields)
 }
 
 func (b *portalSnapshotProxmox) Delete(c fiber.Ctx, guest db.Vm, name string) error {
@@ -1108,8 +1171,7 @@ func (h *PortalSnapshotHandler) Rollback(c fiber.Ctx, p *apischema.Params) error
 			return portalConflict("not_newest", "Only the newest snapshot can be rolled back on this machine")
 		}
 	}
-	tags, _ := cur["tags"].(string) // the provider's, which the rollback replaces with the snapshot's
-	if err := h.backend.Rollback(c, guest, name, tags); err != nil {
+	if err := h.backend.Rollback(c, guest, name, portalRollbackKeepOf(guest.Type, pending, snap)); err != nil {
 		slog.Warn("portal snapshots: the rollback could not be sent", "machine_id", a.MachineID, "error", err)
 		return portalSnapshotFailure(err)
 	}

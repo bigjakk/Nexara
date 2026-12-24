@@ -172,6 +172,18 @@ func IsLockedError(err error) bool {
 	return errors.As(err, &apiErr) && strings.Contains(apiErr.Message, "is locked")
 }
 
+// IsConfigStale reports whether err is Proxmox refusing a guest configuration write because the file is no
+// longer the one its digest was read from: pve-common's words for a container, qemu-server's for a VM,
+// misspelt before 8.2.5.
+func IsConfigStale(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "detected modified configuration") ||
+		strings.Contains(msg, "checksum mismatch (file change") || strings.Contains(msg, "checksum missmatch (file change")
+}
+
 var guestConfigMissingRE = regexp.MustCompile(`Configuration file '[^']+' does not exist`)
 
 // IsGuestConfigMissingError reports whether err is Proxmox saying that the node asked holds no

@@ -12,7 +12,8 @@ import (
 
 // Before is what a portal restore row's `before` column holds (plan §5): the guest as the checks
 // read it, right before the call. Nothing in it is a plain secret: the settings are hashes, and
-// the description, tags and firewall are staff's own data, put back after the task.
+// the description, tags, CD-ROM drives and firewall are staff's own data, put back
+// after the task.
 type Before struct {
 	Facts       portal.BackupFacts `json:"facts"` // portal.FactsFromLive of the pre-restore configuration
 	Description string             `json:"description"`
@@ -20,6 +21,7 @@ type Before struct {
 	Digest      string             `json:"digest"` // the configuration's digest, for the last look
 	Firewall    *Firewall          `json:"firewall"`
 	Volumes     map[string]string  `json:"volumes,omitempty"` // a container's (ContainerVolumes)
+	CDROMs      *portal.CDROMs     `json:"cdroms,omitempty"`  // a VM's, to put back; nil in a row from before they were kept
 }
 
 // ContainerVolumes are the volumes of a container's root file system and mount points. A restore
@@ -48,8 +50,11 @@ func ParseBefore(raw json.RawMessage) (Before, error) {
 }
 
 // SettingsDiff names the settings and drives whose facts differ between the guest now and before,
-// sorted. Names only, never values: a name is no secret, a hash is only a hash.
+// sorted. Names only, never values: a name is no secret, a hash is only a hash. CD-ROM drives are left
+// out: a restore brings back the backup's, and they are put back afterwards.
 func SettingsDiff(now, before portal.BackupFacts) []string {
+	otherLayout := now.Version != before.Version
+	now, before = now.WithoutCDROMs(), before.WithoutCDROMs()
 	var keys []string
 	for k, v := range now.Settings {
 		if bv, ok := before.Settings[k]; !ok || bv != v {
@@ -76,6 +81,9 @@ func SettingsDiff(now, before portal.BackupFacts) []string {
 	}
 	if now.RawLXC != before.RawLXC {
 		keys = append(keys, "lxc")
+	}
+	if otherLayout { // a before from an older Nexara hashed the boot order with the CD-ROM drives in it
+		keys = slices.DeleteFunc(keys, func(k string) bool { return k == "boot" })
 	}
 	slices.Sort(keys)
 	return slices.Compact(keys)

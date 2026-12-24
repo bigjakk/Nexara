@@ -13,7 +13,7 @@ import (
 
 // FactsVersion is the layout of BackupFacts in backup_facts.facts. A row of another version is
 // read again, never interpreted.
-const FactsVersion = 1
+const FactsVersion = 2
 
 // Guest types as the portal's eligibility and checks know them.
 const (
@@ -59,11 +59,11 @@ type DiskFact struct {
 	Mapped     bool   `json:"mapped"`                // a #qmdump#map line names it (backups only)
 	MapStorage string `json:"map_storage,omitempty"` // the storage that line names; empty means "local"
 	Backup     bool   `json:"backup"`                // false for backup=0; a container's mount point is in only with backup=1
-	CDROM      bool   `json:"cdrom"`                 // media=cdrom, not cloud-init
+	CDROM      bool   `json:"cdrom"`                 // media=cdrom, neither cloud-init nor the host's own drive
 	Volume     string `json:"volume,omitempty"`      // a CD-ROM's volume ("none" for an empty drive)
 	CloudInit  bool   `json:"cloudinit"`
 	Storage    string `json:"storage,omitempty"` // the storage of the volume: a cloud-init drive's, a disk's current
-	Path       bool   `json:"path"`              // an absolute path: a passthrough disk, a bind or device mount
+	Path       bool   `json:"path"`              // an absolute path: a passthrough disk, a bind or device mount; or "cdrom", the host's own drive
 	OptionsSHA string `json:"options_sha256"`    // the options, volume and size= left out (a CD-ROM's volume kept)
 }
 
@@ -181,10 +181,10 @@ func driveFact(key, val string) DiskFact {
 		Size:       parseSize(opts["size"]),
 		Backup:     !hasBackup || pveBool(bv),
 		CloudInit:  cloudInitFileRE.MatchString(file),
-		Path:       strings.HasPrefix(file, "/"),
+		Path:       strings.HasPrefix(file, "/") || file == "cdrom",
 		OptionsSHA: sha(ConfigValue(key, val, KeepCDROMVolume)),
 	}
-	d.CDROM = opts["media"] == "cdrom" && !d.CloudInit
+	d.CDROM = opts["media"] == "cdrom" && !d.CloudInit && !d.Path
 	if d.CDROM {
 		d.Volume = file
 	}
@@ -203,6 +203,11 @@ func factsOf(settings map[string]string, guestType string) BackupFacts {
 		Settings: map[string]string{}, Disks: map[string]DiskFact{},
 	}
 	for k, v := range settings {
+		if k == "boot" { // CD-ROM drives, and devices that are gone, do not count
+			if v = bootOrder(v, func(d string) bool { return settings[d] != "" && !isCDROM(d, settings[d]) }); v == "" {
+				continue
+			}
+		}
 		switch {
 		case k == "cipassword":
 			f.CipasswordPresent = v != ""
