@@ -111,6 +111,7 @@ func (*structRows) CommandTag() pgconn.CommandTag                { return pgconn
 func (*structRows) FieldDescriptions() []pgconn.FieldDescription { return nil }
 func (*structRows) Values() ([]any, error)                       { return nil, errCaptured }
 func (*structRows) RawValues() [][]byte                          { return nil }
+func (*structRows) TypeMap() *pgtype.Map                         { return nil }
 func (*structRows) Conn() *pgx.Conn                              { return nil }
 
 // auditRowsDBTX replays a fixed result set to any Query, and records every

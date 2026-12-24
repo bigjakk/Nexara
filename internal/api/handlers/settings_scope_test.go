@@ -393,6 +393,7 @@ func (*settingRows) CommandTag() pgconn.CommandTag                { return pgcon
 func (*settingRows) FieldDescriptions() []pgconn.FieldDescription { return nil }
 func (*settingRows) Values() ([]any, error)                       { return nil, errCaptured }
 func (*settingRows) RawValues() [][]byte                          { return nil }
+func (*settingRows) TypeMap() *pgtype.Map                         { return nil }
 func (*settingRows) Conn() *pgx.Conn                              { return nil }
 
 // newTestSetting builds a settings row with the fixed timestamps and a random

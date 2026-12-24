@@ -62,6 +62,10 @@ func newAppPool(ctx context.Context, databaseURL string, logger *slog.Logger, la
 // size and idle defaults, its application_name, the backstops and the tracer
 // that logs them firing. A nil lastFull gives the tracer a clock of its own.
 func newAppPoolConfig(databaseURL string, logger *slog.Logger, lastFull *atomic.Int64) (*pgxpool.Config, error) {
+	databaseURL, err := canonicalURL(databaseURL)
+	if err != nil {
+		return nil, err
+	}
 	cfg, err := pgxpool.ParseConfig(databaseURL)
 	if err != nil {
 		return nil, fmt.Errorf("parse DATABASE_URL: %w", err)

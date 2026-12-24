@@ -82,6 +82,7 @@ func (*metricRows) CommandTag() pgconn.CommandTag                { return pgconn
 func (*metricRows) FieldDescriptions() []pgconn.FieldDescription { return nil }
 func (*metricRows) Values() ([]any, error)                       { return nil, nil }
 func (*metricRows) RawValues() [][]byte                          { return nil }
+func (*metricRows) TypeMap() *pgtype.Map                         { return nil }
 func (*metricRows) Conn() *pgx.Conn                              { return nil }
 
 // TestMetricRangesReadTheirSource drives the real handlers through their real

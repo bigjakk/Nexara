@@ -121,19 +121,24 @@ func NewMigrator(ctx context.Context, databaseURL string, logger *slog.Logger) (
 	if err := requireURLForm(databaseURL); err != nil {
 		return nil, nil, err
 	}
-	// Pre-validate the URL ourselves: url.Error embeds the raw URL — password
-	// included — and the message below ends up in container logs via both the
-	// startup fatal and the migrate CLI's stderr. pgx redacts its own connect
-	// errors, so this parse is the only leak path.
-	parsed, err := url.Parse(toPgx5URL(databaseURL))
+	// The same reading of the URL as the pool's.
+	canonical, err := canonicalURL(databaseURL)
+	if err != nil {
+		return nil, nil, fmt.Errorf("init migrate: %w", err)
+	}
+	// url.Error embeds the URL, password included, and the message below ends up
+	// in container logs via both the startup fatal and the migrate CLI's stderr.
+	parsed, err := url.Parse(toPgx5URL(canonical))
 	if err != nil {
 		return nil, nil, errors.New("init migrate: DATABASE_URL is not a valid URL (value withheld from logs)")
 	}
 	// golang-migrate's text is not ours to trust: anything in it that spells the
 	// URL or its password is replaced before it can be logged or printed.
-	scrubbed := func(err error) error { return errors.New(withoutSecrets(err.Error(), databaseURL, parsed)) }
+	scrubbed := func(err error) error {
+		return errors.New(withoutSecrets(withoutSecrets(err.Error(), databaseURL, parsed), canonical, parsed))
+	}
 
-	connConfig, err := pgx.ParseConfig("postgres://" + strings.TrimPrefix(toPgx5URL(databaseURL), "pgx5://"))
+	connConfig, err := pgx.ParseConfig("postgres://" + strings.TrimPrefix(toPgx5URL(canonical), "pgx5://"))
 	if err != nil {
 		return nil, nil, fmt.Errorf("init migrate: %w", scrubbed(err))
 	}
@@ -202,11 +207,12 @@ func migratorConnectRetryable(err error) bool {
 
 // withoutSecrets replaces in msg every spelling of the configured URL and of its
 // password: as given, as handed to golang-migrate, and the password raw, query- and
-// path-escaped, and escaped as url.URL writes userinfo (a:b;c is a%3Ab;c there).
+// path-escaped, as canonicalURL writes it, and escaped as url.URL writes userinfo
+// (a:b;c is a%3Ab;c there).
 func withoutSecrets(msg, databaseURL string, parsed *url.URL) string {
 	secrets := []string{databaseURL, toPgx5URL(databaseURL)}
 	if pw, ok := parsed.User.Password(); ok && pw != "" {
-		secrets = append(secrets, pw, url.QueryEscape(pw), url.PathEscape(pw))
+		secrets = append(secrets, pw, url.QueryEscape(pw), url.PathEscape(pw), escapeURLPart(pw))
 		if _, written, ok := strings.Cut(parsed.User.String(), ":"); ok {
 			secrets = append(secrets, written)
 		}
@@ -255,7 +261,7 @@ func toPgx5URL(databaseURL string) string {
 }
 
 // poolOnlyKeys are the connection-string keys pgxpool.ParseConfig consumes and
-// removes before connecting (pgxpool/pool.go, pgx v5.10.0).
+// removes before connecting (pgxpool/pool.go, pgx v5.13.0).
 var poolOnlyKeys = map[string]bool{
 	"pool_max_conns":                true,
 	"pool_min_conns":                true,
@@ -264,6 +270,7 @@ var poolOnlyKeys = map[string]bool{
 	"pool_max_conn_idle_time":       true,
 	"pool_health_check_period":      true,
 	"pool_max_conn_lifetime_jitter": true,
+	"pool_ping_timeout":             true,
 	// Not pgxpool's, but the app pool's backstops (pool_backstop.go): an
 	// operator's value is meant for the app, and a migration must not be cut.
 	"lock_timeout":                        true,

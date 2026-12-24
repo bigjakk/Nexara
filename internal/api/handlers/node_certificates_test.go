@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	"github.com/bigjakk/nexara/internal/crypto"
@@ -71,6 +72,7 @@ func (*endpointRows) CommandTag() pgconn.CommandTag                { return pgco
 func (*endpointRows) FieldDescriptions() []pgconn.FieldDescription { return nil }
 func (*endpointRows) Values() ([]any, error)                       { return nil, nil }
 func (*endpointRows) RawValues() [][]byte                          { return nil }
+func (*endpointRows) TypeMap() *pgtype.Map                         { return nil }
 func (*endpointRows) Conn() *pgx.Conn                              { return nil }
 
 type certHarness struct {

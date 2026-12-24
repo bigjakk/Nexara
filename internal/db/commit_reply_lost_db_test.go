@@ -18,10 +18,9 @@ import (
 	gen "github.com/bigjakk/nexara/internal/db/generated"
 )
 
-// What pgx reports for a COMMIT the server executed whose reply was lost: SafeToRetry (a "conn
-// closed" connLockError) with no context error, although it committed. So SafeToRetry alone is
-// not proof nothing was sent (db_errors.go); trusting it would say "NOT changed" for a change
-// that was made. Made with a TCP proxy that forwards the COMMIT and drops the reply; skips
+// What pgx reports for a COMMIT the server executed whose reply was lost: pgconn.ErrConnClosed with
+// no context error, and since v5.13 not SafeToRetry (before, it was). Read as never sent, it would
+// say "NOT changed" for a change that was made (db_errors.go). Made with a TCP proxy that forwards the COMMIT and drops the reply; skips
 // without a non-TLS database reachable over TCP.
 
 // lostReplyProxy is the proxy. Armed, it drops the reply to the next "commit"
@@ -193,11 +192,11 @@ func skipIfTLSRequired(t *testing.T, err error) {
 	}
 }
 
-// TestALostCommitReplyLooksSafeToRetryAndHasLanded: the server executes the COMMIT
-// and the client never hears. The error pgx gives says pgconn.SafeToRetry, carries
-// neither context.Canceled nor context.DeadlineExceeded, and the change IS in the
-// table. Both the pool the handlers use and a bare connection are checked.
-func TestALostCommitReplyLooksSafeToRetryAndHasLanded(t *testing.T) {
+// TestALostCommitReplyIsNotSafeToRetryAndHasLanded: the server executes the COMMIT
+// and the client never hears. The error pgx gives is pgconn.ErrConnClosed, is not
+// SafeToRetry, carries neither context.Canceled nor context.DeadlineExceeded, and the
+// change IS in the table. Both the pool the handlers use and a bare connection are checked.
+func TestALostCommitReplyIsNotSafeToRetryAndHasLanded(t *testing.T) {
 	env := setupMigration(t)
 	defer env.Cleanup()
 	_, purge := newPasswordCAS(t, env)
@@ -222,8 +221,8 @@ func TestALostCommitReplyLooksSafeToRetryAndHasLanded(t *testing.T) {
 				t.Fatal("a COMMIT whose reply was dropped reported success")
 			}
 			t.Logf("Commit error: %T %q", err, err)
-			if !pgconn.SafeToRetry(err) {
-				t.Errorf("pgconn.SafeToRetry(%v) = false: the premise commitOutcomeUnknown relies on has changed — a lost reply is no longer reported that way, so the rule that SafeToRetry needs a context error beside it may need another look", err)
+			if pgconn.SafeToRetry(err) || !errors.Is(err, pgconn.ErrConnClosed) {
+				t.Errorf("%T %q: SafeToRetry %v; want ErrConnClosed and not SafeToRetry, which isTransientDBError and commitOutcomeUnknown read it by", err, err, pgconn.SafeToRetry(err))
 			}
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 				t.Errorf("the error %v carries a context error: a lost reply now looks like a cut-off deadline, and the classifier's two halves no longer separate it from a COMMIT that was never sent", err)

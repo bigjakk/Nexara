@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	"github.com/bigjakk/nexara/internal/crypto"
@@ -227,6 +228,7 @@ func (*nodeRows) CommandTag() pgconn.CommandTag                { return pgconn.C
 func (*nodeRows) FieldDescriptions() []pgconn.FieldDescription { return nil }
 func (*nodeRows) Values() ([]any, error)                       { return nil, errPathParamUnexpectedQuery }
 func (*nodeRows) RawValues() [][]byte                          { return nil }
+func (*nodeRows) TypeMap() *pgtype.Map                         { return nil }
 func (*nodeRows) Conn() *pgx.Conn                              { return nil }
 
 // pathParamHarness is one wired-up request pipeline: a real Fiber app carrying

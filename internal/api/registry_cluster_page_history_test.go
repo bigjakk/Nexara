@@ -12,6 +12,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/bigjakk/nexara/internal/api/handlers"
 	db "github.com/bigjakk/nexara/internal/db/generated"
@@ -72,6 +73,7 @@ func (noHistoryRows) Next() bool                                   { return fals
 func (noHistoryRows) Scan(...any) error                            { return pgx.ErrNoRows }
 func (noHistoryRows) Values() ([]any, error)                       { return nil, nil }
 func (noHistoryRows) RawValues() [][]byte                          { return nil }
+func (noHistoryRows) TypeMap() *pgtype.Map                         { return nil }
 func (noHistoryRows) Conn() *pgx.Conn                              { return nil }
 
 // describeSelection writes a selection on one line: an object as type=id,

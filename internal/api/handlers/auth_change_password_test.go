@@ -225,18 +225,18 @@ func TestChangePassword_ThePasswordAndTheSessionsAreOneTransaction(t *testing.T)
 			wantLog: "reading the user back found the old password in place", settled: true,
 		},
 
-		// pgx calls a connection that closes while the reply is awaited "conn closed" and says
-		// SafeToRetry, which does not mean the COMMIT was never sent (internal/db pins this): it
-		// is settled like any COMMIT whose answer was lost, not answered "NOT changed".
+		// pgx calls a connection that closes while the reply is awaited "conn closed", which does
+		// not mean the COMMIT was never sent (internal/db pins this): it is settled like any
+		// COMMIT whose answer was lost, not answered "NOT changed".
 		{
-			name:  "the connection closes while the reply is awaited (conn closed, SafeToRetry), and the read-back finds the new password: it landed",
+			name:  "the connection closes while the reply is awaited (conn closed), and the read-back finds the new password: it landed",
 			tweak: func(s *raceStore) { s.commitErr, s.commitLands = connClosedError{}, true },
 			want:  http.StatusOK, wantMessage: "Password changed successfully",
 			changed: true, revoked: true, redisGone: true, audited: true, wantCommitted: true,
 			wantLog: "reading the user back shows the new password in place", settled: true,
 		},
 		{
-			name:  "the connection closes while the reply is awaited (conn closed, SafeToRetry), and the read-back finds the old password: it did not land",
+			name:  "the connection closes while the reply is awaited (conn closed), and the read-back finds the old password: it did not land",
 			tweak: func(s *raceStore) { s.commitErr = connClosedError{} },
 			want:  http.StatusServiceUnavailable, wantMessage: notChanged,
 			wantLog: "reading the user back found the old password in place", settled: true,

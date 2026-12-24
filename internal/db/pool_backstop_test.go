@@ -51,6 +51,44 @@ func TestNewAppPoolConfig_SizeIdleAndName(t *testing.T) {
 	}
 }
 
+// pgx 5.11 and later read a URL as libpq does (see canonicalURL). What DATABASE_URL
+// has always meant must reach pgx: compose pastes the password in unescaped.
+func TestNewAppPoolConfig_ReadsTheURLAsItAlwaysHas(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, dsn, password, database, appName string }{
+		{"raw @ in the password", "postgres://nexara:p@ss@db.example.com:5432/nexara?application_name=x", "p@ss", "nexara", "x"},
+		{"escaped password", "postgresql://nexara:p%40s%2Fs%25+x@db.example.com:5432/nexara?application_name=x", "p@s/s%+x", "nexara", "x"},
+		{"@ in the query of a URL with no path", "postgres://nexara:pw@db.example.com:5432?dbname=nexara&application_name=a@b", "pw", "nexara", "a@b"},
+		{"plus is a space, the first of a repeated key wins", "postgres://nexara:pw@db.example.com:5432/nexara?application_name=a+b&application_name=c", "pw", "nexara", "a b"},
+		{"fragment ignored", "postgres://nexara:pw@db.example.com:5432/nexara?application_name=x#y", "pw", "nexara", "x"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg, err := newAppPoolConfig(tc.dsn, slog.New(slog.DiscardHandler), nil)
+			if err != nil {
+				t.Fatalf("newAppPoolConfig: %v", err)
+			}
+			c := cfg.ConnConfig
+			if c.Host != "db.example.com" || c.Port != 5432 || c.User != "nexara" || c.Password != tc.password ||
+				c.Database != tc.database || c.RuntimeParams["application_name"] != tc.appName {
+				t.Errorf("read %s:%d user %q password %q database %q application_name %q", c.Host, c.Port, c.User,
+					c.Password, c.Database, c.RuntimeParams["application_name"])
+			}
+		})
+	}
+	cfg, err := newAppPoolConfig("postgres://nexara:pw@db1.example.com,db2.example.com:6432/nexara?sslmode=disable", slog.New(slog.DiscardHandler), nil)
+	if err != nil {
+		t.Fatalf("two hosts: %v", err)
+	}
+	if c := cfg.ConnConfig; c.Port != 6432 || len(c.Fallbacks) != 1 || c.Fallbacks[0].Port != 6432 {
+		t.Errorf("two hosts and one port: read %s:%d and %+v, want 6432 on both", c.Host, c.Port, c.Fallbacks)
+	}
+	if _, err := newAppPoolConfig("postgres://nexara:s3cr3t%@db.example.com/nexara", slog.New(slog.DiscardHandler), nil); err == nil ||
+		strings.Contains(err.Error(), "s3cr3t") {
+		t.Errorf("a malformed escape: error %v, want one without the password", err)
+	}
+}
+
 // A connection refused for want of a free slot is logged with the sizing rule, once
 // a minute however many follow; other connect failures are not.
 func TestBackstopTracer_LogsAFullServerOnceAMinute(t *testing.T) {

@@ -44,6 +44,7 @@ func TestIsTransientDBError(t *testing.T) {
 		"an EOF in the middle of a message": fmt.Errorf("failed to receive message: %w", io.ErrUnexpectedEOF),
 		"a bare EOF":                        io.EOF,
 		"a closed connection":               fmt.Errorf("write: %w", net.ErrClosed),
+		"a drop while the reply is awaited": fmt.Errorf("commit: %w", connClosedError{}),
 		"a connect error":                   &pgconn.ConnectError{Config: &pgconn.Config{}},
 		"a request that never went out":     fmt.Errorf("acquiring: %w", neverSent{}),
 		// A request that arrives while the server shuts down meets a closed pool.
@@ -233,20 +234,20 @@ func TestCommitOutcomeUnknown(t *testing.T) {
 		}
 	}
 
-	// SafeToRetry without a context error proves nothing about a COMMIT. pgx reports a
-	// connection that drops while the reply is awaited as "conn closed", which says
-	// SafeToRetry, and the server may have executed the COMMIT: against the real driver
-	// the row is committed (TestALostCommitReplyLooksSafeToRetryAndHasLanded, in
+	// A closed connection proves nothing about a COMMIT, nor does SafeToRetry without a
+	// context error. pgx reports a connection that drops while the reply is awaited as
+	// "conn closed", and the server may have executed the COMMIT: against the real driver
+	// the row is committed (TestALostCommitReplyIsNotSafeToRetryAndHasLanded, in
 	// internal/db). Classified as never sent, the change would be answered "NOT
 	// changed" and never settled while the new password is valid.
-	safeToRetryButSent := map[string]error{
+	perhapsSent := map[string]error{
 		"a connection that closed while the reply was awaited (conn closed)":    connClosedError{},
 		"the same, wrapped by the caller":                                       fmt.Errorf("commit: %w", connClosedError{}),
 		"a SafeToRetry error whose cause is a closed connection, not a context": &neverSentError{err: pgconn.ErrConnClosed},
 	}
-	for name, err := range safeToRetryButSent {
+	for name, err := range perhapsSent {
 		if !commitOutcomeUnknown(err) {
-			t.Errorf("%s: the outcome is reported as known, although SafeToRetry here says nothing about whether the COMMIT was executed", name)
+			t.Errorf("%s: the outcome is reported as known, although nothing here says whether the COMMIT was executed", name)
 		}
 	}
 }

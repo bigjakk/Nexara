@@ -467,6 +467,7 @@ func (*structRows) CommandTag() pgconn.CommandTag                { return pgconn
 func (*structRows) FieldDescriptions() []pgconn.FieldDescription { return nil }
 func (*structRows) Values() ([]any, error)                       { return nil, nil }
 func (*structRows) RawValues() [][]byte                          { return nil }
+func (*structRows) TypeMap() *pgtype.Map                         { return nil }
 func (*structRows) Conn() *pgx.Conn                              { return nil }
 
 // TestRun_SettlesBeforeItClaims pins where Run settles dispatched runs: first,

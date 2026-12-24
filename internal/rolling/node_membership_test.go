@@ -20,6 +20,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/nodemember"
@@ -94,6 +95,7 @@ func (*fakeRows) CommandTag() pgconn.CommandTag                { return pgconn.C
 func (*fakeRows) FieldDescriptions() []pgconn.FieldDescription { return nil }
 func (*fakeRows) Values() ([]any, error)                       { return nil, nil }
 func (*fakeRows) RawValues() [][]byte                          { return nil }
+func (*fakeRows) TypeMap() *pgtype.Map                         { return nil }
 func (*fakeRows) Conn() *pgx.Conn                              { return nil }
 
 // engineOn returns an engine on d, a client of a stub Proxmox that answers

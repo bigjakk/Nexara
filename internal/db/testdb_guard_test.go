@@ -30,6 +30,8 @@ func TestAssertThrowawayDB(t *testing.T) {
 		{"live-shaped name", "postgres://u:p@db:5432/nexara_dev", true},
 		{"dbname param overrides safe path", "postgres://u:p@db:5432/nexara_test?dbname=nexara", true},
 		{"database param overrides safe path", "postgres://u:p@db:5432/nexara_test?database=nexara", true},
+		{"repeated dbname, first safe", "postgres://u:p@db:5432/nexara_test?dbname=nexara_test&dbname=nexara", true},
+		{"dbname behind a fragment", "postgres://u:p@db:5432/nexara_test#?dbname=nexara", true},
 		{"no database at all", "postgres://u:p@db:5432/", true},
 		{"keyword-value DSN", "host=db port=5432 dbname=nexara_test user=x", true},
 		{"test not a segment suffix", "postgres://u:p@db:5432/testimony_db", true},

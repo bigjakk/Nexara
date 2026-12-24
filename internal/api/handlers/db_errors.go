@@ -29,17 +29,15 @@ import (
 //     call was abandoned, not refused;
 //   - the connection going away or never coming: a reset, a closed or refused
 //     connection, an EOF in the middle of a message, a dial that failed or timed
-//     out (any net.Error, a pgconn.ConnectError), and whatever pgconn marks
+//     out (any net.Error, a pgconn.ConnectError, pgconn.ErrConnClosed, which is
+//     what a drop while a reply is awaited is), and whatever pgconn marks
 //     SafeToRetry (a lock failure on a closed connection, a context already done
 //     — and, because the one test covers them all, the "conn busy" error that
 //     means a connection was used from two places at once, a programming error that
 //     these handlers cannot reach, since each request owns its connection). That
-//     test is here to choose 503 over 500 and nothing more: SafeToRetry is NOT proof
-//     that the statement was never executed. pgx 5.10 can report a connection that
-//     drops while a statement's reply is awaited the same way — a COMMIT's is a
-//     "conn closed" error — and the server may well have executed it. Whether a
-//     COMMIT was never sent is commitOutcomeUnknown's question, and it asks it of
-//     SafeToRetry together with a context error, never of SafeToRetry alone;
+//     test is here to choose 503 over 500 and nothing more. Whether a COMMIT was
+//     never sent is commitOutcomeUnknown's question, and it asks it of SafeToRetry
+//     together with a context error, never of SafeToRetry alone;
 //   - the pool itself being closed, which is what a request that arrives while the
 //     server shuts down meets (puddle.ErrClosedPool, which pgxpool returns as it
 //     is: it has no sentinel of its own);
@@ -66,7 +64,7 @@ func isTransientDBError(err error) bool {
 	if errors.As(err, &connectErr) {
 		return true
 	}
-	if errors.Is(err, puddle.ErrClosedPool) {
+	if errors.Is(err, puddle.ErrClosedPool) || errors.Is(err, pgconn.ErrConnClosed) {
 		return true
 	}
 	if pgconn.SafeToRetry(err) {
@@ -115,12 +113,10 @@ func transientSQLState(code string) bool {
 //     server rolls the transaction back. BOTH halves are required, because neither
 //     proves it alone. A context error alone is also what a deadline that ran out
 //     while the reply was awaited looks like — the case that may have landed.
-//     SafeToRetry alone is also what pgx reports for a connection that drops while
-//     the reply is awaited: a "conn closed" error (a *pgconn.connLockError, which
-//     says SafeToRetry because a lock failure happens before the connection is
-//     used) although the server may have executed the COMMIT, as a proxy that lets
-//     Postgres commit and drops the reply shows, with the row committed
-//     (TestALostCommitReplyLooksSafeToRetryAndHasLanded, in internal/db, pins it).
+//     SafeToRetry alone is also what pgx up to v5.12 reported for a connection that
+//     drops while the reply is awaited, although the server may have executed the
+//     COMMIT. v5.13 no longer does (TestALostCommitReplyIsNotSafeToRetryAndHasLanded,
+//     in internal/db, pins it, with the row committed); the rule stays as it is.
 //     This has to be asked first: to anything below, a never-sent COMMIT looks
 //     exactly like one that was cut off.
 //   - The server answered. A *pgconn.PgError is the server's own reply to the

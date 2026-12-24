@@ -700,14 +700,12 @@ func (e *neverSentError) SafeToRetry() bool { return true }
 func (e *neverSentError) Unwrap() error     { return e.err }
 
 // connClosedError is the shape pgx gives a COMMIT whose connection closes while its reply
-// is awaited: SafeToRetry although the COMMIT WAS sent and the server may have executed
-// it, with no context error (TestALostCommitReplyLooksSafeToRetryAndHasLanded in
-// internal/db).
+// is awaited: the COMMIT WAS sent and the server may have executed it, with no context
+// error (TestALostCommitReplyIsNotSafeToRetryAndHasLanded in internal/db).
 type connClosedError struct{}
 
-func (connClosedError) Error() string     { return "conn closed" }
-func (connClosedError) SafeToRetry() bool { return true }
-func (connClosedError) Unwrap() error     { return pgconn.ErrConnClosed }
+func (connClosedError) Error() string { return "conn closed" }
+func (connClosedError) Unwrap() error { return pgconn.ErrConnClosed }
 
 // The two kinds of database failure the handlers tell apart (isTransientDBError): the
 // database being unreachable, a connection reset under a read as pgx reports it, and a
@@ -817,14 +815,14 @@ func TestAuthFakeDB_BehavesLikeThePostgresItStandsFor(t *testing.T) {
 				t.Errorf("writes left after a rollback and after a commit: %d and %d, want 0 and 1", rolled, count(w))
 			}
 		}},
-		{"a COMMIT whose reply was lost has landed or not as the store says, and looks safe to retry", func(t *testing.T, w *world) {
+		{"a COMMIT whose reply was lost has landed or not as the store says, and is not safe to retry", func(t *testing.T, w *world) {
 			for _, lands := range []bool{true, false} {
 				before := count(w)
 				w.d.commitErr, w.d.commitLands = connClosedError{}, lands
 				tx := begin(t, w)
 				write(t, tx.Exec)
 				err := tx.Commit(ctx)
-				if kept := count(w)-before == 1; kept != lands || !errors.Is(err, pgconn.ErrConnClosed) || !pgconn.SafeToRetry(err) {
+				if kept := count(w)-before == 1; kept != lands || !errors.Is(err, pgconn.ErrConnClosed) || pgconn.SafeToRetry(err) {
 					t.Errorf("a lost reply, landing = %v: answered %v, write kept = %v", lands, err, kept)
 				}
 			}

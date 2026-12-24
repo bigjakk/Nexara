@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/proxmox"
@@ -105,6 +106,7 @@ func (*stubRows[T]) CommandTag() pgconn.CommandTag                { return pgcon
 func (*stubRows[T]) FieldDescriptions() []pgconn.FieldDescription { return nil }
 func (*stubRows[T]) Values() ([]any, error)                       { return nil, nil }
 func (*stubRows[T]) RawValues() [][]byte                          { return nil }
+func (*stubRows[T]) TypeMap() *pgtype.Map                         { return nil }
 func (*stubRows[T]) Conn() *pgx.Conn                              { return nil }
 
 func (d *jobDB) QueryRow(_ context.Context, sql string, args ...any) pgx.Row {

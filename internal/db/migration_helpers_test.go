@@ -13,6 +13,7 @@ import (
 	"github.com/golang-migrate/migrate/v4"
 	_ "github.com/golang-migrate/migrate/v4/database/pgx/v5"
 	"github.com/golang-migrate/migrate/v4/source/iofs"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/bigjakk/nexara/migrations"
@@ -44,9 +45,10 @@ func testDBURL(t *testing.T) string {
 }
 
 // assertThrowawayDB passes only a disposable database: a '_'/'-' segment of its name is or ends
-// in "test" (nexara_chaintest, nexara_test, nexara_freshtest), never nexara, nexara_dev, prod. The
-// name is resolved as pgx does, a dbname/database query parameter overriding the path, or
-// ?dbname=nexara would retarget a passing URL. Hosts are unconstrained; keyword DSNs are refused.
+// in "test" (nexara_chaintest, nexara_test, nexara_freshtest), never nexara, nexara_dev, prod. A
+// dbname/database query parameter overrides the path. The URL's two readers must name the same one:
+// net/url, as canonicalURL and golang-migrate use it, and pgx, which the tests hand the URL to raw.
+// Hosts are unconstrained; keyword DSNs are refused.
 func assertThrowawayDB(dbURL string) error {
 	if !strings.HasPrefix(dbURL, "postgres://") && !strings.HasPrefix(dbURL, "postgresql://") {
 		return fmt.Errorf("NEXARA_TEST_DB_URL must be a postgres:// URL, not a keyword/value DSN")
@@ -65,6 +67,13 @@ func assertThrowawayDB(dbURL string) error {
 	}
 	if dbName == "" {
 		return fmt.Errorf("NEXARA_TEST_DB_URL names no database")
+	}
+	cfg, err := pgconn.ParseConfig(dbURL)
+	if err != nil {
+		return fmt.Errorf("pgx cannot read NEXARA_TEST_DB_URL: %w", err)
+	}
+	if cfg.Database != dbName {
+		return fmt.Errorf("NEXARA_TEST_DB_URL is ambiguous: it names %q to net/url and %q to pgx", dbName, cfg.Database)
 	}
 
 	for _, segment := range strings.FieldsFunc(strings.ToLower(dbName), func(r rune) bool {

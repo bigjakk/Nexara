@@ -79,7 +79,7 @@ func TestToPgx5URL(t *testing.T) {
 		},
 		{
 			name: "only_pool_keys_leave_no_query",
-			in:   "postgresql://u@h/db?pool_health_check_period=1m&pool_min_idle_conns=1&pool_max_conn_idle_time=5m&pool_max_conn_lifetime_jitter=1s",
+			in:   "postgresql://u@h/db?pool_health_check_period=1m&pool_min_idle_conns=1&pool_max_conn_idle_time=5m&pool_max_conn_lifetime_jitter=1s&pool_ping_timeout=5s",
 			want: "pgx5://u@h/db",
 		},
 		{
@@ -146,6 +146,7 @@ func TestWithoutSecrets_ScrubsEverySpellingOfThePassword(t *testing.T) {
 	for _, spelling := range []string{
 		"a:b;c x",                      // decoded
 		"a%3Ab%3Bc+x",                  // url.QueryEscape
+		"a%3Ab%3Bc%20x",                // canonicalURL
 		"a:b%3Bc%20x",                  // url.PathEscape
 		"a%3Ab;c%20x",                  // url.URL's userinfo
 		dsn,                            // the URL as given

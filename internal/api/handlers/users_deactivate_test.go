@@ -264,8 +264,8 @@ func TestDeactivate_ALostCommitReplyIsAnUnconfirmedOutcome(t *testing.T) {
 		{"a COMMIT the server answered with an error", pgState("40001"), false, http.StatusServiceUnavailable, notChanged},
 		{"the reply was lost, and the commit did not land", errRaceTransient, false, http.StatusServiceUnavailable, unconfirmed},
 		{"the reply was lost, and the commit DID land", errRaceTransient, true, http.StatusServiceUnavailable, unconfirmed},
-		{"the connection closed while the reply was awaited (SafeToRetry, and it landed)", connClosedError{}, true, http.StatusServiceUnavailable, unconfirmed},
-		{"the connection closed while the reply was awaited (SafeToRetry, and it did not)", connClosedError{}, false, http.StatusServiceUnavailable, unconfirmed},
+		{"the connection closed while the reply was awaited, and it landed", connClosedError{}, true, http.StatusServiceUnavailable, unconfirmed},
+		{"the connection closed while the reply was awaited, and it did not", connClosedError{}, false, http.StatusServiceUnavailable, unconfirmed},
 		{"an error nobody classified: a 500, equally unconfirmed", errRaceBug, true, http.StatusInternalServerError, unconfirmed},
 	}
 	for _, tt := range tests {
