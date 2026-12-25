@@ -24,4 +24,10 @@ export const ADMIN_TABS = [
     action: "manage",
     resource: "portal",
   },
+  {
+    label: "Logs",
+    to: "/admin/logs",
+    action: "manage",
+    resource: "settings",
+  },
 ] as const;

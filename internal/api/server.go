@@ -19,8 +19,10 @@ import (
 	"github.com/bigjakk/nexara/internal/auth"
 	"github.com/bigjakk/nexara/internal/changelog"
 	"github.com/bigjakk/nexara/internal/config"
+	nexdb "github.com/bigjakk/nexara/internal/db"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/events"
+	"github.com/bigjakk/nexara/internal/logfile"
 	"github.com/bigjakk/nexara/internal/portal"
 	"github.com/bigjakk/nexara/internal/portalmove"
 	"github.com/bigjakk/nexara/internal/proxmox"
@@ -60,6 +62,9 @@ type Server struct {
 	// corsRefusals logs a browser's cross-origin call that got no CORS headers
 	// (corsRefusalLog, cors.go). setupMiddleware sets it.
 	corsRefusals *corsRefusalLog
+
+	// logs are the log files the access log is written to besides stdout; nil keeps none.
+	logs *logfile.Logs
 
 	config                 *config.Config
 	db                     *pgxpool.Pool
@@ -104,6 +109,7 @@ type Server struct {
 	reportHandler          *handlers.ReportHandler
 	rollingUpdateHandler   *handlers.RollingUpdateHandler
 	settingsHandler        *handlers.SettingsHandler
+	supportHandler         *handlers.SupportHandler
 	clusterOptionsHandler  *handlers.ClusterOptionsHandler
 	haHandler              *handlers.HAHandler
 	poolHandler            *handlers.PoolHandler
@@ -215,7 +221,7 @@ func New(a *nexapp.App) *Server {
 	// Apply the refresh-cookie Secure policy (SECURE_COOKIES) once, before serving.
 	handlers.SetCookieSecureMode(cfg.SecureCookies)
 
-	s := &Server{config: cfg, db: a.Pool, redis: a.Redis, queries: d.queries, eventPub: d.eventPub}
+	s := &Server{config: cfg, db: a.Pool, redis: a.Redis, queries: d.queries, eventPub: d.eventPub, logs: a.Logs}
 	// Only a real *db.Queries: a nil one stored in the interface would be a
 	// non-nil NodeLookup, and mountRegistry could no longer tell that none was
 	// configured. The routes that need it are built only when queries exist
@@ -546,6 +552,14 @@ func (s *Server) registerSecurity(d *serverDeps) {
 func (s *Server) registerSettingsAndKeys(d *serverDeps) {
 	if d.hasDB() {
 		s.settingsHandler = handlers.NewSettingsHandler(d.queries, d.eventPub, d.cfg.DataDir)
+		s.supportHandler = handlers.NewSupportHandler(handlers.SupportDeps{
+			Queries: d.queries, Pool: d.pool, Redis: d.rdb, EventPub: d.eventPub, Config: d.cfg, Logs: d.app.Logs,
+			Versions: func(ctx context.Context) (any, error) { return nexdb.ReadVersions(ctx, d.pool) },
+			Build:    handlers.SupportBuild{Version: Version, Commit: Commit, BuildTime: BuildTime},
+		})
+		if s.downloadTickets != nil { // registerInventory made it, when there is Redis
+			s.supportHandler.UseDownloads(s.downloadTickets)
+		}
 		s.apiKeyHandler = handlers.NewAPIKeyHandler(d.queries, d.eventPub)
 		s.portalDirectory = handlers.NewPortalDirectory(d.queries, d.eventPub)
 		s.portalHandler = handlers.NewPortalHandler(s.portalDirectory)

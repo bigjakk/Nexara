@@ -103,6 +103,7 @@ var (
 	assignValueRe = regexp.MustCompile(`^(?:\\"[^"\n]*"?|"(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?|\(set\)|\S+)`)
 	flagNameRe    = regexp.MustCompile(`(?i)--[\w-]*(?:` + secretWords + `)[\w-]*[ \t]+`)
 	flagValueRe   = regexp.MustCompile(`^(?:"(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?|[^\s-]\S*)`)
+	secretNameRe  = regexp.MustCompile(`(?i)` + secretWords)
 	// secretPathRe is a name whose value is the path of a secret, not the secret.
 	secretPathRe = regexp.MustCompile(`(?:password|passwd|passphrase|secret|token|key)[_-]?file$`)
 	cephAuthRe   = regexp.MustCompile(`(\bauth\(key=)(?:\(set\)|[^)\s]+)`)
@@ -206,6 +207,13 @@ func replaceValues(nameRe, valueRe *regexp.Regexp, s string) string {
 	}
 	b.WriteString(s[pos:])
 	return b.String()
+}
+
+// NamesSecret reports whether a field's name says its value is a secret, by the words Text
+// goes by. A name that ends in "_id" says which secret, and one of a file where it is.
+func NamesSecret(name string) bool {
+	name = strings.ToLower(name)
+	return secretNameRe.MatchString(name) && !strings.HasSuffix(name, "_id") && !secretPathRe.MatchString(name)
 }
 
 // Text is s with the credentials a task log can print kept as Set: see apiTokenRe and

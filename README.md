@@ -285,6 +285,7 @@ All settings are environment variables. `docker-compose.yml` injects a curated s
 | `NUT_POLL_INTERVAL` | `10s` | How often each NUT server is read for its UPSes' state (Power page + UPS alerts). Floored at `2s`; `0` disables, and every UPS then reads as unreachable |
 | `OBJECT_OBSERVE_INTERVAL` | `5m` | How often Nexara looks for edits made directly in Proxmox that ran no task — a guest's options, an HA resource, a firewall rule, a pool, a storage definition, a node's settings — and records the names of the fields that changed in the object's History. One Proxmox call per guest per pass, at most ten a second per cluster. Held between `1m` and `1h`; `0` disables it |
 | `LOG_LEVEL` | `info` | `debug` / `info` / `warn` / `error` |
+| `LOG_RETENTION` | `all` | How long the server and access logs are kept on the data volume for **Admin > Logs**: `all`, or a duration such as `2160h`; `0` writes no log files |
 | `PUID` / `PGID` | `1000` | Container user/group ID |
 | `DATA_DIR` | Docker volume | Custom data path (e.g. NFS mount) |
 | `TRUSTED_PROXIES` | empty | Comma-separated IPs/CIDRs whose `X-Forwarded-For` is trusted. **Set this when behind a reverse proxy** so rate limiters key on the real client IP. |

@@ -108,3 +108,16 @@ WHERE c.is_active
   AND c.tls_fingerprint <> ''
   AND n.address <> ''
   AND n.ssl_fingerprint <> '';
+
+-- The two below feed the support bundle's connection list.
+
+-- name: ListNodeConnections :many
+-- Every node and when Nexara last saw it.
+SELECT cluster_id, name, status, pve_version, last_seen_at
+FROM nodes
+ORDER BY cluster_id, name;
+
+-- name: ListLeaderHeartbeats :many
+-- The background roles a replica holds. A heartbeat over 30 seconds old means that
+-- nothing does that role's work.
+SELECT role, last_heartbeat FROM leader_election ORDER BY role;

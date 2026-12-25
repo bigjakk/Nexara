@@ -512,6 +512,20 @@ WHERE cluster_id = @cluster_id::uuid
 ORDER BY COALESCE(finished_at, started_at) DESC
 LIMIT @row_limit::int;
 
+-- ListFailedTasksSince is the support bundle's list: what the Tasks page calls Failed (as
+-- ListTaskHistoryFiltered's 'failed'), on every cluster and PBS server, that ended since
+-- the given time, newest first. location is the cluster's or the PBS server's name.
+-- name: ListFailedTasksSince :many
+SELECT t.upid, t.task_type, t.description, t.node, t.vmid, t.exit_status, t.source,
+       t.started_at, t.finished_at, COALESCE(c.name, ps.name, '')::text AS location
+FROM task_history t
+LEFT JOIN clusters c ON c.id = t.cluster_id
+LEFT JOIN pbs_servers ps ON ps.id = t.pbs_server_id
+WHERE t.status = 'failed'
+  AND btrim(t.exit_status) NOT IN ('unknown', 'outcome unknown, check the server')
+  AND COALESCE(t.finished_at, t.started_at) >= @since::timestamptz
+ORDER BY COALESCE(t.finished_at, t.started_at) DESC;
+
 -- TaskUPIDOnRecord says whether a UPID is already on record — an audit row
 -- names it, or the archive holds it, in any cluster — for POST /api/v1/tasks,
 -- which files only a task Nexara has not seen: a row filed under a known UPID

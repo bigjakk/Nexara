@@ -29,8 +29,7 @@ import (
 // LogValue; and encoding/json via MarshalJSON, including a ClientConfig
 // reached as an EXPORTED field of a larger struct. MarshalJSON is not
 // optional even though nothing marshals one today: cmd/nexara/main.go builds
-// the production logger with slog.NewJSONHandler (:64 and :272, the only two
-// handler constructions outside tests), and for a KindAny value that is not
+// the production logger with slog.NewJSONHandler, and for a KindAny value that is not
 // itself a LogValuer the JSON handler MARSHALS rather than calling String — so
 // a wrapper struct holding a ClientConfig leaks through slog with only the
 // print trio in place.

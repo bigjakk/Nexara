@@ -3280,6 +3280,20 @@ A download too large to hold in memory is streamed. The feature's own route (a P
 
 <!-- END GENERATED ROUTES: Downloads -->
 
+### Support
+
+**Admin > Logs** in the UI. The bundle is streamed as it is built: a connection that ends before the zip does is a failed download, not a short one.
+
+<!-- BEGIN GENERATED ROUTES: Support -->
+
+| Method | Path | Permission | Parameters | Description |
+|--------|------|------------|------------|-------------|
+| GET | `/support/bundle` | `manage:settings` and `view:audit` and `view:task` and `view:cluster` and `view:node` and `view:pbs` and `view:veeam` and `view:ups` | query: `access_log?` `range?` | Download a zip for a support request: about.txt (the version, and what is in the zip), nexara.log (the server log), access.log when asked for, failed-tasks.json, connections.json (each cluster, PBS server and Redis checked on the spot, within 8 seconds, and what Nexara last saw of the rest) and settings.json. Passwords, tokens and keys are masked; names, email and IP addresses, and URLs are not. It holds what these permissions show in the rest of Nexara, so it needs all of them, install-wide. Audited. |
+| POST | `/support/bundle` | `manage:settings` and `view:audit` and `view:task` and `view:cluster` and `view:node` and `view:pbs` and `view:veeam` and `view:ups` | body: `access_log?` `range?` | Start the download of a support bundle, as GET builds it, in a browser: answered as {ticket, expires_in} for GET /downloads/{ticket}, which streams it to disk however large it is. Needs Redis. |
+| GET | `/support/logs` | `manage:settings` | — | Report what Nexara keeps of its own logs in files on its data volume, for the server log and the access log each: size_bytes, since (when the oldest file was begun, null when there is none) and problem (why it is not being written, empty while it is). retention_seconds is LOG_RETENTION, 0 when every line is kept; kept is false when it says to keep no files; nearly_full says that the volume is, so the oldest files are removed. |
+
+<!-- END GENERATED ROUTES: Support -->
+
 ### API Keys
 
 <!-- BEGIN GENERATED ROUTES: API Keys -->

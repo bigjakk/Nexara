@@ -2,6 +2,7 @@ package redisutil
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -15,7 +16,8 @@ import (
 func NewClientLazy(redisURL string) (*redis.Client, error) {
 	opts, err := redis.ParseURL(redisURL)
 	if err != nil {
-		return nil, fmt.Errorf("parse Redis URL: %w", err)
+		// Never the parser's own error: it quotes the URL, password included.
+		return nil, errors.New("not a valid Redis URL (value withheld from logs); a /, ?, # or @ in the password must be percent-encoded")
 	}
 	return redis.NewClient(opts), nil
 }

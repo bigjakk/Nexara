@@ -124,6 +124,11 @@ const BrandingPage = lazy(() =>
     default: m.BrandingPage,
   })),
 );
+const LogsPage = lazy(() =>
+  import("@/features/admin/pages/LogsPage").then((m) => ({
+    default: m.LogsPage,
+  })),
+);
 const AdminPortalPage = lazy(() =>
   import("@/features/portal-admin/pages/AdminPortalPage").then((m) => ({
     default: m.AdminPortalPage,
@@ -451,6 +456,16 @@ export const routes: RouteObject[] = [
               <RequirePermission action="manage" resource="settings" global>
                 <LazyPage>
                   <BrandingPage />
+                </LazyPage>
+              </RequirePermission>
+            ),
+          },
+          {
+            path: "admin/logs",
+            element: (
+              <RequirePermission action="manage" resource="settings" global>
+                <LazyPage>
+                  <LogsPage />
                 </LazyPage>
               </RequirePermission>
             ),

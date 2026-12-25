@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -25,6 +26,7 @@ import (
 	"github.com/bigjakk/nexara/internal/audit"
 	"github.com/bigjakk/nexara/internal/auth"
 	db "github.com/bigjakk/nexara/internal/db/generated"
+	"github.com/bigjakk/nexara/internal/logfile"
 )
 
 // contentSecurityPolicy is the default CSP for the SPA shell + API responses.
@@ -115,8 +117,14 @@ func (s *Server) setupMiddleware() {
 	// (logger.RegisterContextTag("requestid", …)), so the ID is referenced as
 	// ${requestid} — the v2 ${locals:requestid} no longer resolves because
 	// requestid stores the value in the request context, not c.Locals.
+	//
+	// DisableColors keeps a line whole: Fiber strips the colours for a stdout that is no
+	// terminal by writing the line in pieces, and two requests' pieces used to mix.
 	s.app.Use(logger.New(logger.Config{
-		Format: "${time} | ${status} | ${latency} | ${ip} | ${requestid} | ${account} | ${method} ${path}${wirepath}\n",
+		Stream:        logfile.Tee(os.Stdout, s.logs.Access()),
+		DisableColors: true,
+		TimeFormat:    logfile.AccessTime,
+		Format:        "${time} | ${status} | ${latency} | ${ip} | ${requestid} | ${account} | ${method} ${path}${wirepath}\n",
 		CustomTags: map[string]logger.LogFunc{
 			// The account the request was authenticated as, "-" for none. The line is
 			// written once the chain returns, so the gates have set it by then.
@@ -853,8 +861,9 @@ func compressionSkipped(c fiber.Ctx) bool {
 
 	// Rule 3 — never compress a download's redeem. Its binding cookie is the
 	// same causation scope as Rule 2's refresh cookie, and what it streams is an
-	// archive or a file that does not compress.
-	return strings.HasPrefix(p, routerFold(handlers.DownloadPathPrefix))
+	// archive or a file that does not compress. Nor the support bundle, a zip whose
+	// stream must end in an error when it is cut short, which compressing would hide.
+	return strings.HasPrefix(p, routerFold(handlers.DownloadPathPrefix)) || p == routerFold(handlers.SupportBundlePath)
 }
 
 // authCookieScopePrefix names the part of the API the refresh cookie is scoped

@@ -2,6 +2,7 @@ import { useCallback } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiClient, apiFetch } from "@/lib/api-client";
 import { apiPath } from "@/lib/api-path";
+import { dispositionFilename } from "@/lib/file-answer";
 import type { ZFSPoolDetail } from "@/components/zfs/ZFSDetailDialog";
 import type { HostRef } from "@/lib/host-ref";
 import {
@@ -1092,28 +1093,6 @@ export function useVerifyClusterCertificate(clusterId: string) {
 }
 
 /**
- * Filename the server asked us to save a download as.
- *
- * Only the plain `filename="..."` form is read, because that is the only form
- * our handlers emit. Anything else falls back to the caller's own name rather
- * than letting a response header pick a name on disk — the server already
- * sanitises it, and this is the cheap second check.
- */
-function filenameFromDisposition(header: string | null): string {
-  if (!header) return "";
-  const name = /filename="([^"]+)"/.exec(header)?.[1] ?? "";
-  if (
-    !name ||
-    name.includes("/") ||
-    name.includes("\\") ||
-    name.includes("..")
-  ) {
-    return "";
-  }
-  return name;
-}
-
-/**
  * Downloads a node's `pvereport` support bundle and hands it to the browser.
  *
  * A mutation rather than a query: it is an imperative action with a side
@@ -1143,7 +1122,7 @@ export function useDownloadNodeReport(clusterId: string, nodeName: string) {
       const link = document.createElement("a");
       link.href = URL.createObjectURL(blob);
       link.download =
-        filenameFromDisposition(res.headers.get("Content-Disposition")) ||
+        dispositionFilename(res.headers.get("Content-Disposition")) ||
         `nexara-report-${nodeName}.txt`;
       link.click();
       URL.revokeObjectURL(link.href);

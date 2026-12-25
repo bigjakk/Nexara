@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -28,6 +29,7 @@ import (
 	"github.com/bigjakk/nexara/internal/config"
 	"github.com/bigjakk/nexara/internal/db"
 	"github.com/bigjakk/nexara/internal/debug"
+	"github.com/bigjakk/nexara/internal/logfile"
 	"github.com/bigjakk/nexara/internal/migration"
 	"github.com/bigjakk/nexara/internal/portal"
 	"github.com/bigjakk/nexara/internal/portalmove"
@@ -54,10 +56,27 @@ func main() {
 		log.Fatalf("failed to load config: %v", err)
 	}
 
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
-		Level: cfg.SlogLevel(),
-	}))
+	// Everything logged goes to stdout, and to files on the data volume that outlive
+	// the container (Admin > Logs). What goes wrong with those is told on stdout alone.
+	logOptions := &slog.HandlerOptions{Level: cfg.SlogLevel()}
+	var logs *logfile.Logs
+	if keep, keepFor, _ := cfg.LogFiles(); keep { // config.Load has refused a bad value
+		logs = logfile.Open(filepath.Join(cfg.DataDir, "logs"), logfile.Options{
+			KeepFor:     keepFor,
+			Logger:      slog.New(slog.NewJSONHandler(os.Stdout, logOptions)),
+			CrashOutput: true,
+		})
+	}
+	logger := slog.New(slog.NewJSONHandler(logfile.Tee(os.Stdout, logs.Server()), logOptions))
 	slog.SetDefault(logger)
+	// fatal ends the process. Its line is often the one a support bundle is read for,
+	// so it waits for the log file, which os.Exit would not.
+	fatal := func(what string, err error) {
+		logger.Error(what, "error", err)
+		closeLogs(logs)
+		os.Exit(1)
+	}
+	logger.Info("Nexara starting", "version", api.Version, "commit", api.Commit)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -65,14 +84,14 @@ func main() {
 	// Connect to PostgreSQL with retry.
 	pool, err := db.ConnectWithRetry(ctx, cfg.DatabaseURL, logger)
 	if err != nil {
-		log.Fatalf("failed to connect to database: %v", err)
+		fatal("failed to connect to database", err)
 	}
 	defer pool.Close()
 	logger.Info("connected to database")
 
 	// Run embedded schema migrations.
 	if err := db.EnsureSchema(ctx, pool, cfg.DatabaseURL, logger); err != nil {
-		log.Fatalf("failed to ensure database schema: %v", err)
+		fatal("failed to ensure database schema", err)
 	}
 
 	// Detect and remove duplicate inventory rows (cheap, no-op in normal
@@ -130,6 +149,7 @@ func main() {
 	// Belt-and-braces: ctx cancellation already exits the runSubscriber loop,
 	// but Close also handles paths where ctx might be reused.
 	defer application.Close()
+	application.Logs = logs
 
 	// ---- API server (registers /api/v1/* and /healthz) ----
 	srv := api.New(application)
@@ -185,7 +205,7 @@ func main() {
 		PortalHub: portalHub,
 	})
 	if err != nil {
-		log.Fatalf("failed to build the WebSocket server: %v", err)
+		fatal("failed to build the WebSocket server", err)
 	}
 	wsServer.RegisterRoutes(srv.App())
 
@@ -208,7 +228,7 @@ func main() {
 	// unmatched /api/* requests get a JSON 404 instead of the HTML shell.
 	distFS, err := fs.Sub(frontendDist, "dist")
 	if err != nil {
-		log.Fatalf("failed to load embedded frontend: %v", err)
+		fatal("failed to load embedded frontend", err)
 	}
 	srv.RegisterFrontend(distFS)
 
@@ -247,7 +267,7 @@ func main() {
 	go func() {
 		logger.Info("Nexara unified server starting", "addr", addr)
 		if listenErr := srv.Listen(addr); listenErr != nil {
-			log.Fatalf("server error: %v", listenErr)
+			fatal("server error", listenErr)
 		}
 	}()
 
@@ -278,6 +298,15 @@ func main() {
 		fwdCancel()
 	}
 	logger.Info("Nexara stopped")
+	closeLogs(logs)
+}
+
+// closeLogs writes out what the log files still have queued: a moment's work, bounded
+// for a volume that hangs.
+func closeLogs(logs *logfile.Logs) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	logs.Close(ctx)
 }
 
 const usage = `Usage: nexara [command]

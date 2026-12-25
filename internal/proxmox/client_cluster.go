@@ -47,6 +47,10 @@ func (c *Client) GetClusterResources(ctx context.Context, resourceType string) (
 	return resources, nil
 }
 
+// Endpoint is the address the client talks to: its cluster's own, or the member the client
+// cache chose in its place (SelectClusterEndpoint).
+func (c *Client) Endpoint() string { return c.baseURL }
+
 // GetVersion returns the Proxmox VE release info from GET /version.
 // Used to feature-gate version-dependent UI (OCI image support requires 9.1+).
 func (c *Client) GetVersion(ctx context.Context) (*Version, error) {

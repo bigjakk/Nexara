@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient, apiFetch } from "@/lib/api-client";
 import { apiPath } from "@/lib/api-path";
 import { saveTextFile } from "@/lib/download";
+import { dispositionFilename, refusalMessage } from "@/lib/file-answer";
 import { pbsHostKey } from "@/lib/host-ref";
 import { useRefreshInterval } from "@/lib/refresh-interval";
 import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
@@ -149,11 +150,6 @@ export function usePBSSubscriptionChange(pbsId: string) {
   });
 }
 
-/** The file name a Content-Disposition header gives, or "". */
-function dispositionFilename(header: string | null): string {
-  return /filename="([^"]+)"/.exec(header ?? "")?.[1] ?? "";
-}
-
 /**
  * Download the server's system report (GET …/report): plain text with the file's
  * name in Content-Disposition, which apiClient would try to decode as JSON.
@@ -167,14 +163,9 @@ export function useDownloadPBSReport(pbsId: string) {
         credentials: "same-origin",
       });
       if (!res.ok) {
-        // The server's own sentence: for a PBS refusal it names the privilege.
-        const body = (await res.json().catch(() => null)) as {
-          message?: unknown;
-        } | null;
+        // For a PBS refusal the server's sentence names the privilege.
         throw new Error(
-          typeof body?.message === "string" && body.message !== ""
-            ? body.message
-            : `Failed to generate the report (HTTP ${String(res.status)}).`,
+          await refusalMessage(res, "Failed to generate the report"),
         );
       }
       saveTextFile(

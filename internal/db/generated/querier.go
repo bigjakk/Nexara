@@ -2375,6 +2375,10 @@ type Querier interface {
 	// first. 'vanished' is excluded for the reason GetClusterFailedTaskStats
 	// gives: losing track of a task is not the task failing.
 	ListFailedTaskHistoryInWindow(ctx context.Context, arg ListFailedTaskHistoryInWindowParams) ([]TaskHistory, error)
+	// ListFailedTasksSince is the support bundle's list: what the Tasks page calls Failed (as
+	// ListTaskHistoryFiltered's 'failed'), on every cluster and PBS server, that ended since
+	// the given time, newest first. location is the cluster's or the PBS server's name.
+	ListFailedTasksSince(ctx context.Context, since time.Time) ([]ListFailedTasksSinceRow, error)
 	// Favorites are keyed on the STABLE Proxmox identity, never on the surrogate
 	// nodes.id/vms.id, because the collector re-inserts those rows with fresh UUIDs
 	// whenever Proxmox transiently stops listing a resource (see the note in
@@ -2836,6 +2840,9 @@ type Querier interface {
 	// one claimed by a release without heartbeats has gone untouched far longer
 	// than any run takes. Database time throughout, as the heartbeat is.
 	ListLapsedMigrationJobs(ctx context.Context, arg ListLapsedMigrationJobsParams) ([]MigrationJob, error)
+	// The background roles a replica holds. A heartbeat over 30 seconds old means that
+	// nothing does that role's work.
+	ListLeaderHeartbeats(ctx context.Context) ([]ListLeaderHeartbeatsRow, error)
 	ListMaintenanceWindows(ctx context.Context, arg ListMaintenanceWindowsParams) ([]MaintenanceWindow, error)
 	// ListMigrationJobs backs the Migrations page. accessible_cluster_ids carries
 	// the caller's view:migration RBAC scope: NULL means global access (no
@@ -2857,6 +2864,9 @@ type Querier interface {
 	// History follows past its cap. A guest with none comes last; the lower VMID
 	// first among equals.
 	ListMostActiveGuests(ctx context.Context, arg ListMostActiveGuestsParams) ([]int32, error)
+	// The two below feed the support bundle's connection list.
+	// Every node and when Nexara last saw it.
+	ListNodeConnections(ctx context.Context) ([]ListNodeConnectionsRow, error)
 	ListNodeDisksByNode(ctx context.Context, nodeID uuid.UUID) ([]NodeDisk, error)
 	// status is included so callers can prefer a member that is actually up when
 	// the configured api_url node is not: the rolling orchestrator and the client

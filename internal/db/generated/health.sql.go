@@ -7,6 +7,7 @@ package db
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -291,6 +292,80 @@ func (q *Queries) ListInactiveStorage(ctx context.Context) ([]ListInactiveStorag
 	for rows.Next() {
 		var i ListInactiveStorageRow
 		if err := rows.Scan(&i.ClusterID, &i.Storage); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLeaderHeartbeats = `-- name: ListLeaderHeartbeats :many
+SELECT role, last_heartbeat FROM leader_election ORDER BY role
+`
+
+type ListLeaderHeartbeatsRow struct {
+	Role          string    `json:"role"`
+	LastHeartbeat time.Time `json:"last_heartbeat"`
+}
+
+// The background roles a replica holds. A heartbeat over 30 seconds old means that
+// nothing does that role's work.
+func (q *Queries) ListLeaderHeartbeats(ctx context.Context) ([]ListLeaderHeartbeatsRow, error) {
+	rows, err := q.db.Query(ctx, listLeaderHeartbeats)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLeaderHeartbeatsRow{}
+	for rows.Next() {
+		var i ListLeaderHeartbeatsRow
+		if err := rows.Scan(&i.Role, &i.LastHeartbeat); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listNodeConnections = `-- name: ListNodeConnections :many
+
+SELECT cluster_id, name, status, pve_version, last_seen_at
+FROM nodes
+ORDER BY cluster_id, name
+`
+
+type ListNodeConnectionsRow struct {
+	ClusterID  uuid.UUID `json:"cluster_id"`
+	Name       string    `json:"name"`
+	Status     string    `json:"status"`
+	PveVersion string    `json:"pve_version"`
+	LastSeenAt time.Time `json:"last_seen_at"`
+}
+
+// The two below feed the support bundle's connection list.
+// Every node and when Nexara last saw it.
+func (q *Queries) ListNodeConnections(ctx context.Context) ([]ListNodeConnectionsRow, error) {
+	rows, err := q.db.Query(ctx, listNodeConnections)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListNodeConnectionsRow{}
+	for rows.Next() {
+		var i ListNodeConnectionsRow
+		if err := rows.Scan(
+			&i.ClusterID,
+			&i.Name,
+			&i.Status,
+			&i.PveVersion,
+			&i.LastSeenAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

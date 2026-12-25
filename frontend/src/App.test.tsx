@@ -178,6 +178,7 @@ describe("the router's gates", () => {
     ["/clusters", "view:cluster", []],
     ["/events", "view:audit", []],
     ["/admin/branding", "manage:settings", ["manage:settings"]],
+    ["/admin/logs", "manage:settings", ["manage:settings"]],
     ["/reports", "view:report", []],
     ["/reports/runs/run-1", "view:report", []],
     ["/admin/users", "manage:user", ["manage:user"]],

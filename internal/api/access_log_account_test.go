@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
@@ -52,5 +54,38 @@ func TestAccessLogNamesTheAccount(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "action=request_refused") {
 		t.Errorf("the refused request asked for no audit row:\n%s", stderr.Bytes())
+	}
+}
+
+// TestAccessLogLinesAreWholeAndDated: requests answered at once leave one line each, with
+// the date. Fiber writes a line in pieces when it strips its colours, and the pieces of two
+// requests mixed; under this burst some always did.
+func TestAccessLogLinesAreWholeAndDated(t *testing.T) {
+	const clients, each = 16, 100
+	if os.Getenv(accessLogChildEnv) == "1" {
+		s := newAssembledServer(t)
+		var wg sync.WaitGroup
+		for range clients {
+			wg.Go(func() {
+				for range each {
+					req, _ := wireRequest{method: fiber.MethodGet, target: "/burst"}.build(t)
+					serveThroughApp(s, req)
+				}
+			})
+		}
+		wg.Wait()
+		return
+	}
+
+	t.Parallel() // the parent only waits for the child process
+	child := exec.Command(os.Args[0], "-test.run=^TestAccessLogLinesAreWholeAndDated$", "-test.count=1")
+	child.Env = append(os.Environ(), accessLogChildEnv+"=1")
+	out, err := child.Output()
+	if err != nil {
+		t.Fatalf("the child run failed: %v\n%s", err, out)
+	}
+	line := regexp.MustCompile(`(?m)^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:Z|[+-]\d\d:\d\d) \| 200 \| +\S+ \| \S+ \| \S+ \| - \| GET /burst$`)
+	if n := len(line.FindAll(out, -1)); n != clients*each {
+		t.Errorf("%d whole, dated lines for %d requests; output starts:\n%.2000s", n, clients*each, out)
 	}
 }

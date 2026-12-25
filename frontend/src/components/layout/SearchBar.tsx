@@ -34,6 +34,7 @@ import {
   Search,
   Layers,
   Settings,
+  ScrollText,
   Shield,
   Network,
   Repeat,
@@ -218,6 +219,15 @@ const GLOBAL_PAGES: PageEntry[] = [
     icon: <Palette className="h-4 w-4" />,
     path: "/admin/branding",
     // As the route and the branding writes take it.
+    requiredPermission: "manage:settings",
+    global: true,
+  },
+  {
+    keywords: ["logs", "support bundle", "diagnostics", "admin"],
+    label: "Admin: Logs",
+    description: "Server log and support bundle",
+    icon: <ScrollText className="h-4 w-4" />,
+    path: "/admin/logs",
     requiredPermission: "manage:settings",
     global: true,
   },

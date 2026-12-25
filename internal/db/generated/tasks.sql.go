@@ -529,6 +529,65 @@ func (q *Queries) ListFailedTaskHistoryInWindow(ctx context.Context, arg ListFai
 	return items, nil
 }
 
+const listFailedTasksSince = `-- name: ListFailedTasksSince :many
+SELECT t.upid, t.task_type, t.description, t.node, t.vmid, t.exit_status, t.source,
+       t.started_at, t.finished_at, COALESCE(c.name, ps.name, '')::text AS location
+FROM task_history t
+LEFT JOIN clusters c ON c.id = t.cluster_id
+LEFT JOIN pbs_servers ps ON ps.id = t.pbs_server_id
+WHERE t.status = 'failed'
+  AND btrim(t.exit_status) NOT IN ('unknown', 'outcome unknown, check the server')
+  AND COALESCE(t.finished_at, t.started_at) >= $1::timestamptz
+ORDER BY COALESCE(t.finished_at, t.started_at) DESC
+`
+
+type ListFailedTasksSinceRow struct {
+	Upid        string             `json:"upid"`
+	TaskType    string             `json:"task_type"`
+	Description string             `json:"description"`
+	Node        string             `json:"node"`
+	Vmid        pgtype.Int4        `json:"vmid"`
+	ExitStatus  string             `json:"exit_status"`
+	Source      string             `json:"source"`
+	StartedAt   time.Time          `json:"started_at"`
+	FinishedAt  pgtype.Timestamptz `json:"finished_at"`
+	Location    string             `json:"location"`
+}
+
+// ListFailedTasksSince is the support bundle's list: what the Tasks page calls Failed (as
+// ListTaskHistoryFiltered's 'failed'), on every cluster and PBS server, that ended since
+// the given time, newest first. location is the cluster's or the PBS server's name.
+func (q *Queries) ListFailedTasksSince(ctx context.Context, since time.Time) ([]ListFailedTasksSinceRow, error) {
+	rows, err := q.db.Query(ctx, listFailedTasksSince, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFailedTasksSinceRow{}
+	for rows.Next() {
+		var i ListFailedTasksSinceRow
+		if err := rows.Scan(
+			&i.Upid,
+			&i.TaskType,
+			&i.Description,
+			&i.Node,
+			&i.Vmid,
+			&i.ExitStatus,
+			&i.Source,
+			&i.StartedAt,
+			&i.FinishedAt,
+			&i.Location,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRunningTaskHistoryByCluster = `-- name: ListRunningTaskHistoryByCluster :many
 SELECT th.id, th.cluster_id, th.user_id, th.upid, th.description, th.status, th.exit_status, th.node, th.task_type, th.progress, th.started_at, th.finished_at, th.created_at, th.updated_at, th.source, th.vmid, th.pbs_server_id FROM task_history th
 WHERE th.cluster_id = $1

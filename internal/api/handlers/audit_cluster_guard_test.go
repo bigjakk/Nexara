@@ -109,6 +109,7 @@ var auditClusterExempt = map[string]string{
 	"virtio_win.go.SetMirror":                      "the virtio-win download source is one instance-wide setting row, gated on global manage:settings",
 	"audit.go.UpdateSyslogConfig":                  "syslog forwarding is an install-global setting",
 	"audit.go.TestSyslog":                          "syslog forwarding is an install-global setting",
+	"support.go.bundle":                            "a support bundle is the whole install's, gated on install-wide permissions",
 
 	// Resources whose tables have no cluster_id column at all.
 	"alerts.go.CreateChannel": "notification_channels has no cluster_id column",

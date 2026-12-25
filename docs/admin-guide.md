@@ -48,6 +48,7 @@ Nexara carries this guide and the [Installation Guide](installation.md): **Docs*
 - [Mobile & PWA](#mobile--pwa)
 - [UI Tips](#ui-tips)
 - [Branding & Theming](#branding--theming)
+- [Logs & Support Bundle](#logs--support-bundle)
 - [Security & Deployment Settings](#security--deployment-settings)
 
 ---
@@ -3368,6 +3369,54 @@ Navigate to **Admin > Branding**, which needs an install-wide `manage:settings`.
 - **Date format** — how every date and time in the app is written: **Automatic** (the default: each place as it has always been, relative in recent-activity lists and the browser's locale elsewhere), **Relative** ("5m ago"; point at one to see the exact time), **ISO 8601** (`2026-03-08T14:30:00+00:00`, with the browser's offset) or **Browser locale**. A date-only field stays a date, narrow time columns show the clock for today and the date otherwise with the exact time on hover, and chart axes always show the clock
 - **Default refresh interval** — scales how often lists and status pages reload on their own: at 30 s (the default) each view keeps its designed pace, and heavier views reload at two or four times the chosen interval; 10 s makes everything three times as fast, 1 min and 5 min slow it down, never below 10 s. **Manual** reloads only after your own changes and on live updates. Running tasks, log tails, the guest-agent check and live charts keep their own pace, and the dashboard's live metrics keep their own refresh control
 - **Open consoles in** — **Floating window** (the default) or **New browser tab**; see [Consoles](#consoles)
+
+---
+
+## Logs & Support Bundle
+
+**Admin > Logs** hands out Nexara's own logs. Nexara writes them to its data volume as well as to the container's output, so they outlive the container, which every upgrade replaces.
+
+- **Server log** — what Nexara itself logs, as much as [`LOG_LEVEL`](installation.md#configuration-reference) asks for, and the stack of a crash
+- **Access log** — one line for each HTTP request
+
+The page shows how far back each goes, and how much room it takes.
+
+### How Long Logs Are Kept
+
+Nexara keeps everything it logs, and compresses older files. To delete lines after a time, set [`LOG_RETENTION`](installation.md#configuration-reference) to a duration, such as `2160h` for 90 days, and restart Nexara. A file goes once its last line is that old, and holds a day of lines at most, so a line can stay a day longer. As a guide, a lab of two clusters writes about 60 MB of server log and 1 GB of access log a year, compressed; the access log grows with use, as every open page makes requests.
+
+**A nearly full data volume is the one exception.** The logs can share a disk with the database, which stops when the disk is full. So when the volume has less than 1 GB free (or less than a tenth, on one under 10 GB), Nexara removes as many of the oldest log files as it takes to get back there. The newest 50 MB of each log always stay. The page says so while it lasts, and the log keeps a line saying up to when it was removed.
+
+**The log says when it may have a gap.** A line that could not be written, because the disk was full or away, is counted, and the log notes how many were left out. After a power cut or a kill, the next start notes that the last lines may be missing.
+
+### Downloading a Support Bundle
+
+**Download** builds one zip for the **Time range** you pick, to attach when you ask for help:
+
+| File | What it holds |
+|------|---------------|
+| `about.txt` | The version, the time covered, and what each file is, or why one is missing |
+| `nexara.log` | The server log |
+| `access.log` | The access log, with **Include the access log** on |
+| `failed-tasks.json` | The Proxmox and PBS tasks that failed in that time, as far back as Nexara keeps tasks (`TASK_HISTORY_RETENTION`, 30 days by default) |
+| `connections.json` | The database, Redis, every cluster with its nodes and health issues, and the PBS, Veeam and NUT servers. The database, Redis, each active cluster and each PBS server are tried as the zip is built, for up to 8 seconds; the rest is as Nexara last read it |
+| `settings.json` | The environment settings, and the install-wide ones kept in the database |
+
+**Everything kept** is just that. The browser saves the zip as it is built, so its size does not matter, though a year of access log takes about a minute.
+
+**Read it before you share it publicly.** Passwords, tokens and keys are replaced with `(set)`, in the log lines too. The names of your clusters, nodes and guests, the email addresses of accounts, IP addresses and URLs are not.
+
+The page needs an install-wide `manage:settings`. The download also needs `view:audit`, `view:task`, `view:cluster`, `view:node`, `view:pbs`, `view:veeam` and `view:ups`, because the zip holds what those show; of the built-in roles only Admin has them all. A setting with a permission of its own, such as the portal's, shows its value only to someone who holds that one. Each download leaves a `support_bundle_downloaded` entry in the audit log. A script can fetch a bundle with an [API key](#api-keys): `GET /api/v1/support/bundle?range=24h`, or `range=all` for everything.
+
+**It covers Nexara alone.** PostgreSQL and Redis log to their own containers (`docker compose logs nexara-db`), and a Proxmox node's report is the **Support bundle** on the [node's page](#node-management). With several replicas, the zip has the log files of every replica that shares the data volume, but not of one with a volume of its own. A shared volume needs working file locks, as a local disk and NFSv4 have.
+
+**When Nexara does not start**, copy the files off the volume instead; this works on a stopped container too:
+
+```bash
+docker cp nexara:/data/nexara/logs ./nexara-logs
+```
+
+Older files are compressed (`.log.gz`); `zcat` prints them. A crash in files copied this way is as Go printed it: Nexara masks that text only when it builds a bundle.
 
 ---
 

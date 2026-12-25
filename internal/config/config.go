@@ -17,8 +17,11 @@ const defaultTaskHistoryRetention = 30 * 24 * time.Hour
 
 // Config holds all configuration for the application.
 type Config struct {
-	APIPort             int           `envconfig:"API_PORT" default:"8080"`
-	LogLevel            string        `envconfig:"LOG_LEVEL" default:"info"`
+	APIPort  int    `envconfig:"API_PORT" default:"8080"`
+	LogLevel string `envconfig:"LOG_LEVEL" default:"info"`
+	// LogRetention is how long the log files in DATA_DIR/logs (internal/logfile, Admin >
+	// Logs) keep a line: "all" for good, a duration, or "0" for no files. See LogFiles.
+	LogRetention        string        `envconfig:"LOG_RETENTION" default:"all"`
 	DatabaseURL         string        `envconfig:"DATABASE_URL"` // or DATABASE_URL_FILE; required (validate)
 	RedisURL            string        `envconfig:"REDIS_URL" default:"redis://localhost:6379"`
 	JWTSecret           string        `envconfig:"JWT_SECRET"`
@@ -175,6 +178,23 @@ func (c *Config) NewMetricsTicker() *time.Ticker {
 	return time.NewTicker(c.MetricsCollectInterval)
 }
 
+// LogFiles is what LOG_RETENTION asks for: whether log files are kept, and for how long,
+// where 0 is for good.
+func (c *Config) LogFiles() (keep bool, keepFor time.Duration, err error) {
+	switch v := strings.ToLower(strings.TrimSpace(c.LogRetention)); v {
+	case "", "all":
+		return true, 0, nil
+	case "0":
+		return false, 0, nil
+	default:
+		d, err := time.ParseDuration(v)
+		if err != nil || d < time.Hour {
+			return false, 0, fmt.Errorf("LOG_RETENTION must be all, a duration of an hour or more such as 720h, or 0 for no log files")
+		}
+		return true, d, nil
+	}
+}
+
 // SlogLevel parses the configured LOG_LEVEL string into a slog.Level.
 // Supported values: debug, info, warn, error. Defaults to info.
 func (c *Config) SlogLevel() slog.Level {
@@ -269,6 +289,9 @@ func (c *Config) validate() error {
 	// the observer off without a word. 0 is the off switch.
 	if c.ObjectObserveInterval < 0 {
 		return fmt.Errorf("OBJECT_OBSERVE_INTERVAL must not be negative (0 turns the observer off)")
+	}
+	if _, _, err := c.LogFiles(); err != nil {
+		return err
 	}
 	if c.NutPollInterval < 0 {
 		return fmt.Errorf("NUT_POLL_INTERVAL must not be negative (0 turns UPS polling off)")

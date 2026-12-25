@@ -365,3 +365,40 @@ func TestLoadForCommand_ReadsTheSecretsFileAndWritesNone(t *testing.T) {
 		})
 	}
 }
+
+// Shown is what a support bundle prints: every setting by name, and no secret.
+func TestShown(t *testing.T) {
+	t.Parallel()
+	c := &Config{
+		DatabaseURL: "postgres://nexara:hunter2@db/nexara", RedisURL: "redis://:hunter2@redis", JWTSecret: "hunter2", EncryptionKey: "",
+		LogLevel: "info", LogRetention: "all", TrustedProxies: []string{"127.0.0.1", "10.0.0.0/8"}, WSPingInterval: 25 * time.Second, CompressionEnabled: true,
+	}
+	got := c.Shown()
+	for name, want := range map[string]string{
+		"DATABASE_URL": "(set)", "REDIS_URL": "(set)", "JWT_SECRET": "(set)", "ENCRYPTION_KEY": "",
+		"LOG_LEVEL": "info", "LOG_RETENTION": "all", "TRUSTED_PROXIES": "127.0.0.1,10.0.0.0/8", "WS_PING_INTERVAL": "25s", "COMPRESSION_ENABLED": "true",
+	} {
+		if got[name] != want {
+			t.Errorf("%s = %q, want %q", name, got[name], want)
+		}
+	}
+}
+
+func TestLogFiles(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		value   string
+		keep    bool
+		keepFor time.Duration
+		wantErr bool
+	}{
+		{"all", true, 0, false}, {"", true, 0, false}, {" ALL ", true, 0, false},
+		{"720h", true, 720 * time.Hour, false}, {"0", false, 0, false},
+		{"30d", false, 0, true}, {"-1h", false, 0, true}, {"5m", false, 0, true}, {"forever", false, 0, true},
+	} {
+		keep, keepFor, err := (&Config{LogRetention: tc.value}).LogFiles()
+		if keep != tc.keep || keepFor != tc.keepFor || (err != nil) != tc.wantErr {
+			t.Errorf("%q = %v, %v, %v, want %v, %v, error %v", tc.value, keep, keepFor, err, tc.keep, tc.keepFor, tc.wantErr)
+		}
+	}
+}

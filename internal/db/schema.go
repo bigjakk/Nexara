@@ -90,6 +90,27 @@ func schemaIsCurrent(ctx context.Context, pool *pgxpool.Pool) (version int64, cu
 	return version, version >= 0 && uint64(version) == latest && !dirty, nil
 }
 
+// Versions is what the support bundle says about the database.
+type Versions struct {
+	Postgres    string `json:"postgres"`
+	TimescaleDB string `json:"timescaledb"`
+	Schema      int64  `json:"schema"`
+	SchemaDirty bool   `json:"schema_dirty"`
+}
+
+// ReadVersions reads the server's, TimescaleDB's and the schema's version. It is not a sqlc
+// query because sqlc knows neither golang-migrate's table nor the system catalogs.
+func ReadVersions(ctx context.Context, pool *pgxpool.Pool) (Versions, error) {
+	var v Versions
+	err := pool.QueryRow(ctx, `SELECT current_setting('server_version'),
+		COALESCE((SELECT extversion FROM pg_extension WHERE extname = 'timescaledb'), ''),
+		version, dirty FROM schema_migrations LIMIT 1`).Scan(&v.Postgres, &v.TimescaleDB, &v.Schema, &v.SchemaDirty)
+	if err != nil {
+		return Versions{}, fmt.Errorf("read the database versions: %w", err)
+	}
+	return v, nil
+}
+
 // requireURLForm refuses a DATABASE_URL that is not a URL. Only the URL form is
 // accepted. golang-migrate takes everything before the first ":" as a driver
 // name, so a keyword/value DATABASE_URL (host=… password=…) made it answer

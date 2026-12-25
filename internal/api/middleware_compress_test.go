@@ -463,6 +463,7 @@ func TestCompressionSkipped_Decisions(t *testing.T) {
 		// cannot match a neighbour like /api/v1/auth-debug (RFC 6265 §5.1.4);
 		// the exclusion must not be broader than the cookie it mirrors.
 		{"a download's redeem is skipped", http.MethodGet, "/api/v1/downloads/abc", true},
+		{"the support bundle is skipped", http.MethodGet, "/api/v1/Support/bundle", true},
 		{"auth-prefixed neighbour is NOT skipped", http.MethodGet, "/api/v1/auth-debug/status", false},
 	}
 

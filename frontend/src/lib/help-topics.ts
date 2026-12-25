@@ -12,6 +12,7 @@ export const HELP_TOPICS = {
   apiKeys: { chapter: "getting-started", anchor: "api-keys" },
   appearance: { chapter: "administration", anchor: "appearance" },
   branding: { chapter: "administration", anchor: "custom-branding" },
+  logs: { chapter: "administration", anchor: "logs--support-bundle" },
   clusters: { chapter: "clusters-and-nodes", anchor: "cluster-management" },
   topology: { chapter: "clusters-and-nodes", anchor: "topology-map" },
   inventory: { chapter: "guests", anchor: "guests" },

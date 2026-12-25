@@ -70,6 +70,7 @@ var canonicalGroups = map[string]string{
 	"SDN":                       "Proxmox software-defined networking: zones, vnets, subnets, controllers, IPAMs and DNS.",
 	"Security":                  "CVE scanning, its schedule and notifications, and the security posture rollup.",
 	"Settings":                  "Instance-wide settings, branding, search, version and changelog.",
+	"Support":                   "The log files Nexara keeps, and the support bundle.",
 	"Storage":                   "Storage pool config and content, uploads, downloads and scans.",
 	"Tasks":                     "Proxmox task status and logs, Nexara's task history, and scheduled tasks.",
 	"Two-Factor Authentication": "TOTP enrolment, verification and recovery codes.",
