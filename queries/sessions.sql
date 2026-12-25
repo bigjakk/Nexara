@@ -27,6 +27,8 @@
 --   is_active   an account deactivated since the check cannot sign in. A
 --               deactivation through the API bumps the epoch as well; this also
 --               covers a path that deactivates without revoking (an LDAP sync).
+--   auth_source a service user (migrations/000193) never signs in, whatever sign-in
+--               path were to take one for a person.
 --   FOR SHARE   the lock that orders this insert against a revoke-all. The insert
 --               alone takes only FOR KEY SHARE on the users row, through the
 --               foreign key, and that does not conflict with the UPDATE that bumps
@@ -77,6 +79,7 @@ FROM users u
 WHERE u.id = sqlc.arg(user_id)
   AND u.auth_epoch = sqlc.arg(epoch)
   AND u.is_active
+  AND u.auth_source <> 'service'
 FOR SHARE OF u
 RETURNING *;
 

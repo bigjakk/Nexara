@@ -19,6 +19,14 @@ import (
 // object and no path in this domain names a cluster.
 const userScope = pathPrefix + "users"
 
+// serviceUserScope is where service users are created and their keys kept. The account itself is
+// one of userScope's: listed, edited, deactivated and deleted there.
+const serviceUserScope = pathPrefix + "service-users"
+
+// serviceUserNamePattern is a service user's name: lower case, so that it is one name however it
+// is typed, and never an @, which the account's email column refuses for one (migrations/000193).
+const serviceUserNamePattern = `^[a-z0-9]([a-z0-9._-]{0,62}[a-z0-9])?$`
+
 // userIDParam is a Nexara account's row id as a PATH parameter.
 //
 // It is spelled :id because that is what the three routes already register,
@@ -60,7 +68,8 @@ const userUpdateReason = "the gate is CONDITIONAL on the body: the handler requi
 // registerUserEndpoints declares UserHandler's routes: the four account routes
 // — three a plain global Check (two view:user, one manage:user) and the fourth
 // the conditional Deferred above — and the link resets (single sign-on, every
-// single sign-on account, directory), each a global manage:user Check.
+// single sign-on account, directory) and the creation of a service user, each a global
+// manage:user Check.
 //
 // What stays in the handlers is what the declaration cannot see: the refusal
 // to touch the system account, the refusal to change your own role or active
@@ -73,8 +82,9 @@ func registerUserEndpoints(reg *Registry, h *handlers.UserHandler) {
 		Description: "List Nexara's user accounts with their RBAC role names, auth source and 2FA " +
 			"enrollment. Each user also carries roles, its global RBAC role names. sso_linked says whether an SSO " +
 			"account is bound to its provider identity, and directory_linked whether a directory account is " +
-			"bound to its directory entry; neither identity is returned, and both are sent only to a caller " +
-			"with manage:user.",
+			"bound to its directory entry; neither identity is returned. A service " +
+			"user (auth_source service) carries api_key_count, its keys that work now, and api_key_last_used_at. " +
+			"All four are sent only to a caller with manage:user.",
 		Group:       "User Management",
 		Permissions: globalCheck("view", "user"),
 		Parameters:  apischema.Properties{},
@@ -106,7 +116,7 @@ func registerUserEndpoints(reg *Registry, h *handlers.UserHandler) {
 			"safe. Only the fields in the request are written, so an edit never undoes another edit's " +
 			"change to a field it did not mention.\n\n" +
 			"`email` changes a local account's sign-in address and where its password links go. 422 not_local " +
-			"for a directory or single sign-on account, 422 invalid_email (a plain ASCII address is needed), 409 email_taken (any account, ignoring " +
+			"for a directory or single sign-on account, 422 service_user for a service user, 422 invalid_email (a plain ASCII address is needed), 409 email_taken (any account, ignoring " +
 			"case). Changing another account's needs manage:role as well when it holds any role assignment or " +
 			"the admin tier; and for a portal account (on an active portal machine, or invited and without a " +
 			"password yet) global manage:portal, plus view, execute, console, manage and delete on the kind of " +
@@ -145,6 +155,38 @@ func registerUserEndpoints(reg *Registry, h *handlers.UserHandler) {
 				"machines that refusal listed, or none by then."),
 		},
 		Handler: h.Delete,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPost,
+		Path:   serviceUserScope,
+		Description: "Create a service user: an account for a program, with no password, no second factor and " +
+			"no way to sign in, which calls the API with keys made for it (POST /service-users/:id/api-keys). It is " +
+			"listed, edited, deactivated and deleted as any account under /users, where its auth_source is " +
+			"service and its email is its name. Give it roles beyond Viewer with POST /rbac/users/:user_id/roles. " +
+			"409 when an account has the name. Audited as service_user_created.",
+		Group:       "User Management",
+		Permissions: globalCheck("manage", "user"),
+		Parameters: apischema.Properties{
+			"name": {
+				Type:      apischema.String,
+				MinLength: apischema.Ptr(1),
+				MaxLength: apischema.Ptr(64),
+				Pattern:   serviceUserNamePattern,
+				Typetext:  "<name>",
+				Description: "The account's name, which cannot be changed: lower-case letters, digits, dots, dashes " +
+					"and underscores, with a letter or digit at each end.",
+			},
+			"display_name": optString(200, "<string>", "Name shown beside it. Omitted or empty, the name is used."),
+			"rbac_role": {
+				Type:        apischema.String,
+				Optional:    true,
+				Enum:        []string{"viewer", "none"},
+				Default:     "none",
+				Typetext:    "<viewer|none>",
+				Description: "The role it starts with, given globally: Viewer, or none.",
+			},
+		},
+		Handler: h.CreateServiceUser,
 	})
 	reg.Register(Endpoint{
 		Method: fiber.MethodDelete,

@@ -251,6 +251,45 @@ func (q *Queries) ListAllAPIKeys(ctx context.Context) ([]ListAllAPIKeysRow, erro
 	return items, nil
 }
 
+const listServiceUserKeyUse = `-- name: ListServiceUserKeyUse :many
+SELECT u.id AS user_id,
+       (SELECT count(*) FROM api_keys k
+        WHERE k.user_id = u.id AND k.is_revoked = false AND (k.expires_at IS NULL OR k.expires_at > now()))::bigint AS live_keys,
+       last.last_used_at
+FROM users u
+LEFT JOIN LATERAL (SELECT k.last_used_at FROM api_keys k WHERE k.user_id = u.id AND k.last_used_at IS NOT NULL
+                   ORDER BY k.last_used_at DESC LIMIT 1) last ON true
+WHERE u.auth_source = 'service'
+`
+
+type ListServiceUserKeyUseRow struct {
+	UserID     uuid.UUID          `json:"user_id"`
+	LiveKeys   int64              `json:"live_keys"`
+	LastUsedAt pgtype.Timestamptz `json:"last_used_at"`
+}
+
+// For the users list: how many live keys (CountLiveAPIKeysByUser's rule) each service user
+// has, and when any key of it was last used, revoked and expired ones included.
+func (q *Queries) ListServiceUserKeyUse(ctx context.Context) ([]ListServiceUserKeyUseRow, error) {
+	rows, err := q.db.Query(ctx, listServiceUserKeyUse)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListServiceUserKeyUseRow{}
+	for rows.Next() {
+		var i ListServiceUserKeyUseRow
+		if err := rows.Scan(&i.UserID, &i.LiveKeys, &i.LastUsedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const revokeAPIKey = `-- name: RevokeAPIKey :exec
 UPDATE api_keys SET is_revoked = true WHERE id = $1
 `

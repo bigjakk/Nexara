@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
 import { apiClient } from "@/lib/api-client";
 import { apiPath } from "@/lib/api-path";
 import type {
@@ -14,9 +15,11 @@ export function useAPIKeys() {
   });
 }
 
+/** Its failures are not toasted: CreateAPIKeyDialog shows them. */
 export function useCreateAPIKey() {
   const qc = useQueryClient();
   return useMutation({
+    ...errorsHandledLocally,
     mutationFn: (data: CreateAPIKeyRequest) =>
       apiClient.post<CreateAPIKeyResponse>(apiPath`/api/v1/api-keys`, data),
     onSuccess: () => {

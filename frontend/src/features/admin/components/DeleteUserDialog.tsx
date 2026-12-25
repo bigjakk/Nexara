@@ -99,6 +99,8 @@ export function DeleteUserDialog({ user, onClose }: DeleteUserDialogProps) {
     });
   };
 
+  const service = user.auth_source === "service";
+  const title = service ? "serviceUsers.delete" : "deleteUser";
   const { machines, complete } =
     gate === null ? { machines: [], complete: false } : ownedMachines(gate);
   const confirm =
@@ -115,10 +117,12 @@ export function DeleteUserDialog({ user, onClose }: DeleteUserDialogProps) {
     >
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>{t("deleteUser")}</AlertDialogTitle>
+          <AlertDialogTitle>{t(title)}</AlertDialogTitle>
           <AlertDialogDescription>
             {gate === null
-              ? t("deleteUserConfirm", { email: user.email })
+              ? service
+                ? t("serviceUsers.deleteConfirm", { name: user.email })
+                : t("deleteUserConfirm", { email: user.email })
               : onlyHidden
                 ? t("deleteUserOnlyHiddenMachines", { email: user.email })
                 : t("deleteUserOwnsMachines", { email: user.email })}
@@ -180,7 +184,7 @@ export function DeleteUserDialog({ user, onClose }: DeleteUserDialogProps) {
             {deleteUser.isPending
               ? t("common:deleting")
               : gate === null
-                ? t("deleteUser")
+                ? t(title)
                 : t("detachAndDelete")}
           </Button>
         </AlertDialogFooter>

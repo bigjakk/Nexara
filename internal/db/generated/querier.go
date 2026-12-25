@@ -667,7 +667,7 @@ type Querier interface {
 	// acknowledgement. Only real user_roles rows count: the legacy users.role column
 	// grants nothing by itself.
 	CountUserRoleAssignments(ctx context.Context, userID uuid.UUID) (int64, error)
-	// Counts every login-capable row in users, including deactivated accounts.
+	// Counts every account in users, deactivated ones and service users included.
 	// Excludes only the well-known system actor seeded by 000013_system_user —
 	// that row exists for audit/task attribution and is not a real account, so
 	// it must not satisfy the "fresh install" check (otherwise /auth/setup-status
@@ -708,6 +708,9 @@ type Querier interface {
 	CreateOIDCUser(ctx context.Context, arg CreateOIDCUserParams) (User, error)
 	CreatePBSServer(ctx context.Context, arg CreatePBSServerParams) (PbsServer, error)
 	CreateRole(ctx context.Context, arg CreateRoleParams) (Role, error)
+	// An account for a program, which signs in with API keys only (migrations/000193): its name
+	// is stored as the email, without an @, and it has no password.
+	CreateServiceUser(ctx context.Context, arg CreateServiceUserParams) (User, error)
 	// Creates a session for a user whose credential check read auth_epoch = epoch,
 	// and only while that is still true. 0 rows (pgx.ErrNoRows) means REFUSED: the
 	// user's sessions were ended since the check (a sign-out of all devices, a
@@ -736,6 +739,8 @@ type Querier interface {
 	//   is_active   an account deactivated since the check cannot sign in. A
 	//               deactivation through the API bumps the epoch as well; this also
 	//               covers a path that deactivates without revoking (an LDAP sync).
+	//   auth_source a service user (migrations/000193) never signs in, whatever sign-in
+	//               path were to take one for a person.
 	//   FOR SHARE   the lock that orders this insert against a revoke-all. The insert
 	//               alone takes only FOR KEY SHARE on the users row, through the
 	//               foreign key, and that does not conflict with the UPDATE that bumps
@@ -2099,7 +2104,8 @@ type Querier interface {
 	ListActiveAlertsForNodes(ctx context.Context, nodeIds []uuid.UUID) ([]AlertHistory, error)
 	ListActiveClusters(ctx context.Context) ([]Cluster, error)
 	// The active accounts that hold this permission globally through a role, the system
-	// account aside: a sync never deactivates the last of them for manage:user.
+	// account and service users aside: a sync never deactivates the last of them for
+	// manage:user, and a service user, which nobody can sign in with, is no substitute.
 	ListActiveGlobalPermissionHolders(ctx context.Context, arg ListActiveGlobalPermissionHoldersParams) ([]uuid.UUID, error)
 	ListActiveGuestToolsConfigs(ctx context.Context) ([]GuestToolsConfig, error)
 	ListActiveMaintenanceWindows(ctx context.Context) ([]MaintenanceWindow, error)
@@ -3173,6 +3179,9 @@ type Querier interface {
 	ListRunningTaskHistoryByCluster(ctx context.Context, clusterID uuid.UUID) ([]TaskHistory, error)
 	ListSSHKnownHosts(ctx context.Context, clusterID uuid.UUID) ([]SshKnownHost, error)
 	ListScheduledTasksByCluster(ctx context.Context, clusterID uuid.UUID) ([]ScheduledTask, error)
+	// For the users list: how many live keys (CountLiveAPIKeysByUser's rule) each service user
+	// has, and when any key of it was last used, revoked and expired ones included.
+	ListServiceUserKeyUse(ctx context.Context) ([]ListServiceUserKeyUseRow, error)
 	// Deliberately no row-level tiebreak, unlike GetSetting above. 000075 makes a
 	// duplicate (key, scope, scope_id) unreachable; if one somehow appeared, a list
 	// surfaces it as a repeated key rather than silently resolving it, so there is

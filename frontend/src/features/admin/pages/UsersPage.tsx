@@ -32,6 +32,7 @@ import { RoleAssignDialog } from "../components/RoleAssignDialog";
 import { CreateUserDialog } from "../components/CreateUserDialog";
 import { DeleteUserDialog } from "../components/DeleteUserDialog";
 import { EditUserDialog } from "../components/EditUserDialog";
+import { ServiceUsersPanel } from "../components/ServiceUsersPanel";
 import { AdminNav } from "../components/AdminNav";
 import { SYSTEM_USER_ID } from "@/lib/constants";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -48,7 +49,9 @@ export function UsersPage() {
   const { t } = useTranslation("admin");
   const { t: tp } = useTranslation("portal-admin");
   const { data: rawUsers, isLoading } = useUsers();
-  const users = rawUsers?.filter((u) => u.id !== SYSTEM_USER_ID);
+  const accounts = rawUsers?.filter((u) => u.id !== SYSTEM_USER_ID);
+  const users = accounts?.filter((u) => u.auth_source !== "service");
+  const serviceUsers = accounts?.filter((u) => u.auth_source === "service");
   // Your own row offers nothing the server refuses on your own account:
   // the active switch, the resets and the delete.
   const me = useAuthStore((s) => s.user?.id);
@@ -300,6 +303,13 @@ export function UsersPage() {
             </TableBody>
           </Table>
         </Panel>
+
+        <ServiceUsersPanel
+          users={serviceUsers ?? []}
+          canManageRoles={canManageRoles}
+          onManageRoles={setRoleDialogUserId}
+          onDelete={setDeleteTarget}
+        />
 
         <CreateUserDialog
           open={createDialogOpen}

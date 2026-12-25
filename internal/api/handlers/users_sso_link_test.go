@@ -132,16 +132,18 @@ func TestUserList_CountsPortalMachines(t *testing.T) {
 }
 
 // TestUserList_SaysWhichAccountsAreLinkedOnlyToAUserManager: sso_linked names the
-// unclaimed SSO accounts, so a caller without manage:user (a Viewer) gets no such field.
+// unclaimed SSO accounts, and a service user's key use says which keys are in use, so a caller
+// without manage:user (a Viewer) gets no such field.
 func TestUserList_SaysWhichAccountsAreLinkedOnlyToAUserManager(t *testing.T) {
 	t.Parallel()
 	for role, want := range map[string]bool{"admin": true, "viewer": false} {
-		f := newDeactivationFixture(t, epochOptions{}, nil)
+		f := newDeactivationFixture(t, epochOptions{}, func(s *epochStore) { s.byEmail(epochLoginEmail).AuthSource = authSourceService })
 		resp := f.a.send(t, http.MethodGet, "/users", "",
 			map[string]string{"X-Test-Acting-User": f.admin.ID.String(), "X-Test-Acting-Role": role}, 20*time.Second)
 		raw, _ := io.ReadAll(resp.Body)
-		if resp.StatusCode != http.StatusOK || strings.Contains(string(raw), `"sso_linked"`) != want || strings.Contains(string(raw), `"portal_machines"`) != want {
-			t.Errorf("%s: %d %s; want sso_linked and portal_machines present %t", role, resp.StatusCode, raw, want)
+		if resp.StatusCode != http.StatusOK || strings.Contains(string(raw), `"sso_linked"`) != want || strings.Contains(string(raw), `"portal_machines"`) != want ||
+			strings.Contains(string(raw), `"api_key_count":1`) != want {
+			t.Errorf("%s: %d %s; want sso_linked, portal_machines and the service user's api_key_count present %t", role, resp.StatusCode, raw, want)
 		}
 	}
 }

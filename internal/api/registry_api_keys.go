@@ -47,17 +47,23 @@ var apiKeyIDParam = apischema.Property{
 	Description: "API key identifier.",
 }
 
-// registerAPIKeyEndpoints declares all 6 of APIKeyHandler's routes: four for
-// the caller's own keys and two for the instance-wide admin view.
+// serviceKeyReason is the Deferred justification for a service user's new key.
+const serviceKeyReason = "what the service user holds decides the gate: manage:user always, and manage:role as " +
+	"well when it holds a role other than Viewer, since whoever holds the key acts with that role"
+
+// registerAPIKeyEndpoints declares all 8 of APIKeyHandler's routes: four for
+// the caller's own keys, two for the instance-wide admin view and two for a
+// service user's keys.
 //
-// Every one is a plain global Check — an API key belongs to an ACCOUNT, and no
-// path here names a cluster — and none is Deferred or Advisory.
+// Every one but the last is a plain global Check — an API key belongs to an
+// ACCOUNT, and no path here names a cluster. Minting a service user's key is
+// Deferred (serviceKeyReason).
 //
 // What stays in the handlers is what the declaration cannot see: the
 // 25-keys-per-user cap and the ownership check on the single revoke. The refusal
 // to mint a key while authenticated BY a key, which would let a stolen key
-// self-replicate, is declared — InteractiveOnly on POST /api-keys — and enforced
-// by the registry ahead of the handler.
+// self-replicate, is declared — InteractiveOnly on both routes that mint one —
+// and enforced by the registry ahead of the handler.
 func registerAPIKeyEndpoints(reg *Registry, h *handlers.APIKeyHandler) {
 	reg.Register(Endpoint{
 		Method: fiber.MethodPost,
@@ -120,6 +126,40 @@ func registerAPIKeyEndpoints(reg *Registry, h *handlers.APIKeyHandler) {
 		Parameters:  apischema.Properties{"id": apiKeyIDParam},
 		Handler:     h.AdminRevoke,
 	})
+
+	// ── A service user's keys ─────────────────────────────────────────
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   serviceUserScope + "/:id/api-keys",
+		Description: "List a service user's API keys, as GET /api-keys lists the caller's own. 404 for any " +
+			"other account. DELETE /admin/api-keys/:id revokes one.",
+		Group:       "User Management",
+		Permissions: globalCheck("manage", "user"),
+		Parameters:  apischema.Properties{"id": userIDParam},
+		Handler:     h.ListForServiceUser,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPost,
+		Path:   serviceUserScope + "/:id/api-keys",
+		Description: "Create an API key for a service user, which acts with the service user's roles. The secret " +
+			"is returned ONCE. Requires manage:user, and manage:role in addition when the service user holds a role " +
+			"other than Viewer. 404 for any other account: nobody can create a key that acts as a person but that " +
+			"person. A caller authenticated by an API key is refused. Audited as api_key_created, naming the owner " +
+			"and the key.",
+		Group:       "User Management",
+		Permissions: Permissions{Deferred: serviceKeyReason},
+		Parameters:  createServiceKeyParams(),
+		Handler:     h.CreateForServiceUser,
+
+		InteractiveOnly: "mints a credential: a leaked key must not be able to make itself another under a service user",
+	})
+}
+
+// createServiceKeyParams is createAPIKeyParams with the service user in the path.
+func createServiceKeyParams() apischema.Properties {
+	p := createAPIKeyParams()
+	p["id"] = userIDParam
+	return p
 }
 
 // createAPIKeyParams is the body of POST /api/v1/api-keys.

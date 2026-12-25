@@ -3,6 +3,13 @@ INSERT INTO users (email, password_hash, display_name, is_active, totp_secret, r
 VALUES ($1, $2, $3, $4, $5, $6)
 RETURNING *;
 
+-- name: CreateServiceUser :one
+-- An account for a program, which signs in with API keys only (migrations/000193): its name
+-- is stored as the email, without an @, and it has no password.
+INSERT INTO users (email, password_hash, display_name, is_active, role, auth_source)
+VALUES (sqlc.arg(name)::text, '', sqlc.arg(display_name)::text, true, 'user', 'service')
+RETURNING *;
+
 -- name: GetUserByEmail :one
 -- The account an address names, ignoring case: the account spelled exactly so, else
 -- the one account whose address differs from it only by case. Two accounts that differ
@@ -120,7 +127,7 @@ WHERE id = sqlc.arg(id)
 UPDATE users SET auth_epoch = auth_epoch + 1 WHERE id = sqlc.arg(id);
 
 -- name: CountUsers :one
--- Counts every login-capable row in users, including deactivated accounts.
+-- Counts every account in users, deactivated ones and service users included.
 -- Excludes only the well-known system actor seeded by 000013_system_user —
 -- that row exists for audit/task attribution and is not a real account, so
 -- it must not satisfy the "fresh install" check (otherwise /auth/setup-status

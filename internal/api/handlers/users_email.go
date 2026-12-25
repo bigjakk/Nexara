@@ -35,6 +35,7 @@ func (e *emailRefusal) Error() string { return e.message }
 var (
 	errEmailInvalid   = &emailRefusal{fiber.StatusUnprocessableEntity, "invalid_email", "Enter a plain email address."}
 	errEmailNotLocal  = &emailRefusal{fiber.StatusUnprocessableEntity, "not_local", "This account signs in through a directory or single sign-on, so its email address is changed there."}
+	errServiceUser    = &emailRefusal{fiber.StatusUnprocessableEntity, "service_user", "A service user has no email address, and its name cannot be changed."}
 	errEmailTaken     = &emailRefusal{fiber.StatusConflict, "email_taken", "Another account has this email address."}
 	errAccountChanged = &emailRefusal{fiber.StatusConflict, "account_changed", "The account changed while you were editing it. Nothing was saved; try again."}
 )
@@ -58,8 +59,8 @@ const (
 		"and the rights a handover needs on their clusters."
 )
 
-// emailFailure answers a database failure: 503 when it was away, else 500.
-func emailFailure(err error, message string) error {
+// dbFailure answers a database failure: 503 when it was away, else 500.
+func dbFailure(err error, message string) error {
 	if isTransientDBError(err) {
 		return fiber.NewError(fiber.StatusServiceUnavailable, message)
 	}
@@ -138,6 +139,9 @@ func (h *UserHandler) prepareEmailChange(c fiber.Ctx, user db.User, email string
 	if email == user.Email {
 		return nil, nil
 	}
+	if user.AuthSource == authSourceService {
+		return nil, errServiceUser
+	}
 	// The invite's rule, as account creation's: plain ASCII, since a look-alike of another
 	// address shares its sign-in lockout (loginSubjectUnder). Asked before anything about
 	// the account, so a malformed address tells nothing of it.
@@ -178,7 +182,7 @@ func (h *UserHandler) changeEmail(c fiber.Ctx, profile db.UpdateUserProfileParam
 
 	notDone := func(step string, err error) (db.User, []uuid.UUID, bool, error) {
 		slog.Warn("change email: could not "+step+"; nothing was changed", "user_id", profile.ID, "error", err)
-		return db.User{}, nil, false, emailFailure(err, emailNotDoneMessage)
+		return db.User{}, nil, false, dbFailure(err, emailNotDoneMessage)
 	}
 	tx, err := h.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
@@ -229,7 +233,7 @@ func (h *UserHandler) changeEmail(c fiber.Ctx, profile db.UpdateUserProfileParam
 			return notDone("commit", err)
 		}
 		slog.Error("change email: the commit's outcome is UNCONFIRMED", "user_id", profile.ID, "error", err)
-		return db.User{}, nil, true, emailFailure(err, emailUnconfirmedMessage)
+		return db.User{}, nil, true, dbFailure(err, emailUnconfirmedMessage)
 	}
 	return user, revoked, false, nil
 }

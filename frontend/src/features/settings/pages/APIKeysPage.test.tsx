@@ -22,8 +22,13 @@ function apiKey(id: string, name: string): APIKeyResponse {
 
 // The API as the page uses it: the list, a create that adds a key to it, and
 // a revoke that marks a key revoked (its Revoke button then goes).
-function stubKeys(initial: APIKeyResponse[]) {
+function stubKeys(
+  initial: APIKeyResponse[],
+  /** Fails the first read of the list; the next waits for this. */
+  failedOnce?: Promise<void>,
+) {
   let keys = initial;
+  let reads = 0;
   const json = (body: unknown, status = 200) =>
     Promise.resolve(
       new Response(JSON.stringify(body), {
@@ -45,6 +50,12 @@ function stubKeys(initial: APIKeyResponse[]) {
         return Promise.resolve(new Response("{}", { status: 401 }));
       }
       if (url === "/api/v1/api-keys" && method === "GET") {
+        reads += 1;
+        if (failedOnce !== undefined) {
+          return reads === 1
+            ? json({ error: "internal", message: "Failed" }, 500)
+            : failedOnce.then(() => json(listOf(keys)));
+        }
         return json(listOf(keys));
       }
       if (url === "/api/v1/api-keys" && method === "POST") {
@@ -169,6 +180,31 @@ describe("APIKeysPage — revoked keys", () => {
 });
 
 describe("APIKeysPage — copying a new key", () => {
+  // The create reads the list again; with nothing read before, that is a first
+  // load, whose spinner took the page and the key with it.
+  it("shows it when the list had failed to load", async () => {
+    let answer: () => void = () => undefined;
+    stubKeys(
+      [],
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<APIKeysPage />);
+    await screen.findByText("No API keys yet");
+    await user.click(screen.getByRole("button", { name: "Create API key" }));
+    const form = await screen.findByRole("dialog");
+    await user.type(within(form).getByLabelText("Name"), "deploy02");
+    await user.click(within(form).getByRole("button", { name: "Create key" }));
+    await waitFor(() => {
+      expect(screen.queryByText("No API keys yet")).toBeNull();
+    });
+    answer();
+    expect(await screen.findByText("deploy02")).toBeInTheDocument();
+    expect(screen.getByLabelText("API key")).toHaveValue("nxra_0000example");
+  });
+
   // Shown once: on plain HTTP there is no navigator.clipboard, and the copy
   // comes from the dialog's own field, inside its focus trap. The dialog opens
   // on Copy, not the key: a screen reader would read it aloud.

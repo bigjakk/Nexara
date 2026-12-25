@@ -23,6 +23,7 @@ func TestResettable(t *testing.T) {
 		{"Nexara's system account", db.User{ID: auth.SystemUserID, AuthSource: "local"}, true, ErrSystemAccount},
 		{"an LDAP account", db.User{AuthSource: "ldap", IsActive: true}, false, ErrDirectoryAccount},
 		{"a single sign-on account", db.User{AuthSource: "oidc", IsActive: true}, false, ErrSSOAccount},
+		{"a service user", db.User{AuthSource: "service", IsActive: true}, false, ErrServiceUser},
 		{"a deactivated account", db.User{AuthSource: "local"}, false, ErrDeactivated},
 		{"a deactivated account with --activate", db.User{AuthSource: "local"}, true, nil},
 	} {

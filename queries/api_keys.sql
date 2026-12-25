@@ -48,3 +48,15 @@ WHERE user_id = $1 AND is_revoked = false AND (expires_at IS NULL OR expires_at 
 
 -- name: GetAPIKeyByID :one
 SELECT * FROM api_keys WHERE id = $1;
+
+-- name: ListServiceUserKeyUse :many
+-- For the users list: how many live keys (CountLiveAPIKeysByUser's rule) each service user
+-- has, and when any key of it was last used, revoked and expired ones included.
+SELECT u.id AS user_id,
+       (SELECT count(*) FROM api_keys k
+        WHERE k.user_id = u.id AND k.is_revoked = false AND (k.expires_at IS NULL OR k.expires_at > now()))::bigint AS live_keys,
+       last.last_used_at
+FROM users u
+LEFT JOIN LATERAL (SELECT k.last_used_at FROM api_keys k WHERE k.user_id = u.id AND k.last_used_at IS NOT NULL
+                   ORDER BY k.last_used_at DESC LIMIT 1) last ON true
+WHERE u.auth_source = 'service';

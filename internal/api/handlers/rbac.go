@@ -425,6 +425,12 @@ const (
 	scopeClusterKey        = "user_roles_scope_id_fkey"
 )
 
+// The built-in roles an account can get as it is created (migrations/000016).
+var (
+	adminRoleID  = uuid.MustParse("a0000000-0000-0000-0000-000000000001")
+	viewerRoleID = uuid.MustParse("a0000000-0000-0000-0000-000000000003")
+)
+
 // confirmPortalAccountRequired is the code of the refusal to give a staff role to an
 // account that is a portal customer.
 const confirmPortalAccountRequired = "portal_account_ack_required"

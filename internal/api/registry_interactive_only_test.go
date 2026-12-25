@@ -100,6 +100,12 @@ var interactiveOnlyRoutes = []struct {
 		body: `{"name":"ci"}`,
 		why:  "mint more keys, so that a leaked key outlives its own revocation",
 	},
+	{
+		method: fiber.MethodPost, path: "/api/v1/service-users/:id/api-keys", handler: "APIKeyHandler.CreateForServiceUser",
+		target: "/api/v1/service-users/d4e5f6a7-0000-4000-8000-000000000066/api-keys",
+		body:   `{"name":"ci"}`,
+		why:    "mint itself another key under a service user, which revoking the leaked one does not reach",
+	},
 	// The account's own sessions, profile, factor state, hub and consoles (operator's
 	// decision): what the owner is and where they sign in, not what a key may do.
 	{
@@ -373,9 +379,9 @@ func TestGuard_InteractiveOnlyRoutesAreExactlyTheCredentialRoutes(t *testing.T) 
 	for _, r := range interactiveOnlyRoutes {
 		want[r.method+" "+r.path] = r.why
 	}
-	if len(want) != 20 {
-		t.Fatalf("interactiveOnlyRoutes lists %d routes, want the 20 this guard was written for: change-password, the five TOTP "+
-			"credential routes, logout-all, the revoking of one session, the creation of an API key, and the account's own "+
+	if len(want) != 21 {
+		t.Fatalf("interactiveOnlyRoutes lists %d routes, want the 21 this guard was written for: change-password, the five TOTP "+
+			"credential routes, logout-all, the revoking of one session, the creation of an API key, one's own or a service user's, and the account's own "+
 			"sessions list, profile, hub token, identity, 2FA status, console token, PBS shell token, a portal machine's console token, "+
 			"the portal socket token, and a guest's monitor and key sender", len(want))
 	}

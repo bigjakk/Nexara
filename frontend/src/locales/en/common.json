@@ -149,6 +149,7 @@
     "ociregistrypull": "OCI registry pull"
   },
   "auditActionsFor": {
+    "api_key_created": "API key created for {{person}}",
     "portal_invite": "Portal invite for {{person}}",
     "portal_invite_resend": "New portal invite for {{person}}",
     "portal_invite_resent": "New portal invite for {{person}}",

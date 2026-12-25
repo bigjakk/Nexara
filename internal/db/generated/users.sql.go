@@ -43,7 +43,7 @@ const countUsers = `-- name: CountUsers :one
 SELECT count(*) FROM users WHERE id != '00000000-0000-0000-0000-000000000001'
 `
 
-// Counts every login-capable row in users, including deactivated accounts.
+// Counts every account in users, deactivated ones and service users included.
 // Excludes only the well-known system actor seeded by 000013_system_user —
 // that row exists for audit/task attribution and is not a real account, so
 // it must not satisfy the "fresh install" check (otherwise /auth/setup-status
@@ -57,6 +57,44 @@ func (q *Queries) CountUsers(ctx context.Context) (int64, error) {
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const createServiceUser = `-- name: CreateServiceUser :one
+INSERT INTO users (email, password_hash, display_name, is_active, role, auth_source)
+VALUES ($1::text, '', $2::text, true, 'user', 'service')
+RETURNING id, email, password_hash, display_name, is_active, totp_secret, created_at, updated_at, role, auth_source, auth_epoch, deactivated_by_directory, ldap_login_name, oidc_issuer, oidc_subject, ldap_config_id, ldap_entry_id
+`
+
+type CreateServiceUserParams struct {
+	Name        string `json:"name"`
+	DisplayName string `json:"display_name"`
+}
+
+// An account for a program, which signs in with API keys only (migrations/000193): its name
+// is stored as the email, without an @, and it has no password.
+func (q *Queries) CreateServiceUser(ctx context.Context, arg CreateServiceUserParams) (User, error) {
+	row := q.db.QueryRow(ctx, createServiceUser, arg.Name, arg.DisplayName)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.PasswordHash,
+		&i.DisplayName,
+		&i.IsActive,
+		&i.TotpSecret,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Role,
+		&i.AuthSource,
+		&i.AuthEpoch,
+		&i.DeactivatedByDirectory,
+		&i.LdapLoginName,
+		&i.OidcIssuer,
+		&i.OidcSubject,
+		&i.LdapConfigID,
+		&i.LdapEntryID,
+	)
+	return i, err
 }
 
 const createUser = `-- name: CreateUser :one

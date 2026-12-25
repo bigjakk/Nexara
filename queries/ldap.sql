@@ -145,12 +145,13 @@ ORDER BY email;
 
 -- name: ListActiveGlobalPermissionHolders :many
 -- The active accounts that hold this permission globally through a role, the system
--- account aside: a sync never deactivates the last of them for manage:user.
+-- account and service users aside: a sync never deactivates the last of them for
+-- manage:user, and a service user, which nobody can sign in with, is no substitute.
 SELECT DISTINCT u.id FROM users u
 JOIN user_roles ur ON ur.user_id = u.id AND ur.scope_type = 'global'
 JOIN role_permissions rp ON rp.role_id = ur.role_id
 JOIN permissions p ON p.id = rp.permission_id
-WHERE u.is_active AND p.action = sqlc.arg(action) AND p.resource = sqlc.arg(resource)
+WHERE u.is_active AND u.auth_source <> 'service' AND p.action = sqlc.arg(action) AND p.resource = sqlc.arg(resource)
   AND u.id <> '00000000-0000-0000-0000-000000000001';
 
 -- name: ClaimLDAPSyncLease :one

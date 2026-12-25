@@ -28,6 +28,7 @@ FROM users u
 WHERE u.id = $9
   AND u.auth_epoch = $10
   AND u.is_active
+  AND u.auth_source <> 'service'
 FOR SHARE OF u
 RETURNING id, user_id, token_hash, user_agent, ip_address, is_revoked, created_at, expires_at, last_used_at, device_name, device_type, device_id, user_role, previous_token_hash, rotated_at
 `
@@ -74,6 +75,8 @@ type CreateSessionAtEpochParams struct {
 //	is_active   an account deactivated since the check cannot sign in. A
 //	            deactivation through the API bumps the epoch as well; this also
 //	            covers a path that deactivates without revoking (an LDAP sync).
+//	auth_source a service user (migrations/000193) never signs in, whatever sign-in
+//	            path were to take one for a person.
 //	FOR SHARE   the lock that orders this insert against a revoke-all. The insert
 //	            alone takes only FOR KEY SHARE on the users row, through the
 //	            foreign key, and that does not conflict with the UPDATE that bumps

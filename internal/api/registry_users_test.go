@@ -12,11 +12,14 @@ import (
 )
 
 // userRouteCount is how many endpoints registerUserEndpoints declares. It is
-// ALL 4 of UserHandler's routes; nothing in this domain was left legacy. The
+// the 4 of UserHandler's routes that were migrated, then the newer ones below. The
 // admin TOTP reset that shares their path prefix is TOTPHandler's route and is
 // counted with the TOTP domain. See vmRouteCount in registry_vms_test.go for
 // why the registry total is a sum of per-domain constants.
-const userRouteCount = 4 + userSSOLinkRouteCount
+const userRouteCount = 4 + userSSOLinkRouteCount + serviceUserRouteCount
+
+// serviceUserRouteCount is the creation of a service user, newer than the migration too.
+const serviceUserRouteCount = 1
 
 // userSSOLinkRouteCount is the link resets — single sign-on (one account, every
 // account) and directory (one account) — which came after the migration the tally
@@ -60,6 +63,7 @@ var userRoutesOutsideTheClusterCheckShape = map[string]string{
 	"DELETE /api/v1/users/:id/sso-link":       "a Nexara account is instance-wide; the path names no cluster",
 	"DELETE /api/v1/users/:id/directory-link": "a Nexara account is instance-wide; the path names no cluster",
 	"DELETE /api/v1/oidc/links":               "every SSO account of the install; the path names no cluster",
+	"POST /api/v1/service-users":              "a Nexara account is instance-wide; the path names no cluster",
 }
 
 // declaredUserEndpoints returns every declaration in this domain, keyed
@@ -78,12 +82,12 @@ func declaredUserEndpoints(t *testing.T) map[string]Endpoint {
 // kept in UserHandler.Update because its second one is conditional.
 func TestUserRoutesDeclareTheSamePermissionTheyEnforced(t *testing.T) {
 	declared := declaredUserEndpoints(t)
-	if len(declared) != userRouteCount-userSSOLinkRouteCount {
-		t.Fatalf("the registry declares %d user routes, want %d", len(declared), userRouteCount-userSSOLinkRouteCount)
+	if len(declared) != userRouteCount-userSSOLinkRouteCount-serviceUserRouteCount {
+		t.Fatalf("the registry declares %d user routes, want %d", len(declared), userRouteCount-userSSOLinkRouteCount-serviceUserRouteCount)
 	}
-	if len(userLegacyPermissions) != userRouteCount-userSSOLinkRouteCount {
+	if len(userLegacyPermissions) != userRouteCount-userSSOLinkRouteCount-serviceUserRouteCount {
 		t.Fatalf("userLegacyPermissions has %d entries, want %d — the table must cover every migrated route",
-			len(userLegacyPermissions), userRouteCount-userSSOLinkRouteCount)
+			len(userLegacyPermissions), userRouteCount-userSSOLinkRouteCount-serviceUserRouteCount)
 	}
 
 	calls, hoisted := 0, 0
@@ -374,5 +378,25 @@ func TestUserSSOLinkResetIsGatedByManageUser(t *testing.T) {
 		if e.Permissions.Check == nil || e.Permissions.Describe() != "manage:user" || e.Permissions.Check.Scope != ScopeGlobal {
 			t.Errorf("%s declares %q, want a global manage:user Check", path, e.Permissions.Describe())
 		}
+	}
+}
+
+// TestServiceUserName: the name is one name however it is typed, and never one an address, a
+// directory's or a person's, could be.
+func TestServiceUserName(t *testing.T) {
+	cap := &capture{}
+	app := newRegistryApp(t, noAuth(), probeUserEndpoint(t, fiber.MethodPost, serviceUserScope, cap))
+	for name, want := range map[string]int{
+		"backup-bot": fiber.StatusNoContent, "a": fiber.StatusNoContent, "ci_2.prod": fiber.StatusNoContent,
+		"Backup": fiber.StatusBadRequest, "bot@example.com": fiber.StatusBadRequest, "-bot": fiber.StatusBadRequest,
+		"bot.": fiber.StatusBadRequest, "a b": fiber.StatusBadRequest, "": fiber.StatusBadRequest,
+		strings.Repeat("a", 65): fiber.StatusBadRequest,
+	} {
+		if status, env := send(t, app, jsonRequest(http.MethodPost, serviceUserScope, `{"name":"`+name+`"}`)); status != want {
+			t.Errorf("name %q = %d (%q), want %d", name, status, env.Message, want)
+		}
+	}
+	if cap.params.String("rbac_role") != "none" {
+		t.Errorf("without rbac_role it starts with %q, want none", cap.params.String("rbac_role"))
 	}
 }

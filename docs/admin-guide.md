@@ -508,6 +508,8 @@ An account that can manage users and roles and has no second factor is recommend
 - Creating one needs a global `manage:api_key`, which every built-in role holds. An account holds at most 25 unrevoked keys, expired ones counted. `manage:user` lists and revokes other users' keys through the API (`/api/v1/admin/api-keys`).
 - In the audit log, what a key does is recorded under its owner, and each entry made by a request that used the key carries `api_key_id` in its details: the key's `id` as `GET /api/v1/api-keys` returns it. Entries that background code writes later (a migration's own progress and failure entries, DRS moves, scheduled and collector entries) do not carry it, and ordinary reads are not audited at all. The key's `last_used_ip` and `last_used_at`, in the same list, hold the address and time of its most recent request only, as Nexara sees the address (the proxy's, unless `TRUSTED_PROXIES` is set).
 
+For a script that should not depend on your account, use a key of a [service user](#service-users) instead.
+
 **API reference** on that page opens the live catalog of every route, with its permission and parameters, for any signed-in user.
 
 ---
@@ -523,6 +525,21 @@ The **first** user self-registers via the registration page and is automatically
 To add a user, go to **Admin > Users** and click **Create user**, then supply an email, a password, an optional display name and a **Role**: **Viewer**, given globally, which reads every cluster, guest and user, or **No role (portal only)**, for a customer, who needs none. Invite a customer from the guest's **Portal** tab instead where you can. Assign anything more from the user's role dialog.
 
 Creating a user takes the `manage:user` permission, which the Admin role carries. Until this release it took the legacy `role` field being `admin`, which only the first user had, so someone granted the Admin role got 403 *Only admins can register new users*.
+
+### Service Users
+
+A **service user** is an account for a script or an integration. It has roles and API keys, but no email address, password or two-factor setup, and nobody can sign in with it, so its keys do not depend on a person's account and the audit log names the service user for what they do.
+
+1. On **Admin > Users**, under **Service users**, click **Create service user**
+2. Give it a **Name** (lowercase letters, digits, dots, dashes and underscores; it cannot be changed later), an optional **Display name**, and a **Role**: **Viewer**, given globally, or **No role**
+3. Its **API keys** dialog opens: click **Create API key** and copy the key, which is shown once. Keys work as described under [API Keys](#api-keys)
+4. For any other role, click **Manage roles** on its row, as for a user
+
+The list shows how many of its keys work now and when one was last used. **API keys** on a row adds or revokes keys at any time; to replace one, create the new key, switch the script over, then revoke the old one. **Active** turned off refuses all its keys at once, and turned on again lets them work again. **More > Delete service user** removes the account with its keys; as for a person, it is refused once the account has created an alert rule, a report or another record that names it ([below](#managing-users)). Its audit entries stay but no longer show its name, so deactivate it instead when you want to keep that.
+
+A role you give or take away applies at once to the keys it already has, whoever holds them. Its keys also keep working when the administrator who created them leaves or is deactivated: the audit log says who created each one, so revoke those you do not trust.
+
+Creating and managing service users takes `manage:user`. Creating a key for one that holds a role other than Viewer also takes `manage:role`, since whoever has the key acts with that role. A key cannot create keys, its own service user's included: that takes a signed-in administrator. A service user cannot be invited to the [self-service portal](#self-service-portal). The audit log records `service_user_created`, and `api_key_created` naming the service user.
 
 ### Managing Users
 
@@ -551,6 +568,7 @@ Each user has an auth source:
 - **local** — email + password stored in Nexara
 - **ldap** — authenticated against LDAP/Active Directory
 - **oidc** — authenticated via OIDC/SSO provider
+- **service** — a [service user](#service-users), which has API keys and never signs in
 
 LDAP and OIDC users are provisioned automatically (JIT) on first login. **Create user** always makes a local account, so a single-sign-on account cannot be created ahead of its first sign-in: turn on **Auto-provision users** in the OIDC configuration before people first sign in, or an identity with no account is refused. An existing local account with the same address is never taken over, with one exception: an account a portal invite created that has not set its password yet, and that holds no role, becomes the directory or SSO account at that first sign-in (for SSO, only when the provider marks the address verified), keeping its portal machines; its set-password link stops working, and the audit log records `pending_account_adopted` under it.
 
@@ -570,7 +588,7 @@ It asks for the new password twice without showing it, or reads one line when th
 - `--activate` also reactivates a deactivated account (recorded as `user_updated`). Without it, a deactivated account is refused. Reactivating it makes its API keys work again, so add `--revoke-api-keys` unless you trust every one of them.
 - `--revoke-api-keys` also revokes every API key of the account (recorded as `api_keys_revoked_all`). Use it when the account may have been taken over.
 
-LDAP and single sign-on accounts are refused: their password is reset in the directory or at the identity provider. To set a password by hand in the database instead, see [Reset admin password](installation.md#reset-admin-password). Do not delete rows from `users` to bring back the first-run setup, because other records reference them.
+LDAP and single sign-on accounts are refused: their password is reset in the directory or at the identity provider. So is a service user, which has none. To set a password by hand in the database instead, see [Reset admin password](installation.md#reset-admin-password). Do not delete rows from `users` to bring back the first-run setup, because other records reference them.
 
 ---
 

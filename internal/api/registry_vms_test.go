@@ -483,7 +483,7 @@ var registryDomainRouteCounts = map[string]int{
 	"registerRollingUpdateEndpoints":      rollingRouteCount,
 	"registerRBACEndpoints":               rbacRouteCount,
 	"registerUserEndpoints":               userRouteCount,
-	"registerAPIKeyEndpoints":             apiKeyRouteCount,
+	"registerAPIKeyEndpoints":             apiKeyRouteCount + serviceKeyRouteCount,
 	"registerPortalEndpoints":             portalRouteCount,
 	"registerPortalPowerEndpoints":        portalPowerRouteCount,
 	"registerPortalActivityEndpoints":     portalActivityRouteCount,

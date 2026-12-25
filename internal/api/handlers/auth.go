@@ -690,9 +690,9 @@ func (h *AuthHandler) Register(c fiber.Ctx) error {
 	// assigned is not created, so the caller never hears 201 for an account that lacks
 	// the role it was given.
 	noRole := !firstUser && req.RBACRole == "none"
-	rbacRoleID := uuid.MustParse("a0000000-0000-0000-0000-000000000003") // Viewer
+	rbacRoleID := viewerRoleID
 	if role == "admin" {
-		rbacRoleID = uuid.MustParse("a0000000-0000-0000-0000-000000000001") // Admin
+		rbacRoleID = adminRoleID
 	}
 	if !noRole {
 		if _, err := q.AssignUserRole(c.Context(), db.AssignUserRoleParams{
@@ -877,7 +877,8 @@ func (h *AuthHandler) Login(c fiber.Ctx, p *apischema.Params) error {
 	// as an address that names no account: no password can sign in to it, and a
 	// directory user with the address takes it over (adoptPendingAccount), so the
 	// directory is asked as for an unknown address, the same answer and time.
-	if err == nil && user.AuthSource == "local" && user.PasswordHash == "" {
+	// A service user signs in to nothing (service_users.go), so its name is taken the same way.
+	if err == nil && (user.AuthSource == authSourceService || user.AuthSource == "local" && user.PasswordHash == "") {
 		err = pgx.ErrNoRows
 	}
 	if err != nil {

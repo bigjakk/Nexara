@@ -59,7 +59,8 @@ export interface UserListItem {
   /** Only in the answer to an address change: no password yet, send a new invite. */
   invite_needed?: boolean;
   is_active: boolean;
-  auth_source: "local" | "ldap" | "oidc";
+  /** "service": an account for a program, whose email is its name. */
+  auth_source: "local" | "ldap" | "oidc" | "service";
   totp_enabled: boolean;
   /**
    * An SSO account bound to its identity provider's subject. Sent only to a
@@ -71,6 +72,12 @@ export interface UserListItem {
    * objectGUID). Sent only to a caller who holds manage:user.
    */
   directory_linked?: boolean;
+  /**
+   * A service user's keys that work now, and when any key of it was last used.
+   * Sent only to a caller who holds manage:user.
+   */
+  api_key_count?: number;
+  api_key_last_used_at?: string;
   created_at: string;
   updated_at: string;
 }

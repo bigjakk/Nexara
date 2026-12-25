@@ -439,6 +439,15 @@ func (s *epochStore) doQueryRow(name string, args []any, remember func(func())) 
 		s.users[u.ID] = u
 		remember(func() { delete(s.users, u.ID) })
 		return authFakeRow{value: *u}
+	case "CreateServiceUser": // name, display_name
+		u := &db.User{ID: uuid.New(), Email: args[0].(string), DisplayName: args[1].(string), IsActive: true, Role: "user", AuthSource: "service"}
+		s.users[u.ID] = u
+		remember(func() { delete(s.users, u.ID) })
+		return authFakeRow{value: *u}
+	case "CountActiveAPIKeysByUser":
+		return authFakeScalar{value: int64(0)}
+	case "CreateAPIKey": // user_id, name, key_prefix, key_hash, expires_at
+		return authFakeRow{value: db.ApiKey{ID: uuid.New(), UserID: args[0].(uuid.UUID), Name: args[1].(string), KeyPrefix: args[2].(string)}}
 	case "AssignUserRole":
 		if _, ok := s.roles[args[1].(uuid.UUID)]; s.roles != nil && !ok {
 			return authFakeRow{err: &pgconn.PgError{Code: "23503", ConstraintName: "user_roles_role_id_fkey"}}
@@ -732,6 +741,14 @@ func (s *epochStore) doQuery(name string, args []any, remember func(func())) (pg
 				DirectoryLinked: u.LdapConfigID.Valid})
 		}
 		return &authFakeRows{items: items}, nil
+	case "ListServiceUserKeyUse":
+		var items []any
+		for _, u := range s.users {
+			if u.AuthSource == "service" {
+				items = append(items, db.ListServiceUserKeyUseRow{UserID: u.ID, LiveKeys: 1})
+			}
+		}
+		return &authFakeRows{items: items}, nil
 	case "CountPortalMachinesByUser": // cluster_ids, container_cluster_ids, vm_cluster_ids, user_ids
 		var items []any
 		for _, id := range args[3].([]uuid.UUID) {
@@ -962,6 +979,16 @@ func newEpochApp(t *testing.T, store *epochStore, opts epochOptions) *epochApp {
 		app.Post("/auth/totp/recovery-codes/regenerate", withRequestParams(t, totpConfirmSetupMirror(), nil, a.totp.RegenerateRecoveryCodes))
 	}
 	app.Put("/users/:id", withRequestParams(t, epochUserUpdateMirror(), []string{"id"}, uh.Update))
+	app.Post("/service-users", withRequestParams(t, apischema.Properties{
+		"name":         {Type: apischema.String},
+		"display_name": {Type: apischema.String, Optional: true},
+		"rbac_role":    {Type: apischema.String, Optional: true, Default: "none"},
+	}, nil, uh.CreateServiceUser))
+	app.Post("/service-users/:id/api-keys", withRequestParams(t, apischema.Properties{
+		"id":         {Type: apischema.String, Format: "uuid", Source: apischema.SourcePath},
+		"name":       {Type: apischema.String},
+		"expires_in": {Type: apischema.Integer, Optional: true},
+	}, []string{"id"}, NewAPIKeyHandler(queries, nil).CreateForServiceUser))
 	app.Get("/users", withRequestParams(t, apischema.Properties{}, nil, uh.List))
 	app.Get("/users/:id", withRequestParams(t, apischema.Properties{
 		"id": {Type: apischema.String, Format: "uuid", Source: apischema.SourcePath}}, []string{"id"}, uh.Get))

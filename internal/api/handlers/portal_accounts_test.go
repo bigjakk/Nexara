@@ -267,10 +267,19 @@ func TestPasswordResetRequestAnswersAlike(t *testing.T) {
 	}
 }
 
-// A pending account is refused like an unknown address: the same 401 and reason class.
+// A pending account, and a service user, are refused like an unknown address: the same 401 and
+// reason class.
 func TestLoginRefusesAPendingAccountLikeAnUnknownOne(t *testing.T) {
 	t.Parallel()
-	u := pendingUser("invited@example.com")
+	service := pendingUser("backup-bot")
+	service.AuthSource = authSourceService
+	for _, u := range []db.User{pendingUser("invited@example.com"), service} {
+		t.Run(u.Email, func(t *testing.T) { loginRefusedAsUnknown(t, u) })
+	}
+}
+
+func loginRefusedAsUnknown(t *testing.T, u db.User) {
+	t.Parallel()
 	a := newEpochApp(t, newEpochStore(u), epochOptions{})
 	a.auth.SetPasswordLockoutStore(a.rdb)
 	ran := 0

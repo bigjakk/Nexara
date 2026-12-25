@@ -54,6 +54,7 @@ var (
 	ErrNoAccount        = errors.New("no account has this address")
 	ErrSystemAccount    = errors.New("this is Nexara's internal account for background work, which never signs in")
 	ErrDirectoryAccount = errors.New("this is an LDAP account: its password is reset in the directory, not in Nexara")
+	ErrServiceUser      = errors.New("this is a service user: it has no password, only API keys")
 	ErrSSOAccount       = errors.New("this is a single sign-on account: its password is reset at the identity provider, not in Nexara")
 	ErrDeactivated      = errors.New("this account is deactivated: add --activate to reactivate it as part of the reset")
 	ErrAccountChanged   = errors.New("the account changed while the command ran (a password change, another reset or a deactivation), " +
@@ -216,6 +217,8 @@ func resettable(user db.User, opts Options) error {
 		return ErrDirectoryAccount
 	case user.AuthSource == "oidc":
 		return ErrSSOAccount
+	case user.AuthSource == "service":
+		return ErrServiceUser
 	case user.AuthSource != "local":
 		return fmt.Errorf("this account signs in through %q, not with a password Nexara keeps", user.AuthSource)
 	case !user.IsActive && !opts.Activate:

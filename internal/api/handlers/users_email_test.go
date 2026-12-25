@@ -153,12 +153,14 @@ func TestUsersUpdate_OwnEmail(t *testing.T) {
 	}
 }
 
-// A directory's or provider's address is not Nexara's to change.
+// A directory's or provider's address is not Nexara's to change, and a service user has none.
 func TestPrepareEmailChange_NotLocal(t *testing.T) {
 	t.Parallel()
 	h := &UserHandler{}
-	_, err := h.prepareEmailChange(nil, db.User{AuthSource: "oidc", Email: "a@example.com", CreatedAt: time.Now()}, "b@example.com")
-	if !errors.Is(err, errEmailNotLocal) {
-		t.Errorf("err = %v, want not_local", err)
+	for source, want := range map[string]error{"oidc": errEmailNotLocal, authSourceService: errServiceUser} {
+		_, err := h.prepareEmailChange(nil, db.User{AuthSource: source, Email: "a", CreatedAt: time.Now()}, "b@example.com")
+		if !errors.Is(err, want) {
+			t.Errorf("%s: err = %v, want %v", source, err, want)
+		}
 	}
 }

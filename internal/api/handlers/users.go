@@ -96,6 +96,10 @@ type userListResponse struct {
 	// PortalMachines is how many active portal machines the account owns or belongs to: the list
 	// only, and only for a caller who holds manage:portal somewhere.
 	PortalMachines *int64 `json:"portal_machines,omitempty"`
+	// APIKeyCount and APIKeyLastUsedAt are a service user's live keys and when any key of it
+	// was last used: the list only, and shown as sso_linked is (ssoLinkedFor).
+	APIKeyCount      *int64  `json:"api_key_count,omitempty"`
+	APIKeyLastUsedAt *string `json:"api_key_last_used_at,omitempty"`
 	// InviteNeeded answers only a change of address of an account that has no password
 	// yet: its links stopped working, so staff send a new invite.
 	InviteNeeded bool `json:"invite_needed,omitempty"`
@@ -158,6 +162,17 @@ func (h *UserHandler) List(c fiber.Ctx, _ *apischema.Params) error {
 		}
 	}
 
+	keyUse := map[uuid.UUID]db.ListServiceUserKeyUseRow{}
+	if showLinks {
+		rows, err := h.queries.ListServiceUserKeyUse(c.Context())
+		if err != nil {
+			return fiber.NewError(fiber.StatusInternalServerError, "Failed to list users")
+		}
+		for _, r := range rows {
+			keyUse[r.UserID] = r
+		}
+	}
+
 	resp := make([]userListResponse, len(users))
 	for i, u := range users {
 		var roles []string
@@ -184,6 +199,9 @@ func (h *UserHandler) List(c fiber.Ctx, _ *apischema.Params) error {
 		if portalMachines != nil {
 			n := portalMachines[u.ID]
 			resp[i].PortalMachines = &n
+		}
+		if use, ok := keyUse[u.ID]; ok {
+			resp[i].APIKeyCount, resp[i].APIKeyLastUsedAt = &use.LiveKeys, tsPtr(use.LastUsedAt)
 		}
 	}
 

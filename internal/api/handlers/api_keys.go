@@ -20,7 +20,8 @@ import (
 
 // All 6 routes are declared in internal/api/registry_api_keys.go, which states
 // their permission and their parameters; nothing below re-checks either. Four
-// take manage:api_key and the two admin ones take manage:user.
+// take manage:api_key and the two admin ones take manage:user. A service user's
+// keys have routes of their own (service_users.go).
 //
 // What stays here is what the declaration cannot see: the refusal to mint a key
 // while authenticated BY a key, the per-user cap, and the ownership check on
@@ -110,6 +111,16 @@ func textPtr(t pgtype.Text) *string {
 // key that would outlive it for good. The handler does not ask how the caller
 // authenticated.
 func (h *APIKeyHandler) Create(c fiber.Ctx, p *apischema.Params) error {
+	userID, ok := c.Locals("user_id").(uuid.UUID)
+	if !ok {
+		return fiber.NewError(fiber.StatusUnauthorized, "Authentication required")
+	}
+	return h.mintKey(c, p, userID, nil)
+}
+
+// mintKey makes a key of ownerID's from the request's name and expires_in, records it with
+// details (nil: none) and answers it, the only time the key itself is shown.
+func (h *APIKeyHandler) mintKey(c fiber.Ctx, p *apischema.Params, ownerID uuid.UUID, details func(db.ApiKey) json.RawMessage) error {
 	// Absent means "never expires", which is why this is an OptInt read rather
 	// than a zero test: the supplied flag tells the two apart, and no declared
 	// default could set it (apischema.Property.Default).
@@ -121,13 +132,8 @@ func (h *APIKeyHandler) Create(c fiber.Ctx, p *apischema.Params) error {
 		}
 	}
 
-	userID, ok := c.Locals("user_id").(uuid.UUID)
-	if !ok {
-		return fiber.NewError(fiber.StatusUnauthorized, "Authentication required")
-	}
-
 	// Enforce per-user key limit.
-	count, err := h.queries.CountActiveAPIKeysByUser(c.Context(), userID)
+	count, err := h.queries.CountActiveAPIKeysByUser(c.Context(), ownerID)
 	if err != nil {
 		return fiber.NewError(fiber.StatusInternalServerError, "Failed to check API key count")
 	}
@@ -149,7 +155,7 @@ func (h *APIKeyHandler) Create(c fiber.Ctx, p *apischema.Params) error {
 	keyHash := auth.HashToken(fullKey)
 
 	apiKey, err := h.queries.CreateAPIKey(c.Context(), db.CreateAPIKeyParams{
-		UserID:    userID,
+		UserID:    ownerID,
 		Name:      p.String("name"),
 		KeyPrefix: keyPrefix,
 		KeyHash:   keyHash,
@@ -159,7 +165,11 @@ func (h *APIKeyHandler) Create(c fiber.Ctx, p *apischema.Params) error {
 		return fiber.NewError(fiber.StatusInternalServerError, "Failed to create API key")
 	}
 
-	AuditLog(c, h.queries, h.eventPub, pgtype.UUID{}, "api_key", apiKey.ID.String(), "api_key_created", nil)
+	var recorded json.RawMessage
+	if details != nil {
+		recorded = details(apiKey)
+	}
+	AuditLog(c, h.queries, h.eventPub, pgtype.UUID{}, "api_key", apiKey.ID.String(), "api_key_created", recorded)
 
 	return c.Status(fiber.StatusCreated).JSON(createAPIKeyResponse{
 		ID:        apiKey.ID,
@@ -178,7 +188,12 @@ func (h *APIKeyHandler) List(c fiber.Ctx, _ *apischema.Params) error {
 		return fiber.NewError(fiber.StatusUnauthorized, "Authentication required")
 	}
 
-	keys, err := h.queries.ListAPIKeysByUser(c.Context(), userID)
+	return h.listKeysOf(c, userID)
+}
+
+// listKeysOf answers an account's keys, as their owner sees them.
+func (h *APIKeyHandler) listKeysOf(c fiber.Ctx, ownerID uuid.UUID) error {
+	keys, err := h.queries.ListAPIKeysByUser(c.Context(), ownerID)
 	if err != nil {
 		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list API keys")
 	}

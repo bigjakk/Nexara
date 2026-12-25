@@ -12,10 +12,14 @@ import (
 )
 
 // apiKeyRouteCount is how many endpoints registerAPIKeyEndpoints declares. It
-// is ALL 6 of APIKeyHandler's routes; nothing in this domain was left legacy.
+// is the 6 of APIKeyHandler's routes that were migrated, then a service user's.
 // See vmRouteCount in registry_vms_test.go for why the registry total is a sum
 // of per-domain constants.
 const apiKeyRouteCount = 6
+
+// serviceKeyRouteCount is a service user's keys, which came after the migration the
+// tally below records.
+const serviceKeyRouteCount = 2
 
 const testAPIKeyID = "d4e5f6a7-0000-4000-8000-000000000055"
 
@@ -45,6 +49,9 @@ var apiKeyRoutesOutsideTheClusterCheckShape = map[string]string{
 	"DELETE /api/v1/api-keys/:id":       "an API key belongs to a Nexara account; the path names no cluster",
 	"GET /api/v1/admin/api-keys":        "the instance-wide admin view; the path names no cluster",
 	"DELETE /api/v1/admin/api-keys/:id": "the instance-wide admin view; the path names no cluster",
+
+	"GET /api/v1/service-users/:id/api-keys":  "a service user is instance-wide; the path names no cluster",
+	"POST /api/v1/service-users/:id/api-keys": "Deferred: manage:user always, plus manage:role when the service user holds more than Viewer",
 }
 
 // declaredAPIKeyEndpoints returns every declaration in this domain, keyed

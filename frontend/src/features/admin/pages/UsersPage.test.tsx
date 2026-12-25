@@ -9,7 +9,7 @@ import { UsersPage } from "./UsersPage";
 
 const account = (
   email: string,
-  source: "oidc" | "ldap",
+  source: "oidc" | "ldap" | "service",
   linked: boolean,
 ): UserListItem => ({
   id: email,
@@ -22,7 +22,9 @@ const account = (
   totp_enabled: false,
   ...(source === "oidc"
     ? { sso_linked: linked }
-    : { directory_linked: linked }),
+    : source === "ldap"
+      ? { directory_linked: linked }
+      : { api_key_count: 2 }),
   created_at: "",
   updated_at: "",
 });
@@ -40,6 +42,7 @@ vi.mock("../api/rbac-queries", () => ({
         portal_machines: 2,
       },
       account("erin@example.com", "ldap", false),
+      account("backup-bot", "service", false),
     ],
     isLoading: false,
   }),
@@ -67,7 +70,7 @@ describe("UsersPage", () => {
   // page's own manage:user guard does not give.
   it.each<[string, string[], number]>([
     ["on a cluster only", ["manage:user"], 0],
-    ["install-wide", ["manage:user", "manage:role"], 4],
+    ["install-wide", ["manage:user", "manage:role"], 5],
   ])(
     "with manage:role %s (install-wide: %j) offers Manage roles on %i rows",
     (_scope, globalPermissions, rows) => {
@@ -81,6 +84,22 @@ describe("UsersPage", () => {
       ).toHaveLength(rows);
     },
   );
+
+  // It has no address, second factor or sign-in to show or edit.
+  it("lists a service user apart from the people, with its keys", () => {
+    renderWithProviders(<UsersPage />);
+    expect(screen.getByText(/^4 accounts/)).toBeVisible();
+    const panel = within(screen.getByRole("region", { name: "Service users" }));
+    expect(panel.getByText("backup-bot")).toBeVisible();
+    expect(panel.getByRole("cell", { name: "2" })).toBeVisible();
+    expect(
+      panel.getByRole("button", { name: "API keys of backup-bot" }),
+    ).toBeVisible();
+    expect(panel.queryByText("erin@example.com")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Edit backup-bot" }),
+    ).toBeNull();
+  });
 
   it("marks only an account with portal machines", () => {
     renderWithProviders(<UsersPage />);
