@@ -20,13 +20,15 @@ beforeEach(() => {
   vi.mocked(apiClient.delete).mockResolvedValue({ status: "notfound" });
 });
 
-// Upload sends the key from a password field and leaves it in no cache, Check
-// posts, and Remove deletes only after Proxmox's own question is answered.
+// Upload sends the key from a password field, leaves it in no cache and has the
+// node list, which shows the support level, read again. Check posts, and Remove
+// deletes only after Proxmox's own question is answered.
 it("uploads, checks and removes the key, asking before the removal", async () => {
   const user = setupUser();
   const { queryClient } = renderWithProviders(
     <NodeSubscriptionActions clusterId="c1" nodeName="pve-01" />,
   );
+  const readAgain = vi.spyOn(queryClient, "invalidateQueries");
 
   await user.click(screen.getByRole("button", { name: "Upload key" }));
   const field = screen.getByLabelText("Subscription Key");
@@ -48,6 +50,10 @@ it("uploads, checks and removes the key, asking before the removal", async () =>
           .map((m) => m.state.variables),
       ),
     ).not.toContain(KEY);
+  });
+
+  expect(readAgain).toHaveBeenCalledWith({
+    queryKey: ["clusters", "c1", "nodes"],
   });
 
   await user.click(screen.getByRole("button", { name: "Check" }));

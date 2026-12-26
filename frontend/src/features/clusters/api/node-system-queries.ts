@@ -58,7 +58,8 @@ export type NodeSubscriptionChange =
  * PUT, POST or DELETE …/subscription. The variables hold the key, so the call
  * is dropped as soon as nothing observes it (`gcTime: 0`) and the hook is
  * mounted by the dialog that sends it: the key is write-only. Each answers the
- * subscription as the GET shows it, and the read is made again.
+ * subscription as the GET shows it, and the read is made again, with the node
+ * list, whose rows show the support level.
  */
 export function useNodeSubscriptionChange(clusterId: string, nodeName: string) {
   const queryClient = useQueryClient();
@@ -78,7 +79,7 @@ export function useNodeSubscriptionChange(clusterId: string, nodeName: string) {
     },
     onSettled: () =>
       queryClient.invalidateQueries({
-        queryKey: ["clusters", clusterId, "nodes", nodeName, "subscription"],
+        queryKey: ["clusters", clusterId, "nodes"],
       }),
   });
 }
