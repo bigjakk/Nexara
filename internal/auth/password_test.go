@@ -113,6 +113,10 @@ func TestRunDummyBcrypt_TimingParity(t *testing.T) {
 	if got, err := bcrypt.Cost(prodDummy); err != nil || got != bcryptCost {
 		t.Errorf("production dummy hash cost = %d (%v), want %d", got, err, bcryptCost)
 	}
+	// It is written out in password.go: a broken one would fail at once, with no work done.
+	if err := bcrypt.CompareHashAndPassword(prodDummy, []byte(dummySeed)); err != nil {
+		t.Errorf("the production dummy hash is not dummySeed's: %v", err)
+	}
 
 	defer SetBcryptCostForTesting(8)()
 	hash, err := HashPassword("Str0ng!Pass")

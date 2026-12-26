@@ -50,29 +50,28 @@ func costOr(production int) int {
 	return production
 }
 
-// dummyHashes holds, per work factor, a precomputed bcrypt hash used to pad
-// authentication failure paths so that login response time does not reveal
-// whether a given email maps to a real local account. Production only ever
-// uses bcryptCost, computed at package init.
+// productionDummyHash is a bcrypt hash used to pad authentication failure paths so
+// that login response time does not reveal whether a given email maps to a real
+// local account: dummySeed at bcryptCost. It is written out because computing it
+// takes 0.3 s, which every start of the program paid, `nexara healthcheck` every
+// ten seconds included.
+const productionDummyHash = "$2a$12$yylVbkZza7Pr12L8Ps8UNet3gXcMWuM3hpX/GBjCGkQfZg9DmO3Nm"
+
+// dummySeed is arbitrary and public: typed as a password, it matches the dummy hash.
+const dummySeed = "nexara-dummy-bcrypt-seed"
+
+// dummyHashes holds the dummy hash at each other work factor, which only tests use.
 var dummyHashes sync.Map // int → []byte
 
-func init() {
-	// Refuse to start rather than serve logins without timing parity. A test
-	// binary computes it on first use instead, at the cost the test set.
-	if !testing.Testing() {
-		dummyHash(bcryptCost)
-	}
-}
-
-// dummyHash returns the dummy hash at cost. The seed string is arbitrary — it
-// is never compared against real plaintext, only used to produce a hash with
-// the same cost factor as a real one. RunDummyBcrypt verifies a different
-// password, so the comparison is always guaranteed to fail.
+// dummyHash returns the dummy hash at cost.
 func dummyHash(cost int) []byte {
+	if cost == bcryptCost {
+		return []byte(productionDummyHash)
+	}
 	if h, ok := dummyHashes.Load(cost); ok {
 		return h.([]byte)
 	}
-	h, err := bcrypt.GenerateFromPassword([]byte("nexara-dummy-bcrypt-seed"), cost)
+	h, err := bcrypt.GenerateFromPassword([]byte(dummySeed), cost)
 	if err != nil {
 		// bcrypt.GenerateFromPassword can only error if cost is out of range,
 		// which bcryptCost and SetBcryptCostForTesting's check rule out.
@@ -106,8 +105,8 @@ func CheckPassword(hash, password string) error {
 // password login, inactive account) so login response time does not leak
 // whether the email maps to a real local account.
 //
-// The result is intentionally discarded — the comparison is guaranteed to
-// fail for any caller-provided password.
+// The result is discarded on purpose: dummySeed itself matches, and must be
+// refused like any other password.
 func RunDummyBcrypt(password string) {
 	_ = bcrypt.CompareHashAndPassword(currentDummyHash(), []byte(password))
 }
