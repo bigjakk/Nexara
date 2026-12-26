@@ -1,4 +1,4 @@
-import { defineConfig, type Plugin } from "vite";
+import { defineConfig, type Plugin, type Rolldown } from "vite";
 import react from "@vitejs/plugin-react";
 import { createRequire } from "node:module";
 import { fileURLToPath, URL } from "node:url";
@@ -30,36 +30,106 @@ function vendorChunk(id: string): string | undefined {
   if (id.includes("node_modules/recharts/")) return "vendor-charts";
   if (id.includes("node_modules/@xyflow/")) return "vendor-flow";
   if (id.includes("node_modules/@xterm/")) return "vendor-terminal";
+  if (id.includes("node_modules/@novnc/")) return "vendor-vnc";
   if (/node_modules\/(i18next|react-i18next)\//.test(id)) return "vendor-i18n";
   return undefined;
 }
 
-/** Fails a build whose first load would fetch more than `most` scripts. */
-function firstLoadWithin(most: number): Plugin {
+// What is loaded in one go: the start, which draws the sign-in pages, and what
+// follows it on the way into the portal or the staff app, which App.tsx loads
+// when it is needed. The modules a row's pages share with others make up the
+// chunk it is named for, and a module goes to the first row that loads it, so
+// none that the portal needs sits in the staff app's chunk. The limits hold for
+// the row with the start, in scripts and in kB before compression.
+const loads = [
+  { chunk: "app", scripts: 10, kB: 1400, pages: [] },
+  {
+    chunk: "portal",
+    scripts: 15,
+    kB: 1600,
+    pages: [
+      "features/portal/components/PortalLayout.tsx",
+      "features/portal/pages/PortalHomePage.tsx",
+      "features/settings/pages/ProfilePage.tsx",
+      "features/settings/pages/SecurityPage.tsx",
+    ],
+  },
+  {
+    chunk: "portal-machine",
+    scripts: 20,
+    kB: 1900,
+    pages: [
+      "features/portal/pages/PortalMachinePage.tsx",
+      "features/portal/pages/PortalConsolePage.tsx",
+    ],
+  },
+  {
+    chunk: "staff",
+    scripts: 25,
+    kB: 4000,
+    pages: [
+      "components/layout/AppShell.tsx",
+      "features/dashboard/pages/DashboardPage.tsx",
+    ],
+  },
+].map((load) => ({
+  ...load,
+  pages: load.pages.map((page) =>
+    fileURLToPath(new URL(`./src/${page}`, import.meta.url)),
+  ),
+}));
+
+/** Names the chunk of the modules that `pages` load with them, as `named` does. */
+function loadedBy(
+  pages: string[],
+  named: (id: string) => string | undefined,
+): Rolldown.CodeSplittingNameFunction {
+  const theirs = new Set<string>();
+  return (id, graph) => {
+    const add = (module: string) => {
+      if (theirs.has(module)) return;
+      theirs.add(module);
+      graph.getModuleInfo(module)?.importedIds.forEach(add);
+    };
+    pages.forEach(add);
+    return theirs.has(id) ? named(id) : undefined;
+  };
+}
+
+/** Fails a build where one of the `loads` is over its limits. */
+function loadsWithinLimits(): Plugin {
   return {
-    name: "nexara:first-load-within",
+    name: "nexara:loads-within-limits",
     generateBundle(_options, bundle) {
-      const scripts = new Set<string>();
-      const load = (file: string) => {
-        const script = bundle[file];
-        if (script.type !== "chunk" || scripts.has(file)) return;
-        scripts.add(file);
-        script.imports.forEach(load);
-      };
-      for (const file of Object.values(bundle)) {
-        if (file.type === "chunk" && file.isEntry) load(file.fileName);
-      }
-      if (scripts.size > most) {
-        this.error(
-          `a first load would fetch ${String(scripts.size)} scripts, more than ${String(most)}: see codeSplitting in vite.config.ts`,
-        );
+      const chunks = Object.values(bundle).filter((f) => f.type === "chunk");
+      for (const { chunk: name, scripts, kB, pages } of loads) {
+        const loaded = new Set<Rolldown.OutputChunk>();
+        const load = (chunk: Rolldown.OutputChunk | undefined) => {
+          if (!chunk || loaded.has(chunk)) return;
+          loaded.add(chunk);
+          for (const file of chunk.imports) {
+            load(chunks.find((c) => c.fileName === file));
+          }
+        };
+        load(chunks.find((c) => c.isEntry));
+        for (const page of pages) {
+          const holder = chunks.find((c) => c.moduleIds.includes(page));
+          if (!holder) this.error(`${page}, named in vite.config.ts, is gone`);
+          load(holder);
+        }
+        const size = [...loaded].reduce((sum, c) => sum + c.code.length, 0);
+        if (loaded.size > scripts || size > kB * 1000) {
+          this.error(
+            `"${name}" would load ${String(loaded.size)} scripts of ${String(Math.round(size / 1000))} kB: see loads in vite.config.ts`,
+          );
+        }
       }
     },
   };
 }
 
 export default defineConfig({
-  plugins: [react(), nexaraDocs(docsDir), firstLoadWithin(15)],
+  plugins: [react(), nexaraDocs(docsDir), loadsWithinLimits()],
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),
@@ -83,10 +153,17 @@ export default defineConfig({
             // hold React's JSX runtime, and every page load would fetch it.
             { name: vendorChunk, tags: ["$initial"] },
             // The rest of the start that other pages import too, in one file.
-            // Without this group a first load is 235 scripts, one for each set
-            // of pages that shares a module: Rolldown merges none of them in a
-            // build with a top-level await, and noVNC has one.
+            // Without this group it goes to those below, and the sign-in page
+            // loads the staff app's with it.
             { name: "app", tags: ["$initial"], minShareCount: 2 },
+            // The same for each way in after it. Without these the staff app
+            // opens with 200 scripts more, one for each set of pages that shares
+            // a module: Rolldown merges none of them in a build with a top-level
+            // await, and noVNC has one.
+            ...loads.flatMap(({ chunk, pages }) => [
+              { name: loadedBy(pages, vendorChunk) },
+              { name: loadedBy(pages, () => chunk), minShareCount: 2 },
+            ]),
             // The packages only some pages load.
             { name: vendorChunk },
           ],

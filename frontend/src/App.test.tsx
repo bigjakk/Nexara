@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
+import "@/components/layout/AppShell"; // which App loads on demand, too slowly for a test
 import { clearTokens, storeTokens } from "@/lib/api-client";
 import { queryClient } from "@/lib/query-client";
 import {

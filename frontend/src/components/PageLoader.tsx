@@ -12,3 +12,12 @@ export function PageLoader() {
     </div>
   );
 }
+
+/** The whole window's, until it is known what to show in it. */
+export function WindowLoader() {
+  return (
+    <div className="flex h-screen items-center justify-center">
+      <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+    </div>
+  );
+}

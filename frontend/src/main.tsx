@@ -16,6 +16,9 @@ import "./index.css";
 // Reload once to pick up the new shell instead of dying on a blank route.
 // The timestamp guard prevents a reload loop if the server keeps failing.
 window.addEventListener("vite:preloadError", () => {
+  // The sign-in page waits for no code: what failed was fetched ahead, and is
+  // asked for again once it is needed. A reload would take what was typed.
+  if (window.location.pathname === "/login") return;
   const key = "nexara-chunk-reload-at";
   const last = Number(sessionStorage.getItem(key) ?? "0");
   if (Date.now() - last < 30_000) return;

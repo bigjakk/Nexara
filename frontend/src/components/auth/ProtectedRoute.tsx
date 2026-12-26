@@ -1,6 +1,6 @@
 import { Fragment } from "react";
 import { Navigate, Outlet, useLocation } from "react-router-dom";
-import { Loader2 } from "lucide-react";
+import { WindowLoader } from "@/components/PageLoader";
 import { useAuth } from "@/hooks/useAuth";
 import { useSignOutFromOtherTabs } from "@/hooks/useSignOutFromOtherTabs";
 import { useAuthStore } from "@/stores/auth-store";
@@ -30,7 +30,7 @@ function PortalLanding() {
   const { pathname, search } = useLocation();
   const landing = usePortalLanding();
   if (!isPortalPath(pathname)) {
-    if (landing.pending) return <PageSpinner />;
+    if (landing.pending) return <WindowLoader />;
     if (landing.toPortal) {
       // The account pages have a portal twin; the query goes with them (the
       // single sign-on check comes back to security with ?sso_step_up=).
@@ -41,20 +41,12 @@ function PortalLanding() {
   return <Outlet />;
 }
 
-function PageSpinner() {
-  return (
-    <div className="flex h-screen items-center justify-center">
-      <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-    </div>
-  );
-}
-
 export function ProtectedRoute() {
   const { user, isAuthenticated, isInitialized } = useAuth();
   const signedOutByUser = useAuthStore((s) => s.signedOutByUser);
   const location = useLocation();
 
-  if (!isInitialized) return <PageSpinner />;
+  if (!isInitialized) return <WindowLoader />;
 
   if (!isAuthenticated) {
     // returnTo brings someone whose session EXPIRED back to the page they were

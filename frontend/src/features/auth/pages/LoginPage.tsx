@@ -33,7 +33,8 @@ function useLoginSchema() {
 
 type LoginFormValues = z.infer<ReturnType<typeof useLoginSchema>>;
 
-export function LoginPage() {
+/** `onReady` is called once the form is there. */
+export function LoginPage({ onReady }: { onReady?: () => void }) {
   const { t } = useTranslation("auth");
   const { t: tc } = useTranslation("common");
   const navigate = useNavigate();
@@ -100,6 +101,10 @@ export function LoginPage() {
       cancelled = true;
     };
   }, [navigate]);
+
+  useEffect(() => {
+    if (!checkingSetup) onReady?.();
+  }, [checkingSetup, onReady]);
 
   useEffect(() => {
     let cancelled = false;

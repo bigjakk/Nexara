@@ -3,6 +3,7 @@ import { screen } from "@testing-library/react";
 import { createMemoryRouter, type RouteObject } from "react-router-dom";
 
 import { AppRoot } from "@/components/AppRoot";
+import "@/components/layout/AppShell"; // which App loads on demand, too slowly for a test
 import { useAuthStore } from "@/stores/auth-store";
 import { installFakeServer } from "@/test/fake-server";
 import { stubLiveSocket } from "@/test/live-socket";

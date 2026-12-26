@@ -5,18 +5,44 @@ import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { RequirePermission } from "@/components/auth/RequirePermission";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { NotFoundPage } from "@/components/NotFoundPage";
+import { onDemand } from "@/components/on-demand";
 import { RouteErrorPage } from "@/components/RouteErrorPage";
-import { AppShell } from "@/components/layout/AppShell";
 import { LoadSavedPreferences } from "@/features/settings/components/LoadSavedPreferences";
-import { PageLoader } from "@/components/PageLoader";
+import { PageLoader, WindowLoader } from "@/components/PageLoader";
 import { CONSOLE_SESSION_PATH } from "@/features/console/lib/console-session";
 import { PORTAL_CONSOLE_ROUTE } from "@/features/portal/lib/console-page";
 import { LoginPage } from "@/features/auth/pages/LoginPage";
 import { SetupPasswordPage } from "@/features/auth/pages/SetupPasswordPage";
 import { ForgotPasswordPage } from "@/features/auth/pages/ForgotPasswordPage";
 import { RegisterPage } from "@/features/auth/pages/RegisterPage";
-import { DashboardPage } from "@/features/dashboard/pages/DashboardPage";
 import { OIDCCallbackPage } from "@/features/auth/pages/OIDCCallbackPage";
+import { getStoredUser } from "@/lib/api-client";
+import { hasShownStaffApp, noteStaffAppShown } from "@/lib/staff-app";
+
+// What the staff app opens with, its frame and the dashboard: most of the code
+// there is, and none that the sign-in page or the portal draws.
+const DashboardPage = onDemand(
+  () =>
+    import("@/features/dashboard/pages/DashboardPage").then(
+      (m) => m.DashboardPage,
+    ),
+  PageLoader,
+);
+const AppShell = onDemand(() => {
+  DashboardPage.fetchAhead();
+  return import("@/components/layout/AppShell").then((m) => {
+    noteStaffAppShown();
+    return m.AppShell;
+  });
+}, WindowLoader);
+
+/** Staff wait for it once: a browser that has shown it asks for it ahead. */
+function fetchStaffAppAhead() {
+  if (hasShownStaffApp()) AppShell.fetchAhead();
+}
+// While the session is resumed. With none, the sign-in page asks, once its form
+// is there: on a slow line the form would wait for all of it.
+if (getStoredUser()) fetchStaffAppAhead();
 
 // Lazy-loaded route pages — keeps initial bundle small.
 const ClustersListPage = lazy(() =>
@@ -233,7 +259,7 @@ const routeError = <RouteErrorPage />;
 export const routes: RouteObject[] = [
   {
     path: "/login",
-    element: <LoginPage />,
+    element: <LoginPage onReady={fetchStaffAppAhead} />,
     errorElement: routeError,
   },
   {
