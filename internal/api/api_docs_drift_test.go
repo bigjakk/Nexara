@@ -67,6 +67,7 @@ func newRouteStubServer(t *testing.T, configure ...func(*Server)) *Server {
 		rollingUpdateHandler:   &handlers.RollingUpdateHandler{},
 		settingsHandler:        &handlers.SettingsHandler{},
 		supportHandler:         &handlers.SupportHandler{},
+		trustedCAHandler:       &handlers.TrustedCAHandler{},
 		clusterOptionsHandler:  &handlers.ClusterOptionsHandler{},
 		haHandler:              &handlers.HAHandler{},
 		poolHandler:            &handlers.PoolHandler{},

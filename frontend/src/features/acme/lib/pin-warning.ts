@@ -7,11 +7,15 @@ import type { CustomCertificateAnswer } from "../api/acme-queries";
  * the other way back, Edit cluster, is named too.
  */
 export const PIN_SENTENCE =
-  "If this node is Nexara's address for the cluster, live calls fail until you approve the new certificate: Verify certificate on the TLS banner, or Edit cluster → Re-fetch certificate. Nexara never re-pins by itself, but its failover trusts the certificate the collector next reads from this node.";
+  "If this node is Nexara's address for the cluster, live calls fail until you approve the new certificate: Verify certificate on the TLS banner, or Edit cluster → Re-fetch certificate. A cluster that is not pinned needs that only when no CA Nexara trusts issued it. Nexara never re-pins by itself, but its failover trusts the certificate the collector next reads from this node.";
 
 /** What the answer says about the pins, said once; nothing re-pins. */
 export function warnPin(node: string, answer: CustomCertificateAnswer) {
-  if (answer.affects_pin !== "no") {
+  if (answer.affects_pin === "ca") {
+    toast.warning(
+      `${node} now serves a different certificate. If no CA Nexara trusts issued it, live calls fail until you use Edit cluster → Re-fetch certificate.`,
+    );
+  } else if (answer.affects_pin !== "no") {
     toast.warning(
       `${node} now serves a different certificate. Nexara's pinned one ${answer.affects_pin === "yes" ? "no longer matches" : "may no longer match"}: use Verify certificate on the TLS banner, or Edit cluster → Re-fetch certificate.`,
     );

@@ -116,6 +116,7 @@ export const CHAPTERS: readonly ChapterDef[] = [
     doc: "admin-guide",
     sections: [
       "branding--theming",
+      "trusted-ca-certificates",
       "logs--support-bundle",
       "security--deployment-settings",
     ],

@@ -113,6 +113,7 @@ type Server struct {
 	rollingUpdateHandler   *handlers.RollingUpdateHandler
 	settingsHandler        *handlers.SettingsHandler
 	supportHandler         *handlers.SupportHandler
+	trustedCAHandler       *handlers.TrustedCAHandler
 	clusterOptionsHandler  *handlers.ClusterOptionsHandler
 	haHandler              *handlers.HAHandler
 	poolHandler            *handlers.PoolHandler
@@ -563,6 +564,7 @@ func (s *Server) registerSettingsAndKeys(d *serverDeps) {
 		if s.downloadTickets != nil { // registerInventory made it, when there is Redis
 			s.supportHandler.UseDownloads(s.downloadTickets)
 		}
+		s.trustedCAHandler = handlers.NewTrustedCAHandler(d.queries, d.eventPub)
 		s.apiKeyHandler = handlers.NewAPIKeyHandler(d.queries, d.eventPub)
 		s.portalDirectory = handlers.NewPortalDirectory(d.queries, d.eventPub)
 		s.portalHandler = handlers.NewPortalHandler(s.portalDirectory)

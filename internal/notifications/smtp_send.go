@@ -9,6 +9,8 @@ import (
 	"net/smtp"
 	"strconv"
 	"time"
+
+	"github.com/bigjakk/nexara/internal/castore"
 )
 
 // SMTPSendOptions configures a single SMTP transmission via SendSMTPMessage.
@@ -126,6 +128,7 @@ func runSMTPConversation(ctx context.Context, conn net.Conn, opts SMTPSendOption
 		tlsCfg := &tls.Config{
 			ServerName: opts.Host,
 			MinVersion: tls.VersionTLS12,
+			RootCAs:    castore.Roots(),
 		}
 		if err := c.StartTLS(tlsCfg); err != nil {
 			return fmt.Errorf("smtp: starttls: %w", err)

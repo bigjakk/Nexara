@@ -265,6 +265,9 @@ func (s *Server) buildRegistry() *Registry {
 	if s.supportHandler != nil {
 		registerSupportEndpoints(reg, s.supportHandler, s.downloadTickets != nil, s.uiCrashLimiter())
 	}
+	if s.trustedCAHandler != nil {
+		registerTrustedCAEndpoints(reg, s.trustedCAHandler)
+	}
 	if s.clusterHandler != nil {
 		// THREE limiter instances, exactly as the legacy block built them.
 		// fingerprintFetchLimiter returns a NEW limiter, with a bucket of its own,

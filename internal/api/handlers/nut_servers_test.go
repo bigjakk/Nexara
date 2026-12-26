@@ -190,16 +190,19 @@ func TestNutUpdate_RefusesBeforeDialing(t *testing.T) {
 		}
 	}
 	// A pinned server: a new pin scores as protected, yet it is the caller's
-	// choice of certificate, so the stored password goes to it only re-entered.
+	// choice of certificate, and none leaves it to any trusted CA, so the stored
+	// password goes there only re-entered.
 	pinned := stored
-	pinned.TlsFingerprint = strings.Repeat("ab", 32)
+	pinned.TlsFingerprint, pinned.VerifyTls = strings.Repeat("ab", 32), true
 	ph := NewNutHandler(db.New(&auditRowsDBTX{rowFor: map[string]any{"GetNutServer": pinned}, execOK: map[string]bool{"InsertAuditLog": true}}),
 		testEncryptionKey, nil)
 	ph.dial = h.dial
-	status, body := doVeeamRequest(t, newNutTestApp(t, ph), http.MethodPut, "/nut-servers/"+pinned.ID.String(), "",
-		fmt.Sprintf(`{"tls_fingerprint":%q}`, strings.Repeat("cd", 32)))
-	if status != http.StatusBadRequest || !strings.Contains(body, "re-entering the password") {
-		t.Errorf("a new pin with the password kept: %d %s, want 400 asking for the password", status, body)
+	for _, pin := range []string{strings.Repeat("cd", 32), ""} {
+		status, body := doVeeamRequest(t, newNutTestApp(t, ph), http.MethodPut, "/nut-servers/"+pinned.ID.String(), "",
+			fmt.Sprintf(`{"tls_fingerprint":%q}`, pin))
+		if status != http.StatusBadRequest || !strings.Contains(body, "re-entering the password") {
+			t.Errorf("the pin changed to %q with the password kept: %d %s, want 400 asking for the password", pin, status, body)
+		}
 	}
 	if n := dials.Load(); n != 0 {
 		t.Errorf("dialed %d times: every refusal must come before the probe", n)

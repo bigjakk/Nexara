@@ -49,3 +49,24 @@ func TestPBSConnectionSettings(t *testing.T) {
 		})
 	}
 }
+
+// Proxmox does not know the CAs imported into Nexara, so a storage needs a fingerprint for a
+// server one of them vouches for, and none where Proxmox can check a renewed certificate itself.
+func TestPBSStorageFingerprint(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, pinned     string
+		imported, public bool
+		want             string
+	}{
+		{"pinned", "PIN", true, false, "PIN"},
+		{"an imported CA vouches", "", true, false, "LIVE"},
+		{"a public CA vouches", "", true, true, ""},
+		{"nobody vouches", "", false, false, ""},
+	} {
+		live := tlsLeafInfo{Fingerprint: "LIVE", HostVerified: tt.imported, PublicVerified: tt.public}
+		if got := pbsStorageFingerprint(tt.pinned, live); got != tt.want {
+			t.Errorf("%s: %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}

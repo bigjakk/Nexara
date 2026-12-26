@@ -22,6 +22,8 @@ import (
 	"slices"
 	"syscall"
 	"time"
+
+	"github.com/bigjakk/nexara/internal/castore"
 )
 
 // cloudMetadataIPs are the cloud metadata services' addresses: the IPv4 one AWS,
@@ -184,7 +186,7 @@ func NewHTTPClient(timeout time.Duration) *http.Client {
 	}
 	return &http.Client{
 		Timeout:   timeout,
-		Transport: transport,
+		Transport: castore.NewTransport(transport),
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 			return http.ErrUseLastResponse
 		},

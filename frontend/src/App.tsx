@@ -150,6 +150,11 @@ const BrandingPage = lazy(() =>
     default: m.BrandingPage,
   })),
 );
+const TrustedCAsPage = lazy(() =>
+  import("@/features/admin/pages/TrustedCAsPage").then((m) => ({
+    default: m.TrustedCAsPage,
+  })),
+);
 const LogsPage = lazy(() =>
   import("@/features/admin/pages/LogsPage").then((m) => ({
     default: m.LogsPage,
@@ -473,6 +478,18 @@ export const routes: RouteObject[] = [
                 <LazyPage>
                   <OIDCPage />
                 </LazyPage>
+              </RequirePermission>
+            ),
+          },
+          {
+            path: "admin/trusted-cas",
+            element: (
+              <RequirePermission action="manage" resource="settings" global>
+                <RequirePermission action="manage" resource="user" global>
+                  <LazyPage>
+                    <TrustedCAsPage />
+                  </LazyPage>
+                </RequirePermission>
               </RequirePermission>
             ),
           },

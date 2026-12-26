@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bigjakk/nexara/internal/castore"
 	"github.com/bigjakk/nexara/internal/netguard"
 )
 
@@ -28,7 +29,7 @@ import (
 //
 //	fingerprint set          pin the leaf SHA-256; the CA chain is irrelevant
 //	verifyTLS = false        no verification at all (operator opt-out)
-//	otherwise                verify against the system CA pool
+//	otherwise                verify against the system CAs and the imported ones (castore)
 //
 // All three are reachable in practice. VBR ships a self-signed certificate, so
 // pinning is the common path — but the lab server sits behind a reverse proxy
@@ -36,6 +37,7 @@ import (
 func buildHTTPClient(tlsFingerprint string, verifyTLS bool, timeout time.Duration) *http.Client {
 	tlsCfg := &tls.Config{
 		MinVersion: tls.VersionTLS12,
+		RootCAs:    castore.Roots(),
 	}
 
 	switch {

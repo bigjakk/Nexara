@@ -79,7 +79,8 @@ func TestGetPBSPinnedCertificate(t *testing.T) {
 			if err := json.Unmarshal([]byte(body), &got); status != http.StatusOK || err != nil {
 				t.Fatalf("status %d: %s (%v)", status, body, err)
 			}
-			if got.Pinned != tt.pinned || got.MatchesPin != tt.matches || got.Live.Fingerprint != live || got.SecretNeeded == tt.attested {
+			if got.Pinned != tt.pinned || got.MatchesPin != tt.matches || got.Live.Fingerprint != live || got.SecretNeeded == tt.attested ||
+				got.StorageFingerprint != tt.pin(live) {
 				t.Errorf("answer = %+v, want pinned %v, matches %v, live %s, the stored secret needed unless attested (%v)",
 					got, tt.pinned, tt.matches, live, tt.attested)
 			}

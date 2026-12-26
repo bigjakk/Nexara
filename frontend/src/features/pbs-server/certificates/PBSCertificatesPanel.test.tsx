@@ -117,7 +117,7 @@ describe("PBSCertificatesPanel", () => {
       }),
     );
     expect(
-      await screen.findByText("None: the system CAs vouched for it"),
+      await screen.findByText("None: a trusted CA vouched for it"),
     ).toBeInTheDocument();
   });
 

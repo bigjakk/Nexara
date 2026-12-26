@@ -40,6 +40,7 @@ import (
 	"github.com/bigjakk/nexara/internal/audit"
 	"github.com/bigjakk/nexara/internal/auth"
 	"github.com/bigjakk/nexara/internal/backuparchive"
+	"github.com/bigjakk/nexara/internal/castore"
 	"github.com/bigjakk/nexara/internal/config"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/drs"
@@ -129,6 +130,8 @@ func New(shutdownCtx context.Context, cfg *config.Config, pool *pgxpool.Pool, rd
 
 	if pool != nil {
 		a.Queries = db.New(pool)
+		// Before anything below, or the API server's syslog forwarder, connects.
+		castore.Follow(shutdownCtx, a.Queries.ListTrustedCAPEMs, logger.With("component", "castore"))
 	}
 
 	// One publisher for the whole process. The API server attaches the syslog

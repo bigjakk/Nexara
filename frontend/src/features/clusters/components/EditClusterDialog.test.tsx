@@ -250,8 +250,28 @@ describe("EditClusterDialog Re-fetch certificate", () => {
     },
   );
 
-  // The stored token was saved for the pinned certificate too, as the server holds.
-  it("requires the token secret once a new certificate is accepted", async () => {
+  // Accepting one address's certificate must not carry over to another's.
+  it("asks again for the certificate of a changed address", async () => {
+    grantPermissions("manage:cluster");
+    mockedPost
+      .mockResolvedValueOnce({ fingerprint: "11:22", self_signed: false })
+      .mockResolvedValueOnce({ fingerprint: "33:44", self_signed: true });
+    const user = render();
+    const refetch = screen.getByRole("button", {
+      name: "Re-fetch certificate",
+    });
+    await user.click(refetch);
+    await screen.findByText("Trusted certificate");
+    await user.type(screen.getByLabelText(/api url/i), "0");
+    expect(screen.queryByText("Trusted certificate")).not.toBeInTheDocument();
+    await user.click(refetch);
+    expect(await screen.findByLabelText(/i have verified/i)).not.toBeChecked();
+    expect(screen.getByRole("button", { name: /^save$/i })).toBeDisabled();
+  });
+
+  // The stored token was saved for the pinned certificate too, as the server
+  // holds; and one a trusted CA vouches for ends the pin.
+  it("ends the pin for a trusted certificate, with the token secret", async () => {
     grantPermissions("manage:cluster");
     mockedPost.mockResolvedValue({
       fingerprint: "11:22:33:44",
@@ -265,6 +285,15 @@ describe("EditClusterDialog Re-fetch certificate", () => {
 
     await waitFor(() => {
       expect(screen.getByLabelText(/token secret/i)).toBeRequired();
+    });
+    mockedPut.mockResolvedValue({});
+    await user.type(screen.getByLabelText(/token secret/i), "secret01");
+    await user.click(screen.getByRole("button", { name: /^save$/i }));
+    await waitFor(() => {
+      expect(mockedPut).toHaveBeenCalledWith(`/api/v1/clusters/${CLUSTER.id}`, {
+        token_secret: "secret01",
+        tls_fingerprint: "",
+      });
     });
   });
 });

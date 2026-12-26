@@ -113,6 +113,41 @@ describe("AddClusterDialog", () => {
     expect(screen.getByLabelText(/proxmox password/i)).toBeEnabled();
   });
 
+  // A pinned certificate has to be trusted again at every renewal, so only one
+  // that no trusted CA vouches for is pinned.
+  it.each([
+    [false, undefined],
+    [true, "AA:BB:CC"],
+  ])("self-signed %s: stores the pin %s", async (selfSigned, pin) => {
+    mockedPost.mockImplementation((path: string) =>
+      path.endsWith("/fetch-fingerprint")
+        ? Promise.resolve({ ...TRUSTED_CERT, self_signed: selfSigned })
+        : new Promise(() => undefined),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<AddClusterDialog />);
+    await user.click(screen.getByRole("button", { name: /add cluster/i }));
+    await user.type(screen.getByLabelText(/cluster name/i), "Prod");
+    await user.type(
+      screen.getByLabelText(/api url/i),
+      "https://192.0.2.10:8006",
+    );
+    await user.click(screen.getByRole("button", { name: /^connect$/i }));
+    if (selfSigned) {
+      await user.click(await screen.findByLabelText(/i have verified this/i));
+    }
+    await user.type(
+      await screen.findByLabelText(/proxmox password/i),
+      "hunter2",
+    );
+    await user.click(screen.getByRole("button", { name: /create token/i }));
+    await waitFor(() => {
+      expect(mockedPost).toHaveBeenCalledTimes(2);
+    });
+    const sent = mockedPost.mock.calls[1]?.[1] as { tls_fingerprint?: string };
+    expect(sent.tls_fingerprint).toBe(pin);
+  });
+
   it("reveals the one-time code field when Proxmox asks for a second factor", async () => {
     const user = userEvent.setup();
     renderWithProviders(<AddClusterDialog />);

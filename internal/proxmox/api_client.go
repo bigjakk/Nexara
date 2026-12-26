@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -26,6 +27,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/bigjakk/nexara/internal/castore"
 	"github.com/bigjakk/nexara/internal/pvefield"
 )
 
@@ -40,6 +42,10 @@ type apiClient struct {
 	authHeader string
 	tokenID    string // e.g. "user@pam!tokenname" — needed for terminal handshake
 	tlsCfg     *tls.Config
+
+	// served is the certificate the endpoint presented with its last answer; shared by the
+	// copies WithSecretKeys makes, nil for a bootstrap client.
+	served *atomic.Pointer[x509.Certificate]
 
 	// tokenSecret is the bare API token secret, which authHeader already holds
 	// in plaintext. It is kept apart so console.go can scrub it out of what a
@@ -116,6 +122,7 @@ func newAPIClient(cfg ClientConfig, authPrefix string, dialTimeout time.Duration
 	authHeader := buildAuthHeader(authPrefix, cfg.TokenID, cfg.TokenSecret)
 
 	return &apiClient{
+		served:     new(atomic.Pointer[x509.Certificate]),
 		httpClient: httpClient,
 		baseURL:    baseURL,
 		// authHeader is retained alongside auth because console.go builds a
@@ -661,7 +668,21 @@ func (a *apiClient) send(client *http.Client, req *http.Request, sent url.Values
 	if err != nil {
 		return nil, a.connectionFailed(err, sent, written.Load())
 	}
+	if a.served != nil && resp.TLS != nil && len(resp.TLS.PeerCertificates) > 0 {
+		a.served.Store(resp.TLS.PeerCertificates[0])
+	}
 	return resp, nil
+}
+
+// ServedFingerprint is the SHA-256 of the certificate the endpoint presented with its last answer,
+// in Proxmox's own form; "" before the first.
+func (a *apiClient) ServedFingerprint() string {
+	if a.served != nil {
+		if c := a.served.Load(); c != nil {
+			return castore.Fingerprint(c)
+		}
+	}
+	return ""
 }
 
 // connectionFailed is a request that got no answer, as ErrConnectionFailed, and
@@ -670,7 +691,7 @@ func (a *apiClient) send(client *http.Client, req *http.Request, sent url.Values
 // Location of a refused redirect, a malformed status line — so it is cleaned
 // like an answer's.
 func (a *apiClient) connectionFailed(err error, sent url.Values, written bool) error {
-	if a.onUnreachable != nil && dialFailed(err) {
+	if a.onUnreachable != nil && (dialFailed(err) || certificateRefused(err)) {
 		a.onUnreachable()
 	}
 	text := cleanErrorText(err.Error(), a.requestSecrets(sent))
@@ -693,6 +714,14 @@ func dialFailed(err error) bool {
 	}
 	var opErr *net.OpError
 	return errors.As(err, &opErr) && opErr.Op == "dial"
+}
+
+// certificateRefused reports whether no trusted CA vouched for the endpoint's certificate, which
+// only a client that pins none asks. It gets no answer from that endpoint until somebody acts, as
+// from one that is down; the other members are each pinned to a fingerprint of their own.
+func certificateRefused(err error) bool {
+	var refused *tls.CertificateVerificationError
+	return errors.As(err, &refused)
 }
 
 // extraSecretFormKeys are the credential-bearing parameters this package sends

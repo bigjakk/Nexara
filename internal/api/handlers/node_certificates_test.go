@@ -32,13 +32,15 @@ const (
 // certDBTX is captureDBTX that also answers the two reads the pin answer makes.
 type certDBTX struct {
 	*captureDBTX
-	apiURL  string
+	cluster db.Cluster
 	members []db.ListNodeEndpointsRow
 }
 
 func (d certDBTX) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
-	if strings.Contains(sql, "SELECT api_url FROM clusters") {
-		return valueRow{v: d.apiURL}
+	if strings.Contains(sql, "name: GetCluster ") {
+		rows := &structRows{rows: []any{d.cluster}}
+		rows.Next()
+		return rows
 	}
 	return d.captureDBTX.QueryRow(ctx, sql, args...)
 }
@@ -49,10 +51,6 @@ func (d certDBTX) Query(ctx context.Context, sql string, args ...any) (pgx.Rows,
 	}
 	return d.captureDBTX.Query(ctx, sql, args...)
 }
-
-type valueRow struct{ v string }
-
-func (r valueRow) Scan(dest ...any) error { *(dest[0].(*string)) = r.v; return nil }
 
 type endpointRows struct {
 	rows []db.ListNodeEndpointsRow
@@ -79,7 +77,7 @@ type certHarness struct {
 	app       *fiber.App
 	clusterID uuid.UUID
 	dbtx      *captureDBTX
-	apiURL    string
+	cluster   db.Cluster
 	members   []db.ListNodeEndpointsRow
 	mu        sync.Mutex
 	forms     []url.Values
@@ -90,14 +88,14 @@ type certHarness struct {
 // routes in pve-certificate-info's shape; a chain containing REFUSE is refused with the key in the text.
 func newCertHarness(t *testing.T) *certHarness {
 	t.Helper()
-	return newCertHarnessFor(t, "https://192.0.2.11:8006", []db.ListNodeEndpointsRow{
+	return newCertHarnessFor(t, "https://192.0.2.11:8006", "AA:BB", []db.ListNodeEndpointsRow{
 		{Name: "pve-01", Address: "192.0.2.11", SslFingerprint: "AA:BB"},
 	})
 }
 
-func newCertHarnessFor(t *testing.T, apiURL string, members []db.ListNodeEndpointsRow) *certHarness {
+func newCertHarnessFor(t *testing.T, apiURL, pin string, members []db.ListNodeEndpointsRow) *certHarness {
 	t.Helper()
-	h := &certHarness{clusterID: uuid.New(), dbtx: &captureDBTX{}, apiURL: apiURL, members: members}
+	h := &certHarness{clusterID: uuid.New(), dbtx: &captureDBTX{}, cluster: db.Cluster{ApiUrl: apiURL, TlsFingerprint: pin}, members: members}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h.mu.Lock()
 		defer h.mu.Unlock()
@@ -133,7 +131,7 @@ func newCertHarnessFor(t *testing.T, apiURL string, members []db.ListNodeEndpoin
 		c.Locals("user_id", uuid.New())
 		return c.Next()
 	})
-	handler := NewACMEHandler(db.New(certDBTX{captureDBTX: h.dbtx, apiURL: h.apiURL, members: h.members}), pathParamEncKey, nil)
+	handler := NewACMEHandler(db.New(certDBTX{captureDBTX: h.dbtx, cluster: h.cluster, members: h.members}), pathParamEncKey, nil)
 	str := func(n int) apischema.Property {
 		return apischema.Property{Type: apischema.String, Optional: true, MaxLength: apischema.Ptr(n)}
 	}
@@ -205,15 +203,18 @@ func TestCustomCertificateAnswerNamesThePin(t *testing.T) {
 		{Name: "pve-01", Address: "192.0.2.11", SslFingerprint: "AA:BB"},
 		{Name: "pve-02", Address: "192.0.2.12", SslFingerprint: "CC:DD"},
 	}
-	for apiURL, want := range map[string]string{
-		"https://192.0.2.11:8006":      "yes",
-		"https://192.0.2.12:8006":      "no",
-		"https://pve.example.com:8006": "may",
+	for _, tt := range []struct{ apiURL, pin, want string }{
+		{"https://192.0.2.11:8006", "AA:BB", "yes"},
+		{"https://192.0.2.12:8006", "AA:BB", "no"},
+		{"https://pve.example.com:8006", "AA:BB", "may"},
+		// Not pinned: a trusted CA decides, but another member's certificate still does not matter.
+		{"https://192.0.2.11:8006", "", "ca"},
+		{"https://192.0.2.12:8006", "", "no"},
 	} {
-		h := newCertHarnessFor(t, apiURL, two)
+		h := newCertHarnessFor(t, tt.apiURL, tt.pin, two)
 		status, out := h.do(t, http.MethodDelete, "", "")
-		if status != 200 || !strings.Contains(out, `"affects_pin":"`+want+`"`) {
-			t.Errorf("api_url %s: %d %s, want affects_pin %s", apiURL, status, out, want)
+		if status != 200 || !strings.Contains(out, `"affects_pin":"`+tt.want+`"`) {
+			t.Errorf("api_url %s pinned %q: %d %s, want affects_pin %s", tt.apiURL, tt.pin, status, out, tt.want)
 		}
 	}
 }

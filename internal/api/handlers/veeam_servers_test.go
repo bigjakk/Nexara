@@ -393,6 +393,7 @@ func TestVeeamUpdate_NewPinOrWeakerTLSNeedsThePassword(t *testing.T) {
 	}{
 		{"pinned, a new pin, password kept", pin, true, `{"tls_fingerprint":"` + other + `"}`, http.StatusBadRequest, "re-entering the password"},
 		{"pinned, a new pin, password re-entered", pin, true, `{"tls_fingerprint":"` + other + `","password":"pw"}`, http.StatusBadGateway, ""},
+		{"pinned, the pin removed, password kept", pin, true, `{"tls_fingerprint":""}`, http.StatusBadRequest, "re-entering the password"},
 		{"CA-verified, verification off, password kept", "", true, `{"verify_tls":false,"acknowledge_insecure_tls":true}`, http.StatusBadRequest, "re-entering the password"},
 		{"unverified, given a pin, password kept", "", false, `{"tls_fingerprint":"` + other + `"}`, http.StatusBadGateway, ""},
 		{"pinned, the same pin in another spelling, password kept", pin, true,

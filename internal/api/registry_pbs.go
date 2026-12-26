@@ -275,7 +275,7 @@ func createPBSParams() apischema.Properties {
 		},
 		"tls_fingerprint": optString(128, "<SHA256 fingerprint>",
 			"Expected SHA-256 certificate fingerprint, for a self-signed PBS. Empty or omitted trusts "+
-				"the system roots. No format: the add dialog sends it empty when the fetch step was skipped."),
+				"the system's CAs and the imported ones. No format: the add dialog sends it empty when they vouch for the certificate."),
 		"attached_cluster_id": pbsAttachedClusterParam(),
 		"allow_private_address": optFlag(
 			"Confirm an api_url that resolves to a private or loopback address, which a PBS on the same " +

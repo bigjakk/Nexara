@@ -25,6 +25,7 @@ function certificate(
     pinned_fingerprint: LIVE,
     matches_pin: true,
     secret_needed: false,
+    storage_fingerprint: LIVE,
     live: {
       fingerprint: LIVE,
       not_before: now - 100 * DAY,

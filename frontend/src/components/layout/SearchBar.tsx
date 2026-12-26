@@ -36,6 +36,7 @@ import {
   Settings,
   ScrollText,
   Shield,
+  ShieldCheck,
   Network,
   Repeat,
   Award,
@@ -76,6 +77,8 @@ interface PageEntry {
   path?: string;
   /** "action:resource" permission required to see this entry */
   requiredPermission?: string;
+  /** A second one it needs beside that */
+  alsoRequired?: string;
   /** The permission must be held install-wide, as every UPS route takes it. */
   global?: boolean;
   /** Show in the zero-query "Go to" group */
@@ -210,6 +213,16 @@ const GLOBAL_PAGES: PageEntry[] = [
     icon: <Lock className="h-4 w-4" />,
     path: "/admin/oidc",
     requiredPermission: "manage:user",
+    global: true,
+  },
+  {
+    keywords: ["trusted cas", "ca certificate", "private ca", "tls", "admin"],
+    label: "Admin: Trusted CAs",
+    description: "Private certificate authorities",
+    icon: <ShieldCheck className="h-4 w-4" />,
+    path: "/admin/trusted-cas",
+    requiredPermission: "manage:settings",
+    alsoRequired: "manage:user",
     global: true,
   },
   {
@@ -603,7 +616,12 @@ export function SearchBar() {
     const matches: PageMatch[] = [];
 
     for (const page of GLOBAL_PAGES) {
-      if (!can(page.requiredPermission, page.global)) continue;
+      if (
+        !can(page.requiredPermission, page.global) ||
+        !can(page.alsoRequired, page.global)
+      ) {
+        continue;
+      }
       if (
         page.keywords.some((kw) => kw.includes(q)) ||
         page.label.toLowerCase().includes(q)

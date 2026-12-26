@@ -100,4 +100,9 @@ it("saves a server the check found fault with only after Save anyway", async () 
       posted().filter((p) => p.endsWith("/api/v1/pbs-servers")),
     ).toHaveLength(1);
   });
+  // A trusted CA vouches for it, so it is not pinned.
+  expect(apiClient.post).toHaveBeenLastCalledWith(
+    "/api/v1/pbs-servers",
+    expect.objectContaining({ tls_fingerprint: "" }),
+  );
 });

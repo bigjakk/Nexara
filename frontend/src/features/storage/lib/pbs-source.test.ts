@@ -90,4 +90,16 @@ describe("pbsSourceRequest", () => {
   ])("%s", (credentials, want) => {
     expect(pbsSourceRequest({ server, credentials }, form)).toEqual(want);
   });
+
+  // Proxmox does not know Nexara's imported CAs, so the server says what it needs.
+  it.each([
+    ["ab".repeat(32), PAIRS],
+    ["", undefined],
+  ])("not pinned, the server names %j", (live, want) => {
+    const unpinned = { ...server, tls_fingerprint: "" };
+    const source = { server: unpinned, credentials: "own-token" as const };
+    expect(pbsSourceRequest(source, form, live).params["fingerprint"]).toBe(
+      want,
+    );
+  });
 });

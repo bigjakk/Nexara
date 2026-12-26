@@ -10,7 +10,7 @@ import type { ClusterResponse } from "@/types/api";
 /**
  * The health-issue type raised by the server when the certificate the
  * cluster's configured endpoint presents no longer matches the pinned
- * fingerprint. Kept in one place so the banner and any future consumer agree.
+ * fingerprint or, for a cluster with none, no trusted CA vouches for it. Kept in one place so the banner and any future consumer agree.
  */
 export const TLS_FINGERPRINT_ISSUE = "tls_fingerprint_changed";
 
@@ -81,8 +81,8 @@ export function ClusterCertificateBanner({
               {issue.detail}
             </p>
             <p className="mt-2 text-[12.5px] text-muted-foreground">
-              Inventory and metrics keep updating through the cluster&apos;s
-              other members, so this will not show up as a sync failure.
+              With several nodes, inventory and metrics keep updating through
+              the other members, so this will not show up as a sync failure.
             </p>
           </div>
           {canFix && (

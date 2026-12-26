@@ -11,7 +11,7 @@ export interface PBSLiveCertificate {
   not_after: number;
   subject: string;
   issuer: string;
-  /** The system CAs vouch for it. */
+  /** A CA Nexara trusts vouches for it. */
   ca_verified: boolean;
 }
 
@@ -24,6 +24,11 @@ export interface PBSPinnedCertificate {
   matches_pin: boolean;
   /** Trusting the live certificate needs the API token secret again. */
   secret_needed: boolean;
+  /**
+   * What a Proxmox storage of this server needs: the pin, the live fingerprint
+   * when only an imported CA vouches for it, or "" when a public one does.
+   */
+  storage_fingerprint: string;
 }
 
 const pinnedKey = (pbsId: string) =>

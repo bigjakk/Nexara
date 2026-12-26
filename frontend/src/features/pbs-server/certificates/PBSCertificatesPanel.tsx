@@ -54,7 +54,7 @@ export function PBSCertificatesPanel({ pbsId }: { pbsId: string }) {
   const [trust, setTrust] = useState<string | null>(null);
   const name = server?.name ?? "";
 
-  // A server verified by the system CAs has no pin to move, unless they no
+  // A server verified by the trusted CAs has no pin to move, unless they no
   // longer vouch for the certificate it serves now.
   const changed = (attested: string) => {
     if (pinned.data?.pinned !== false) {

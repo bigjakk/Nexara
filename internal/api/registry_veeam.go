@@ -643,7 +643,7 @@ func createVeeamParams() apischema.Properties {
 		},
 		"tls_fingerprint": optString(128, "<SHA256 fingerprint>",
 			"Expected SHA-256 leaf-certificate fingerprint. Empty or omitted verifies against the "+
-				"system roots instead. No format: the add dialog sends it empty when the fetch step "+
+				"system's CAs and the imported ones instead. No format: the add dialog sends it empty when the fetch step "+
 				"was skipped."),
 		"verify_tls": {
 			Type:     apischema.Boolean,
@@ -696,7 +696,7 @@ func updateVeeamParams() apischema.Properties {
 			"New password. Omit the field — or send it empty — to keep the stored one."),
 		"tls_fingerprint": optString(128, "<SHA256 fingerprint>",
 			"New expected SHA-256 fingerprint. An explicit EMPTY value clears the pin, which needs "+
-				"acknowledge_insecure_tls unless verification stays on; omitting it leaves the pin alone."),
+				"the password, and acknowledge_insecure_tls unless verification stays on; omitting it leaves the pin alone."),
 		"verify_tls": {
 			Type:     apischema.Boolean,
 			Optional: true,

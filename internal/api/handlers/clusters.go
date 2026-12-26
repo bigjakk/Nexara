@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	"github.com/bigjakk/nexara/internal/auth"
+	"github.com/bigjakk/nexara/internal/castore"
 	"github.com/bigjakk/nexara/internal/crypto"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/events"
@@ -1090,11 +1092,10 @@ func testClusterConnectivity(apiURL, tokenID, tokenSecret, tlsFingerprint string
 		if errors.Is(err, proxmox.ErrForbidden) {
 			msg = "Authentication failed: check token credentials"
 		} else if errors.Is(err, proxmox.ErrConnectionFailed) {
-			errStr := err.Error()
-			if strings.Contains(errStr, "fingerprint mismatch") {
+			if strings.Contains(err.Error(), "fingerprint mismatch") {
 				msg = "TLS certificate has changed. The stored fingerprint no longer matches the server certificate. Please re-fetch the fingerprint."
 			} else {
-				msg = "Host unreachable or connection refused"
+				msg = cmp.Or(castore.Explain(err), "Host unreachable or connection refused")
 			}
 		}
 		return connectivityTestResult{Result: connectivityResult{Reachable: false, Message: msg}}
@@ -1135,7 +1136,7 @@ func (h *ClusterHandler) FetchFingerprint(c fiber.Ctx, p *apischema.Params) erro
 
 // dialLeafFingerprint opens a TLS connection to apiURL and returns the leaf
 // certificate's SHA-256 fingerprint in Proxmox's uppercase colon-separated
-// form, plus whether the chain is untrusted by the system CA pool.
+// form, plus whether a client that pins nothing would refuse it for this host.
 //
 // The caller is responsible for having already run the URL through
 // validateURLFormat and enforceURLAddressPolicy — this dials whatever it is
@@ -1146,7 +1147,7 @@ func dialLeafFingerprint(apiURL string) (fingerprint string, untrusted bool, err
 	if err != nil {
 		return "", false, err
 	}
-	return leaf.Fingerprint, !leaf.CAVerified, nil
+	return leaf.Fingerprint, !leaf.HostVerified, nil
 }
 
 type verifyCertificateResponse struct {
@@ -1212,9 +1213,18 @@ func (h *ClusterHandler) VerifyCertificate(c fiber.Ctx, p *apischema.Params) err
 		return renderAddressPolicyError(c, err)
 	}
 
-	live, _, err := dialLeafFingerprint(cluster.ApiUrl)
+	live, untrusted, err := dialLeafFingerprint(cluster.ApiUrl)
 	if err != nil {
 		return err
+	}
+	// Its CA was imported, or the node has a good certificate again: a pin would only have to be
+	// renewed with it.
+	if cluster.TlsFingerprint == "" && !untrusted {
+		if err := h.queries.SetClusterCertificateError(c.Context(), db.SetClusterCertificateErrorParams{ID: id}); err != nil {
+			return InternalError(err, "Failed to update the cluster")
+		}
+		return c.JSON(verifyCertificateResponse{Fingerprint: live,
+			Message: "A trusted CA vouches for this certificate, so there is nothing to pin."})
 	}
 
 	attested, err := h.attestedFingerprint(c, cluster)

@@ -68,7 +68,7 @@ describe("AddVeeamServerDialog", () => {
     await user.click(screen.getByRole("button", { name: /continue/i }));
 
     expect(
-      await screen.findByText("Self-signed certificate"),
+      await screen.findByText("Certificate not verified"),
     ).toBeInTheDocument();
     expect(screen.getByText("AA:BB:CC:DD")).toBeInTheDocument();
 
@@ -123,7 +123,7 @@ describe("AddVeeamServerDialog", () => {
 
     expect(screen.queryByText("AA:BB:CC:DD")).not.toBeInTheDocument();
     expect(
-      screen.queryByText("Self-signed certificate"),
+      screen.queryByText("Certificate not verified"),
     ).not.toBeInTheDocument();
   });
 });

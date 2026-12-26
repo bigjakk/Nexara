@@ -1,6 +1,7 @@
 package proxmox
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bigjakk/nexara/internal/castore"
 	"github.com/bigjakk/nexara/internal/netguard"
 )
 
@@ -55,6 +57,7 @@ func buildHTTPClient(tlsFingerprint string, timeout, dialTimeout time.Duration) 
 
 	tlsCfg := &tls.Config{
 		MinVersion: tls.VersionTLS12,
+		RootCAs:    castore.Roots(),
 	}
 
 	if tlsFingerprint != "" {
@@ -106,6 +109,28 @@ func buildHTTPClient(tlsFingerprint string, timeout, dialTimeout time.Duration) 
 		// never minted for.
 		Jar: nil,
 	}, tlsCfg
+}
+
+// VerifiedFingerprint is the SHA-256 of the certificate the host at baseURL serves now, in
+// Proxmox's own form, once a CA Nexara trusts has vouched for it. It is for handing to a Proxmox
+// node that is to connect there itself: the node does not know the CAs imported into Nexara. No
+// credential is sent.
+func VerifiedFingerprint(ctx context.Context, baseURL string) (string, error) {
+	client, _ := buildHTTPClient("", 15*time.Second, cachedDialTimeout)
+	defer client.CloseIdleConnections()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(baseURL, "/")+"/api2/json/version", nil)
+	if err != nil {
+		return "", fmt.Errorf("proxmox: read the served certificate: %w", err)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("proxmox: read the served certificate: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.TLS == nil || len(resp.TLS.PeerCertificates) == 0 {
+		return "", fmt.Errorf("proxmox: %s served no certificate", req.URL.Host)
+	}
+	return castore.Fingerprint(resp.TLS.PeerCertificates[0]), nil
 }
 
 // guardedDialer is the net.Dialer every connection this package opens is made

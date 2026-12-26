@@ -10,6 +10,7 @@
 package pbstie
 
 import (
+	"cmp"
 	"net/url"
 	"slices"
 	"strconv"
@@ -69,7 +70,7 @@ func ClusterReadsDatastore(cfgs []Storage, clusterID uuid.UUID, server db.PbsSer
 		if cfg.Type != "pbs" || cfg.Namespace != ns || cfg.Datastore != datastore {
 			continue
 		}
-		switch StorageTie(cfg, server) {
+		switch tieAmong(cfg, server, others) {
 		case TieFingerprint, TieAddress:
 			return true
 		case TieNone:
@@ -85,11 +86,12 @@ func ClusterReadsDatastore(cfgs []Storage, clusterID uuid.UUID, server db.PbsSer
 // ClaimedByAnother reports whether any Nexara PBS server other than server is
 // tied to the storage.
 func ClaimedByAnother(cfg Storage, server db.PbsServer, others []db.PbsServer) bool {
+	all := append([]db.PbsServer{server}, others...)
 	return slices.ContainsFunc(others, func(o db.PbsServer) bool {
 		if o.ID == server.ID {
 			return false
 		}
-		t := StorageTie(cfg, o)
+		t := tieAmong(cfg, o, all)
 		return t == TieFingerprint || t == TieAddress
 	})
 }
@@ -100,7 +102,7 @@ func ClaimedByAnother(cfg Storage, server db.PbsServer, others []db.PbsServer) b
 // hide its backups.
 func TiedServer(cfg Storage, servers []db.PbsServer) (db.PbsServer, bool) {
 	for _, s := range servers {
-		if t := StorageTie(cfg, s); t == TieFingerprint || t == TieAddress {
+		if t := tieAmong(cfg, s, servers); t == TieFingerprint || t == TieAddress {
 			return s, true
 		}
 	}
@@ -137,13 +139,49 @@ const (
 // and Proxmox connects to 8007 (pbsConnectionSettings), so either port ties it.
 // Proxmox keeps an IPv6 server bare in its config and adds the brackets itself,
 // while a URL has them.
+//
+// A server with no pin is compared by the certificate the collector last saw it serve. That may
+// have been renewed since the storage was made, so there a different fingerprint rules the storage
+// out only when the address does not name the server either.
 func StorageTie(cfg Storage, server db.PbsServer) Tie {
-	if fs, fp := normalizeFingerprint(cfg.Fingerprint), normalizeFingerprint(server.TlsFingerprint); fs != "" && fp != "" {
-		if fs == fp {
-			return TieFingerprint
-		}
-		return TieContradicted
+	fs, pinned := normalizeFingerprint(cfg.Fingerprint), normalizeFingerprint(server.TlsFingerprint)
+	fp := cmp.Or(pinned, normalizeFingerprint(server.ServedFingerprint))
+	if fs == "" || fp == "" {
+		return addressTie(cfg, server)
 	}
+	switch {
+	case fs == fp:
+		return TieFingerprint
+	case pinned == "" && addressTie(cfg, server) == TieAddress:
+		return TieAddress
+	}
+	return TieContradicted
+}
+
+// tieAmong is StorageTie for one of the servers Nexara knows. Several can serve the same
+// certificate, a wildcard's, and the collector records it for each by itself. So a match on what an
+// unpinned server last served gives way to another server the address names, and decides nothing
+// when another matches as well. A pin stands: an operator set it.
+func tieAmong(cfg Storage, server db.PbsServer, servers []db.PbsServer) Tie {
+	t := StorageTie(cfg, server)
+	if t != TieFingerprint || server.TlsFingerprint != "" || addressTie(cfg, server) == TieAddress {
+		return t
+	}
+	for _, o := range servers {
+		if o.ID == server.ID {
+			continue
+		}
+		if addressTie(cfg, o) == TieAddress {
+			return TieContradicted
+		}
+		if StorageTie(cfg, o) == TieFingerprint {
+			t = TieNone
+		}
+	}
+	return t
+}
+
+func addressTie(cfg Storage, server db.PbsServer) Tie {
 	host, port, named, ok := dialAddress(server.ApiUrl)
 	if !ok || !strings.EqualFold(cfg.Server, host) {
 		return TieNone

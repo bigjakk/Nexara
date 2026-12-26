@@ -2,6 +2,7 @@ package collector
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +16,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/bigjakk/nexara/internal/castore"
+	"github.com/bigjakk/nexara/internal/castore/castoretest"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/events"
 	"github.com/bigjakk/nexara/internal/nut"
@@ -252,6 +255,28 @@ func TestNutPoller_BacksOffFromTheFailure(t *testing.T) {
 	p.poll(ctx, st)
 	if dials != 1 {
 		t.Errorf("dialled %d times; the second poll falls inside the backoff", dials)
+	}
+}
+
+// The poller keeps its connection between polls, so one made under a CA since removed must be
+// dialled again. Not parallel: the trusted CAs are the process's.
+func TestNutPoller_RedialsWhenTheTrustedCAsChange(t *testing.T) {
+	t.Cleanup(func() { castore.Set(nil) })
+	ctx := context.Background()
+	host, port := nuttest.NewServer(t).Addr()
+	q := newFakeNutQueries(db.NutServer{ID: uuid.New(), Name: "nut01", Host: host, Port: int32(port), TlsMode: "off", Enabled: true})
+	p := NewNutPoller(q, "", NutPollerConfig{Interval: time.Second}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	dials := 0
+	p.dial = func(ctx context.Context, cfg nut.Config) (*nut.Client, error) { dials++; return nut.Dial(ctx, cfg) }
+	st := p.loadServerState(ctx, q.server)
+	defer st.closeConn()
+	p.poll(ctx, st)
+	p.poll(ctx, st)
+	castore.Set([]*x509.Certificate{castoretest.New(t, "root01", nil, time.Hour).Cert})
+	p.poll(ctx, st)
+	p.poll(ctx, st)
+	if dials != 2 {
+		t.Errorf("dialled %d times, want once, and again when the CAs changed", dials)
 	}
 }
 

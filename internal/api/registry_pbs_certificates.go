@@ -36,7 +36,8 @@ func registerPBSCertificateEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		Description: "Compare the TLS certificate Nexara pins for a PBS server with the one the server serves now, " +
 			"read over a handshake of its own, so it answers when the server's certificate has changed and Nexara's " +
 			"calls are refused: pinned, pinned_fingerprint, live (fingerprint, not_before and not_after in Unix " +
-			"seconds, subject, issuer, whether the system CAs vouch for it), matches_pin, and secret_needed: whether " +
+			"seconds, subject, issuer, whether a CA Nexara trusts vouches for it), matches_pin, storage_fingerprint (what a Proxmox storage of " +
+			"this server needs: empty when a public CA vouches for it), and secret_needed: whether " +
 			"trusting the live certificate needs the API token secret again. Requires view:pbs on " +
 			"the server's cluster, or the instance-wide view:pbs when it is standalone.",
 		Group:       "PBS Server",
@@ -48,9 +49,9 @@ func registerPBSCertificateEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		Method: fiber.MethodPut,
 		Path:   pbsBackupScope + "/pinned-certificate",
 		Description: "Trust the certificate a PBS server serves now: move its pin to the fingerprint the caller " +
-			"compared, or pin a server that had none once the system CAs no longer vouch for what it serves. " +
+			"compared, or pin a server that had none once no CA Nexara trusts vouches for what it serves. " +
 			"Refused with 409 when the server serves another certificate by then, when it has no pin and the " +
-			"system CAs still verify it, or when the pin or the address changed meanwhile. Never done by itself. " +
+			"CAs Nexara trusts still verify it, or when the pin or the address changed meanwhile. Never done by itself. " +
 			"A server with a stored token secret needs token_secret, the stored one, as an Update that changes the " +
 			"pin does (400 without it or for another), unless the certificate is the one PBS named in its answer to " +
 			"a certificate upload through Nexara within the last hour, from the same pin. " +

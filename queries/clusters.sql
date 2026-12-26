@@ -34,7 +34,9 @@ SET name = $2,
     is_active = $8,
     token_expires_at = CASE
         WHEN api_url = $3 AND token_id = $4 AND token_secret_encrypted = $5 THEN token_expires_at
-    END
+    END,
+    -- It is about this address and this way of checking its certificate.
+    certificate_error = CASE WHEN api_url = $3 AND tls_fingerprint = $6 THEN certificate_error ELSE '' END
 WHERE id = $1
 RETURNING *;
 
@@ -182,6 +184,14 @@ WHERE id = @id AND corosync_name_reported <> '' AND corosync_name_reported = @re
 -- name: ClearClusterCorosyncNameAccepted :exec
 -- An accepted name's waiver ends once a pass finds every node row listed.
 UPDATE clusters SET corosync_name_accepted = false WHERE id = $1 AND corosync_name_accepted;
+
+-- name: SetClusterCertificateError :exec
+UPDATE clusters SET certificate_error = $2 WHERE id = $1 AND certificate_error <> $2;
+
+-- name: ListClusterCertificateErrors :many
+-- The clusters with no pin whose API URL serves a certificate Nexara refuses, for the clusters API's
+-- health issues.
+SELECT id, certificate_error FROM clusters WHERE is_active AND tls_fingerprint = '' AND certificate_error <> '';
 
 -- name: ListClusterCorosyncNameMismatches :many
 -- The clusters whose API URL answers with another cluster's name, for the

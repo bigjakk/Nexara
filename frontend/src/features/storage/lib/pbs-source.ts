@@ -100,6 +100,8 @@ export function pbsSuppliedFields(
 export function pbsSourceRequest(
   source: PBSSource,
   params: Record<string, string>,
+  /** The server's storage_fingerprint, for one that is not pinned. */
+  liveFingerprint = "",
 ): { params: Record<string, string>; pbs_server_id?: string } {
   const rest = Object.fromEntries(
     Object.entries(params).filter(
@@ -116,8 +118,7 @@ export function pbsSourceRequest(
     password: params["password"] ?? "",
   };
   if (address !== null && address.port !== "") connect["port"] = address.port;
-  if (source.server.tls_fingerprint !== "") {
-    connect["fingerprint"] = pveFingerprint(source.server.tls_fingerprint);
-  }
+  const fingerprint = source.server.tls_fingerprint || liveFingerprint;
+  if (fingerprint !== "") connect["fingerprint"] = pveFingerprint(fingerprint);
   return { params: { ...rest, ...connect } };
 }

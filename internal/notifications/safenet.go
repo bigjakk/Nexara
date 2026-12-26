@@ -2,6 +2,7 @@ package notifications
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/bigjakk/nexara/internal/castore"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/netguard"
 	"github.com/bigjakk/nexara/internal/redact"
@@ -199,6 +201,7 @@ func safeHTTPClient(timeout time.Duration, allow Allowance) *http.Client {
 			return http.ErrUseLastResponse
 		},
 		Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: castore.Roots()},
 			DialContext: (&net.Dialer{
 				Timeout: 10 * time.Second,
 				Control: dialControl(allow),

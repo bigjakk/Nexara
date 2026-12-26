@@ -31,6 +31,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/bigjakk/nexara/internal/castore"
 	"github.com/bigjakk/nexara/internal/netguard"
 )
 
@@ -76,7 +77,7 @@ type Config struct {
 	Commands bool
 	// VerifyTLS and Fingerprint follow internal/veeam's precedence: a pinned
 	// leaf fingerprint wins, then VerifyTLS=false skips verification, and
-	// otherwise the system CA pool verifies the chain.
+	// otherwise the system's CAs and the imported ones (castore) verify the chain.
 	VerifyTLS   bool
 	Fingerprint string
 	// Timeout bounds the dial and each command; 0 means 5 s.
@@ -232,7 +233,7 @@ func (c *Client) startTLS(ctx context.Context, cfg Config) error {
 }
 
 func tlsConfig(cfg Config) *tls.Config {
-	tc := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: cfg.Host}
+	tc := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: cfg.Host, RootCAs: castore.Roots()}
 	switch {
 	case cfg.Fingerprint != "":
 		want := NormalizeFingerprint(cfg.Fingerprint)

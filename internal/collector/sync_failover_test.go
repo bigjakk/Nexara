@@ -3,9 +3,13 @@ package collector
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
+	"github.com/bigjakk/nexara/internal/castore"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/proxmox"
 )
@@ -373,4 +377,70 @@ func TestReportEndpointSubstitution(t *testing.T) {
 			t.Fatalf("reported a proxy-fronted endpoint: %+v", q.auditLogs)
 		}
 	})
+}
+
+// clusters.certificate_error feeds the health issue that is the one sign of a refused certificate on
+// a cluster with no pin. It is set and cleared by what the configured endpoint gives, and an outage
+// says nothing about it.
+func TestSyncClusterNotesARefusedCertificate(t *testing.T) {
+	refused := fmt.Errorf("%w: tls: failed to verify certificate: x509: certificate signed by unknown authority", proxmox.ErrConnectionFailed)
+	why := castore.Explain(refused)
+	for _, tt := range []struct {
+		name, stored string
+		err          error
+		want         []string
+	}{
+		{"refused", "", refused, []string{why}},
+		{"still refused", why, refused, nil},
+		{"unreachable while refused", why, proxmox.ErrConnectionFailed, nil},
+		{"accepted again", why, nil, []string{""}},
+		{"accepted as before", "", nil, nil},
+	} {
+		q := newMockQueries()
+		s := &Syncer{queries: q, encryptionKey: testEncryptionKey, logger: testLogger(),
+			clientFactory: func(string, string, string, string) (ProxmoxClient, error) {
+				return &fakeProxmoxClient{err: tt.err}, nil
+			}}
+		cluster := makeCluster(t, "https://192.0.2.10:8006")
+		cluster.CertificateError = tt.stored
+		if tt.err != nil {
+			_, _ = s.SyncCluster(context.Background(), cluster)
+			fast := newMockQueries()
+			s.queries = fast
+			if _ = s.syncClusterResources(context.Background(), cluster); !slices.Equal(fast.certificateErrors, tt.want) {
+				t.Errorf("%s, met by the fast pass: wrote %q, want %q", tt.name, fast.certificateErrors, tt.want)
+			}
+		} else { // the fake answers nothing a pass goes on to read
+			s.noteCertificate(context.Background(), cluster, nil)
+		}
+		if !slices.Equal(q.certificateErrors, tt.want) {
+			t.Errorf("%s: wrote %q, want %q", tt.name, q.certificateErrors, tt.want)
+		}
+	}
+}
+
+// servedClient is a PBS client that has answered over a verified connection.
+type servedClient struct {
+	*pbsFakeClient
+	served string
+}
+
+func (f *fakeProxmoxClient) GetClusterResources(context.Context, string) ([]proxmox.ClusterResource, error) {
+	return nil, f.err
+}
+
+func (c servedClient) ServedFingerprint() string { return c.served }
+
+// With no pin, the certificate the server serves is what ties a storage to it; stored when it changes.
+func TestSyncPBSIdentityRecordsTheServedCertificate(t *testing.T) {
+	t.Parallel()
+	q := newMockQueries()
+	s := &Syncer{queries: q, logger: testLogger()}
+	server := db.PbsServer{ID: uuid.New(), ServedFingerprint: "AA:BB"}
+	for _, served := range []string{"AA:BB", "", "CC:DD"} {
+		s.syncPBSIdentity(context.Background(), server, servedClient{&pbsFakeClient{version: "4.1.9"}, served})
+	}
+	if len(q.pbsServed) != 1 || q.pbsServed[0].ServedFingerprint != "CC:DD" || q.pbsServed[0].ID != server.ID {
+		t.Errorf("stored %+v, want the changed certificate once", q.pbsServed)
+	}
 }

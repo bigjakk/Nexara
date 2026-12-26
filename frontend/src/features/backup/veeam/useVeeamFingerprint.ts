@@ -1,3 +1,4 @@
+import { pinToStore as certificatePin } from "@/lib/certificate-pin";
 import { useCallback, useState } from "react";
 import { apiClient } from "@/lib/api-client";
 import { apiPath } from "@/lib/api-path";
@@ -90,7 +91,7 @@ export function useVeeamFingerprint() {
    * update — it clears a stale pin left over from the previous address.
    */
   const pinToStore = useCallback(
-    () => (fingerprint?.self_signed === true ? fingerprint.fingerprint : ""),
+    () => certificatePin(fingerprint),
     [fingerprint],
   );
 

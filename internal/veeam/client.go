@@ -57,7 +57,7 @@ type Config struct {
 	// APIRevision pins x-api-version. Empty means negotiate on first use.
 	APIRevision string
 	// TLSFingerprint pins the leaf certificate's SHA-256, in either bare-hex
-	// or colon-separated form. Empty means verify against the system CA pool.
+	// or colon-separated form. Empty means verify against the system's CAs and the imported ones.
 	TLSFingerprint string
 	// VerifyTLS=false disables certificate verification entirely. Ignored
 	// when TLSFingerprint is set.

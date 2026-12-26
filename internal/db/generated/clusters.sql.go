@@ -119,7 +119,7 @@ INSERT INTO clusters (
     token_expires_at
 )
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-RETURNING id, name, api_url, token_id, token_secret_encrypted, tls_fingerprint, sync_interval_seconds, is_active, created_at, updated_at, pve_version, quorate, credential_source, bootstrap_user_id, bootstrap_token_name, bootstrap_created_user, bootstrap_created_acl, bootstrap_created_at, corosync_name, corosync_name_reported, corosync_name_accepted, token_expires_at, pve_cluster_id
+RETURNING id, name, api_url, token_id, token_secret_encrypted, tls_fingerprint, sync_interval_seconds, is_active, created_at, updated_at, pve_version, quorate, credential_source, bootstrap_user_id, bootstrap_token_name, bootstrap_created_user, bootstrap_created_acl, bootstrap_created_at, corosync_name, corosync_name_reported, corosync_name_accepted, token_expires_at, pve_cluster_id, certificate_error
 `
 
 type CreateClusterParams struct {
@@ -181,6 +181,7 @@ func (q *Queries) CreateCluster(ctx context.Context, arg CreateClusterParams) (C
 		&i.CorosyncNameAccepted,
 		&i.TokenExpiresAt,
 		&i.PveClusterID,
+		&i.CertificateError,
 	)
 	return i, err
 }
@@ -223,7 +224,7 @@ func (q *Queries) DeleteClusterAndScopedRoles(ctx context.Context, id uuid.UUID)
 }
 
 const getCluster = `-- name: GetCluster :one
-SELECT id, name, api_url, token_id, token_secret_encrypted, tls_fingerprint, sync_interval_seconds, is_active, created_at, updated_at, pve_version, quorate, credential_source, bootstrap_user_id, bootstrap_token_name, bootstrap_created_user, bootstrap_created_acl, bootstrap_created_at, corosync_name, corosync_name_reported, corosync_name_accepted, token_expires_at, pve_cluster_id FROM clusters WHERE id = $1
+SELECT id, name, api_url, token_id, token_secret_encrypted, tls_fingerprint, sync_interval_seconds, is_active, created_at, updated_at, pve_version, quorate, credential_source, bootstrap_user_id, bootstrap_token_name, bootstrap_created_user, bootstrap_created_acl, bootstrap_created_at, corosync_name, corosync_name_reported, corosync_name_accepted, token_expires_at, pve_cluster_id, certificate_error FROM clusters WHERE id = $1
 `
 
 func (q *Queries) GetCluster(ctx context.Context, id uuid.UUID) (Cluster, error) {
@@ -253,6 +254,7 @@ func (q *Queries) GetCluster(ctx context.Context, id uuid.UUID) (Cluster, error)
 		&i.CorosyncNameAccepted,
 		&i.TokenExpiresAt,
 		&i.PveClusterID,
+		&i.CertificateError,
 	)
 	return i, err
 }
@@ -291,7 +293,7 @@ func (q *Queries) GetClusterCorosyncName(ctx context.Context, id uuid.UUID) (Get
 }
 
 const listActiveClusters = `-- name: ListActiveClusters :many
-SELECT id, name, api_url, token_id, token_secret_encrypted, tls_fingerprint, sync_interval_seconds, is_active, created_at, updated_at, pve_version, quorate, credential_source, bootstrap_user_id, bootstrap_token_name, bootstrap_created_user, bootstrap_created_acl, bootstrap_created_at, corosync_name, corosync_name_reported, corosync_name_accepted, token_expires_at, pve_cluster_id FROM clusters WHERE is_active = true ORDER BY created_at
+SELECT id, name, api_url, token_id, token_secret_encrypted, tls_fingerprint, sync_interval_seconds, is_active, created_at, updated_at, pve_version, quorate, credential_source, bootstrap_user_id, bootstrap_token_name, bootstrap_created_user, bootstrap_created_acl, bootstrap_created_at, corosync_name, corosync_name_reported, corosync_name_accepted, token_expires_at, pve_cluster_id, certificate_error FROM clusters WHERE is_active = true ORDER BY created_at
 `
 
 func (q *Queries) ListActiveClusters(ctx context.Context) ([]Cluster, error) {
@@ -327,7 +329,39 @@ func (q *Queries) ListActiveClusters(ctx context.Context) ([]Cluster, error) {
 			&i.CorosyncNameAccepted,
 			&i.TokenExpiresAt,
 			&i.PveClusterID,
+			&i.CertificateError,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listClusterCertificateErrors = `-- name: ListClusterCertificateErrors :many
+SELECT id, certificate_error FROM clusters WHERE is_active AND tls_fingerprint = '' AND certificate_error <> ''
+`
+
+type ListClusterCertificateErrorsRow struct {
+	ID               uuid.UUID `json:"id"`
+	CertificateError string    `json:"certificate_error"`
+}
+
+// The clusters with no pin whose API URL serves a certificate Nexara refuses, for the clusters API's
+// health issues.
+func (q *Queries) ListClusterCertificateErrors(ctx context.Context) ([]ListClusterCertificateErrorsRow, error) {
+	rows, err := q.db.Query(ctx, listClusterCertificateErrors)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListClusterCertificateErrorsRow{}
+	for rows.Next() {
+		var i ListClusterCertificateErrorsRow
+		if err := rows.Scan(&i.ID, &i.CertificateError); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -372,7 +406,7 @@ func (q *Queries) ListClusterCorosyncNameMismatches(ctx context.Context) ([]List
 }
 
 const listClusters = `-- name: ListClusters :many
-SELECT id, name, api_url, token_id, token_secret_encrypted, tls_fingerprint, sync_interval_seconds, is_active, created_at, updated_at, pve_version, quorate, credential_source, bootstrap_user_id, bootstrap_token_name, bootstrap_created_user, bootstrap_created_acl, bootstrap_created_at, corosync_name, corosync_name_reported, corosync_name_accepted, token_expires_at, pve_cluster_id FROM clusters ORDER BY created_at DESC
+SELECT id, name, api_url, token_id, token_secret_encrypted, tls_fingerprint, sync_interval_seconds, is_active, created_at, updated_at, pve_version, quorate, credential_source, bootstrap_user_id, bootstrap_token_name, bootstrap_created_user, bootstrap_created_acl, bootstrap_created_at, corosync_name, corosync_name_reported, corosync_name_accepted, token_expires_at, pve_cluster_id, certificate_error FROM clusters ORDER BY created_at DESC
 `
 
 func (q *Queries) ListClusters(ctx context.Context) ([]Cluster, error) {
@@ -408,6 +442,7 @@ func (q *Queries) ListClusters(ctx context.Context) ([]Cluster, error) {
 			&i.CorosyncNameAccepted,
 			&i.TokenExpiresAt,
 			&i.PveClusterID,
+			&i.CertificateError,
 		); err != nil {
 			return nil, err
 		}
@@ -470,6 +505,20 @@ func (q *Queries) ReportClusterCorosyncNameMismatch(ctx context.Context, arg Rep
 	return result.RowsAffected(), nil
 }
 
+const setClusterCertificateError = `-- name: SetClusterCertificateError :exec
+UPDATE clusters SET certificate_error = $2 WHERE id = $1 AND certificate_error <> $2
+`
+
+type SetClusterCertificateErrorParams struct {
+	ID               uuid.UUID `json:"id"`
+	CertificateError string    `json:"certificate_error"`
+}
+
+func (q *Queries) SetClusterCertificateError(ctx context.Context, arg SetClusterCertificateErrorParams) error {
+	_, err := q.db.Exec(ctx, setClusterCertificateError, arg.ID, arg.CertificateError)
+	return err
+}
+
 const setClusterPVEClusterID = `-- name: SetClusterPVEClusterID :exec
 UPDATE clusters SET pve_cluster_id = $2 WHERE id = $1 AND pve_cluster_id IS DISTINCT FROM $2
 `
@@ -528,9 +577,11 @@ SET name = $2,
     is_active = $8,
     token_expires_at = CASE
         WHEN api_url = $3 AND token_id = $4 AND token_secret_encrypted = $5 THEN token_expires_at
-    END
+    END,
+    -- It is about this address and this way of checking its certificate.
+    certificate_error = CASE WHEN api_url = $3 AND tls_fingerprint = $6 THEN certificate_error ELSE '' END
 WHERE id = $1
-RETURNING id, name, api_url, token_id, token_secret_encrypted, tls_fingerprint, sync_interval_seconds, is_active, created_at, updated_at, pve_version, quorate, credential_source, bootstrap_user_id, bootstrap_token_name, bootstrap_created_user, bootstrap_created_acl, bootstrap_created_at, corosync_name, corosync_name_reported, corosync_name_accepted, token_expires_at, pve_cluster_id
+RETURNING id, name, api_url, token_id, token_secret_encrypted, tls_fingerprint, sync_interval_seconds, is_active, created_at, updated_at, pve_version, quorate, credential_source, bootstrap_user_id, bootstrap_token_name, bootstrap_created_user, bootstrap_created_acl, bootstrap_created_at, corosync_name, corosync_name_reported, corosync_name_accepted, token_expires_at, pve_cluster_id, certificate_error
 `
 
 type UpdateClusterParams struct {
@@ -583,6 +634,7 @@ func (q *Queries) UpdateCluster(ctx context.Context, arg UpdateClusterParams) (C
 		&i.CorosyncNameAccepted,
 		&i.TokenExpiresAt,
 		&i.PveClusterID,
+		&i.CertificateError,
 	)
 	return i, err
 }

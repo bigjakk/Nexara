@@ -240,6 +240,8 @@ type Cluster struct {
 	TokenExpiresAt pgtype.Timestamptz `json:"token_expires_at"`
 	// Proxmox VE's random cluster ID (cluster-id on /cluster/status); '' until reported
 	PveClusterID string `json:"pve_cluster_id"`
+	// Why the certificate at api_url is refused, as last seen; '' while it is accepted
+	CertificateError string `json:"certificate_error"`
 }
 
 type ClusterObjectBaseline struct {
@@ -971,6 +973,8 @@ type PbsServer struct {
 	TlsFingerprint       string      `json:"tls_fingerprint"`
 	TokenClusterApiUrl   string      `json:"token_cluster_api_url"`
 	InstanceID           string      `json:"instance_id"`
+	// SHA-256 of the certificate the server presented on the last verified connection; ties a Proxmox storage to it
+	ServedFingerprint string `json:"served_fingerprint"`
 }
 
 type PbsSnapshot struct {
@@ -1479,6 +1483,13 @@ type TotpStepUpProof struct {
 	Binding   string    `json:"binding"`
 	CreatedAt time.Time `json:"created_at"`
 	ExpiresAt time.Time `json:"expires_at"`
+}
+
+type TrustedCaCertificate struct {
+	ID             uuid.UUID `json:"id"`
+	CertificatePem string    `json:"certificate_pem"`
+	Fingerprint    string    `json:"fingerprint"`
+	CreatedAt      time.Time `json:"created_at"`
 }
 
 type UpsClient struct {

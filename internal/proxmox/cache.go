@@ -17,6 +17,7 @@ import (
 	"github.com/redis/go-redis/v9"
 	"golang.org/x/sync/singleflight"
 
+	"github.com/bigjakk/nexara/internal/castore"
 	"github.com/bigjakk/nexara/internal/crypto"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 )
@@ -178,6 +179,11 @@ type pbsEntry struct {
 	client    *PBSClient
 	signature string
 	builtAt   time.Time
+}
+
+// fresh reports whether a PBS entry may still be served.
+func (e *pbsEntry) fresh() bool {
+	return time.Since(e.builtAt) < cacheTTL && e.client.tlsCfg.RootCAs == castore.Roots()
 }
 
 // ClientCache memoises *Client and *PBSClient instances keyed by
@@ -379,7 +385,7 @@ func (c *ClientCache) GetPBS(ctx context.Context, pbsID uuid.UUID) (*PBSClient, 
 	c.mu.RLock()
 	entry, ok := c.pbs[pbsID]
 	c.mu.RUnlock()
-	if ok && time.Since(entry.builtAt) < cacheTTL {
+	if ok && entry.fresh() {
 		return entry.client, nil
 	}
 
@@ -387,7 +393,7 @@ func (c *ClientCache) GetPBS(ctx context.Context, pbsID uuid.UUID) (*PBSClient, 
 		c.mu.RLock()
 		entry, ok := c.pbs[pbsID]
 		c.mu.RUnlock()
-		if ok && time.Since(entry.builtAt) < cacheTTL {
+		if ok && entry.fresh() {
 			return entry.client, nil
 		}
 
@@ -447,10 +453,13 @@ func (c *ClientCache) Invalidate(clusterID uuid.UUID) {
 	c.mu.Unlock()
 }
 
-// fresh reports whether a PVE entry may still be served.
+// fresh reports whether a PVE entry may still be served. One whose client was
+// built with other CAs than the ones trusted now may not, so an import or a
+// removal reaches the cached clients at once.
 func (c *ClientCache) fresh(e *pveEntry) bool {
 	now := c.now()
-	return now.Sub(e.builtAt) < cacheTTL && (e.until.IsZero() || now.Before(e.until))
+	return now.Sub(e.builtAt) < cacheTTL && (e.until.IsZero() || now.Before(e.until)) &&
+		e.client.tlsCfg.RootCAs == castore.Roots()
 }
 
 // endpointUnreachable is what a cached PVE client calls when a request could

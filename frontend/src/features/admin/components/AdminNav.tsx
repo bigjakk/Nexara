@@ -7,8 +7,10 @@ export function AdminNav() {
   const { hasGlobalPermission } = usePermissions();
   return (
     <nav className="mb-5 flex gap-5 overflow-x-auto shadow-[inset_0_-1px_0_0_hsl(var(--border))]">
-      {ADMIN_TABS.filter((tab) =>
-        hasGlobalPermission(tab.action, tab.resource),
+      {ADMIN_TABS.filter(
+        (tab) =>
+          hasGlobalPermission(tab.action, tab.resource) &&
+          (!("also" in tab) || hasGlobalPermission("manage", tab.also)),
       ).map((tab) => (
         <NavLink
           key={tab.to}

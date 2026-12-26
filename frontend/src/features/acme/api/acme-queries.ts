@@ -369,7 +369,7 @@ export function useRenewNodeCertificate(clusterId: string) {
 export interface CustomCertificateAnswer {
   certificate?: NodeCertificate;
   /** "yes": the node api_url names; "no": another member's direct address; "may": cannot be told. */
-  affects_pin: "yes" | "may" | "no";
+  affects_pin: "yes" | "may" | "no" | "ca";
   /** Failover trusts the node's new fingerprint as the collector reads it. */
   affects_failover: boolean;
   restarted: boolean;

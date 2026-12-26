@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/url"
 	"regexp"
 	"slices"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/bigjakk/nexara/internal/audit"
 	"github.com/bigjakk/nexara/internal/auth"
+	"github.com/bigjakk/nexara/internal/castore"
 	"github.com/bigjakk/nexara/internal/crypto"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/events"
@@ -1202,10 +1204,22 @@ func (o *Orchestrator) executeCrossCluster(ctx context.Context, srcClient *proxm
 		targetHost = u.Hostname()
 	}
 
+	// The source node makes this connection, and knows no CA imported into Nexara. So a target
+	// that is not pinned gets the fingerprint of the certificate Nexara has just verified there;
+	// without one Proxmox decides by its own CAs.
+	fingerprint := tgtCluster.TlsFingerprint
+	if fingerprint == "" && castore.Roots() != nil {
+		fingerprint, err = proxmox.VerifiedFingerprint(ctx, "https://"+net.JoinHostPort(targetHost, "8006"))
+		if err != nil {
+			o.logger.Warn("migration: the target's certificate could not be verified; Proxmox checks it by its own CAs",
+				"job_id", job.ID, "error", err)
+		}
+	}
+
 	endpoint := proxmox.TargetEndpoint{
 		Host:        targetHost,
 		APIToken:    fmt.Sprintf("%s=%s", tgtCluster.TokenID, tgtTokenSecret),
-		Fingerprint: tgtCluster.TlsFingerprint,
+		Fingerprint: fingerprint,
 	}
 
 	// The credential now exists, and from here it can come back inside a

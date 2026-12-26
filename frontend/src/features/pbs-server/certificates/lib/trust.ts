@@ -3,7 +3,7 @@ import type { PBSPinnedCertificate } from "../api/pbs-certificate-queries";
 /**
  * Whether Nexara's calls to the server are refused until its certificate is
  * trusted: a pinned server serving another certificate, or one with no pin
- * whose certificate the system CAs no longer vouch for. An expired one is not:
+ * whose certificate the trusted CAs no longer vouch for. An expired one is not:
  * the CAs refuse it for that, and it wants renewing. (Not-yet-valid is not
  * judged: a certificate PBS just made starts on its clock, not the browser's.)
  */

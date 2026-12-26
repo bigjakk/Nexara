@@ -155,6 +155,8 @@ type mockQueries struct {
 	pbsSnapshotPrunes       []string // what each snapshot prune spared
 	pbsSyncJobKept          []string // the jobs the sync job prune kept
 	pbsInstanceIDs          []db.SetPBSServerInstanceIDParams
+	pbsServed               []db.SetPBSServerServedFingerprintParams
+	certificateErrors       []string
 
 	// The observer's readings and what it filed (observer_test.go), and the
 	// classifications of its changes asked for.
@@ -629,6 +631,20 @@ func (m *mockQueries) UpsertPBSSnapshot(_ context.Context, arg db.UpsertPBSSnaps
 	defer m.pbsMu.Unlock()
 	m.pbsSnapshots = append(m.pbsSnapshots, arg)
 	return db.PbsSnapshot{}, nil
+}
+
+func (m *mockQueries) SetPBSServerServedFingerprint(_ context.Context, arg db.SetPBSServerServedFingerprintParams) error {
+	m.pbsMu.Lock()
+	defer m.pbsMu.Unlock()
+	m.pbsServed = append(m.pbsServed, arg)
+	return nil
+}
+
+func (m *mockQueries) SetClusterCertificateError(_ context.Context, arg db.SetClusterCertificateErrorParams) error {
+	m.pbsMu.Lock()
+	defer m.pbsMu.Unlock()
+	m.certificateErrors = append(m.certificateErrors, arg.CertificateError)
+	return nil
 }
 
 func (m *mockQueries) SetPBSServerInstanceID(_ context.Context, arg db.SetPBSServerInstanceIDParams) error {

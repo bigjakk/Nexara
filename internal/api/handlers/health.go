@@ -133,6 +133,19 @@ func buildAllClusterIssues(ctx context.Context, q *db.Queries) map[uuid.UUID][]h
 		}
 	}
 
+	// The same for a cluster with no pin, whose certificate no trusted CA vouches for any more: the
+	// collector records why (Syncer.noteCertificate). Verify certificate settles it as it does above.
+	if rows, err := q.ListClusterCertificateErrors(ctx); err == nil {
+		for _, r := range rows {
+			add(r.ID, healthIssueResponse{
+				Type: "tls_fingerprint_changed", Severity: healthSevErr, Scope: "cluster",
+				Summary: "TLS certificate not trusted",
+				Detail: r.CertificateError + " Until that is settled, live Proxmox operations can fail. To accept the " +
+					"certificate the server has now, use Verify certificate, or Edit manually where Nexara cannot verify it.",
+			})
+		}
+	}
+
 	// Cluster name — the API URL answers with a corosync cluster other than the
 	// one the node rows were read from, so the collector removes no node row
 	// (Syncer.pruneRemovedNodes) until it answers with that one again or an

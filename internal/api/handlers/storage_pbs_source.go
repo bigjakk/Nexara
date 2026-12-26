@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/bigjakk/nexara/internal/castore"
 	"github.com/bigjakk/nexara/internal/crypto"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/pbstie"
@@ -98,7 +99,14 @@ func (h *StorageHandler) pbsSourceSettings(c fiber.Ctx, clusterID, pbsID uuid.UU
 				"was entered. Re-enter the token secret on the PBS server under Backup, or enter another token here")
 	}
 
-	settings, err := pbsConnectionSettings(server.ApiUrl, server.TlsFingerprint)
+	fingerprint := server.TlsFingerprint
+	if fingerprint == "" && castore.Roots() != nil { // with none imported only a public CA can vouch
+		// On an error Proxmox, which may reach the server where Nexara does not, decides alone.
+		if live, err := pbsLiveLeaf(c, server); err == nil {
+			fingerprint = pbsStorageFingerprint("", live)
+		}
+	}
+	settings, err := pbsConnectionSettings(server.ApiUrl, fingerprint)
 	if err != nil {
 		return nil, db.Cluster{}, err
 	}
@@ -109,6 +117,17 @@ func (h *StorageHandler) pbsSourceSettings(c fiber.Ctx, clusterID, pbsID uuid.UU
 	settings.Set("username", server.TokenID)
 	settings.Set("password", secret)
 	return settings, cluster, nil
+}
+
+// pbsStorageFingerprint is the fingerprint a Proxmox storage of a PBS server needs: the one
+// Nexara pinned; for a server that has none and is vouched for by an imported CA alone, the
+// certificate's it serves now, since Proxmox does not know Nexara's CAs; else none, as Proxmox
+// checks a public CA's certificate itself, renewals included.
+func pbsStorageFingerprint(pinned string, live tlsLeafInfo) string {
+	if pinned == "" && live.HostVerified && !live.PublicVerified {
+		return live.Fingerprint
+	}
+	return pinned
 }
 
 // pbsServerPerm reports whether the caller holds action on a registered PBS
@@ -128,8 +147,8 @@ func pbsServerPerm(c fiber.Ctx, server db.PbsServer, action string) (bool, error
 // A URL naming no port is read as 8007, as pbstie.StorageTie reads one, so a restore
 // ties the storage this writes back to the same server by its address. An IPv6
 // host goes in bare: Proxmox keeps it so in storage.cfg and adds the brackets
-// itself. With no fingerprint pinned, none is sent, and Proxmox checks the
-// certificate against its own trusted roots.
+// itself. With no fingerprint (pbsStorageFingerprint), none is sent, and Proxmox
+// checks the certificate against its own trusted roots.
 func pbsConnectionSettings(apiURL, fingerprint string) (url.Values, error) {
 	u, err := url.Parse(apiURL)
 	if err != nil || u.Hostname() == "" {

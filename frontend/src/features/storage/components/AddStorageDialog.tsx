@@ -49,6 +49,7 @@ import { ContentTypePicker } from "./ContentTypePicker";
 import { ScanField } from "./ScanField";
 import { pluginContent, pluginFields } from "../lib/plugin-fields";
 import { PBSDatastoreField, PBSServerSource } from "./PBSServerSource";
+import { usePBSPinnedCertificate } from "@/features/pbs-server/certificates/api/pbs-certificate-queries";
 import { PBSNamespaceSelect } from "@/features/backup/components/PBSNamespaceSelect";
 import { usePermissions } from "@/hooks/usePermissions";
 import type { StorageContentType } from "../types/storage";
@@ -153,6 +154,16 @@ export function AddStorageDialog({
   const [error, setError] = useState<string | null>(null);
   // A PBS server registered under Backup, picked to fill the PBS fields in.
   const [pbsSource, setPbsSource] = useState<PBSSource | null>(null);
+  // Proxmox does not know the CAs imported into Nexara, so a server only one of
+  // them vouches for goes with its fingerprint. The server side sees to that
+  // itself when it sends the server's own token.
+  const sourceCertificate = usePBSPinnedCertificate(
+    pbsSource !== null &&
+      pbsSource.credentials !== "server-token" &&
+      pbsSource.server.tls_fingerprint === ""
+      ? pbsSource.server.id
+      : "",
+  );
   // Until the ID is typed, a PBS storage's follows its datastore: backup
   // coverage ties the two by name (internal/reports/gen_backup.go).
   const [idTyped, setIdTyped] = useState(false);
@@ -462,7 +473,11 @@ export function AddStorageDialog({
     const fromSource =
       source === null
         ? { params: submitParams }
-        : pbsSourceRequest(source, submitParams);
+        : pbsSourceRequest(
+            source,
+            submitParams,
+            sourceCertificate.data?.storage_fingerprint,
+          );
 
     settle(
       createMutation.mutateAsync({
@@ -909,7 +924,11 @@ export function AddStorageDialog({
             </Button>
             <Button
               onClick={handleSubmit}
-              disabled={!hasAllRequired || createMutation.isPending}
+              disabled={
+                !hasAllRequired ||
+                createMutation.isPending ||
+                sourceCertificate.isLoading
+              }
             >
               {createMutation.isPending
                 ? t("addStorageDialog.creating")

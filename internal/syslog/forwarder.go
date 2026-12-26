@@ -4,6 +4,7 @@ package syslog
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"fmt"
 	"log/slog"
 	"net"
@@ -11,6 +12,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/bigjakk/nexara/internal/castore"
 )
 
 // Config holds syslog forwarding configuration.
@@ -41,6 +44,7 @@ type Forwarder struct {
 	mu     sync.RWMutex
 	config Config
 	conn   net.Conn
+	roots  *x509.CertPool // what castore.Roots answered when conn was dialled
 	logger *slog.Logger
 
 	// enabled mirrors config.Enabled outside the mutex so Forward can check it
@@ -267,6 +271,12 @@ func (f *Forwarder) send(msg Message) {
 
 	formatted := f.formatRFC5424(msg)
 
+	// The connection stays open for as long as it works, so one made under a CA since
+	// removed is closed here.
+	if f.conn != nil && f.roots != castore.Roots() {
+		_ = f.conn.Close()
+		f.conn = nil
+	}
 	if f.conn == nil {
 		if err := f.connectLocked(); err != nil {
 			f.logger.Warn("syslog: failed to connect", "error", err)
@@ -348,12 +358,13 @@ func (f *Forwarder) connectLocked() error {
 
 	addr := net.JoinHostPort(cfg.Host, fmt.Sprintf("%d", cfg.Port))
 
+	roots := castore.Roots()
 	conn, err := f.dial(cfg.Protocol, addr, cfg.TLSSkipVerify)
 	if err != nil {
 		return err
 	}
 
-	f.conn = conn
+	f.conn, f.roots = conn, roots
 	return nil
 }
 
@@ -364,7 +375,7 @@ func (f *Forwarder) dial(protocol, addr string, tlsSkipVerify bool) (net.Conn, e
 			&net.Dialer{Timeout: 5 * time.Second},
 			"tcp",
 			addr,
-			&tls.Config{InsecureSkipVerify: tlsSkipVerify}, //nolint:gosec // user-configured option
+			&tls.Config{InsecureSkipVerify: tlsSkipVerify, RootCAs: castore.Roots()}, //nolint:gosec // user-configured option
 		)
 	case "tcp":
 		return net.DialTimeout("tcp", addr, 5*time.Second)

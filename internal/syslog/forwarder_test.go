@@ -1,12 +1,18 @@
 package syslog
 
 import (
+	"bufio"
+	"crypto/tls"
+	"crypto/x509"
 	"io"
 	"log/slog"
 	"net"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/bigjakk/nexara/internal/castore"
+	"github.com/bigjakk/nexara/internal/castore/castoretest"
 )
 
 // TestFormatAuditSDContainsHostileValues is the regression lock behind the
@@ -383,5 +389,47 @@ func TestCloseDrainsQueuedRecords(t *testing.T) {
 	f.Forward(Message{Action: "vm_start"})
 	if got := f.Dropped(); got != 1 {
 		t.Errorf("Dropped() = %d after a Forward past Close, want 1", got)
+	}
+}
+
+// TestARemovedCAEndsTheConnection: the connection stays open for as long as it works, so one made
+// under a CA since removed must not carry another record. Not parallel: the trusted CAs are the process's.
+func TestARemovedCAEndsTheConnection(t *testing.T) {
+	t.Cleanup(func() { castore.Set(nil) })
+	root := castoretest.New(t, "root01", nil, time.Hour)
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", castoretest.New(t, "syslog01", root, time.Hour, "127.0.0.1").Server())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make(chan string)
+	go func() {
+		conn, err := ln.Accept()
+		_ = ln.Close() // so that a second dial is refused rather than left waiting
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
+		for lines := bufio.NewReader(conn); err == nil; {
+			var line string
+			line, err = lines.ReadString('\n')
+			got <- line // "" once the connection has ended
+		}
+	}()
+
+	castore.Set([]*x509.Certificate{root.Cert})
+	f := NewForwarder(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	defer f.Close()
+	if err := f.Configure(Config{Enabled: true, Host: "127.0.0.1", Port: ln.Addr().(*net.TCPAddr).Port, Protocol: "tls"}); err != nil {
+		t.Fatalf("with the CA imported: %v", err)
+	}
+	f.Forward(Message{Action: "vm_start"})
+	if line := <-got; !strings.Contains(line, "vm_start") {
+		t.Fatalf("the collector got %q, want the record", line)
+	}
+	castore.Set(nil)
+	f.Forward(Message{Action: "vm_stop"})
+	if line := <-got; line != "" {
+		t.Errorf("a record went out over the old connection: %q", line)
 	}
 }

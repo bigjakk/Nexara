@@ -16,6 +16,7 @@ import (
 	"github.com/bigjakk/nexara/internal/api/handlers"
 	"github.com/bigjakk/nexara/internal/app"
 	"github.com/bigjakk/nexara/internal/auth"
+	"github.com/bigjakk/nexara/internal/castore"
 	"github.com/bigjakk/nexara/internal/config"
 	"github.com/bigjakk/nexara/internal/db"
 	gen "github.com/bigjakk/nexara/internal/db/generated"
@@ -108,6 +109,9 @@ func runResetPasswordCLI(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	defer flush() // on every way out
+	if err := castore.Load(ctx, gen.New(pool).ListTrustedCAPEMs); err != nil {
+		printf(stderr, "reset-password: warning: %v; a syslog collector with a private CA's certificate is not trusted\n", err)
+	}
 	if err := api.ConfigureSyslogForwarder(ctx, gen.New(pool), fwd); err != nil {
 		printf(stderr, "reset-password: warning: syslog forwarding is not working (%v); the audit log keeps the record\n", err)
 	}

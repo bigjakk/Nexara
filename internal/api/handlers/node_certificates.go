@@ -24,7 +24,9 @@ import (
 // AffectsPin is about the cluster's pinned fingerprint (api_url): "yes" when
 // the node is the one api_url names, "no" only when api_url is positively
 // another member's direct address on :8006, and "may" otherwise (a host name, a
-// VIP or proxy, an address not yet learned, a lookup that failed). AffectsFailover
+// VIP or proxy, an address not yet learned, a lookup that failed). For a cluster
+// with no pin the first and the last are "ca": live calls go on if a trusted CA
+// issued the new certificate, and stop if not. AffectsFailover
 // is true when the node has an address and a recorded fingerprint, which is what
 // endpoint failover trusts from the collector's next reading, with no operator
 // in the loop. Nothing here re-pins.
@@ -39,6 +41,7 @@ const (
 	pinYes = "yes"
 	pinMay = "may"
 	pinNo  = "no"
+	pinCA  = "ca"
 )
 
 // nodePinImpact classifies a change of node's certificate; see nodeCertificateAnswer.
@@ -70,7 +73,7 @@ func nodePinImpact(apiURL, node string, members []db.ListNodeEndpointsRow) (pin 
 
 // pinImpact reads what nodePinImpact needs. A failed read is "may", never "no".
 func (h *ACMEHandler) pinImpact(c fiber.Ctx, clusterID uuid.UUID, node string) (string, bool) {
-	apiURL, err := h.queries.GetClusterAPIURL(c.Context(), clusterID)
+	cluster, err := h.queries.GetCluster(c.Context(), clusterID)
 	if err != nil {
 		return pinMay, false
 	}
@@ -78,7 +81,11 @@ func (h *ACMEHandler) pinImpact(c fiber.Ctx, clusterID uuid.UUID, node string) (
 	if err != nil {
 		return pinMay, false
 	}
-	return nodePinImpact(apiURL, node, members)
+	pin, failover := nodePinImpact(cluster.ApiUrl, node, members)
+	if pin != pinNo && cluster.TlsFingerprint == "" {
+		pin = pinCA
+	}
+	return pin, failover
 }
 
 // UploadNodeCustomCertificate handles POST /clusters/:cluster_id/nodes/:node/certificates/custom.

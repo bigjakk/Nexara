@@ -21,6 +21,7 @@ import (
 	"github.com/bigjakk/nexara/internal/audit"
 	"github.com/bigjakk/nexara/internal/auth"
 	"github.com/bigjakk/nexara/internal/backuparchive"
+	"github.com/bigjakk/nexara/internal/castore"
 	"github.com/bigjakk/nexara/internal/crypto"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/events"
@@ -178,6 +179,7 @@ type SyncQueries interface {
 	UpsertNode(ctx context.Context, arg db.UpsertNodeParams) (db.Node, error)
 	UpdateNodeSettings(ctx context.Context, arg db.UpdateNodeSettingsParams) error
 	UpdateClusterPVEVersion(ctx context.Context, arg db.UpdateClusterPVEVersionParams) error
+	SetClusterCertificateError(ctx context.Context, arg db.SetClusterCertificateErrorParams) error
 	UpsertVM(ctx context.Context, arg db.UpsertVMParams) (db.Vm, error)
 	SetVMOSType(ctx context.Context, arg db.SetVMOSTypeParams) error
 	SetVMConfigOSType(ctx context.Context, arg db.SetVMConfigOSTypeParams) error
@@ -267,6 +269,7 @@ type SyncQueries interface {
 	DeleteStalePBSVerifyJobs(ctx context.Context, arg db.DeleteStalePBSVerifyJobsParams) error
 	MarkPBSJobBaseline(ctx context.Context, arg db.MarkPBSJobBaselineParams) error
 	SetPBSServerInstanceID(ctx context.Context, arg db.SetPBSServerInstanceIDParams) error
+	SetPBSServerServedFingerprint(ctx context.Context, arg db.SetPBSServerServedFingerprintParams) error
 	// Guest snapshot inventory
 	ListVMsByCluster(ctx context.Context, clusterID uuid.UUID) ([]db.Vm, error)
 	UpsertGuestSnapshot(ctx context.Context, arg db.UpsertGuestSnapshotParams) (db.GuestSnapshot, error)
@@ -652,9 +655,12 @@ func (s *Syncer) SyncCluster(ctx context.Context, cluster db.Cluster) (*ClusterM
 		s.nodeAbsent.Delete(cluster.ID)
 		return nil, fmt.Errorf("sync cluster %s: %w", cluster.ID, err)
 	}
-	s.reportEndpointSubstitution(ctx, cluster)
+	substituted := s.reportEndpointSubstitution(ctx, cluster)
 
 	nodes, err := client.GetNodes(ctx)
+	if !substituted || err != nil { // another member's good answer says nothing of the endpoint
+		s.noteCertificate(ctx, cluster, err)
+	}
 	if err != nil {
 		// The configured api_url targets a single cluster member. If that node
 		// is unreachable — e.g. it is mid-reboot during a rolling upgrade — fail
@@ -2533,6 +2539,21 @@ func endpointFailureAction(err error, fallback string) string {
 	return fallback
 }
 
+// noteCertificate keeps clusters.certificate_error, the source of the "TLS certificate not
+// trusted" health issue, from what asking the configured endpoint gave: nothing else tells of a
+// refused certificate, as the other members keep the cluster's data flowing. An error of another
+// kind says nothing about the certificate. A pinned cluster has a check of its own
+// (tls_fingerprint_changed).
+func (s *Syncer) noteCertificate(ctx context.Context, cluster db.Cluster, err error) {
+	why := castore.Explain(err)
+	if why == cluster.CertificateError || err != nil && why == "" {
+		return
+	}
+	if err := s.queries.SetClusterCertificateError(ctx, db.SetClusterCertificateErrorParams{ID: cluster.ID, CertificateError: why}); err != nil {
+		s.logger.Warn("failed to store the state of the cluster's certificate", "cluster_id", cluster.ID, "error", err)
+	}
+}
+
 // reportEndpointSubstitution records that the client cache is routing this
 // cluster's traffic through a member other than its configured api_url.
 //
@@ -2544,11 +2565,12 @@ func endpointFailureAction(err error, fallback string) string {
 // since when.
 //
 // It asks proxmox.SelectClusterEndpoint rather than inspecting the client, so
-// it reports precisely what the cache decided and cannot drift from it.
-func (s *Syncer) reportEndpointSubstitution(ctx context.Context, cluster db.Cluster) {
+// it reports precisely what the cache decided and cannot drift from it. It
+// answers whether it is.
+func (s *Syncer) reportEndpointSubstitution(ctx context.Context, cluster db.Cluster) bool {
 	nodes, err := s.queries.ListNodesByCluster(ctx, cluster.ID)
 	if err != nil || len(nodes) == 0 {
-		return
+		return false
 	}
 
 	// A host the cache just failed to reach is offline to it for a minute,
@@ -2570,7 +2592,7 @@ func (s *Syncer) reportEndpointSubstitution(ctx context.Context, cluster db.Clus
 
 	chosen := proxmox.SelectClusterEndpoint(cluster.ApiUrl, cluster.TlsFingerprint, endpoints)
 	if chosen.ViaNode == "" {
-		return
+		return false
 	}
 
 	// Name the cause, because the operator's next step differs: a rotated
@@ -2587,6 +2609,7 @@ func (s *Syncer) reportEndpointSubstitution(ctx context.Context, cluster db.Clus
 	}
 
 	s.reportEndpointFailover(ctx, cluster, chosen.ViaNode, action, reason)
+	return true
 }
 
 // reportEndpointFailover notes that this pass of cluster could not use its
@@ -2633,6 +2656,7 @@ func (s *Syncer) syncPBSIdentity(ctx context.Context, server db.PbsServer, clien
 		s.logger.Debug("failed to get PBS version", "pbs_id", server.ID, "error", err)
 		return
 	}
+	s.storePBSServedFingerprint(ctx, server, client)
 	if !proxmox.VersionAtLeast(ver.Full(), proxmox.CapPBSIdentity) {
 		// Whatever id was stored belonged to another server at this address.
 		s.storePBSInstanceID(ctx, server, "")
@@ -2647,6 +2671,25 @@ func (s *Syncer) syncPBSIdentity(ctx context.Context, server db.PbsServer, clien
 		return
 	}
 	s.storePBSInstanceID(ctx, server, id)
+}
+
+// storePBSServedFingerprint records the certificate the server has just presented on a verified
+// connection: with no pin, it is what ties a Proxmox storage that names the server another way
+// (pbstie.StorageTie).
+func (s *Syncer) storePBSServedFingerprint(ctx context.Context, server db.PbsServer, client PBSProxmoxClient) {
+	c, ok := client.(interface{ ServedFingerprint() string })
+	if !ok {
+		return
+	}
+	served := c.ServedFingerprint()
+	if served == "" || served == server.ServedFingerprint {
+		return
+	}
+	if err := s.queries.SetPBSServerServedFingerprint(ctx, db.SetPBSServerServedFingerprintParams{
+		ID: server.ID, ServedFingerprint: served,
+	}); err != nil {
+		s.logger.Warn("failed to store the PBS server's certificate", "pbs_id", server.ID, "error", err)
+	}
 }
 
 // storePBSInstanceID writes a changed instance id.

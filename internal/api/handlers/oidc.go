@@ -25,6 +25,7 @@ import (
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	"github.com/bigjakk/nexara/internal/auth"
+	"github.com/bigjakk/nexara/internal/castore"
 	"github.com/bigjakk/nexara/internal/crypto"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/events"
@@ -641,10 +642,11 @@ func (h *OIDCHandler) TestConnection(c fiber.Ctx, p *apischema.Params) error {
 	resp, err := client.Get(discoveryURL) //nolint:gosec // URL comes from admin-configured issuer
 	if err != nil {
 		slog.Error("OIDC test connection failed", "config_id", id, "error", err)
-		return c.JSON(testConnectionResponse{
-			Success: false,
-			Message: "Failed to reach OIDC discovery endpoint. Check the issuer URL and network connectivity.",
-		})
+		message := castore.Explain(err)
+		if message == "" {
+			message = "Failed to reach OIDC discovery endpoint. Check the issuer URL and network connectivity."
+		}
+		return c.JSON(testConnectionResponse{Success: false, Message: message})
 	}
 	defer func() { _ = resp.Body.Close() }()
 

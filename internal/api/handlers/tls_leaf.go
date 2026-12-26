@@ -2,19 +2,17 @@ package handlers
 
 import (
 	"context"
-	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"net"
 	"net/url"
-	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
 
+	"github.com/bigjakk/nexara/internal/castore"
 	"github.com/bigjakk/nexara/internal/netguard"
 )
 
@@ -27,12 +25,12 @@ type tlsLeafInfo struct {
 	NotAfter    time.Time
 	Subject     string
 	Issuer      string
-	// CAVerified is whether the system CA pool vouches for the leaf (with no
-	// intermediates beyond it, as dialLeafFingerprint has always judged it).
-	CAVerified bool
-	// HostVerified is whether the system CAs vouch for the leaf as the certificate
-	// of the host dialled: its name checked and the chain's intermediates used.
+	// HostVerified is whether the CAs Nexara trusts (castore) vouch for the leaf as the
+	// certificate of the host dialled, its name checked and the chain's intermediates
+	// used: whether a client with no pinned fingerprint would accept it.
 	HostVerified bool
+	// PublicVerified is HostVerified by the system's CAs alone, which a Proxmox node has too.
+	PublicVerified bool
 }
 
 // tlsLeaf opens a TLS connection to apiURL and reads the leaf certificate
@@ -90,40 +88,23 @@ func tlsLeaf(ctx context.Context, apiURL string) (tlsLeafInfo, error) {
 	}
 	leaf := certs[0]
 
-	// SHA-256 fingerprint of the leaf certificate in colon-separated hex format.
-	sum := sha256.Sum256(leaf.Raw)
-	hexStr := hex.EncodeToString(sum[:])
-	parts := make([]string, 0, len(hexStr)/2)
-	for i := 0; i < len(hexStr); i += 2 {
-		parts = append(parts, strings.ToUpper(hexStr[i:i+2]))
-	}
-
-	// Check if the cert is trusted by the system CA pool.
-	// Proxmox typically uses an internal CA (not self-signed leaf, but still untrusted).
-	systemPool, _ := x509.SystemCertPool()
-	verified := false
-	if systemPool != nil {
-		_, verifyErr := leaf.Verify(x509.VerifyOptions{Roots: systemPool})
-		verified = verifyErr == nil
-	}
-	hostVerified := chainVerifiesForHost(certs, systemPool, u.Hostname())
-
 	return tlsLeafInfo{
-		Fingerprint:  strings.Join(parts, ":"),
+		Fingerprint:  castore.Fingerprint(leaf),
 		NotBefore:    leaf.NotBefore,
 		NotAfter:     leaf.NotAfter,
 		Subject:      leaf.Subject.String(),
 		Issuer:       leaf.Issuer.String(),
-		CAVerified:   verified,
-		HostVerified: hostVerified,
+		HostVerified: chainVerifiesForHost(certs, castore.Roots(), u.Hostname()),
+
+		PublicVerified: chainVerifiesForHost(certs, nil, u.Hostname()),
 	}, nil
 }
 
 // chainVerifiesForHost reports whether certs (the leaf first, then what the
 // server sent after it) chain to roots as the certificate of host: the name is
-// checked and the intermediates the server sent are used.
+// checked and the intermediates the server sent are used. A nil roots is the system's.
 func chainVerifiesForHost(certs []*x509.Certificate, roots *x509.CertPool, host string) bool {
-	if roots == nil || len(certs) == 0 {
+	if len(certs) == 0 {
 		return false
 	}
 	inter := x509.NewCertPool()

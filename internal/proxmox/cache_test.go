@@ -2,6 +2,7 @@ package proxmox
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"io"
@@ -20,6 +21,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 
+	"github.com/bigjakk/nexara/internal/castore"
+	"github.com/bigjakk/nexara/internal/castore/castoretest"
 	"github.com/bigjakk/nexara/internal/crypto"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 )
@@ -251,6 +254,41 @@ func TestClientCache_InvalidateForcesRebuild(t *testing.T) {
 	if got := atomic.LoadInt32(&q.clusterCalls); got != 2 {
 		t.Errorf("expected 2 GetCluster calls after invalidation, got %d", got)
 	}
+}
+
+// A cached client holds the CAs it was built with, so a change of the imported ones must rebuild
+// it: a removed CA would otherwise stay trusted for ten minutes. Not parallel: they are the process's.
+func TestClientCache_AChangeOfTheTrustedCAsRebuilds(t *testing.T) {
+	t.Cleanup(func() { castore.Set(nil) })
+	q := newFakeQueries()
+	cluster, server := makeTestCluster(t, "https://192.0.2.10:8006"), makeTestPBSServer(t, "https://192.0.2.20:8007")
+	q.setCluster(cluster)
+	q.setPBS(server)
+	cache := NewClientCache(q, testCacheEncryptionKey, nil, quietLogger())
+	t.Cleanup(cache.Close)
+	get := func() (*Client, *PBSClient) {
+		t.Helper()
+		pve, err := cache.Get(context.Background(), cluster.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pbs, err := cache.GetPBS(context.Background(), server.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if pve.tlsCfg.RootCAs != castore.Roots() || pbs.tlsCfg.RootCAs != castore.Roots() {
+			t.Error("a cached client trusts other CAs than the imported ones")
+		}
+		return pve, pbs
+	}
+	get()
+	castore.Set([]*x509.Certificate{castoretest.New(t, "root01", nil, time.Hour).Cert})
+	pve, pbs := get()
+	if again, pbsAgain := get(); again != pve || pbsAgain != pbs {
+		t.Error("the clients are rebuilt though nothing changed")
+	}
+	castore.Set(nil)
+	get()
 }
 
 // TestClientCache_InvalidateAllDropsBoth — both PVE and PBS entries must drop.
@@ -703,6 +741,28 @@ func TestClientCache_UnreachableEndpointIsReplaced(t *testing.T) {
 					}
 				}
 			})
+		}
+	})
+
+	t.Run("a cluster with no pin, whose certificate no trusted CA vouches for", func(t *testing.T) {
+		ln, err := net.Listen("tcp", "127.0.0.7:8006")
+		if err != nil {
+			skipUnlessCI(t, "127.0.0.7:8006 is taken: %v", err)
+		}
+		srv := httptest.NewUnstartedServer(http.NotFoundHandler())
+		_ = srv.Listener.Close()
+		srv.Listener = ln
+		srv.StartTLS()
+		t.Cleanup(srv.Close)
+		cache, id, _ := setup(t, "https://127.0.0.7:8006",
+			member("pve-01", "127.0.0.7", "AA:AA", "online"), member("pve-02", "192.0.2.12", "BB:BB", "online"))
+		q := cache.queries.(*fakeQueries)
+		cluster, _ := q.GetCluster(context.Background(), id)
+		cluster.TlsFingerprint = ""
+		q.setCluster(cluster)
+		getAndFail(t, cache, id)
+		if base, pin := getAndFail(t, cache, id); base != "https://192.0.2.12:8006" || pin != "BB:BB" {
+			t.Errorf("Get = %s pinned %s, want the other member, pinned to its own", base, pin)
 		}
 	})
 

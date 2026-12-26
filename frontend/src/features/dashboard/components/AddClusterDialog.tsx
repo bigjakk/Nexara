@@ -18,6 +18,7 @@ import { Check, Plus, ShieldAlert, ShieldCheck, Wand2 } from "lucide-react";
 import { useCreateCluster } from "../api/dashboard-queries";
 import { apiClient, ApiClientError } from "@/lib/api-client";
 import { apiPath } from "@/lib/api-path";
+import { pinToStore } from "@/lib/certificate-pin";
 import {
   privateAddressWarningFromError,
   type PrivateAddressWarning as PrivateAddressDetails,
@@ -205,8 +206,9 @@ export function AddClusterDialog({ trigger }: AddClusterDialogProps) {
       req.token_id = tokenId;
       req.token_secret = tokenSecret;
     }
-    if (fingerprint) {
-      req.tls_fingerprint = fingerprint.fingerprint;
+    const pin = pinToStore(fingerprint);
+    if (pin !== "") {
+      req.tls_fingerprint = pin;
     }
     if (allowPrivate) {
       req.allow_private_address = true;
@@ -460,12 +462,13 @@ export function AddClusterDialog({ trigger }: AddClusterDialogProps) {
               <div className="rounded-lg border border-amber-500/50 bg-amber-500/10 p-4 space-y-3">
                 <div className="flex items-center gap-2 text-amber-600 dark:text-amber-500">
                   <ShieldAlert className="h-5 w-5 shrink-0" />
-                  <span className="font-medium">Self-signed certificate</span>
+                  <span className="font-medium">Certificate not verified</span>
                 </div>
                 <p className="text-sm text-muted-foreground">
-                  The server at <strong>{apiUrl}</strong> uses a self-signed
-                  certificate. Verify this fingerprint matches your Proxmox host
-                  before accepting.
+                  Nexara cannot verify the certificate of{" "}
+                  <strong>{apiUrl}</strong>: no CA it trusts issued it, it does
+                  not list this host, or it has expired. Check that this
+                  fingerprint matches your Proxmox host before accepting.
                 </p>
                 <div className="rounded-md bg-muted p-3">
                   <p className="text-xs text-muted-foreground mb-1">
@@ -496,7 +499,8 @@ export function AddClusterDialog({ trigger }: AddClusterDialogProps) {
                 </div>
                 <p className="text-sm text-muted-foreground mt-1">
                   The server at <strong>{apiUrl}</strong> has a valid
-                  certificate signed by a trusted CA.
+                  certificate signed by a trusted CA. A renewed one is accepted
+                  too.
                 </p>
               </div>
             )}

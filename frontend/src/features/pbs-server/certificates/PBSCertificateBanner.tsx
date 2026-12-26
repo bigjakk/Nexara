@@ -18,7 +18,7 @@ const EXPIRY_WARNING_DAYS = 30;
 
 /**
  * The line under a PBS server's title when its certificate needs attention:
- * changed (Nexara still pins the old one, or, with no pin, the system CAs no
+ * changed (Nexara still pins the old one, or, with no pin, the trusted CAs no
  * longer vouch for it, so every call fails until it is trusted), about to
  * expire, or expired. Nothing when all is well, and nothing when the
  * certificate cannot be read: the server's status says so.

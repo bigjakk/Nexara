@@ -65,7 +65,7 @@ func nutConnectionParams(forCreate bool) apischema.Properties {
 		Optional: true,
 		Typetext: "<boolean>",
 		Description: "With starttls and no tls_fingerprint, verify the server's certificate against the " +
-			"system CA pool. A pinned fingerprint always wins over this.",
+			"system's CAs and the imported ones. A pinned fingerprint always wins over this.",
 	}
 	if forCreate {
 		port.Default = 3493

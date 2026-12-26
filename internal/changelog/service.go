@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/bigjakk/nexara/internal/castore"
 )
 
 const (
@@ -47,7 +49,7 @@ func New(repo string, logger *slog.Logger) *Service {
 	}
 	return &Service{
 		repo:       repo,
-		httpClient: &http.Client{Timeout: fetchTimeout},
+		httpClient: &http.Client{Timeout: fetchTimeout, Transport: castore.NewTransport(http.DefaultTransport.(*http.Transport))},
 		logger:     logger,
 	}
 }

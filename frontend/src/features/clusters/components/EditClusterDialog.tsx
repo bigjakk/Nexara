@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { apiPath } from "@/lib/api-path";
+import { pinToStore } from "@/lib/certificate-pin";
 import {
   privateAddressWarningFromError,
   type PrivateAddressWarning as PrivateAddressDetails,
@@ -127,11 +128,13 @@ export function EditClusterDialog({
   // with the stored secret if it gets that far); this makes the field required
   // before the request is worth sending, and says why.
   const addressChanged = apiUrl !== cluster.api_url;
-  // So does a new pin: the stored secret was saved for the certificate too.
+  // So does a new pin, or none: the stored secret was saved for the
+  // certificate too.
+  const pin = pinToStore(fingerprint);
   const pinChanged =
     fingerprint != null &&
     fingerprintAccepted &&
-    fingerprint.fingerprint !== cluster.tls_fingerprint;
+    pin !== cluster.tls_fingerprint;
 
   // Moving the address resets the cluster's SSH trust anchor server-side: node
   // addresses are learned from this API, so a stored SSH credential and its
@@ -186,9 +189,7 @@ export function EditClusterDialog({
         { api_url: apiUrl, allow_private_address: allow },
       );
       setFingerprint(resp);
-      if (!resp.self_signed) {
-        setFingerprintAccepted(true);
-      }
+      setFingerprintAccepted(!resp.self_signed);
     } catch (err) {
       const warn = privateAddressWarningFromError(err);
       if (warn != null) {
@@ -238,9 +239,7 @@ export function EditClusterDialog({
     if (apiUrl !== cluster.api_url) body.api_url = apiUrl;
     if (tokenId !== cluster.token_id) body.token_id = tokenId;
     if (tokenSecret) body.token_secret = tokenSecret;
-    if (fingerprint && fingerprintAccepted) {
-      body.tls_fingerprint = fingerprint.fingerprint;
-    }
+    if (pinChanged) body.tls_fingerprint = pin;
     if (allow) {
       body.allow_private_address = true;
     }
@@ -338,7 +337,11 @@ export function EditClusterDialog({
               value={apiUrl}
               onChange={(e) => {
                 setApiUrl(e.target.value);
+                // What was read, and accepted, was another address's.
+                setFingerprint(null);
+                setFingerprintAccepted(false);
               }}
+              disabled={fetchingFingerprint}
               required
             />
             {addressChanged && (
@@ -509,12 +512,11 @@ export function EditClusterDialog({
                         components={{ url: <strong /> }}
                       />
                     </p>
-                    {cluster.tls_fingerprint &&
-                      fingerprint.fingerprint !== cluster.tls_fingerprint && (
-                        <p className="text-sm text-muted-foreground mt-2">
-                          {t("editClusterDialog.fingerprintUpdatedOnSave")}
-                        </p>
-                      )}
+                    {cluster.tls_fingerprint !== "" && (
+                      <p className="text-sm text-muted-foreground mt-2">
+                        {t("editClusterDialog.pinRemovedOnSave")}
+                      </p>
+                    )}
                   </div>
                 )}
               </>

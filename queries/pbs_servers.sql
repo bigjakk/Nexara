@@ -23,7 +23,8 @@ SET name = $2,
     tls_fingerprint = $7,
     token_cluster_api_url = $8,
     -- A new address may be another PBS: the collector reads the id again.
-    instance_id = CASE WHEN pbs_servers.api_url = $3 THEN pbs_servers.instance_id ELSE '' END
+    instance_id = CASE WHEN pbs_servers.api_url = $3 THEN pbs_servers.instance_id ELSE '' END,
+    served_fingerprint = CASE WHEN pbs_servers.api_url = $3 THEN pbs_servers.served_fingerprint ELSE '' END
 WHERE id = $1
 RETURNING *;
 
@@ -39,7 +40,8 @@ SET name = $2,
     tls_fingerprint = $7,
     token_cluster_api_url = $8,
     -- A new address may be another PBS: the collector reads the id again.
-    instance_id = CASE WHEN pbs_servers.api_url = $3 THEN pbs_servers.instance_id ELSE '' END
+    instance_id = CASE WHEN pbs_servers.api_url = $3 THEN pbs_servers.instance_id ELSE '' END,
+    served_fingerprint = CASE WHEN pbs_servers.api_url = $3 THEN pbs_servers.served_fingerprint ELSE '' END
 WHERE id = $1
   AND token_secret_encrypted = sqlc.arg(seen_secret)
   AND tls_fingerprint = sqlc.arg(seen_fingerprint)
@@ -71,3 +73,7 @@ SELECT * FROM pbs_servers WHERE id = $1 FOR UPDATE;
 -- name: SetPBSServerInstanceID :exec
 -- The id PBS reports for itself; the collector stores it when it changes.
 UPDATE pbs_servers SET instance_id = $2 WHERE id = $1 AND instance_id <> $2;
+
+-- name: SetPBSServerServedFingerprint :exec
+-- The certificate the server presented to the collector, stored when it changes.
+UPDATE pbs_servers SET served_fingerprint = $2 WHERE id = $1 AND served_fingerprint <> $2;

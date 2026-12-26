@@ -1,6 +1,8 @@
 package auth
 
 import (
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"net"
 	"strings"
@@ -8,6 +10,9 @@ import (
 	"time"
 
 	"github.com/go-ldap/ldap/v3"
+
+	"github.com/bigjakk/nexara/internal/castore"
+	"github.com/bigjakk/nexara/internal/castore/castoretest"
 )
 
 // TestLDAPTLSConfig_NamesTheConfiguredHost: StartTLS verifies the directory's certificate
@@ -192,4 +197,72 @@ func TestClassifyUserBind_OnlyInvalidCredentialsIsAWrongPassword(t *testing.T) {
 			t.Errorf("%v: %v, want %v", tc.err, got, tc.want)
 		}
 	}
+}
+
+// TestLDAPDial_TrustsAnImportedCA: a directory with a private CA's certificate is refused, in
+// words the configuration's test can show, until the CA is imported, over ldaps:// and StartTLS
+// alike. Not parallel: the trusted CAs are the process's.
+func TestLDAPDial_TrustsAnImportedCA(t *testing.T) {
+	t.Cleanup(func() { castore.Set(nil) })
+	root := castoretest.New(t, "root01", nil, time.Hour)
+	served := castoretest.New(t, "dc01", root, time.Hour, "127.0.0.1").Server()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer conn.Close()
+				_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
+				first := make([]byte, 1)
+				if _, err := conn.Read(first); err != nil {
+					return
+				}
+				if first[0] == 0x30 { // an LDAP message, StartTLS: read its rest and accept it
+					_, _ = conn.Read(make([]byte, 256))
+					_, _ = conn.Write([]byte{0x30, 0x0c, 0x02, 0x01, 0x01, 0x78, 0x07, 0x0a, 0x01, 0x00, 0x04, 0x00, 0x04, 0x00})
+					first = nil
+				}
+				_ = tls.Server(&replayConn{Conn: conn, first: first}, served).Handshake()
+			}()
+		}
+	}()
+	for _, imported := range []bool{false, true} {
+		if imported {
+			castore.Set([]*x509.Certificate{root.Cert})
+		}
+		for _, cfg := range []LDAPConfig{
+			{ServerURL: "ldaps://" + ln.Addr().String()},
+			{ServerURL: "ldap://" + ln.Addr().String(), StartTLS: true},
+		} {
+			conn, err := NewLDAPClient(cfg).dial()
+			if conn != nil {
+				conn.Close()
+			}
+			if (err == nil) != imported || (castore.Explain(err) == "") != imported {
+				t.Errorf("%s, CA imported %t: %v, explained as %q", cfg.ServerURL, imported, err, castore.Explain(err))
+			}
+		}
+	}
+}
+
+// replayConn gives back what was read ahead of the TLS handshake.
+type replayConn struct {
+	net.Conn
+	first []byte
+}
+
+func (c *replayConn) Read(p []byte) (int, error) {
+	if len(c.first) > 0 {
+		n := copy(p, c.first)
+		c.first = c.first[n:]
+		return n, nil
+	}
+	return c.Conn.Read(p)
 }

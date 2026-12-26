@@ -104,7 +104,7 @@ type ClientConfig struct {
 	BaseURL        string
 	TokenID        string
 	TokenSecret    string
-	TLSFingerprint string // SHA-256 fingerprint; empty = use system CA pool.
+	TLSFingerprint string // SHA-256 fingerprint; empty = the system's CAs and the imported ones (castore).
 	Timeout        time.Duration
 }
 

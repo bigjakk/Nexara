@@ -18,6 +18,7 @@ import { useCreatePBSServer } from "../api/backup-queries";
 import { useClusters } from "@/features/dashboard/api/dashboard-queries";
 import { apiClient } from "@/lib/api-client";
 import { apiPath } from "@/lib/api-path";
+import { pinToStore } from "@/lib/certificate-pin";
 import {
   privateAddressWarningFromError,
   type PrivateAddressWarning as PrivateAddressDetails,
@@ -139,7 +140,7 @@ export function AddPBSServerDialog({ trigger }: AddPBSServerDialogProps) {
       api_url: apiUrl,
       token_id: tokenId,
       token_secret: tokenSecret,
-      tls_fingerprint: fingerprint?.fingerprint ?? "",
+      tls_fingerprint: pinToStore(fingerprint),
       ...(clusterId ? { cluster_id: clusterId } : {}),
       ...(allowPrivate ? { allow_private_address: true } : {}),
     });
@@ -157,7 +158,7 @@ export function AddPBSServerDialog({ trigger }: AddPBSServerDialogProps) {
         api_url: apiUrl,
         token_id: tokenId,
         token_secret: tokenSecret,
-        tls_fingerprint: fingerprint?.fingerprint ?? "",
+        tls_fingerprint: pinToStore(fingerprint),
         cluster_id: clusterId || null,
         ...(allowPrivate ? { allow_private_address: true } : {}),
       }),

@@ -97,6 +97,9 @@ func (s *Syncer) syncClusterResources(ctx context.Context, cluster db.Cluster) e
 
 	resources, err := client.GetClusterResources(ctx, "")
 	if err != nil {
+		// This pass runs the most often, so it meets a refused certificate first, and the
+		// client cache keeps the next ones off the endpoint for a minute.
+		s.noteCertificate(ctx, cluster, err)
 		return fmt.Errorf("get cluster resources: %w", err)
 	}
 

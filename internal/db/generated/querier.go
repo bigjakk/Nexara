@@ -26,6 +26,9 @@ type Querier interface {
 	// An existing member keeps what they hold: an invite never edits a person.
 	AddPortalMachineMember(ctx context.Context, arg AddPortalMachineMemberParams) (int64, error)
 	AddRolePermission(ctx context.Context, arg AddRolePermissionParams) error
+	// One statement, so a file's certificates are stored together or not at all. Answers the ones
+	// that were not there yet.
+	AddTrustedCAs(ctx context.Context, arg AddTrustedCAsParams) ([]TrustedCaCertificate, error)
 	// The one account an address names (the rule of EmailTakenIgnoringCase), when it is
 	// an invite's local account still waiting for its password, becomes the directory or
 	// SSO account (auth_source) of the first sign-in with that address. Every condition
@@ -1048,6 +1051,7 @@ type Querier interface {
 	DeleteStaleVeeamRepositories(ctx context.Context, arg DeleteStaleVeeamRepositoriesParams) error
 	DeleteStoragePool(ctx context.Context, id uuid.UUID) error
 	DeleteStoragePoolsByName(ctx context.Context, arg DeleteStoragePoolsByNameParams) error
+	DeleteTrustedCA(ctx context.Context, id uuid.UUID) (TrustedCaCertificate, error)
 	DeleteUpsLabelFeed(ctx context.Context, arg DeleteUpsLabelFeedParams) (UpsFeed, error)
 	DeleteUpsMetricsForServer(ctx context.Context, serverID uuid.UUID) error
 	DeleteUser(ctx context.Context, id uuid.UUID) (int64, error)
@@ -2241,6 +2245,9 @@ type Querier interface {
 	ListCVEScans(ctx context.Context, arg ListCVEScansParams) ([]CveScan, error)
 	ListChosenPortalBackupStorages(ctx context.Context, clusterID uuid.UUID) ([]string, error)
 	ListCleanupPendingJobsForCluster(ctx context.Context, clusterID uuid.UUID) ([]RollingUpdateJob, error)
+	// The clusters with no pin whose API URL serves a certificate Nexara refuses, for the clusters API's
+	// health issues.
+	ListClusterCertificateErrors(ctx context.Context) ([]ListClusterCertificateErrorsRow, error)
 	// The clusters whose API URL answers with another cluster's name, for the
 	// clusters API's health issues.
 	ListClusterCorosyncNameMismatches(ctx context.Context) ([]ListClusterCorosyncNameMismatchesRow, error)
@@ -3269,6 +3276,8 @@ type Querier interface {
 	// ListTopAlertRulesInWindow lists the rules that fired most in the period,
 	// for the digest's "noisiest rules" table.
 	ListTopAlertRulesInWindow(ctx context.Context, arg ListTopAlertRulesInWindowParams) ([]ListTopAlertRulesInWindowRow, error)
+	ListTrustedCAPEMs(ctx context.Context) ([]string, error)
+	ListTrustedCAs(ctx context.Context) ([]TrustedCaCertificate, error)
 	// ListUnfiledGuests is the guests of the cluster filed in no folder — the
 	// sidebar tree's Discovered — for its History.
 	ListUnfiledGuests(ctx context.Context, clusterID uuid.UUID) ([]int32, error)
@@ -4035,6 +4044,7 @@ type Querier interface {
 	// checked by another request, while this check ran keeps what it became (a
 	// check once wrote pending over a migrating job, which a cancel then took).
 	SaveMigrationJobChecks(ctx context.Context, arg SaveMigrationJobChecksParams) (int64, error)
+	SetClusterCertificateError(ctx context.Context, arg SetClusterCertificateErrorParams) error
 	// Records the cluster ID Proxmox VE reports (cluster-id on /cluster/status, from
 	// 9.3), only on a change, as the updated_at trigger fires on any write. The
 	// collector never sends an empty one: a node of a half-upgraded cluster reports
@@ -4145,6 +4155,8 @@ type Querier interface {
 	SetPBSGroupOwner(ctx context.Context, arg SetPBSGroupOwnerParams) error
 	// The id PBS reports for itself; the collector stores it when it changes.
 	SetPBSServerInstanceID(ctx context.Context, arg SetPBSServerInstanceIDParams) error
+	// The certificate the server presented to the collector, stored when it changes.
+	SetPBSServerServedFingerprint(ctx context.Context, arg SetPBSServerServedFingerprintParams) error
 	// A sync job Nexara just created or changed on the PBS, written as the next
 	// PBS pass will read it (config: the job as PBS answers it, read back after
 	// the write), so its table shows it at once. Its run state is the pass's: a

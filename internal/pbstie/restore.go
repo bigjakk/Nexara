@@ -68,7 +68,7 @@ func ChooseStorage(cfgs []proxmox.StorageConfig, server db.PbsServer, others []d
 		if !RestoreCandidate(cfg, datastore, ns, node) {
 			continue
 		}
-		switch StorageTie(StorageOf(cfg), server) {
+		switch tieAmong(StorageOf(cfg), server, others) {
 		case TieFingerprint:
 			c.Matches = append(c.Matches, cfg.Storage)
 			matchedWith[cfg.Storage] = MatchedByFingerprint

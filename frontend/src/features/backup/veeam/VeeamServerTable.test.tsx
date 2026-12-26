@@ -126,7 +126,7 @@ describe("VeeamServerTable", () => {
 
     expect(screen.getByText("1.3-rev2")).toBeInTheDocument();
     expect(screen.getByText("ad\\jdoe")).toBeInTheDocument();
-    expect(screen.getByText("Verified against system CAs")).toBeInTheDocument();
+    expect(screen.getByText("Verified by a trusted CA")).toBeInTheDocument();
   });
 
   it("renders the probe result, including the covered Proxmox clusters", async () => {

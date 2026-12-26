@@ -27,7 +27,7 @@ type pbsLiveCertificate struct {
 	NotAfter    int64  `json:"not_after"`
 	Subject     string `json:"subject"`
 	Issuer      string `json:"issuer"`
-	// CAVerified is whether the system CAs vouch for it as the host's certificate (name and chain checked), the case in which an
+	// CAVerified is whether the CAs Nexara trusts vouch for it as the host's certificate (name and chain checked), the case in which an
 	// unpinned server is trusted at all.
 	CAVerified bool `json:"ca_verified"`
 }
@@ -40,16 +40,18 @@ type pbsPinnedCertificate struct {
 	Live              pbsLiveCertificate `json:"live"`
 	// MatchesPin is true only for a pinned server whose live certificate is
 	// the pin (compared as hex, whatever the spelling). An unpinned server is
-	// trusted through the system CAs and has nothing to match.
+	// trusted through a CA and has nothing to match.
 	MatchesPin bool `json:"matches_pin"`
 	// SecretNeeded is whether trusting the live certificate needs the API token
 	// secret again (TrustPBSCertificate): a server with a stored secret, serving
 	// anything but what PBS attested after an upload through Nexara.
 	SecretNeeded bool `json:"secret_needed"`
+	// StorageFingerprint is what a Proxmox storage of this server needs (pbsStorageFingerprint).
+	StorageFingerprint string `json:"storage_fingerprint"`
 }
 
 // A certificate uploaded through Nexara is the one exception to "a new pin needs the
-// secret": PBS answers the upload, over the connection the pin (or the system CAs)
+// secret": PBS answers the upload, over the connection the pin (or a trusted CA)
 // vouched for, with the fingerprint of what it serves from then on. That answer, and
 // the pin it came through, are kept here for pbsAttestationLife, server side only, and
 // a Trust of exactly that fingerprint from that pin needs no secret. An ACME order
@@ -187,6 +189,8 @@ func (h *BackupHandler) GetPBSPinnedCertificate(c fiber.Ctx, p *apischema.Params
 		},
 		MatchesPin:   pinned && proxmox.NormalizeFingerprint(server.TlsFingerprint) == proxmox.NormalizeFingerprint(live.Fingerprint),
 		SecretNeeded: server.TokenSecretEncrypted != "" && !h.pbsAttested(c.Context(), pbsID, server.TlsFingerprint, live.Fingerprint),
+
+		StorageFingerprint: pbsStorageFingerprint(server.TlsFingerprint, live),
 	})
 }
 
@@ -196,7 +200,7 @@ func (h *BackupHandler) GetPBSPinnedCertificate(c fiber.Ctx, p *apischema.Params
 // serves, never a silent re-pin: the caller sends the fingerprint they compared,
 // and the pin moves only if the server still serves exactly that one, and only
 // from the pin the row held when this request read it (UpdatePBSServerTLSFingerprint).
-// A server with no pin, trusted through the system CAs, is pinned this way once
+// A server with no pin, trusted through a CA, is pinned this way once
 // they no longer vouch for what it serves (a custom certificate deleted, or one
 // no CA signed uploaded): Nexara's calls to it are refused until then.
 func (h *BackupHandler) TrustPBSCertificate(c fiber.Ctx, p *apischema.Params) error {
@@ -222,7 +226,7 @@ func (h *BackupHandler) TrustPBSCertificate(c fiber.Ctx, p *apischema.Params) er
 	}
 	if server.TlsFingerprint == "" && live.HostVerified {
 		return fiber.NewError(fiber.StatusConflict,
-			"This server is verified by the system CAs; there is no pin to change.")
+			"This server is verified by a CA Nexara trusts; there is no pin to change.")
 	}
 	if proxmox.NormalizeFingerprint(live.Fingerprint) != proxmox.NormalizeFingerprint(p.String("fingerprint")) {
 		return fiber.NewError(fiber.StatusConflict, "The certificate changed again; reload and compare.")

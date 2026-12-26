@@ -2,6 +2,7 @@ package collector
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -14,6 +15,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/bigjakk/nexara/internal/castore"
 	"github.com/bigjakk/nexara/internal/crypto"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/events"
@@ -229,6 +231,7 @@ func (p *NutPoller) startWorker(parent context.Context, srv db.NutServer) *nutWo
 type nutServerState struct {
 	srv               db.NutServer
 	conn              *nut.Client
+	roots             *x509.CertPool // what castore.Roots answered at the last poll
 	release, protocol string
 	failures          int
 	retryAt           time.Time
@@ -344,6 +347,12 @@ func newUpsDeviceState(r db.UpsDevice) *upsDeviceState {
 // immediate redial before the server counts as unreachable.
 func (p *NutPoller) poll(ctx context.Context, st *nutServerState) {
 	now := p.now()
+	// The trusted CAs changed: a connection made under the old ones ends, and a server they
+	// refused is tried again at once.
+	if roots := castore.Roots(); st.roots != roots {
+		st.closeConn()
+		st.roots, st.retryAt = roots, time.Time{}
+	}
 	if st.conn == nil && now.Before(st.retryAt) {
 		return
 	}

@@ -724,6 +724,17 @@ var archiveSweepOverride = sweepEndpointOverride{
 var pbsDigestSweepOverride = sweepEndpointOverride{values: map[string]any{"digest": strings.Repeat("0f", 32)}}
 
 var sweepRouteOverrides = map[string]sweepEndpointOverride{
+	// castore.Parse takes a certificate alone: this one is made up, and good for a century.
+	"POST " + pathPrefix + "trusted-cas": {values: map[string]any{"certificates": `-----BEGIN CERTIFICATE-----
+MIIBeDCCAR+gAwIBAgIUIjR+cyrfzJcLHrT0rh6VTKcd9DowCgYIKoZIzj0EAwIw
+ETEPMA0GA1UEAwwGcm9vdDAxMCAXDTI2MTIyNjIxMDEyNFoYDzIxMjYxMjAyMjEw
+MTI0WjARMQ8wDQYDVQQDDAZyb290MDEwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNC
+AARGV5UpOEGkCs9437qXcWZGfJ6UwH8rT05hONh2UuBCmNZ+jaf2B3MvXroMkaae
+yPkNPtUjpx9sURkRkZOk9XHto1MwUTAdBgNVHQ4EFgQUJv9i8iRbYAjzVACWdQdj
+WovvkakwHwYDVR0jBBgwFoAUJv9i8iRbYAjzVACWdQdjWovvkakwDwYDVR0TAQH/
+BAUwAwEB/zAKBggqhkjOPQQDAgNHADBEAiAjCDfvoU7H+Yd5lE7bwykfEvxUrBEB
+yYhguFXIgnJKCAIgBQwYCuO7s2nOHUI9gMq7C/BftN3n1vCUSN61Nbzpfmk=
+-----END CERTIFICATE-----`}},
 	"POST " + clusterScope + "/backup-archives/restore":               archiveSweepOverride,
 	"DELETE " + clusterScope + "/backup-archives":                     archiveSweepOverride,
 	"GET " + clusterScope + "/backup-archives/notes":                  archiveSweepOverride,

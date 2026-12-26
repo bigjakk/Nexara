@@ -1,6 +1,7 @@
 package api
 
 import (
+	"crypto/x509"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -16,6 +18,8 @@ import (
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	"github.com/bigjakk/nexara/internal/api/handlers"
+	"github.com/bigjakk/nexara/internal/castore"
+	"github.com/bigjakk/nexara/internal/castore/castoretest"
 	"github.com/bigjakk/nexara/internal/crypto"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 )
@@ -171,6 +175,51 @@ func TestStorageCreateFromARegisteredPBSServer(t *testing.T) {
 				t.Errorf("the token's secret reached the audit row or the answer: %s / %s", audits[0].raw, answer)
 			}
 		})
+	}
+}
+
+// A server that is not pinned, vouched for by an imported CA: the storage carries the fingerprint
+// it serves now, or Proxmox would refuse it. Not parallel: the trusted CAs are the process's.
+func TestStorageCreateFromAPBSServerOfAnImportedCA(t *testing.T) {
+	t.Cleanup(func() { castore.Set(nil) })
+	root := castoretest.New(t, "root01", nil, time.Hour)
+	castore.Set([]*x509.Certificate{root.Cert})
+	leaf := castoretest.New(t, "pbs01", root, time.Hour, "127.0.0.1")
+	pbs := httptest.NewUnstartedServer(http.NotFoundHandler())
+	pbs.TLS = leaf.Server()
+	pbs.StartTLS()
+	t.Cleanup(pbs.Close)
+	secret, err := crypto.Encrypt("token-secret-value", backupRunEncKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent := make(chan string, 1)
+	pve := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _ = r.ParseForm(); r.PostForm.Has("server") { // the create, not the reads after it
+			sent <- r.PostForm.Get("fingerprint")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":{"storage":"datastore01","type":"pbs"}}`))
+	}))
+	t.Cleanup(pve.Close)
+	app, dbtx := newPVEAppAs(t, &backupRunPVE{}, grantsOf("manage:storage", "view:pbs", "manage:pbs"), fiber.MethodPost, storageScope,
+		func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+			return handlers.NewStorageHandler(q, backupRunEncKey, nil).Create
+		})
+	dbtx.lookups = map[string]any{
+		"GetPBSServer": db.PbsServer{ID: uuid.MustParse(testPBSServerID), ApiUrl: pbs.URL, TokenID: "backup@pbs!test",
+			TokenSecretEncrypted: secret, ClusterID: pgtype.UUID{Bytes: uuid.MustParse(testClusterID), Valid: true}, TokenClusterApiUrl: pve.URL},
+		"GetCluster": db.Cluster{ID: uuid.MustParse(testClusterID), ApiUrl: pve.URL, TokenID: "user@pam!test", TokenSecretEncrypted: secret},
+	}
+	req := httptest.NewRequest(http.MethodPost, storageRoute(storageScope), strings.NewReader(
+		`{"storage":"datastore01","type":"pbs","pbs_server_id":"`+testPBSServerID+`","params":{"datastore":"datastore01"}}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Test-User", "yes")
+	if status, env := send(t, app, req); status != http.StatusCreated {
+		t.Fatalf("%d %s", status, env.Message)
+	}
+	if got := <-sent; got != castore.Fingerprint(leaf.Cert) {
+		t.Errorf("Proxmox was given the fingerprint %q, want the served certificate's", got)
 	}
 }
 

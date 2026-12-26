@@ -398,6 +398,7 @@ var routesOutsideTheClusterCheckShape = func() map[string]string {
 		sdnRoutesOutsideTheClusterCheckShape,
 		settingsRoutesOutsideTheClusterCheckShape,
 		supportRoutesOutsideTheClusterCheckShape,
+		trustedCARoutesOutsideTheClusterCheckShape,
 		historyRoutesOutsideTheClusterCheckShape,
 		rollingRoutesOutsideTheClusterCheckShape,
 		vmImportRoutesOutsideTheClusterCheckShape,
@@ -529,6 +530,7 @@ var registryDomainRouteCounts = map[string]int{
 	"registerHistoryEndpoints":         historyRouteCount,
 	"registerSettingsEndpoints":        settingsRouteCount,
 	"registerSupportEndpoints":         supportRouteCount,
+	"registerTrustedCAEndpoints":       trustedCARouteCount,
 	"registerChangelogEndpoints":       changelogRouteCount,
 	"registerVersionEndpoint":          versionRouteCount,
 }
@@ -642,6 +644,7 @@ func TestRegistryDomainCountsAreIndividuallyRight(t *testing.T) {
 		"registerHistoryEndpoints":         0,
 		"registerSettingsEndpoints":        0,
 		"registerSupportEndpoints":         0,
+		"registerTrustedCAEndpoints":       0,
 		"registerChangelogEndpoints":       0,
 		"registerVersionEndpoint":          0,
 	}
@@ -1047,6 +1050,10 @@ func TestRegistryDomainCountsAreIndividuallyRight(t *testing.T) {
 	before = reg.Len()
 	registerSupportEndpoints(reg, s.supportHandler, true, nil)
 	declared["registerSupportEndpoints"] = reg.Len() - before
+
+	before = reg.Len()
+	registerTrustedCAEndpoints(reg, s.trustedCAHandler)
+	declared["registerTrustedCAEndpoints"] = reg.Len() - before
 
 	before = reg.Len()
 	registerChangelogEndpoints(reg, s.changelogHandler)

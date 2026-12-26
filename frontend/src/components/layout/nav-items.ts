@@ -102,10 +102,14 @@ export const NAV_SECTIONS: NavSection[] = [
         to: "/admin/users",
         icon: Users,
         // A role holding only Roles or Branding got no Admin entry.
-        alternatives: ADMIN_TABS.map((tab) => ({
-          to: tab.to,
-          requiredPermission: `${tab.action}:${tab.resource}`,
-        })),
+        // A tab that takes two permissions is never the way in: whoever holds
+        // both holds one an earlier tab takes alone.
+        alternatives: ADMIN_TABS.filter((tab) => !("also" in tab)).map(
+          (tab) => ({
+            to: tab.to,
+            requiredPermission: `${tab.action}:${tab.resource}`,
+          }),
+        ),
         global: true,
       },
       // The docs this build shipped with, for everyone signed in.

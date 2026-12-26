@@ -912,9 +912,9 @@
     "serverName": "Server name",
     "addServer": "Add server",
     "verifyDescription": "Verify the TLS certificate fingerprint before connecting.",
-    "selfSigned": "Self-signed certificate",
+    "selfSigned": "Certificate not verified",
     "trusted": "Trusted certificate",
-    "trustedDescription": "The server at <url>{{url}}</url> has a valid certificate signed by a trusted CA.",
+    "trustedDescription": "The server at <url>{{url}}</url> has a valid certificate signed by a trusted CA. A renewed one is accepted too.",
     "sha256Fingerprint": "SHA-256 fingerprint",
     "acceptFingerprint": "I have verified this fingerprint and trust this certificate",
     "confirmLabel": "Server name, to confirm",
@@ -935,6 +935,7 @@
     "tokenSecretKeep": "(leave blank to keep current)",
     "tokenSecretReenter": "Re-enter the token secret for the new address",
     "tokenSecretRequiredPin": "(required: the certificate fingerprint changed)",
+    "tlsFingerprintHint": "Leave empty to accept any certificate a trusted CA issued for this address.",
     "tokenSecretReenterPin": "Re-enter the token secret for the new certificate",
     "tokenSecretKeepPlaceholder": "Leave blank to keep current secret",
     "addressMoved": "This server is moving to a new address, so it needs the API token secret again — the stored one is only ever sent to the address it was saved for.",
@@ -943,7 +944,7 @@
     "associatedCluster": "Associated cluster",
     "associatedClusterHint": "(roles on this cluster can see and manage it; with none, only install-wide roles can)",
     "none": "None",
-    "selfSignedDescription": "The server at <url>{{url}}</url> uses a self-signed certificate. Verify this fingerprint matches your PBS host before accepting.",
+    "selfSignedDescription": "Nexara cannot verify the certificate of <url>{{url}}</url>: no CA it trusts issued it, it does not list this host, or it has expired. Check that this fingerprint matches your PBS host before accepting.",
     "fetchCertificateFailed": "Failed to fetch TLS certificate",
     "adding": "Adding…",
     "addFailed": "Failed to add PBS server",
@@ -993,7 +994,7 @@
     "savingAction": "Saving the Veeam server \"{{name}}\""
   },
   "veeamCertificate": {
-    "selfSignedDescription": "The server at <url>{{url}}</url> uses a self-signed certificate, the Veeam default. Verify this fingerprint matches your VBR host before accepting."
+    "selfSignedDescription": "Nexara cannot verify the certificate of <url>{{url}}</url>: no CA it trusts issued it, it does not list this host, or it has expired. The one Veeam makes itself is never verified. Check that this fingerprint matches your VBR host before accepting."
   },
   "veeamRequirements": {
     "versionAndLicence": "Requires <strong>Veeam Backup & Replication 13.1 or newer</strong> with an <strong>Enterprise Plus</strong> licence. Earlier builds do not report Proxmox job state usably, and Community Edition cannot back up Proxmox VE at all.",

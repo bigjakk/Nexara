@@ -291,7 +291,14 @@ export function EditPBSServerDialog({
                   setTlsFingerprint(e.target.value);
                 }}
                 placeholder={t("serverDialog.sha256Fingerprint")}
+                aria-describedby="edit-pbs-fingerprint-hint"
               />
+              <p
+                id="edit-pbs-fingerprint-hint"
+                className="text-xs text-muted-foreground"
+              >
+                {t("pbsServerDialog.tlsFingerprintHint")}
+              </p>
             </div>
             <div className="space-y-2">
               <Label htmlFor="edit-pbs-cluster">

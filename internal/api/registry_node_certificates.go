@@ -47,7 +47,8 @@ func registerNodeCertificateEndpoints(reg *Registry, h *handlers.ACMEHandler) {
 			"API, so the node serves the new certificate at once. Needs manage:certificate and manage:cluster. " +
 			"The answer's `affects_pin` is \"yes\" when the node is the one Nexara's api_url names, \"may\" " +
 			"when that cannot be told (a host name, a proxy, an address not yet learned) and \"no\" only when " +
-			"api_url is another member's direct address; `affects_failover` is true when failover would trust " +
+			"api_url is another member's direct address. It is \"ca\" instead of the first two for a cluster with " +
+			"no pin: live calls go on only if a CA Nexara trusts issued the new certificate. `affects_failover` is true when failover would trust " +
 			"the node's new fingerprint as the collector reads it. Nexara never re-pins by itself.",
 		Group:       "Certificates",
 		Permissions: nodeCertificatePerms(),

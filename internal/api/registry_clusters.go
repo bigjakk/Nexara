@@ -61,8 +61,8 @@ func clusterAPIURLParam(optional bool, description string) apischema.Property {
 // registered format rejects the empty string (apischema treats "" as a value
 // the caller supplied, not as an absent one).
 var clusterTLSFingerprintParam = optString(128, "<SHA256 fingerprint>",
-	"Expected SHA-256 certificate fingerprint. Empty or omitted trusts the system roots; the add "+
-		"dialog sends it empty when the fetch step was skipped.")
+	"Expected SHA-256 certificate fingerprint. Empty or omitted trusts the system's CAs and the imported ones, "+
+		"which is what the add dialog does when they vouch for the certificate.")
 
 // clusterBootstrapParam is the optional onboarding block.
 //
@@ -176,7 +176,8 @@ func registerClusterEndpoints(reg *Registry, h *handlers.ClusterHandler,
 		Method: fiber.MethodPost,
 		Path:   clustersScope + "/fetch-fingerprint",
 		Description: "Open a TLS connection to a host and return its leaf certificate's SHA-256 " +
-			"fingerprint, plus whether the chain is trusted by the system roots. Step 1 of the cluster, " +
+			"fingerprint, plus self_signed: whether a client that pins no fingerprint would refuse it for this host, by " +
+			"the system's CAs, the imported ones and the host name. Step 1 of the cluster, " +
 			"PBS and Veeam add-flows, so manage on ANY of those three opens it; it returns a certificate, " +
 			"never a secret.",
 		Group: "Clusters",

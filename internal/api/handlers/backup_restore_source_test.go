@@ -69,6 +69,24 @@ func TestRestoreStorage(t *testing.T) {
 			cfgs: []proxmox.StorageConfig{pbs("store02", "192.0.2.10", "datastore01", with(func(c *proxmox.StorageConfig) {
 				c.FingerprintPBS = strings.ToLower(strings.ReplaceAll(fp, ":", ""))
 			}))}, want: "store02", by: "fingerprint"},
+		{name: "a server that is not pinned, by the certificate it last served",
+			server: db.PbsServer{Name: "pbs01", ApiUrl: "https://" + host + ":8007", ServedFingerprint: fp},
+			cfgs:   []proxmox.StorageConfig{pbs("store02", "192.0.2.10", "datastore01", with(func(c *proxmox.StorageConfig) { c.FingerprintPBS = fp }))}, want: "store02", by: "fingerprint"},
+		{name: "the same, renewed since the storage was made: its address still names it",
+			server: db.PbsServer{Name: "pbs01", ApiUrl: "https://" + host + ":8007", ServedFingerprint: fp},
+			cfgs:   []proxmox.StorageConfig{pbs("store02", host, "datastore01", with(func(c *proxmox.StorageConfig) { c.FingerprintPBS = fp2 }))}, want: "store02", by: "address"},
+		// Restoring through it would stop the guest and then fail.
+		{name: "the same, the only storage another server's",
+			server: db.PbsServer{Name: "pbs01", ApiUrl: "https://" + host + ":8007", ServedFingerprint: fp},
+			cfgs:   []proxmox.StorageConfig{pbs("store02", "192.0.2.20", "datastore01", with(func(c *proxmox.StorageConfig) { c.FingerprintPBS = fp2 }))}, status: fiber.StatusBadRequest},
+		// Two servers with one wildcard certificate, neither pinned.
+		{name: "a shared certificate does not make another server's storage this one's",
+			server: db.PbsServer{ID: uuid.New(), Name: "pbs01", ApiUrl: "https://" + host + ":8007", ServedFingerprint: fp},
+			others: []db.PbsServer{{ID: uuid.New(), Name: "pbs02", ApiUrl: "https://pbs02.example.com:8007", ServedFingerprint: fp}},
+			cfgs: []proxmox.StorageConfig{
+				pbs("store01", host, "datastore01"),
+				pbs("store02", "pbs02.example.com", "datastore01", with(func(c *proxmox.StorageConfig) { c.FingerprintPBS = fp })),
+			}, want: "store01", by: "address"},
 		{name: "an IPv6 server, bracketed in the URL and bare in the storage as Proxmox keeps it",
 			server: db.PbsServer{Name: "pbs01", ApiUrl: "https://[2001:db8::10]:8007"},
 			cfgs:   []proxmox.StorageConfig{pbs("store02", "2001:db8::10", "datastore01")}, want: "store02", by: "address"},

@@ -2,11 +2,13 @@ package migration
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -16,11 +18,14 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/bigjakk/nexara/internal/castore"
+	"github.com/bigjakk/nexara/internal/castore/castoretest"
 	"github.com/bigjakk/nexara/internal/crypto"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/proxmox"
@@ -142,6 +147,12 @@ func (s stubDBTX) Scan(dest ...any) error {
 // for a customer's container there.
 func newCredTestOrchestrator(t *testing.T, serverURL string, execs *[]execCall, held ...int32) *Orchestrator {
 	t.Helper()
+	return newPinnedTestOrchestrator(t, serverURL, credTestClusterFP, execs, held...)
+}
+
+// newPinnedTestOrchestrator is newCredTestOrchestrator whose cluster is pinned to pin.
+func newPinnedTestOrchestrator(t *testing.T, serverURL, pin string, execs *[]execCall, held ...int32) *Orchestrator {
+	t.Helper()
 	encrypted, err := crypto.Encrypt(credTestSecret, credTestKey)
 	if err != nil {
 		t.Fatalf("crypto.Encrypt: %v", err)
@@ -152,7 +163,7 @@ func newCredTestOrchestrator(t *testing.T, serverURL string, execs *[]execCall, 
 		ApiUrl:               serverURL,
 		TokenID:              credTestTokenID,
 		TokenSecretEncrypted: encrypted,
-		TlsFingerprint:       credTestClusterFP,
+		TlsFingerprint:       pin,
 		IsActive:             true,
 	}}
 	for _, vmid := range held {
@@ -772,5 +783,57 @@ func TestFailedCrossClusterJob_DropsTheMoveOnlyWhenNothingStarted(t *testing.T) 
 				t.Errorf("the job's error is %q, want it to say %q", got, tt.text)
 			}
 		})
+	}
+}
+
+// The source node connects to the target cluster itself and knows no CA imported into Nexara, so a
+// target that is not pinned goes with the fingerprint Nexara verified. Not parallel: the trusted
+// CAs are the process's.
+func TestExecuteCrossCluster_GivesProxmoxAVerifiedFingerprint(t *testing.T) {
+	t.Cleanup(func() { castore.Set(nil) })
+	root := castoretest.New(t, "root01", nil, time.Hour)
+	leaf := castoretest.New(t, "pve-02", root, time.Hour, "127.0.0.9")
+	ln, err := net.Listen("tcp", "127.0.0.9:8006") // the port Proxmox connects to, whatever the API URL says
+	if err != nil {
+		t.Skipf("127.0.0.9:8006 is taken: %v", err)
+	}
+	target := httptest.NewUnstartedServer(http.NotFoundHandler())
+	target.Listener, target.TLS = ln, leaf.Server()
+	target.StartTLS()
+	defer target.Close()
+	endpoints := make(chan string, 1)
+	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		if e := r.PostForm.Get("target-endpoint"); e != "" {
+			endpoints <- e
+		}
+		_, _ = io.WriteString(w, `{"data":{}}`)
+	}))
+	defer source.Close()
+	srcClient, srcCluster, err := newCredTestOrchestrator(t, source.URL, &[]execCall{}).clientForCluster(context.Background(), uuid.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := newPinnedTestOrchestrator(t, "https://127.0.0.9", "", &[]execCall{})
+	job := db.MigrationJob{SourceClusterID: uuid.New(), TargetClusterID: uuid.New(), SourceNode: credTestNode,
+		Vmid: credTestSourceVM, VmType: VMTypeQEMU, MigrationType: TypeCrossCluster, NetworkMap: []byte(`{}`), StorageMap: []byte(`{}`), TargetVmid: 999}
+	for _, tt := range []struct {
+		name    string
+		trusted *castoretest.CA
+		want    string
+	}{
+		{"its CA is imported", root, "fingerprint=" + castore.Fingerprint(leaf.Cert)},
+		{"another CA is", castoretest.New(t, "root02", nil, time.Hour), ""},
+	} {
+		castore.Set([]*x509.Certificate{tt.trusted.Cert})
+		_, err := o.executeCrossCluster(context.Background(), srcClient, srcCluster, job, &migrationContext{job: job})
+		select {
+		case got := <-endpoints:
+			if !strings.Contains(got, tt.want) || strings.Contains(got, "fingerprint=") != (tt.want != "") {
+				t.Errorf("%s: target-endpoint = %q, want the fingerprint %q", tt.name, got, tt.want)
+			}
+		default:
+			t.Errorf("%s: nothing was sent to the source node: %v", tt.name, err)
+		}
 	}
 }

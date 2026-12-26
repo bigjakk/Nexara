@@ -11,6 +11,8 @@ import (
 
 	"github.com/go-ldap/ldap/v3"
 	"github.com/google/uuid"
+
+	"github.com/bigjakk/nexara/internal/castore"
 )
 
 // Sentinel errors for classified LDAP failures.
@@ -117,6 +119,7 @@ func NewLDAPClient(cfg LDAPConfig) *LDAPClient {
 func (c *LDAPClient) tlsConfig() *tls.Config {
 	cfg := &tls.Config{
 		InsecureSkipVerify: c.cfg.SkipTLSVerify, //nolint:gosec // user-configurable for self-signed certs
+		RootCAs:            castore.Roots(),
 	}
 	if u, err := url.Parse(c.cfg.ServerURL); err == nil {
 		cfg.ServerName = u.Hostname()

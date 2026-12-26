@@ -515,9 +515,10 @@ func (h *NutHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 	// stored password over a weaker connection (TLS off, or no longer
 	// verified), where whoever can watch the wire reads an account that may
 	// run UPS commands; nor to a certificate the caller just pinned, which
-	// scores as protected but is whichever one they chose. Re-entering it
+	// scores as protected but is whichever one they chose; nor, by removing the
+	// pin, to whoever holds a certificate of any trusted CA. Re-entering it
 	// shows the caller holds it already.
-	pinChanged := params.TlsFingerprint != "" && params.TlsFingerprint != existing.TlsFingerprint
+	pinChanged := params.TlsFingerprint != existing.TlsFingerprint
 	if supplied == "" && params.PasswordEncrypted != "" &&
 		(nutTransportRisk(target) > nutTransportRisk(was) || pinChanged && nutTransportRisk(was) == 0) {
 		h.audit(c, existing, "nut_server_credential_downgrade_refused", map[string]any{"tls_mode": params.TlsMode})

@@ -1,6 +1,7 @@
 /**
  * The admin pages in tab order. Each takes what its route guard takes
- * (App.tsx), install-wide; the admin tabs and the rail's Admin item read this.
+ * (App.tsx), install-wide, and manage on `also` too when it names one. The
+ * admin tabs and the rail's Admin item read this.
  */
 export const ADMIN_TABS = [
   { label: "Users", to: "/admin/users", action: "manage", resource: "user" },
@@ -11,6 +12,14 @@ export const ADMIN_TABS = [
     to: "/admin/oidc",
     action: "manage",
     resource: "user",
+  },
+  {
+    label: "Trusted CAs",
+    to: "/admin/trusted-cas",
+    action: "manage",
+    resource: "settings",
+    // Whoever chooses the trusted CAs can decide who signs in.
+    also: "user",
   },
   {
     label: "Branding",

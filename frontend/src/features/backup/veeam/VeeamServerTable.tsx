@@ -365,7 +365,7 @@ export function VeeamServerTable({
                         {server.tls_fingerprint !== ""
                           ? "Pinned (SHA-256)"
                           : server.verify_tls
-                            ? "Verified against system CAs"
+                            ? "Verified by a trusted CA"
                             : "Not verified"}
                       </DetailField>
                       <DetailField label="Last sync">

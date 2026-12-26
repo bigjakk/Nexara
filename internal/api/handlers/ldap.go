@@ -23,6 +23,7 @@ import (
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	"github.com/bigjakk/nexara/internal/audit"
 	"github.com/bigjakk/nexara/internal/auth"
+	"github.com/bigjakk/nexara/internal/castore"
 	"github.com/bigjakk/nexara/internal/crypto"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/events"
@@ -1461,6 +1462,8 @@ func withDefault(val, def string) string {
 
 func classifyLDAPError(err error) string {
 	switch {
+	case errors.Is(err, auth.ErrLDAPConnection) && castore.Explain(err) != "":
+		return castore.Explain(err)
 	case errors.Is(err, auth.ErrLDAPConnection):
 		return "Could not connect to LDAP server. Verify the server URL and that the server is reachable."
 	case errors.Is(err, auth.ErrLDAPBindCredentials):

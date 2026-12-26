@@ -7,8 +7,13 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"math/big"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/bigjakk/nexara/internal/castore"
+	"github.com/bigjakk/nexara/internal/castore/castoretest"
 )
 
 // The leaf is vouched for only as the host's certificate, with the intermediate
@@ -52,6 +57,37 @@ func TestChainVerifiesForHost(t *testing.T) {
 	} {
 		if got := chainVerifiesForHost(tt.certs, roots, tt.host); got != tt.want {
 			t.Errorf("%s = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
+
+// self_signed in the fetch-fingerprint answer is what an unpinned client would do: the imported CAs
+// count, and so does the host's name. Not parallel: the trusted CAs are the process's.
+func TestDialLeafFingerprint_JudgesAsAnUnpinnedClientWould(t *testing.T) {
+	t.Cleanup(func() { castore.Set(nil) })
+	root := castoretest.New(t, "root01", nil, time.Hour)
+	serve := func(host string) string {
+		srv := httptest.NewUnstartedServer(http.NotFoundHandler())
+		srv.TLS = castoretest.New(t, "pve-01", root, time.Hour, host).Server()
+		srv.StartTLS()
+		t.Cleanup(srv.Close)
+		return srv.URL
+	}
+	named, misnamed := serve("127.0.0.1"), serve("pve-01.example.com")
+	for _, tt := range []struct {
+		name, url       string
+		imported, wants bool
+	}{
+		{"no CA imported", named, false, true},
+		{"the CA imported", named, true, false},
+		{"the CA imported, another host's certificate", misnamed, true, true},
+	} {
+		castore.Set(nil)
+		if tt.imported {
+			castore.Set([]*x509.Certificate{root.Cert})
+		}
+		if _, untrusted, err := dialLeafFingerprint(tt.url); err != nil || untrusted != tt.wants {
+			t.Errorf("%s: untrusted %t, %v; want %t", tt.name, untrusted, err, tt.wants)
 		}
 	}
 }

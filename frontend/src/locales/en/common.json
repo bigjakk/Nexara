@@ -122,6 +122,8 @@
     "password_reset_cli": "Password reset from the command line",
     "ldap_login": "Signed in with LDAP",
     "oidc_login": "Signed in with SSO",
+    "trusted_ca_imported": "Trusted CA imported",
+    "trusted_ca_removed": "Trusted CA removed",
     "snapshot_create": "Take snapshot",
     "snapshot_delete": "Delete snapshot",
     "migrate_created": "Migration created",
