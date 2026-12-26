@@ -75,64 +75,53 @@ func watchTaskAndUpdateStatus(
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		defer cancel()
 
-		// Poll until the task completes.
-		for {
-			status, err := pxClient.GetTaskStatus(ctx, node, upid)
-			if err != nil {
-				// Verbose Proxmox/transport error stays server-side.
-				// Clients receive a sanitized public code only —
-				// security review H2 found that earlier versions of
-				// this handler leaked Proxmox URLs, internal hostnames,
-				// and PVE stack traces verbatim into the WS stream.
-				slog.Warn("task watcher: failed to get task status",
-					"upid", upid, "error", err)
-				eventPub.ClusterEventWithError(context.Background(), clusterID.String(),
-					events.KindVMStateChange, resourceType, vmID.String(), action,
-					ErrTaskQueryFailed)
-				return
-			}
-
-			if status.Status == "stopped" {
-				if status.ExitStatus != "OK" {
-					// Log the verbose Proxmox exit status server-side
-					// for debugging. Clients only see the sanitized
-					// `task_failed` code; mapping back to a friendly
-					// message is the client's responsibility.
-					slog.Info("task watcher: task failed, publishing failure event",
-						"upid", upid, "exit_status", redact.Text(status.ExitStatus))
-					eventPub.ClusterEventWithError(context.Background(), clusterID.String(),
-						events.KindVMStateChange, resourceType, vmID.String(), action,
-						ErrTaskFailed)
-					return
-				}
-				break
-			}
-
-			select {
-			case <-ctx.Done():
-				slog.Warn("task watcher: timed out waiting for task", "upid", upid)
-				eventPub.ClusterEventWithError(context.Background(), clusterID.String(),
-					events.KindVMStateChange, resourceType, vmID.String(), action,
-					ErrTaskTimeout)
-				return
-			case <-time.After(2 * time.Second):
+		failure := watchedTaskFailure(ctx, pxClient, node, upid)
+		if failure == "" {
+			if err := recordWatchedOutcome(ctx, queries, vmID, upid, action, newStatus, haManaged); err != nil {
+				slog.Warn("task watcher: failed to update VM status",
+					"vm_id", vmID, "status", newStatus, "error", err)
+				failure = ErrDBUpdateFailed
 			}
 		}
-
-		// Task completed successfully — update the DB.
-		if err := recordWatchedOutcome(ctx, queries, vmID, upid, action, newStatus, haManaged); err != nil {
-			slog.Warn("task watcher: failed to update VM status",
-				"vm_id", vmID, "status", newStatus, "error", err)
+		if failure != "" {
 			eventPub.ClusterEventWithError(context.Background(), clusterID.String(),
-				events.KindVMStateChange, resourceType, vmID.String(), action,
-				ErrDBUpdateFailed)
+				events.KindVMStateChange, resourceType, vmID.String(), action, failure)
 			return
 		}
-
 		// Publish event so the frontend refetches with the correct data.
 		eventPub.ClusterEvent(ctx, clusterID.String(),
 			events.KindVMStateChange, resourceType, vmID.String(), action)
 	}()
+}
+
+// watchedTaskFailure waits for a task to end and returns "" when it did what was asked, with
+// warnings or without (proxmox.TaskSucceeded), and one of the public codes above otherwise.
+// Proxmox's own text stays in the server log: security review H2 found that earlier versions
+// leaked Proxmox URLs, internal hostnames and PVE stack traces verbatim into the WS stream.
+func watchedTaskFailure(ctx context.Context, tasks interface {
+	GetTaskStatus(ctx context.Context, node, upid string) (*proxmox.TaskStatus, error)
+}, node, upid string) string {
+	for {
+		status, err := tasks.GetTaskStatus(ctx, node, upid)
+		if err != nil {
+			slog.Warn("task watcher: failed to get task status", "upid", upid, "error", err)
+			return ErrTaskQueryFailed
+		}
+		if status.Status == "stopped" {
+			if proxmox.TaskSucceeded(status.ExitStatus) {
+				return ""
+			}
+			slog.Info("task watcher: task failed, publishing failure event",
+				"upid", upid, "exit_status", redact.Text(status.ExitStatus))
+			return ErrTaskFailed
+		}
+		select {
+		case <-ctx.Done():
+			slog.Warn("task watcher: timed out waiting for task", "upid", upid)
+			return ErrTaskTimeout
+		case <-time.After(2 * time.Second):
+		}
+	}
 }
 
 // vmStatusWriter is the one query the watcher writes the guest's status with.

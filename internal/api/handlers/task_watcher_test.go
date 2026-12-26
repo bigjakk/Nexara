@@ -2,11 +2,13 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/google/uuid"
 
 	db "github.com/bigjakk/nexara/internal/db/generated"
+	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
 type recordingStatusWriter struct{ writes []db.UpdateVMStatusParams }
@@ -45,5 +47,32 @@ func TestWatcherLeavesAnHAManagedGuestsStatusToTheCollector(t *testing.T) {
 				t.Errorf("wrote the expected status = %v (%v), want %v", got, w.writes, tc.wantWrite)
 			}
 		})
+	}
+}
+
+type endedTask struct {
+	exit string
+	err  error
+}
+
+func (e endedTask) GetTaskStatus(context.Context, string, string) (*proxmox.TaskStatus, error) {
+	return &proxmox.TaskStatus{Status: "stopped", ExitStatus: e.exit}, e.err
+}
+
+// A guest that started with a warning has started: its task is no failure.
+func TestWatchedTaskFailure(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		task endedTask
+		want string
+	}{
+		{endedTask{exit: "OK"}, ""},
+		{endedTask{exit: "WARNINGS: 1"}, ""},
+		{endedTask{exit: "CT is locked (backup)"}, ErrTaskFailed},
+		{endedTask{err: errors.New("no answer")}, ErrTaskQueryFailed},
+	} {
+		if got := watchedTaskFailure(context.Background(), tc.task, "pve-01", "UPID:x"); got != tc.want {
+			t.Errorf("%+v: %q, want %q", tc.task, got, tc.want)
+		}
 	}
 }
