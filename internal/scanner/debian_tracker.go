@@ -35,20 +35,22 @@ type CVEInfo struct {
 // CVEClient fetches and caches CVE data from the Debian Security Tracker.
 //
 // The client is intended to be long-lived — one per scanner Engine, shared
-// across every cluster scan. The parsed tracker map (~80 MB unmarshalled)
-// is held in process memory under mu and re-validated against trackerLoadedAt
-// + cacheTTL on every entry. When the in-memory copy is stale (or never
-// loaded — fresh process start), we attempt a DB hit (external_feed_cache);
-// a miss there falls through to a full HTTP fetch from
-// security-tracker.debian.org.
+// across every cluster scan. The parsed tracker map is held in process memory
+// under mu while scans use it, and re-validated against trackerLoadedAt
+// + cacheTTL on every entry. When the in-memory copy is stale (or not there),
+// we attempt a DB hit (external_feed_cache); a miss there falls through to a
+// full HTTP fetch from security-tracker.debian.org.
 type CVEClient struct {
 	httpClient *http.Client
 	queries    *db.Queries
+	feeds      feedCacheStore // queries, or nil without a database
 	logger     *slog.Logger
 
 	mu              sync.Mutex
 	trackerData     map[string]map[string]debianCVEEntry
 	trackerLoadedAt time.Time
+	trackerStored   bool          // the database holds trackerData too
+	trackerIdle     *time.Timer   // lets trackerData go
 	cacheTTL        time.Duration // overridable for tests
 	feedURL         string        // overridable for tests
 
@@ -83,7 +85,7 @@ func NewCVEClient(queries *db.Queries, httpClient *http.Client, logger *slog.Log
 	if httpClient == nil {
 		httpClient = netguard.NewHTTPClient(120 * time.Second)
 	}
-	return &CVEClient{
+	c := &CVEClient{
 		httpClient:       httpClient,
 		queries:          queries,
 		logger:           logger,
@@ -92,6 +94,10 @@ func NewCVEClient(queries *db.Queries, httpClient *http.Client, logger *slog.Log
 		sourcesByRelease: make(map[string]releaseSources),
 		debsecanURL:      debsecanReleaseURL,
 	}
+	if queries != nil {
+		c.feeds = queries
+	}
+	return c
 }
 
 // LookupPackageCVEs returns known CVEs for the given package names.
@@ -277,6 +283,12 @@ func trackerEntriesFor(tracker map[string]map[string]debianCVEEntry, upd AptUpda
 	return cves, ok
 }
 
+// trackerIdleFor is how long after its last use the parsed tracker stays in memory. It takes
+// more than the rest of Nexara (120 MB in 2026-12, and twice that with the garbage collector's
+// headroom), for a scan that is over in seconds and comes once a day. A cluster's nodes, and
+// clusters scanned one after the other, are read with one copy.
+const trackerIdleFor = 10 * time.Minute
+
 // snapshot returns the current tracker data, loading it from process cache,
 // DB cache, or network in that order. Safe to call concurrently — the load
 // is serialised by mu so simultaneous cluster scans share the result.
@@ -285,45 +297,29 @@ func (c *CVEClient) snapshot(ctx context.Context) (map[string]map[string]debianC
 	defer c.mu.Unlock()
 
 	if c.trackerData != nil && time.Since(c.trackerLoadedAt) < c.cacheTTL {
-		return c.trackerData, nil
+		return c.inUse(), nil
 	}
 
 	// Try the DB-backed cache before reaching out to the network.
-	if c.queries != nil {
-		if body, fetchedAt, hit, err := loadFeedCache(ctx, c.queries, feedSourceDebianTracker, c.cacheTTL); err != nil {
-			c.logger.Warn("debian tracker DB cache read failed; falling through to network",
-				"error", err)
-		} else if hit {
-			parsed, err := parseTracker(body)
-			if err != nil {
-				c.logger.Warn("debian tracker DB cache parse failed; falling through to network",
-					"error", err)
-			} else {
-				c.trackerData = parsed
-				c.trackerLoadedAt = fetchedAt
-				c.logger.Info("loaded Debian security tracker from DB cache",
-					"packages", len(parsed),
-					"age", time.Since(fetchedAt).Round(time.Second).String())
-				return c.trackerData, nil
-			}
-		}
+	if c.loadStored(ctx, c.cacheTTL) {
+		return c.inUse(), nil
 	}
 
 	// Fetch fresh from upstream.
 	body, err := c.fetchTracker(ctx)
 	if err != nil {
-		// Network failure: only fall back to the in-memory copy when it's
-		// recent enough that callers couldn't have noticed the difference
+		// Network failure: only fall back to a copy, in memory or the database's,
+		// when it's recent enough that callers couldn't have noticed the difference
 		// (within 2× cacheTTL). We do NOT silently fall back to an old
 		// (>2× TTL) snapshot — a tracker that's a week stale is missing
 		// every CVE filed since, and surfacing the network error gives
 		// runScan a chance to surface the partial-data state via
 		// securityUpdatesToVulns instead of pretending all is well.
-		if c.trackerData != nil && time.Since(c.trackerLoadedAt) < 2*c.cacheTTL {
-			c.logger.Warn("debian tracker fetch failed; reusing recent in-memory copy",
+		if c.trackerData != nil && time.Since(c.trackerLoadedAt) < 2*c.cacheTTL || c.loadStored(ctx, 2*c.cacheTTL) {
+			c.logger.Warn("debian tracker fetch failed; reusing a recent copy",
 				"age", time.Since(c.trackerLoadedAt).Round(time.Second).String(),
 				"error", err)
-			return c.trackerData, nil
+			return c.inUse(), nil
 		}
 		return nil, err
 	}
@@ -338,16 +334,66 @@ func (c *CVEClient) snapshot(ctx context.Context) (map[string]map[string]debianC
 
 	// Persist to DB so the next scheduler restart hits cache instead of the
 	// network. Best-effort: store errors are logged but don't fail the load.
-	if c.queries != nil {
-		if err := storeFeedCache(ctx, c.queries, feedSourceDebianTracker, body); err != nil {
+	c.trackerStored = false
+	if c.feeds != nil {
+		if err := storeFeedCache(ctx, c.feeds, feedSourceDebianTracker, body); err != nil {
 			c.logger.Warn("failed to persist debian tracker cache to DB", "error", err)
+		} else {
+			c.trackerStored = true
 		}
 	}
 
 	c.logger.Info("loaded Debian security tracker from network",
 		"packages", len(parsed),
 		"size_bytes", len(body))
-	return c.trackerData, nil
+	return c.inUse(), nil
+}
+
+// loadStored loads the database's copy of the tracker, if it has one no older than maxAge.
+func (c *CVEClient) loadStored(ctx context.Context, maxAge time.Duration) bool {
+	if c.feeds == nil {
+		return false
+	}
+	body, fetchedAt, hit, err := loadFeedCache(ctx, c.feeds, feedSourceDebianTracker, maxAge)
+	if err != nil {
+		c.logger.Warn("debian tracker DB cache read failed; falling through to network",
+			"error", err)
+		return false
+	}
+	if !hit {
+		return false
+	}
+	parsed, err := parseTracker(body)
+	if err != nil {
+		c.logger.Warn("debian tracker DB cache parse failed; falling through to network",
+			"error", err)
+		return false
+	}
+	c.trackerData, c.trackerLoadedAt, c.trackerStored = parsed, fetchedAt, true
+	c.logger.Info("loaded Debian security tracker from DB cache",
+		"packages", len(parsed),
+		"age", time.Since(fetchedAt).Round(time.Second).String())
+	return true
+}
+
+// inUse is the tracker, which stays in memory for another trackerIdleFor, or for good when
+// the database does not hold it. The caller holds mu.
+func (c *CVEClient) inUse() map[string]map[string]debianCVEEntry {
+	if !c.trackerStored {
+		return c.trackerData
+	}
+	if c.trackerIdle == nil {
+		c.trackerIdle = time.AfterFunc(trackerIdleFor, func() {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			if c.trackerStored { // still: a newer copy may not be
+				c.trackerData = nil
+			}
+		})
+	} else {
+		c.trackerIdle.Reset(trackerIdleFor)
+	}
+	return c.trackerData
 }
 
 func (c *CVEClient) fetchTracker(ctx context.Context) ([]byte, error) {

@@ -7,9 +7,11 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/bigjakk/nexara/internal/netguard"
@@ -287,5 +289,68 @@ func TestCVEClientSnapshot_BodyTooLargeRejected(t *testing.T) {
 	_, err := c.snapshot(context.Background())
 	if err == nil {
 		t.Fatal("expected oversized body to fail")
+	}
+}
+
+type roundTrip func() (*http.Response, error)
+
+func (f roundTrip) RoundTrip(*http.Request) (*http.Response, error) { return f() }
+
+// The parsed tracker takes more memory than the rest of Nexara, so it is let go once no scan has
+// used it for a while, and the next one reads the database's copy, not the network. A copy the
+// database does not hold stays. Either still serves for a second day when the network is away.
+func TestCVEClientSnapshot_LetGoWhenIdle(t *testing.T) {
+	t.Parallel()
+	for _, stored := range []bool{true, false} {
+		synctest.Test(t, func(t *testing.T) {
+			fetches, away := 0, false
+			c := NewCVEClient(nil, &http.Client{Transport: roundTrip(func() (*http.Response, error) {
+				if away {
+					return nil, errors.New("no route")
+				}
+				fetches++
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(minimalTrackerJSON))}, nil
+			})}, slog.New(slog.DiscardHandler))
+			if stored {
+				c.feeds = newFakeFeedStore()
+			}
+			held := func() bool {
+				synctest.Wait()
+				c.mu.Lock()
+				defer c.mu.Unlock()
+				return c.trackerData != nil
+			}
+			use := func() error {
+				_, err := c.snapshot(t.Context())
+				return err
+			}
+
+			for range 2 { // each use starts the wait over
+				if err := use(); err != nil {
+					t.Fatal(err)
+				}
+				time.Sleep(trackerIdleFor - time.Minute)
+				if !held() {
+					t.Errorf("stored %v: let go %v after its last use", stored, trackerIdleFor-time.Minute)
+				}
+			}
+			time.Sleep(2 * time.Minute)
+			if held() == stored {
+				t.Errorf("stored %v: still in memory is %v once idle, want the opposite", stored, held())
+			}
+			if err := use(); err != nil || fetches != 1 {
+				t.Errorf("stored %v: the next use fetched it again (%d fetches, %v)", stored, fetches, err)
+			}
+
+			away = true
+			time.Sleep(cacheTTL)
+			if err := use(); err != nil {
+				t.Errorf("stored %v: with the network away a copy a day old was not used: %v", stored, err)
+			}
+			time.Sleep(cacheTTL)
+			if use() == nil {
+				t.Errorf("stored %v: a copy two days old was used as if it were current", stored)
+			}
+		})
 	}
 }

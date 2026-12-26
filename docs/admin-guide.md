@@ -3400,7 +3400,7 @@ Once an hour, and when a support bundle is made, the server log gets a few lines
 | `cluster sync`, `fast cluster sync`, `PBS sync` | Reading each cluster and PBS server. `skipped` counts the times it was due while the last one still ran: above 0, pages are staler than the interval you set. One cause is an enabled storage whose server no longer answers, which Proxmox tries each time it lists a node's storages: disable or remove it |
 | `requests` | The requests to Nexara's API. `slow_or_failed` names up to ten routes that took a second or longer, or answered with a server error |
 | `database ping` | The container's health check, which only asks the database whether it is there |
-| `process` | Nexara's memory, and how often its work waited for a database connection, and for how long in all (`db_waits`, `db_waited_ms`). Many short waits are normal, as opening a connection counts as one |
+| `process` | Nexara's memory, and how often its work waited for a database connection, and for how long in all (`db_waits`, `db_waited_ms`). Many short waits are normal, as opening a connection counts as one. The daily CVE scan takes a few hundred MB more until some minutes after it ended |
 
 ### Downloading a Support Bundle
 
