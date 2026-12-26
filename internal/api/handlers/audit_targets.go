@@ -14,7 +14,7 @@ import (
 
 // targetUser is the account an audit entry was about, when that is not the one who
 // made it: whom a machine was shared with, whose 2FA was reset. Both are "" when the
-// entry names nobody else, the account is gone, or the reader may not view users.
+// entry names nobody else, or the reader may not view users.
 type targetUser struct {
 	id uuid.UUID // from the details as the caller may read them; attachTargetUsers looks it up
 

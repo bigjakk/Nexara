@@ -344,8 +344,9 @@ func TestTaskListNamesWhoFiledARow(t *testing.T) {
 		return db.ListTaskHistoryFilteredRow{ID: uuid.New(), ClusterID: pgtype.UUID{Bytes: uuid.New(), Valid: true}, UserID: alice.ID, Upid: "UPID:pve-01:1:2:3:qmstart:101:alice@pve:", Status: "running", Source: source}
 	}
 	dbtx := &auditRowsDBTX{
-		rowsFor: map[string][]any{"ListTaskHistoryFiltered": {row("filed"), row("nexara")}},
-		rowFor:  map[string]any{"CountTaskHistoryFiltered": struct{ N int64 }{2}, "GetUserByID": alice},
+		rowsFor: map[string][]any{"ListTaskHistoryFiltered": {row("filed"), row("nexara")},
+			"ListUserNames": {db.ListUserNamesRow{ID: alice.ID, Email: alice.Email, DisplayName: alice.DisplayName}}},
+		rowFor: map[string]any{"CountTaskHistoryFiltered": struct{ N int64 }{2}},
 	}
 	h := NewTaskHandler(db.New(dbtx), nil, 0)
 	app := fiber.New(fiber.Config{ErrorHandler: testErrorHandler})

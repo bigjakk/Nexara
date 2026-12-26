@@ -157,8 +157,9 @@ SELECT
   a.details,
   a.created_at,
   a.source,
-  u.email AS user_email,
-  u.display_name AS user_display_name,
+  COALESCE(u.email, ru.email, '')::text AS user_email,
+  COALESCE(u.display_name, ru.display_name, '')::text AS user_display_name,
+  (ru.id IS NOT NULL)::boolean AS user_removed,
   COALESCE(c.name, rc.name, '') AS cluster_name,
   (a.cluster_id IS NOT NULL AND c.id IS NULL)::boolean AS cluster_removed,
   COALESCE(a.vmid, v.vmid, 0) AS resource_vmid,
@@ -170,6 +171,7 @@ SELECT
 FROM feed
 JOIN audit_log a ON a.id = feed.id
 LEFT JOIN users u ON u.id = a.user_id
+LEFT JOIN removed_users ru ON ru.id = a.user_id
 LEFT JOIN clusters c ON c.id = a.cluster_id
 LEFT JOIN removed_clusters rc ON rc.id = a.cluster_id
 LEFT JOIN vms v ON v.id::text = a.resource_id
@@ -234,6 +236,9 @@ ORDER BY a.created_at DESC;
 -- conjunct is kept apart from the pinned clause above, which it must not change,
 -- and TestAuditScope_NullClusterRowsAreGlobal holds it.
 --
+-- An entry outlives its account the same way (000194): user_id stays, the account's name
+-- comes from removed_users, and user_removed says it is gone.
+--
 -- vmids filters on the denormalized audit_log.vmid (000084), mirroring the
 -- same narg on ListTaskHistoryAdvanced. It deliberately reads the column and
 -- not the vms join: the column is the guest identity frozen at insert, so the
@@ -255,14 +260,16 @@ SELECT
   a.details,
   a.created_at,
   a.source,
-  u.email AS user_email,
-  u.display_name AS user_display_name,
+  COALESCE(u.email, ru.email, '')::text AS user_email,
+  COALESCE(u.display_name, ru.display_name, '')::text AS user_display_name,
+  (ru.id IS NOT NULL)::boolean AS user_removed,
   COALESCE(c.name, rc.name, '') AS cluster_name,
   (a.cluster_id IS NOT NULL AND c.id IS NULL)::boolean AS cluster_removed,
   COALESCE(a.vmid, v.vmid, 0) AS resource_vmid,
   COALESCE(NULLIF(a.details->>'resource_name', ''), NULLIF(v.name, ''), NULLIF(gv.name, ''), '')::text AS resource_name
 FROM audit_log a
 LEFT JOIN users u ON u.id = a.user_id
+LEFT JOIN removed_users ru ON ru.id = a.user_id
 LEFT JOIN clusters c ON c.id = a.cluster_id
 LEFT JOIN removed_clusters rc ON rc.id = a.cluster_id
 LEFT JOIN vms v ON v.id::text = a.resource_id
@@ -356,10 +363,13 @@ WHERE (sqlc.narg('cluster_id')::uuid IS NULL OR cluster_id = sqlc.narg('cluster_
 -- name: ListDistinctAuditActions :many
 SELECT DISTINCT action FROM audit_log ORDER BY action;
 
+-- The accounts that made an entry, the deleted ones (removed) included.
 -- name: ListDistinctAuditUsers :many
-SELECT DISTINCT u.id, u.email, u.display_name
-FROM audit_log a
-JOIN users u ON u.id = a.user_id
+SELECT u.id, u.email, u.display_name, u.removed
+FROM (SELECT id, email, display_name, false AS removed FROM users
+      UNION ALL
+      SELECT id, email, display_name, true FROM removed_users) u
+WHERE EXISTS (SELECT 1 FROM audit_log a WHERE a.user_id = u.id)
 ORDER BY u.display_name;
 
 -- The latest take or release of a cluster's SDN lock, whose user is the likely

@@ -31,6 +31,7 @@ function entry(over: Partial<AuditLogEntry>): AuditLogEntry {
     source: "nexara",
     user_email: "u@example.com",
     user_display_name: "U",
+    user_removed: false,
     cluster_name: "cluster01",
     cluster_removed: false,
     resource_vmid: 0,
@@ -216,11 +217,15 @@ describe("deriveActor", () => {
   });
 
   it("resolves to empty when nothing identifies an actor", () => {
-    // A deleted user leaves the LEFT JOIN empty on both columns. The cell
-    // shows an em dash for that rather than inventing one.
+    // An account deleted before Nexara kept the names. The cell shows an em
+    // dash for that rather than inventing one.
     expect(
-      deriveActor({ user_id: "u1", user_display_name: "", user_email: "" }, {}),
+      deriveActor(entry({ user_display_name: "", user_email: "" }), {}),
     ).toBe("");
+  });
+
+  it("says when the account has been deleted since", () => {
+    expect(deriveActor(entry({ user_removed: true }), {})).toBe("U (deleted)");
   });
 });
 
@@ -230,13 +235,13 @@ describe("userLabel", () => {
     // name its options by the same rule the rows are labelled with, or the
     // dropdown offers "DRS Scheduler" for the rows that read "System".
     expect(
-      userLabel(SYSTEM_USER_ID, "DRS Scheduler", "system@nexara.local"),
+      userLabel(SYSTEM_USER_ID, "DRS Scheduler", "system@nexara.local", false),
     ).toBe("System");
   });
 
   it("leaves every other account alone", () => {
-    expect(userLabel("u1", "Alice", "a@example.com")).toBe("Alice");
-    expect(userLabel("u1", "", "a@example.com")).toBe("a@example.com");
+    expect(userLabel("u1", "Alice", "a@example.com", false)).toBe("Alice");
+    expect(userLabel("u1", "", "a@example.com", false)).toBe("a@example.com");
   });
 });
 

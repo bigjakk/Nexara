@@ -18,6 +18,8 @@ export interface AuditUserRef {
   id: string;
   email: string;
   display_name: string;
+  /** The account has been deleted since; its name is what it was. */
+  removed: boolean;
 }
 
 interface EventsParams {

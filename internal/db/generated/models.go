@@ -1208,6 +1208,13 @@ type RemovedCluster struct {
 	RemovedAt time.Time `json:"removed_at"`
 }
 
+type RemovedUser struct {
+	ID          uuid.UUID `json:"id"`
+	Email       string    `json:"email"`
+	DisplayName string    `json:"display_name"`
+	RemovedAt   time.Time `json:"removed_at"`
+}
+
 type ReplicationJob struct {
 	ClusterID    uuid.UUID   `json:"cluster_id"`
 	JobID        string      `json:"job_id"`

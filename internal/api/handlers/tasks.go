@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -354,11 +355,8 @@ func (h *TaskHandler) List(c fiber.Ctx, p *apischema.Params) error {
 		if t.Source == "filed" {
 			name, seen := filers[t.UserID]
 			if !seen {
-				if u, uErr := h.queries.GetUserByID(c.Context(), t.UserID); uErr == nil {
-					name = u.DisplayName
-					if name == "" {
-						name = u.Email
-					}
+				if u, uErr := h.queries.ListUserNames(c.Context(), []uuid.UUID{t.UserID}); uErr == nil && len(u) > 0 {
+					name = cmp.Or(u[0].DisplayName, u[0].Email)
 				}
 				filers[t.UserID] = name
 			}

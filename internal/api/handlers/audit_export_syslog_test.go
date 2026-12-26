@@ -54,17 +54,16 @@ func exportSyslogLines(t *testing.T, items []db.ListAuditLogAdvancedRow, visible
 
 // auditRow builds one exportable row with the fields exportSyslog reads.
 func auditRow(displayName, clusterName, resourceType, resourceID, action, details string) db.ListAuditLogAdvancedRow {
-	r := db.ListAuditLogAdvancedRow{
+	return db.ListAuditLogAdvancedRow{
 		ResourceType: resourceType,
 		ResourceID:   resourceID,
 		Action:       action,
 		Details:      json.RawMessage(details),
 		CreatedAt:    time.Date(2026, 7, 31, 12, 0, 0, 0, time.UTC),
 		ClusterName:  clusterName,
+
+		UserDisplayName: displayName,
 	}
-	r.UserDisplayName.String = displayName
-	r.UserDisplayName.Valid = displayName != ""
-	return r
 }
 
 // TestExportSyslogRendersFieldsInOrder is the transposition guard. Every value

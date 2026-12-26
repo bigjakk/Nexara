@@ -24,6 +24,7 @@ export function makeHistoryEntry(
     user_id: "u1",
     user_email: "ops@example.com",
     user_display_name: "Ops",
+    user_removed: false,
     details: "{}",
     upid: "",
     node: "pve-01",

@@ -2181,6 +2181,9 @@ type Querier interface {
 	// conjunct is kept apart from the pinned clause above, which it must not change,
 	// and TestAuditScope_NullClusterRowsAreGlobal holds it.
 	//
+	// An entry outlives its account the same way (000194): user_id stays, the account's name
+	// comes from removed_users, and user_removed says it is gone.
+	//
 	// vmids filters on the denormalized audit_log.vmid (000084), mirroring the
 	// same narg on ListTaskHistoryAdvanced. It deliberately reads the column and
 	// not the vms join: the column is the guest identity frozen at insert, so the
@@ -2331,6 +2334,7 @@ type Querier interface {
 	// names it; DeleteRole answers 409 with this list instead of the foreign-key error.
 	ListDirectoryConfigsUsingRole(ctx context.Context, roleID uuid.UUID) ([]ListDirectoryConfigsUsingRoleRow, error)
 	ListDistinctAuditActions(ctx context.Context) ([]string, error)
+	// The accounts that made an entry, the deleted ones (removed) included.
 	ListDistinctAuditUsers(ctx context.Context) ([]ListDistinctAuditUsersRow, error)
 	// The machines whose schedule has a run due, oldest first.
 	ListDuePortalBackupMachines(ctx context.Context, now time.Time) ([]ListDuePortalBackupMachinesRow, error)
@@ -3333,8 +3337,7 @@ type Querier interface {
 	// or set by hand.
 	ListUpsOnRollingUpdateHosts(ctx context.Context) ([]uuid.UUID, error)
 	ListUserIDsByRole(ctx context.Context, roleID uuid.UUID) ([]uuid.UUID, error)
-	// The accounts a page of audit entries names in its details (attachTargetUsers).
-	// A deleted one has no row, so its entry names nobody.
+	// What accounts are or were called: a deleted one is named as it was (000194).
 	ListUserNames(ctx context.Context, ids []uuid.UUID) ([]ListUserNamesRow, error)
 	ListUserRoles(ctx context.Context, userID uuid.UUID) ([]ListUserRolesRow, error)
 	ListUserSessions(ctx context.Context, userID uuid.UUID) ([]Session, error)

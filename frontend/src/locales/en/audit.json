@@ -21,6 +21,7 @@
   "system": "System",
   "clusterRemoved": "{{name}} (removed)",
   "clusterRemovedUnnamed": "Removed cluster",
+  "userRemoved": "{{name}} (deleted)",
   "sourceNode": "Source node",
   "targetNode": "Target node",
   "migrationType": "Migration type",

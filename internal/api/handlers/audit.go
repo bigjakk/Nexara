@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"cmp"
 	"context"
 	"encoding/csv"
 	"encoding/json"
@@ -60,6 +61,9 @@ type auditLogResponse struct {
 	Source          string     `json:"source"`
 	UserEmail       string     `json:"user_email"`
 	UserDisplayName string     `json:"user_display_name"`
+	// UserRemoved is true when the account that made the entry has been deleted: user_email
+	// and user_display_name are what they were then.
+	UserRemoved bool `json:"user_removed"`
 	targetUser
 	// ClusterName is the cluster's name: the one it had when it was removed, once
 	// the cluster is gone. Empty for an entry that has no cluster, or whose
@@ -216,8 +220,9 @@ func toAdvancedAuditResponse(a db.ListAuditLogAdvancedRow, visible map[string]bo
 		Details:         auditDetailsFor(a.ResourceType, a.ResourceID, a.Action, a.ClusterID, string(a.Details), visible),
 		CreatedAt:       a.CreatedAt.Format(time.RFC3339Nano),
 		Source:          a.Source,
-		UserEmail:       a.UserEmail.String,
-		UserDisplayName: a.UserDisplayName.String,
+		UserEmail:       a.UserEmail,
+		UserDisplayName: a.UserDisplayName,
+		UserRemoved:     a.UserRemoved,
 		ClusterName:     a.ClusterName,
 		ClusterRemoved:  a.ClusterRemoved,
 		ResourceVMID:    a.ResourceVmid,
@@ -248,6 +253,20 @@ func auditClusterLabel(name string, removed bool) string {
 		return "(removed cluster)"
 	}
 	return name + " (removed)"
+}
+
+// auditUserLabel is how the text exports name the account that made an entry, as
+// auditClusterLabel does its cluster. Entries of accounts deleted before Nexara kept their
+// names (000194) have none.
+func auditUserLabel(a db.ListAuditLogAdvancedRow) string {
+	switch name := cmp.Or(a.UserDisplayName, a.UserEmail); {
+	case name == "":
+		return "(deleted user)"
+	case a.UserRemoved:
+		return name + " (deleted)"
+	default:
+		return name
+	}
 }
 
 // parseAuditFilters extracts all filter params from the request query string
@@ -511,8 +530,9 @@ func toRecentAuditResponse(a db.ListRecentAuditLogEnrichedRow, visible map[strin
 		Details:         auditDetailsFor(a.ResourceType, a.ResourceID, a.Action, a.ClusterID, string(a.Details), visible),
 		CreatedAt:       a.CreatedAt.Format(time.RFC3339Nano),
 		Source:          a.Source,
-		UserEmail:       a.UserEmail.String,
-		UserDisplayName: a.UserDisplayName.String,
+		UserEmail:       a.UserEmail,
+		UserDisplayName: a.UserDisplayName,
+		UserRemoved:     a.UserRemoved,
 		ClusterName:     a.ClusterName,
 		ClusterRemoved:  a.ClusterRemoved,
 		ResourceVMID:    a.ResourceVmid,
@@ -679,10 +699,11 @@ func (h *AuditHandler) ListUsers(c fiber.Ctx, _ *apischema.Params) error {
 		ID          uuid.UUID `json:"id"`
 		Email       string    `json:"email"`
 		DisplayName string    `json:"display_name"`
+		Removed     bool      `json:"removed"` // the account has been deleted since
 	}
 	resp := make([]userRef, len(users))
 	for i, u := range users {
-		resp[i] = userRef{ID: u.ID, Email: u.Email, DisplayName: u.DisplayName}
+		resp[i] = userRef(u)
 	}
 
 	return RespondItems(c, resp)
@@ -805,18 +826,11 @@ func (h *AuditHandler) exportCSV(c fiber.Ctx, items []db.ListAuditLogAdvancedRow
 		if resourceVmid > 0 {
 			vmid = strconv.FormatInt(int64(resourceVmid), 10)
 		}
-		userName := a.UserDisplayName.String
-		if userName == "" {
-			userName = a.UserEmail.String
-		}
-		if userName == "" {
-			userName = "(deleted user)"
-		}
 		_ = reports.WriteSafeCSVRow(w, []string{
 			a.CreatedAt.Format(time.RFC3339Nano),
 			clusterName,
-			userName,
-			a.UserEmail.String,
+			auditUserLabel(a),
+			a.UserEmail,
 			a.ResourceType,
 			a.ResourceID,
 			resourceName,
@@ -847,14 +861,6 @@ func (h *AuditHandler) exportSyslog(c fiber.Ctx, items []db.ListAuditLogAdvanced
 		severity := syslogSeverity(a.Action)
 		pri := 16*8 + severity // facility local0 = 16
 
-		userName := a.UserDisplayName.String
-		if userName == "" {
-			userName = a.UserEmail.String
-		}
-		if userName == "" {
-			userName = "(deleted user)"
-		}
-
 		clusterName := auditClusterLabel(a.ClusterName, a.ClusterRemoved)
 		if clusterName == "" {
 			clusterName = "system"
@@ -870,7 +876,7 @@ func (h *AuditHandler) exportSyslog(c fiber.Ctx, items []db.ListAuditLogAdvanced
 			vmid = strconv.FormatInt(int64(resourceVmid), 10)
 		}
 		sd := proxsyslog.FormatAuditSD(proxsyslog.AuditSD{
-			User:         userName,
+			User:         auditUserLabel(a),
 			Cluster:      clusterName,
 			ResourceType: a.ResourceType,
 			ResourceID:   a.ResourceID,

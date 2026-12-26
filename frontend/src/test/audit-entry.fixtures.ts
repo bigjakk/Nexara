@@ -19,6 +19,7 @@ export const removedClusterEntry: AuditLogEntry = {
   source: "nexara",
   user_email: "u@example.com",
   user_display_name: "U",
+  user_removed: false,
   cluster_name: "cluster01",
   cluster_removed: true,
   resource_vmid: 100,

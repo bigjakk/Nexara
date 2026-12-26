@@ -15,9 +15,12 @@ export interface AuditLogEntry {
   source: string;
   user_email: string;
   user_display_name: string;
+  // True when that account has been deleted since: the two above are what they
+  // were then, bare. The client writes "(deleted)" itself, with userLabel.
+  user_removed: boolean;
   // The account the entry was about, when it is not the one who made it: whom a
-  // machine was shared with, whose 2FA was reset. Absent for none, a
-  // deleted one, or a reader without view:user.
+  // machine was shared with, whose 2FA was reset. Absent for none, or a reader
+  // without view:user.
   target_user_email?: string;
   target_user_display_name?: string;
   cluster_name: string;

@@ -923,8 +923,9 @@ SELECT p.entry_id, p.kind, p.cluster_id, p.occurred_at, p.source, p.action, p.re
                 ue.details || jsonb_build_object('ended_at', ue.ended_at, 'end_observed', ue.end_observed),
                 '{}'::jsonb)                                  AS details,
        COALESCE(oc.fields, '{}'::text[])                      AS fields,
-       COALESCE(u.email, '')::text                            AS user_email,
-       COALESCE(u.display_name, '')::text                     AS user_display_name,
+       COALESCE(u.email, ru.email, '')::text                  AS user_email,
+       COALESCE(u.display_name, ru.display_name, '')::text    AS user_display_name,
+       (ru.id IS NOT NULL)::boolean                           AS user_removed,
        COALESCE(gb.status, ar.status, th.status, pt.status, '')::text    AS task_status,
        COALESCE(gb.exit_status, ar.exit_status, th.exit_status, pt.exit_status, '')::text AS task_exit_status,
        COALESCE(ar.description, th.description, '')::text                AS task_description,
@@ -954,10 +955,11 @@ LEFT JOIN guest_backups gb
        ON p.kind = 'backup' AND gb.upid = p.upid AND gb.vmid = p.vmid
           AND gb.cluster_id = p.cluster_id
 LEFT JOIN users u ON u.id = p.user_id
+LEFT JOIN removed_users ru ON ru.id = p.user_id
 UNION ALL
 SELECT ''::text, ''::text, NULL::uuid, now(), ''::text, ''::text, ''::text, ''::text, 0, 0, NULL::uuid, ''::text,
        ''::text, ''::text, ''::text, ''::text, NULL::timestamptz, 0, ''::text, 0::bigint, '{}'::jsonb, '{}'::text[],
-       ''::text, ''::text, ''::text, ''::text, ''::text, ''::text, ''::text, NULL::float8, NULL::timestamptz,
+       ''::text, ''::text, false, ''::text, ''::text, ''::text, ''::text, ''::text, NULL::float8, NULL::timestamptz,
        NULL::timestamptz, 0, 0, h.at
 FROM horizon h
 WHERE h.at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM page)
@@ -1035,6 +1037,7 @@ type ListHistoryRow struct {
 	Fields           []string           `json:"fields"`
 	UserEmail        string             `json:"user_email"`
 	UserDisplayName  string             `json:"user_display_name"`
+	UserRemoved      bool               `json:"user_removed"`
 	TaskStatus       string             `json:"task_status"`
 	TaskExitStatus   string             `json:"task_exit_status"`
 	TaskDescription  string             `json:"task_description"`
@@ -1431,6 +1434,7 @@ func (q *Queries) ListHistory(ctx context.Context, arg ListHistoryParams) ([]Lis
 			&i.Fields,
 			&i.UserEmail,
 			&i.UserDisplayName,
+			&i.UserRemoved,
 			&i.TaskStatus,
 			&i.TaskExitStatus,
 			&i.TaskDescription,

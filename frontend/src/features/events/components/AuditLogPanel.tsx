@@ -168,8 +168,12 @@ function SourceCell({ entry }: { entry: AuditLogEntry }) {
   // one table and "System" in the other when the drawer sits over this page.
   return (
     <span>
-      {userLabel(entry.user_id, entry.user_display_name, entry.user_email) ||
-        "—"}
+      {userLabel(
+        entry.user_id,
+        entry.user_display_name,
+        entry.user_email,
+        entry.user_removed,
+      ) || "—"}
     </span>
   );
 }
@@ -335,6 +339,7 @@ function EventRow({
                   entry.user_id,
                   entry.user_display_name,
                   entry.user_email,
+                  entry.user_removed,
                 ) || "—"}
                 {entry.user_display_name && entry.user_email && (
                   <span className="ml-1 text-muted-foreground">
@@ -422,15 +427,21 @@ export function AuditLogPanel() {
   // orders by users.display_name, so the seeded system actor arrives filed under
   // "DRS Scheduler" while the option — and every row it filters — reads "System",
   // landing it between Dave and Erin. Same rule as the drawer's User column: a
-  // list has to be ordered by what it shows.
+  // list has to be ordered by what it shows. Deleted accounts come last, so that
+  // however many there are, the ones that exist are not lost among them.
   const userOptions = useMemo(
     () =>
       (users ?? [])
         .map((u) => ({
           id: u.id,
-          label: userLabel(u.id, u.display_name, u.email),
+          removed: u.removed,
+          label: userLabel(u.id, u.display_name, u.email, u.removed),
         }))
-        .sort((a, b) => a.label.localeCompare(b.label)),
+        .sort(
+          (a, b) =>
+            Number(a.removed) - Number(b.removed) ||
+            a.label.localeCompare(b.label),
+        ),
     [users],
   );
 

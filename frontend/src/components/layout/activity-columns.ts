@@ -130,19 +130,22 @@ export const SEVERITY_LABELS: Record<Severity, string> = {
  * orchestrator and the collector — so on a rolling-update row the seeded name
  * is simply wrong. "System" is true for all four.
  *
- * Takes the three fields rather than an entry, so the audit page's user FILTER
+ * Takes the fields rather than an entry, so the audit page's user FILTER
  * can name its options by the same rule the rows are labelled with; it lists
- * `AuditUserRef`s, not audit entries. Empty when the row identifies no user at
- * all (a deleted account leaves the LEFT JOIN empty on both columns) — callers
- * render an em dash rather than inventing one.
+ * `AuditUserRef`s, not audit entries. An account deleted since is named as it
+ * was, and said to be gone. Empty when the row identifies no user at all (one
+ * deleted before Nexara kept the names) — callers render an em dash rather
+ * than inventing one.
  */
 export function userLabel(
   id: string,
   displayName: string,
   email: string,
+  removed: boolean,
 ): string {
   if (id === SYSTEM_USER_ID) return "System";
-  return displayName || email;
+  const name = displayName || email;
+  return removed && name ? i18n.t("audit:userRemoved", { name }) : name;
 }
 
 /**
@@ -156,12 +159,20 @@ export function userLabel(
  * user. Anything else is the Nexara account that wrote the entry.
  */
 export function deriveActor(
-  entry: Pick<AuditLogEntry, "user_id" | "user_display_name" | "user_email">,
+  entry: Pick<
+    AuditLogEntry,
+    "user_id" | "user_display_name" | "user_email" | "user_removed"
+  >,
   details: ParsedDetails,
 ): string {
   const pveUser = details["proxmox_user"];
   if (typeof pveUser === "string" && pveUser !== "") return pveUser;
-  return userLabel(entry.user_id, entry.user_display_name, entry.user_email);
+  return userLabel(
+    entry.user_id,
+    entry.user_display_name,
+    entry.user_email,
+    entry.user_removed,
+  );
 }
 
 /**

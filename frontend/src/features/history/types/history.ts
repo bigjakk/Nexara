@@ -59,6 +59,8 @@ export interface HistoryEntry {
   user_id: string;
   user_email: string;
   user_display_name: string;
+  /** That account has been deleted since, as in AuditLogEntry. */
+  user_removed: boolean;
   /** The account the entry was about, as in AuditLogEntry. */
   target_user_email?: string;
   target_user_display_name?: string;

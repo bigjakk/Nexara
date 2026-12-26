@@ -3166,9 +3166,18 @@ A run in the Veeam run listing, `GET /veeam-servers/:id/sessions`, names its job
 An entry whose details name an account other than the one that made it (whom a machine
 was shared with, whose 2FA was reset) carries that account's `target_user_email` and
 `target_user_display_name`, in the audit log's lists, its JSON export and every History.
-They are left out when there is none, the account is gone, or the caller lacks a
-global `view:user`. The CSV and syslog exports
+They are left out when there is none, or the caller lacks a global `view:user`. The CSV and syslog exports
 keep only the id in the details.
+
+#### Entries of a deleted account
+
+Deleting an account does not change its audit entries, nor delete the tasks it started.
+An entry keeps its `user_id`, and carries `user_removed: true`, with `user_email` and
+`user_display_name` as they were then; `/audit-log/users` lists such an account with
+`removed: true`. The CSV and syslog exports write `<name> (deleted)`. Entries of an
+account deleted by an earlier release have no `user_id` and no name, except the ones
+only the account itself writes (its sign-ins, its refused requests), which name it by
+email address again.
 
 #### Entries of a removed cluster
 

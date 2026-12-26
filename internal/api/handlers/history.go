@@ -659,6 +659,7 @@ type historyEntry struct {
 	UserID          string `json:"user_id"`
 	UserEmail       string `json:"user_email"`
 	UserDisplayName string `json:"user_display_name"`
+	UserRemoved     bool   `json:"user_removed"` // the account has been deleted since
 	targetUser
 	Details     string   `json:"details"`
 	UPID        string   `json:"upid"`
@@ -1215,6 +1216,7 @@ func toHistoryEntry(r db.ListHistoryRow, visible map[string]bool, showExitText b
 		SubjectVMID:     r.SubjectVmid,
 		UserEmail:       r.UserEmail,
 		UserDisplayName: r.UserDisplayName,
+		UserRemoved:     r.UserRemoved,
 		// The same redaction every audit read applies. No row a History
 		// selects names a reserved setting today; the rule belongs to the
 		// read, not to what the rows happen to hold.

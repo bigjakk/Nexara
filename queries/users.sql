@@ -176,6 +176,7 @@ WHERE m.detached_at IS NULL
 ORDER BY m.cluster_id, m.guest_type;
 
 -- name: ListUserNames :many
--- The accounts a page of audit entries names in its details (attachTargetUsers).
--- A deleted one has no row, so its entry names nobody.
-SELECT id, email, display_name FROM users WHERE id = ANY(sqlc.arg(ids)::uuid[]);
+-- What accounts are or were called: a deleted one is named as it was (000194).
+SELECT id, email, display_name FROM users WHERE id = ANY(sqlc.arg(ids)::uuid[])
+UNION ALL
+SELECT id, email, display_name FROM removed_users WHERE id = ANY(sqlc.arg(ids)::uuid[]);

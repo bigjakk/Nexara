@@ -70,7 +70,11 @@ function renderFor(
     data: actions,
   } as unknown as ReturnType<typeof useAuditActions>);
   vi.mocked(useAuditUsers).mockReturnValue({
-    data: [],
+    data: [
+      { id: "u1", email: "", display_name: "Alice", removed: true },
+      { id: "u2", email: "", display_name: "Erin", removed: false },
+      { id: "u3", email: "", display_name: "Dave", removed: false },
+    ],
   } as unknown as ReturnType<typeof useAuditUsers>);
   vi.mocked(useEvents).mockReturnValue({
     data: { items, total: items.length },
@@ -108,6 +112,17 @@ describe("AuditLogPanel", () => {
         .getAllByRole("option")
         .map((o) => o.textContent),
     ).toEqual(["All actions", "Console opened", "Migration", "Signed in"]);
+  });
+
+  it("lists the User filter's accounts by name, the deleted ones last", () => {
+    renderFor(["view:audit"]);
+
+    const select = screen.getByRole("combobox", { name: "User" });
+    expect(
+      within(select)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["All users", "Dave", "Erin", "Alice (deleted)"]);
   });
 
   it("shows the syslog card to a user who can manage the audit log", () => {

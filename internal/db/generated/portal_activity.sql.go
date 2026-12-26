@@ -97,11 +97,13 @@ WITH feed AS (
 SELECT f.kind, f.id, f.at, f.action, f.user_id, f.task_status, f.task_exit_status,
        f.recorded_outcome, f.snap_name, f.backup_time, COALESCE(f.via_portal, false)::boolean AS via_portal, f.native,
        f.restore_state, f.restore_outcome,
-       COALESCE(u.email, '')::text AS actor_email,
-       COALESCE(t.email, '')::text AS target_email
+       COALESCE(u.email, ru.email, '')::text AS actor_email,
+       COALESCE(t.email, rt.email, '')::text AS target_email
 FROM feed f
 LEFT JOIN users u ON u.id = f.user_id
+LEFT JOIN removed_users ru ON ru.id = f.user_id
 LEFT JOIN users t ON t.id::text = f.target_user_id
+LEFT JOIN removed_users rt ON rt.id::text = f.target_user_id
 ORDER BY f.at DESC, f.id DESC
 LIMIT $1
 `

@@ -309,6 +309,8 @@ func (q *Queries) ListPortalPlacesOf(ctx context.Context, userID uuid.UUID) ([]L
 
 const listUserNames = `-- name: ListUserNames :many
 SELECT id, email, display_name FROM users WHERE id = ANY($1::uuid[])
+UNION ALL
+SELECT id, email, display_name FROM removed_users WHERE id = ANY($1::uuid[])
 `
 
 type ListUserNamesRow struct {
@@ -317,8 +319,7 @@ type ListUserNamesRow struct {
 	DisplayName string    `json:"display_name"`
 }
 
-// The accounts a page of audit entries names in its details (attachTargetUsers).
-// A deleted one has no row, so its entry names nobody.
+// What accounts are or were called: a deleted one is named as it was (000194).
 func (q *Queries) ListUserNames(ctx context.Context, ids []uuid.UUID) ([]ListUserNamesRow, error) {
 	rows, err := q.db.Query(ctx, listUserNames, ids)
 	if err != nil {
