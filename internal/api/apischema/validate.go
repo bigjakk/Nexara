@@ -180,6 +180,9 @@ func (props Properties) Validate(in map[string]any) (*Params, error) {
 			continue
 		}
 
+		if !storable(raw) {
+			return nil, newErr(name, "must be UTF-8 text with no NUL character")
+		}
 		v, err := validateValue(name, prop, raw)
 		if err != nil {
 			return nil, err
@@ -265,6 +268,31 @@ func present(in map[string]any, key string) (any, bool) {
 		return nil, false
 	}
 	return v, true
+}
+
+// storable reports whether every string in a value is one PostgreSQL takes. It refuses the
+// whole statement over any other, which would answer 500 for what the caller sent.
+func storable(v any) bool {
+	switch v := v.(type) {
+	case string:
+		return utf8.ValidString(v) && strings.IndexByte(v, 0) < 0
+	case []string:
+		return !slices.ContainsFunc(v, func(s string) bool { return !storable(s) })
+	case []any:
+		return !slices.ContainsFunc(v, func(e any) bool { return !storable(e) })
+	case map[string]any:
+		for key, e := range v {
+			// Proxmox separates a container's environment variables with NULs. The value goes to
+			// Proxmox alone: an audit row says only that it was set.
+			if env, ok := e.(string); ok && key == "env" {
+				e = strings.ReplaceAll(env, "\x00", "")
+			}
+			if !storable(key) || !storable(e) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // validateValue runs one value through the whole per-property pipeline.

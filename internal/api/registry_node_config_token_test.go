@@ -1361,7 +1361,7 @@ func TestNodeConfigACMESaveRefusesControlCharacters(t *testing.T) {
 
 	for _, key := range []string{"acme", "acmedomain0"} {
 		for _, ch := range []struct{ name, char string }{
-			{"a line feed", "\n"}, {"a tab", "\t"}, {"a NUL", "\x00"}, {"ESC", "\x1b"}, {"DEL", "\x7f"},
+			{"a line feed", "\n"}, {"a tab", "\t"}, {"ESC", "\x1b"}, {"DEL", "\x7f"},
 			{"U+0085, the next-line character", "\u0085"}, {"U+2028, the line separator", "\u2028"}, {"U+2029, the paragraph separator", "\u2029"},
 		} {
 			t.Run(key+"/"+ch.name, func(t *testing.T) { refused(t, key, base(key)+ch.char, true) })

@@ -270,6 +270,11 @@ func TestValidateConstraints(t *testing.T) {
 		{"min length", Property{Type: String, MinLength: Ptr(3)}, "ab", "must have at least 3 characters"},
 		{"max length", Property{Type: String, MaxLength: Ptr(3)}, "abcd", "must have at most 3 characters"},
 		{"format", Property{Type: String, Format: "node-name"}, "bad node!", "expected a node name"},
+		// PostgreSQL refuses these, which the caller would see as a 500.
+		{"a NUL character", Property{Type: String}, "a\x00b", "no NUL character"},
+		{"broken UTF-8, as a query can hold", Property{Type: String}, "a\xff", "must be UTF-8 text"},
+		{"a NUL in an array", Property{Type: Array, Items: &Property{Type: String}}, []any{"a", "\x00"}, "no NUL character"},
+		{"a NUL deep in an object", Property{Type: Object}, map[string]any{"a": []any{map[string]any{"b\x00": 1}}}, "no NUL character"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -277,6 +282,14 @@ func TestValidateConstraints(t *testing.T) {
 			wantValidationError(t, err, "v", tc.errStr)
 		})
 	}
+
+	t.Run("a container's environment keeps the NULs between its variables", func(t *testing.T) {
+		const env = "HZ=1\x00HZ2=a b"
+		p := mustValidate(t, Properties{"fields": {Type: Object}}, map[string]any{"fields": map[string]any{"env": env}})
+		if got := p.Object("fields")["env"]; got != env {
+			t.Errorf("got %q, want %q", got, env)
+		}
+	})
 
 	t.Run("length counts characters, not bytes", func(t *testing.T) {
 		props := Properties{"v": {Type: String, MaxLength: Ptr(3)}}
