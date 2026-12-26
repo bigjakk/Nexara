@@ -67,7 +67,7 @@ npm run dev
 
 The frontend dev server runs at `http://localhost:3000` with hot reload and proxies the API and WebSockets to `localhost:8080` (configured in `frontend/vite.config.ts`).
 
-To run the whole stack from source instead, build the image locally. `docker-compose.dev.yml` also puts Caddy in front with a self-signed certificate, so features that need a secure context work at `https://localhost`:
+To run the whole stack from source instead, build the image locally. `docker-compose.dev.yml` also puts Caddy in front with a self-signed certificate, so features that need a secure context work at `https://localhost`. Behind a proxy of your own, name that proxy in `CADDY_TRUSTED_PROXIES` (space-separated) and in `TRUSTED_PROXIES` in `.env`, or every client has the proxy's address:
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build

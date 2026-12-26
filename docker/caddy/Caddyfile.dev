@@ -1,3 +1,12 @@
+{
+	# The proxies in front of this one, if any (CADDY_TRUSTED_PROXIES in .env, space-separated):
+	# what they say of the client, its address and that it came over HTTPS, is passed on. Name
+	# them in TRUSTED_PROXIES too. Without them Nexara sees each as one client.
+	servers {
+		trusted_proxies static {$CADDY_TRUSTED_PROXIES:127.0.0.1/32}
+	}
+}
+
 :443 {
 	tls /data/caddy/dev.crt /data/caddy/dev.key
 

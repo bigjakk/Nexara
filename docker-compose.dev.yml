@@ -16,6 +16,8 @@ services:
   caddy:
     image: caddy:2-alpine
     container_name: nexara-caddy
+    environment:
+      CADDY_TRUSTED_PROXIES: ${CADDY_TRUSTED_PROXIES:-127.0.0.1/32}
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
