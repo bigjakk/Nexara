@@ -284,7 +284,7 @@ func (h *PortalPasswordHandler) Method(c fiber.Ctx, _ *apischema.Params) error {
 	}
 	method, err := h.backend.Method(c, guest)
 	if err != nil {
-		slog.Warn("portal password: reading the method failed", "machine_id", a.MachineID, "error", err)
+		slog.Warn("portal password reset: reading the method failed", "machine_id", a.MachineID, "error", err)
 		return portalUnavailable()
 	}
 	answer := fiber.Map{"method": method, "os": portalGuestOS(guest)}
@@ -338,7 +338,7 @@ func (h *PortalPasswordHandler) Reset(c fiber.Ctx, p *apischema.Params) error {
 	}
 	method, err := h.backend.Method(c, guest)
 	if err != nil {
-		slog.Warn("portal password: reading the method failed", "machine_id", a.MachineID, "error", err)
+		slog.Warn("portal password reset: reading the method failed", "machine_id", a.MachineID, "error", err)
 		return portalUnavailable()
 	}
 	if method != portalMethodAgent {
@@ -349,7 +349,7 @@ func (h *PortalPasswordHandler) Reset(c fiber.Ctx, p *apischema.Params) error {
 	}
 	ok, err := h.backend.Reserve(c, guest, a.MachineID, h.clock().Add(-portalPasswordWindow), portalPasswordResets)
 	if err != nil {
-		slog.Error("portal password: counting the resets failed", "machine_id", a.MachineID, "error", err)
+		slog.Error("portal password reset: counting the resets failed", "machine_id", a.MachineID, "error", err)
 		return fiber.NewError(fiber.StatusServiceUnavailable, "Portal check failed")
 	}
 	if !ok {
@@ -358,7 +358,7 @@ func (h *PortalPasswordHandler) Reset(c fiber.Ctx, p *apischema.Params) error {
 	err = h.backend.SetViaAgent(c, guest, username, password)
 	details := map[string]any{"username": username, "method": method, "vmid": guest.Vmid, "via": "portal"}
 	if err != nil {
-		slog.Warn("portal password: the reset failed", "machine_id", a.MachineID, "error", redactPassword(err.Error(), password))
+		slog.Warn("portal password reset: the reset failed", "machine_id", a.MachineID, "error", redactPassword(err.Error(), password))
 		details["outcome"] = "failed"
 		raw, _ := json.Marshal(details)
 		h.backend.Audit(c, guest, a.MachineID, "portal_password_reset_failed", raw)

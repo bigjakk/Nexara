@@ -31,7 +31,7 @@ const agentNoAnswerMessage = "The guest agent did not answer in time; the action
 func mapAgentError(command string, err error) error {
 	var refused *proxmox.AgentRefusedError
 	if errors.As(err, &refused) {
-		return fiber.NewError(fiber.StatusBadGateway, refused.Error())
+		return withCause(err, fiber.NewError(fiber.StatusBadGateway, refused.Error()))
 	}
 	var apiErr *proxmox.APIError
 	if agentNeeds9214[command] && errors.As(err, &apiErr) && apiErr.StatusCode == fiber.StatusNotImplemented {
@@ -89,7 +89,7 @@ func (h *VMHandler) guestAgentAction(c fiber.Ctx, p *apischema.Params, command s
 		if proxmox.IsAgentNoAnswer(err) {
 			details, _ := json.Marshal(map[string]string{"command": command, "outcome": "no answer"})
 			AuditLog(c, h.queries, h.eventPub, ClusterUUID(cluster.ID), "vm", vm.ID.String(), guestAgentActionAudit(command), details)
-			return fiber.NewError(fiber.StatusGatewayTimeout, agentNoAnswerMessage)
+			return withCause(err, fiber.NewError(fiber.StatusGatewayTimeout, agentNoAnswerMessage))
 		}
 		return mapAgentError(command, err)
 	}

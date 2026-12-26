@@ -265,7 +265,7 @@ const pbsRotateTimeout = 45 * time.Second
 // keep the new secret: the stored one no longer works, and the new one is not
 // shown (Edit server takes a fresh token).
 const pbsRotateBreak = "PBS regenerated the token, but Nexara could not store the new secret, and it is not shown " +
-	"here. Nexara cannot reach this server until it is given a new token: generate one in PBS and enter it with " +
+	"here. Nexara cannot reach this server until it is given a new token. Generate one in PBS and enter it with " +
 	"Edit server."
 
 // RotatePBSToken handles POST /api/v1/pbs-servers/:pbs_id/rotate-token: PBS
@@ -356,13 +356,13 @@ func (h *BackupHandler) storeRotatedSecret(ctx context.Context, q *db.Queries, t
 	encrypted, err := crypto.Encrypt(secret, h.encryptionKey)
 	if err != nil {
 		endTx()
-		return fmt.Errorf("encrypt the new secret: %w", err)
+		return fmt.Errorf("new secret not encrypted: %w", err)
 	}
 	if _, err = q.UpdatePBSServerTokenSecret(ctx, db.UpdatePBSServerTokenSecretParams{
 		ID: row.ID, TokenID: row.TokenID, ApiUrl: row.ApiUrl, TokenSecretEncrypted: encrypted,
 	}); err != nil {
 		endTx()
-		return fmt.Errorf("store the new secret: %w", err)
+		return fmt.Errorf("new secret not stored: %w", err)
 	}
 	if err = tx.Commit(ctx); err == nil {
 		return nil
@@ -372,11 +372,11 @@ func (h *BackupHandler) storeRotatedSecret(ctx context.Context, q *db.Queries, t
 	defer cancel()
 	now, readErr := h.queries.GetPBSServer(readCtx, row.ID)
 	if readErr != nil {
-		return fmt.Errorf("commit the new secret: %w", errors.Join(err, readErr))
+		return fmt.Errorf("new secret not committed: %w", errors.Join(err, readErr))
 	}
 	held, decErr := crypto.Decrypt(now.TokenSecretEncrypted, h.encryptionKey)
 	if decErr != nil || held != secret {
-		return fmt.Errorf("commit the new secret: %w", errors.Join(err, decErr))
+		return fmt.Errorf("new secret not committed: %w", errors.Join(err, decErr))
 	}
 	return nil
 }

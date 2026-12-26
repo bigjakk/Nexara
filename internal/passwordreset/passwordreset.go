@@ -123,7 +123,7 @@ func Reset(ctx context.Context, pool *pgxpool.Pool, pub audit.Publisher, email s
 		ID: user.ID, PasswordHash: hash, ExpectedHash: user.PasswordHash, WasActive: user.IsActive, Activate: opts.Activate,
 	})
 	if err != nil {
-		return Result{}, fmt.Errorf("set the password: %w", err)
+		return Result{}, fmt.Errorf("password not set: %w", err)
 	}
 	if rows == 0 {
 		return Result{}, ErrAccountChanged

@@ -57,7 +57,7 @@ func (h *BackupHandler) snapshotStorage(c fiber.Ctx, client *proxmox.Client, ser
 	cancel()
 	if err != nil {
 		if timedOut {
-			return "", "", fiber.NewError(fiber.StatusBadGateway, late)
+			return "", "", withCause(err, fiber.NewError(fiber.StatusBadGateway, late))
 		}
 		return "", "", mapProxmoxError(err)
 	}

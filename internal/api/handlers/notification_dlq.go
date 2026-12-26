@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"maps"
 	"slices"
 	"time"
@@ -367,6 +368,7 @@ func (h *NotificationDLQHandler) Retry(c fiber.Ctx, p *apischema.Params) error {
 		if errors.Is(err, notifications.ErrDLQReplayInFlight) {
 			return fiber.NewError(fiber.StatusConflict, err.Error())
 		}
+		slog.Warn("notification dlq: the replay failed", "dlq_id", id, "error", err)
 		if h.eventPub != nil {
 			h.eventPub.ClusterEvent(c.Context(), "", events.KindAlertFired,
 				"notification_dlq", id.String(), "replay_failed")

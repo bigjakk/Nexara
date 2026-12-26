@@ -84,7 +84,7 @@ func IssueReset(ctx context.Context, tx ResetTx, userID uuid.UUID, createdBy pgt
 	}
 	token, err := auth.GenerateRandomString(32)
 	if err != nil {
-		return ResetLink{}, fmt.Errorf("generate token: %w", err)
+		return ResetLink{}, fmt.Errorf("token not generated: %w", err)
 	}
 	link := ResetLink{UserID: userID, Email: acct.Email, Expires: now.Add(ResetLinkTTL), token: token}
 	if err := tx.InsertPasswordResetToken(ctx, db.InsertPasswordResetTokenParams{

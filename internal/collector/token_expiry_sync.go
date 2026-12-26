@@ -98,7 +98,7 @@ func (s *Syncer) syncClusterTokenExpiry(ctx context.Context, cluster db.Cluster)
 func (s *Syncer) rowClient(cluster db.Cluster) (ProxmoxClient, error) {
 	tokenSecret, err := crypto.Decrypt(cluster.TokenSecretEncrypted, s.encryptionKey)
 	if err != nil {
-		return nil, fmt.Errorf("decrypt token: %w", err)
+		return nil, fmt.Errorf("token not decrypted: %w", err)
 	}
 	client, err := s.clientFactory(cluster.ApiUrl, cluster.TokenID, tokenSecret, cluster.TlsFingerprint)
 	if err != nil {

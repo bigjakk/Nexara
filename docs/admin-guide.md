@@ -3376,7 +3376,7 @@ Navigate to **Admin > Branding**, which needs an install-wide `manage:settings`.
 
 **Admin > Logs** hands out Nexara's own logs. Nexara writes them to its data volume as well as to the container's output, so they outlive the container, which every upgrade replaces.
 
-- **Server log** — what Nexara itself logs, as much as [`LOG_LEVEL`](installation.md#configuration-reference) asks for: its errors, what caused each request that failed on its side (the `cause` of an `a request failed` line), where in its code a crash was, a page of the web UI that crashed for anyone signed in, and [how long its work takes](#timings)
+- **Server log** — what Nexara itself logs, as much as [`LOG_LEVEL`](installation.md#configuration-reference) asks for: its errors, why each request failed (the `cause` of an `a request failed` line, which is an error for a failure of its own, and a warning when Proxmox, PBS or the database did not answer, or refused Nexara's token; a page left open leaves one such line every ten minutes), where in its code a crash was, a page of the web UI that crashed for anyone signed in, and [how long its work takes](#timings)
 - **Access log** — one line for each HTTP request
 
 The page shows how far back each goes, and how much room it takes. **Nexara sends none of it anywhere**, and no usage data either: a crash in someone's browser is told to your Nexara alone, and a support bundle goes where you send it.

@@ -192,7 +192,7 @@ func (j *JWTService) GenerateAccessToken(userID uuid.UUID, email, role string, s
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 	signed, err := token.SignedString(j.secret)
 	if err != nil {
-		return "", time.Time{}, fmt.Errorf("signing access token: %w", err)
+		return "", time.Time{}, fmt.Errorf("access token not signed: %w", err)
 	}
 	return signed, expiresAt, nil
 }
@@ -225,7 +225,7 @@ func (j *JWTService) GenerateConsoleToken(userID uuid.UUID, email, role string, 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 	signed, err := token.SignedString(j.secret)
 	if err != nil {
-		return "", time.Time{}, fmt.Errorf("signing console token: %w", err)
+		return "", time.Time{}, fmt.Errorf("console token not signed: %w", err)
 	}
 	return signed, expiresAt, nil
 }
@@ -274,7 +274,7 @@ func (j *JWTService) generateWSToken(scope string, userID uuid.UUID, email, role
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 	signed, err := token.SignedString(j.secret)
 	if err != nil {
-		return "", time.Time{}, fmt.Errorf("signing ws %s token: %w", scope, err)
+		return "", time.Time{}, fmt.Errorf("ws %s token not signed: %w", scope, err)
 	}
 	return signed, expiresAt, nil
 }
@@ -283,7 +283,7 @@ func (j *JWTService) generateWSToken(scope string, userID uuid.UUID, email, role
 func (j *JWTService) GenerateRefreshToken() (string, error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
-		return "", fmt.Errorf("generating refresh token: %w", err)
+		return "", fmt.Errorf("refresh token not generated: %w", err)
 	}
 	return hex.EncodeToString(b), nil
 }

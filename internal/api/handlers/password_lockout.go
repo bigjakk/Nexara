@@ -135,8 +135,11 @@ const (
 // for what its answers and its log lines say: they share the budget and every rule
 // of it, and differ only in their words.
 type passwordProof struct {
-	// what begins every log line the route leaves: "change password".
+	// what begins every log line the route leaves. Never "… password", which the log's mask
+	// would take for the name of the value after the colon (redact.Text).
 	what string
+	// route is the route's name in the audit row of a lock.
+	route string
 	// readFailed answers a read of the account that failed: nothing was checked.
 	readFailed func(userID uuid.UUID, err error) error
 	// uncounted is the 503 for an attempt that could not be counted.
@@ -145,14 +148,16 @@ type passwordProof struct {
 
 var (
 	changePasswordProof = passwordProof{
-		what: "change password",
+		what:  "password change",
+		route: "change password",
 		readFailed: func(userID uuid.UUID, err error) error {
 			return passwordNotChanged("read the user", userID, err)
 		},
 		uncounted: passwordLockoutUnavailableMessage,
 	}
 	totpSetupProof = passwordProof{
-		what: "two-factor setup",
+		what:  "two-factor setup",
+		route: "two-factor setup",
 		readFailed: func(userID uuid.UUID, err error) error {
 			return totpSetupNotChecked("read the user", userID, err)
 		},
@@ -265,7 +270,7 @@ func (h *AuthHandler) lockoutStore() passwordLockoutStore {
 		return h.passwordLockout
 	}
 	h.memoryLockoutWarning.Do(func() {
-		slog.Warn("change password: this handler has no Redis client, so the failed-attempt counts of the route are kept in the memory of this process only: " +
+		slog.Warn("password change: this handler has no Redis client, so the failed-attempt counts of the route are kept in the memory of this process only: " +
 			"they are not shared with other replicas and are lost on restart")
 	})
 	return processPasswordLockout
@@ -718,7 +723,7 @@ func passwordLockoutRecord(c fiber.Ctx, userID uuid.UUID, attempt lockoutReserva
 		"ip":              c.IP(),
 		"failed_attempts": attempt.attempts,
 		"lockout_seconds": lockSeconds,
-		"route":           proof.what,
+		"route":           proof.route,
 	})
 	return details
 }
@@ -736,7 +741,7 @@ func passwordLockoutRecord(c fiber.Ctx, userID uuid.UUID, attempt lockoutReserva
 // on top of them — so it must not fail the request that earned the clear.
 func (h *AuthHandler) forgetPasswordFailures(ctx context.Context, subject, userID uuid.UUID) {
 	if err := h.lockoutStore().clear(ctx, subject); err != nil {
-		slog.Warn("change password: could not clear the failed-attempt count after the password was changed; it stays until it runs out "+
+		slog.Warn("password change: could not clear the failed-attempt count after the password was changed; it stays until it runs out "+
 			"(and so does the lock, when this very attempt was the one that armed it)",
 			"user_id", userID, "error", err)
 	}

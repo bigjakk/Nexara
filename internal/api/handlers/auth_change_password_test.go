@@ -444,7 +444,7 @@ func TestChangePassword_EveryStatementInTheTransactionIsBounded(t *testing.T) {
 // user id, so the count is taken over both: exactly one line, the real failure's.
 func TestChangePassword_TheRollbackAfterABoundedStallIsNotAFailure(t *testing.T) {
 	logs := captureProductionLog(t)
-	const line = "change password: transaction rollback failed"
+	const line = "password change: transaction rollback failed"
 
 	t.Run("rows", func(t *testing.T) {
 		for _, tc := range []struct {

@@ -41,7 +41,7 @@ var pbsMetricSecretKeys = []string{"token"}
 // have gone through; anything else, a dial timeout included, is mapPBSWriteError's.
 func mapPBSMetricWriteError(err error) error {
 	if errors.Is(err, proxmox.ErrNoAnswerInTime) {
-		return fiber.NewError(fiber.StatusGatewayTimeout, pbsMetricTimeoutMessage)
+		return withCause(err, fiber.NewError(fiber.StatusGatewayTimeout, pbsMetricTimeoutMessage))
 	}
 	return mapPBSWriteError(err, "metrics-write")
 }

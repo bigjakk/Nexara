@@ -43,7 +43,7 @@ func (s *TOTPService) GenerateSecret(email string) (encryptedSecret string, otpa
 
 	encrypted, err := crypto.Encrypt(key.Secret(), s.encryptionKey)
 	if err != nil {
-		return "", "", "", fmt.Errorf("encrypt TOTP secret: %w", err)
+		return "", "", "", fmt.Errorf("TOTP secret not encrypted: %w", err)
 	}
 
 	return encrypted, key.URL(), key.Secret(), nil
@@ -53,7 +53,7 @@ func (s *TOTPService) GenerateSecret(email string) (encryptedSecret string, otpa
 func (s *TOTPService) ValidateCode(encryptedSecret, code string) (bool, error) {
 	secret, err := crypto.Decrypt(encryptedSecret, s.encryptionKey)
 	if err != nil {
-		return false, fmt.Errorf("decrypt TOTP secret: %w", err)
+		return false, fmt.Errorf("TOTP secret not decrypted: %w", err)
 	}
 
 	valid := totp.Validate(code, secret)

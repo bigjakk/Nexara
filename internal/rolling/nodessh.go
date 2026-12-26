@@ -320,13 +320,13 @@ func resolveNodeSSH(ctx context.Context, queries *db.Queries, encryptionKey stri
 	if creds.EncryptedPassword != "" {
 		password, err = crypto.Decrypt(creds.EncryptedPassword, encryptionKey)
 		if err != nil {
-			return sshpkg.Config{}, db.ClusterSshCredential{}, fmt.Errorf("decrypt SSH password: %w", err)
+			return sshpkg.Config{}, db.ClusterSshCredential{}, fmt.Errorf("SSH password not decrypted: %w", err)
 		}
 	}
 	if creds.EncryptedPrivateKey != "" {
 		privateKey, err = crypto.Decrypt(creds.EncryptedPrivateKey, encryptionKey)
 		if err != nil {
-			return sshpkg.Config{}, db.ClusterSshCredential{}, fmt.Errorf("decrypt SSH key: %w", err)
+			return sshpkg.Config{}, db.ClusterSshCredential{}, fmt.Errorf("SSH key not decrypted: %w", err)
 		}
 	}
 

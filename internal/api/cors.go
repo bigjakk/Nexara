@@ -3,11 +3,12 @@ package api
 import (
 	"log/slog"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/gofiber/fiber/v3/middleware/cors"
+
+	"github.com/bigjakk/nexara/internal/logonce"
 )
 
 // corsAllowOrigins converts the comma-separated CORS_ALLOW_ORIGINS config value
@@ -60,19 +61,13 @@ const (
 // crossOriginBrowserCall reads, so the SPA (same-origin) and non-browser clients
 // never log.
 type corsRefusalLog struct {
-	mu       sync.Mutex
-	last     map[string]time.Time // origin → when it was last logged
-	fullTill time.Time            // while the map is full, no entry ages out before this
-	max      int
-	now      func() time.Time
-	warn     func(origin, path string)
+	origins *logonce.Limiter
+	warn    func(origin, path string)
 }
 
 func newCORSRefusalLog() *corsRefusalLog {
 	return &corsRefusalLog{
-		last: map[string]time.Time{},
-		max:  corsRefusalLogOrigins,
-		now:  time.Now,
+		origins: logonce.New(corsRefusalLogEvery, corsRefusalLogOrigins),
 		warn: func(origin, path string) {
 			slog.Warn("a browser page on another origin got no CORS headers (logged once an hour per origin); "+
 				"if the page is yours, add its origin to CORS_ALLOW_ORIGINS", "origin", origin, "path", path)
@@ -113,38 +108,8 @@ func (l *corsRefusalLog) handle(c fiber.Ctx) error {
 	if len(origin) > corsRefusalOriginMax {
 		origin = origin[:corsRefusalOriginMax]
 	}
-	if l.due(origin) {
+	if l.origins.Due(origin) {
 		l.warn(origin, c.Path())
 	}
 	return err
-}
-
-// due reports whether origin may be logged now, and remembers it if so.
-func (l *corsRefusalLog) due(origin string) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	now := l.now()
-	if at, ok := l.last[origin]; ok && now.Sub(at) < corsRefusalLogEvery {
-		return false
-	}
-	if len(l.last) >= l.max {
-		if now.Before(l.fullTill) {
-			return false
-		}
-		oldest := now
-		for o, at := range l.last {
-			if now.Sub(at) >= corsRefusalLogEvery {
-				delete(l.last, o)
-			} else if at.Before(oldest) {
-				oldest = at
-			}
-		}
-		if len(l.last) >= l.max {
-			l.fullTill = oldest.Add(corsRefusalLogEvery)
-			return false
-		}
-	}
-	// Cloned: the origin may point into the request's buffer, which Fiber reuses.
-	l.last[strings.Clone(origin)] = now
-	return true
 }

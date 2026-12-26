@@ -110,8 +110,11 @@ var (
 	// positionRe what follows: the line, or the line and column, of a crash.
 	sourceFileRe = regexp.MustCompile(`\.(?:go|js):$`)
 	positionRe   = regexp.MustCompile(`^\d+(?::\d+)?(?:[\s)]|$)`)
-	cephAuthRe   = regexp.MustCompile(`(\bauth\(key=)(?:\(set\)|[^)\s]+)`)
-	cephKeyRe    = regexp.MustCompile(`\bAQ[A-Za-z0-9+/]{36}==`)
+	// callRe is what Go puts before the reason a call failed. The address can end in what
+	// reads as a name: `Post "https://h.example.com/api/oauth2/token": EOF`.
+	callRe     = regexp.MustCompile(`\b(?:Get|Head|Post|Put|Patch|Delete|parse) "https?://[^"\s]*":[ \t]+`)
+	cephAuthRe = regexp.MustCompile(`(\bauth\(key=)(?:\(set\)|[^)\s]+)`)
+	cephKeyRe  = regexp.MustCompile(`\bAQ[A-Za-z0-9+/]{36}==`)
 	// keyLineRe is a line that is a key and its value, as a Ceph keyring ("key = …") and
 	// "ceph auth ls" ("key: …") print one, whatever the key's shape.
 	keyLineRe   = regexp.MustCompile(`(?im)^([ \t]*key[ \t]*[:=][ \t]*)(?:"[^"\n]*"?|'[^'\n]*'?|\S+)`)
@@ -184,17 +187,25 @@ func replaceTokens(re *regexp.Regexp, s string) string {
 
 // replaceValues keeps as Set the value valueRe reads right after each name nameRe
 // finds, except after a name that holds none: a secret's path (secretfile=,
-// --password-file: secretPathRe), a source file's in a stack trace and the token id
-// that ends a UPID. The names are found in one pass and a value is read only where it
-// is kept, so the work stays linear in the text however many names it holds.
+// --password-file: secretPathRe), a source file's in a stack trace, the token id
+// that ends a UPID and the end of a failed call's address (callRe). The names are found
+// in one pass and a value is read only where it is kept, so the work stays linear in the
+// text however many names it holds.
 func replaceValues(nameRe, valueRe *regexp.Regexp, s string) string {
 	var b strings.Builder
 	w := words{s: s}
+	calls := callRe.FindAllStringIndex(s, -1)
 	pos := 0
 	for _, m := range nameRe.FindAllStringIndex(s, -1) {
 		start, end := m[0], m[1]
 		if start < pos {
 			continue // inside a value already kept as Set
+		}
+		for len(calls) > 0 && calls[0][1] < end {
+			calls = calls[1:]
+		}
+		if len(calls) > 0 && calls[0][1] == end {
+			continue
 		}
 		name := strings.ToLower(strings.TrimRight(s[start:end], " \t=:>\"'\\"))
 		sep := start + strings.IndexAny(s[start:end], "=:")

@@ -904,8 +904,8 @@ func (h *VMHandler) StopTask(c fiber.Ctx, p *apischema.Params) error {
 
 	if err := pxClient.StopNodeTask(c.Context(), nodeName, upid); err != nil {
 		if taskStopRefused(err, nodeName) {
-			return upstreamForbidden("Proxmox refused to stop this task: Nexara's API token " +
-				"can stop only the tasks it started, and any other needs Sys.Modify on /nodes/" + nodeName + ".")
+			return upstreamForbidden(err, "Proxmox refused to stop this task: Nexara's API token "+
+				"can stop only the tasks it started, and any other needs Sys.Modify on /nodes/"+nodeName+".")
 		}
 		return mapProxmoxError(err)
 	}
@@ -2296,8 +2296,8 @@ func (h *VMHandler) GetBlockJobs(c fiber.Ctx, p *apischema.Params) error {
 	case proxmox.IsGuestNotRunningError(err):
 		return c.JSON(blockJobsResponse{Jobs: []proxmox.BlockJob{}, Unparsed: []string{}})
 	case errors.Is(err, errBlockJobsUnanswered):
-		return fiber.NewError(fiber.StatusBadGateway,
-			fmt.Sprintf("Proxmox did not answer within %s.", blockJobsTimeout))
+		return withCause(err, fiber.NewError(fiber.StatusBadGateway,
+			fmt.Sprintf("Proxmox did not answer within %s.", blockJobsTimeout)))
 	}
 	return mapProxmoxError(err)
 }

@@ -88,7 +88,7 @@ func sdnDryRunError(err error, clusterID, node string) error {
 	var apiErr *proxmox.APIError
 	switch {
 	case errors.Is(err, proxmox.ErrForbidden):
-		return upstreamForbidden("Proxmox refused the dry-run: the API token needs Sys.Audit on the node")
+		return upstreamForbidden(nil, "Proxmox refused the dry-run: the API token needs Sys.Audit on the node")
 	case errors.Is(err, proxmox.ErrConnectionFailed):
 		return fiber.NewError(fiber.StatusBadGateway, "Failed to connect to Proxmox")
 	case errors.As(err, &apiErr) && apiErr.StatusCode == fiber.StatusNotImplemented:

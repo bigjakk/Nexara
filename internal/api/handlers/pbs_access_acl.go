@@ -199,7 +199,7 @@ func (h *BackupHandler) UpdatePBSACL(c fiber.Ctx, p *apischema.Params) error {
 // says nothing of what to do.
 func pbsTFAWriteError(err error) error {
 	if strings.Contains(pbsRefusalSentence(err), "missing password") {
-		return upstreamForbidden(pbsTFAPasswordRefusal)
+		return upstreamForbidden(err, pbsTFAPasswordRefusal)
 	}
 	return mapPBSWriteError(err, "users-act")
 }

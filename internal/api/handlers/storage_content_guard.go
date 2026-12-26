@@ -75,8 +75,8 @@ func contentDeleteRefusal(
 		return nil
 	}
 	if err != nil {
-		return fiber.NewError(fiber.StatusServiceUnavailable,
-			"Could not check whether a guest owns this disk. Try again.")
+		return withCause(err, fiber.NewError(fiber.StatusServiceUnavailable,
+			"Could not check whether a guest owns this disk. Try again."))
 	}
 	if !shared && guest.NodeID != storeNode {
 		return nil

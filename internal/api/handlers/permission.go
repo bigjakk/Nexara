@@ -115,7 +115,7 @@ func callerHoldsAnyPermission(c fiber.Ctx) (bool, error) {
 	}
 	perms, err := eng.LoadUserPermissions(c.Context(), userID)
 	if err != nil {
-		return false, fiber.NewError(fiber.StatusServiceUnavailable, "Permission check failed")
+		return false, withCause(err, fiber.NewError(fiber.StatusServiceUnavailable, "Permission check failed"))
 	}
 	return perms.Any(), nil
 }

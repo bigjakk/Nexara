@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net"
 	"strconv"
 	"strings"
@@ -217,6 +218,7 @@ func renderNutProbeError(c fiber.Ctx, err error) error {
 			"message": "The NUT server does not offer STARTTLS. Turn TLS off for it, or give upsd a certificate (CERTFILE in upsd.conf).",
 		})
 	default:
+		slog.Warn("a NUT server could not be read", "path", c.Path(), "error", err)
 		return c.Status(fiber.StatusBadGateway).JSON(fiber.Map{
 			"error":   "nut_unreachable",
 			"message": "Could not read from the NUT server: " + auditSafe(err.Error()),

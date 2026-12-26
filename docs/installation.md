@@ -609,9 +609,9 @@ failed to load config: envconfig.Process: assigning TASK_HISTORY_RETENTION to Ta
 
 Write the value in hours (`168h`) and start again.
 
-### "resolve secrets", "JWT_SECRET must be at least 16 characters" or "ENCRYPTION_KEY must be exactly 64 hex characters"
+### "secrets not resolved", "JWT_SECRET must be at least 16 characters" or "ENCRYPTION_KEY must be exactly 64 hex characters"
 
-Secrets are auto-generated on first start and persisted to `DATA_DIR/.secrets.json`. `resolve secrets: …` at startup means that file could not be read or written, so check that the data volume is writable and owned by `PUID`/`PGID`. The other two mean a value you set yourself is invalid: `JWT_SECRET` needs at least 16 characters, and `ENCRYPTION_KEY` is 64 hex characters (`openssl rand -hex 32`). Values set in `.env` take precedence over the file. There is no tool to rotate either value.
+Secrets are auto-generated on first start and persisted to `DATA_DIR/.secrets.json`. `secrets not resolved: …` at startup means that file could not be read or written, so check that the data volume is writable and owned by `PUID`/`PGID`. The other two mean a value you set yourself is invalid: `JWT_SECRET` needs at least 16 characters, and `ENCRYPTION_KEY` is 64 hex characters (`openssl rand -hex 32`). Values set in `.env` take precedence over the file. There is no tool to rotate either value.
 
 **`ENCRYPTION_KEY`** encrypts every secret Nexara stores: the API token secrets of Proxmox VE clusters and PBS servers, the SSH passwords and private keys saved for clusters, notification channel settings (webhook URLs, SMTP passwords, bot tokens, routing keys), Veeam and NUT server passwords, the LDAP bind password, the OIDC client secret and each user's two-factor secret. A different key, or the old one lost with the data volume, makes all of them unreadable: nothing is re-encrypted, and each has to be entered again. Users with two-factor authentication can no longer use their authenticator app: they sign in with a recovery code, which does not depend on the key, and an administrator's **Reset 2FA** lets them set the app up again. Local passwords and sessions do not depend on the key. Keep a copy of the key apart from the database backups, and restore it with them (see [Backup & Restore](#backup--restore)).
 

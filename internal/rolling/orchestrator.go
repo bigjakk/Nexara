@@ -3427,7 +3427,7 @@ func (o *Orchestrator) createClient(ctx context.Context, clusterID uuid.UUID) (*
 
 	tokenSecret, err := crypto.Decrypt(cluster.TokenSecretEncrypted, o.encryptionKey)
 	if err != nil {
-		return nil, fmt.Errorf("decrypt token: %w", err)
+		return nil, fmt.Errorf("token not decrypted: %w", err)
 	}
 
 	// Try the primary URL first.

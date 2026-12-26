@@ -219,7 +219,7 @@ func Load() (*Config, error) {
 		return nil, err
 	}
 	if err := cfg.ResolveSecrets(slog.Default()); err != nil {
-		return nil, fmt.Errorf("resolve secrets: %w", err)
+		return nil, fmt.Errorf("secrets not resolved: %w", err)
 	}
 	if err := cfg.validate(); err != nil {
 		return nil, err
@@ -238,7 +238,7 @@ func LoadForCommand() (*Config, error) {
 		return nil, err
 	}
 	if err := cfg.resolveSecrets(slog.New(slog.DiscardHandler), false); err != nil {
-		return nil, fmt.Errorf("resolve secrets: %w", err)
+		return nil, fmt.Errorf("secrets not resolved: %w", err)
 	}
 	return cfg, nil
 }

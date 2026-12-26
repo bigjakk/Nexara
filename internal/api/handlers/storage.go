@@ -476,9 +476,9 @@ func stallWords(d time.Duration) string {
 func mapUploadError(err error, stall time.Duration) error {
 	switch {
 	case errors.Is(err, proxmox.ErrUploadStalled):
-		return fiber.NewError(fiber.StatusBadGateway, fmt.Sprintf(
+		return withCause(err, fiber.NewError(fiber.StatusBadGateway, fmt.Sprintf(
 			"Upload stopped: Proxmox took no data for %s. Check the network between Nexara and Proxmox, "+
-				"then upload the file again.", stallWords(proxmox.UploadStallTimeout)))
+				"then upload the file again.", stallWords(proxmox.UploadStallTimeout))))
 	case errors.Is(err, proxmox.ErrUploadBodyRead) && isReadTimeout(err):
 		return uploadStalledInBrowser(stall)
 	case errors.Is(err, proxmox.ErrUploadBodyRead):

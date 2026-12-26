@@ -416,7 +416,7 @@ func (e *Engine) Evaluate(ctx context.Context, clusterID uuid.UUID) (*EvalResult
 	// Log per-node scores and per-dimension imbalance for debugging.
 	for name, s := range scores {
 		totalWL := len(nodeWorkloads[name])
-		e.logger.Info("DRS node score",
+		e.logger.Debug("DRS node score",
 			"cluster_id", clusterID,
 			"node", name,
 			"score", fmt.Sprintf("%.4f", s.Score),
@@ -499,7 +499,7 @@ func (e *Engine) Evaluate(ctx context.Context, clusterID uuid.UUID) (*EvalResult
 		}
 	}
 
-	e.logger.Info("DRS planner input",
+	e.logger.Debug("DRS planner input",
 		"cluster_id", clusterID,
 		"pinned_count", pinnedCount,
 		"rule_count", len(rules),

@@ -66,7 +66,7 @@ func (h *VMFoldersHandler) inFolderTree(ctx context.Context, clusterID uuid.UUID
 		err = q.LockClusterFolders(ctx, clusterID)
 	}
 	if isTransientDBError(err) {
-		return fiber.NewError(fiber.StatusServiceUnavailable, "Another change to this cluster's folders is under way; try again")
+		return withCause(err, fiber.NewError(fiber.StatusServiceUnavailable, "Another change to this cluster's folders is under way; try again"))
 	}
 	if err != nil {
 		return InternalError(err, "Failed to change the folder tree")

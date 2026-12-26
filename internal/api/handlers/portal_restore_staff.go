@@ -157,7 +157,7 @@ func (h *PortalRestoreStaffHandler) Resolve(c fiber.Ctx, p *apischema.Params) er
 	}
 	client, node, err := h.guest(c, clusterID, vmid)
 	if err != nil && (!putBack || !errors.Is(err, pgx.ErrNoRows)) {
-		return fiber.NewError(fiber.StatusServiceUnavailable, "The guest could not be reached. Try again.")
+		return withCause(err, fiber.NewError(fiber.StatusServiceUnavailable, "The guest could not be reached. Try again."))
 	}
 	fctx, cancel := context.WithTimeout(ctx, portalResolveBudget)
 	defer cancel()
@@ -210,7 +210,7 @@ func (h *PortalRestoreStaffHandler) Resolve(c fiber.Ctx, p *apischema.Params) er
 		}
 		again, err := portalrestore.ReadFirewall(fctx, client, node, rec.GuestType, int(vmid))
 		if err != nil || !again.Equal(*before.Firewall) {
-			return fiber.NewError(fiber.StatusBadGateway, "The firewall still differs after it was put back. Check it on the guest.")
+			return withCause(err, fiber.NewError(fiber.StatusBadGateway, "The firewall still differs after it was put back. Check it on the guest."))
 		}
 		wrote = true
 	}

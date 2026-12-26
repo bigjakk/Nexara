@@ -1,6 +1,15 @@
 package redact
 
-import "testing"
+import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+)
 
 // TestURLs holds where each part of a URL ends: userinfo at the last "@" before
 // the authority does (so a password holding "@" or a space goes whole, an "@" in
@@ -98,6 +107,7 @@ func TestText(t *testing.T) {
 		{"nexara@pve!ci: 11111111-2222-3333-4444-555555555555", "nexara@pve!ci: (set)"},
 		{"UPID:pve-01:000A1B2C:0123ABCD:67A0B1C2:qmstart:100:alice@pve!token01:0a1b2c3d", "UPID:pve-01:000A1B2C:0123ABCD:67A0B1C2:qmstart:100:alice@pve!token01:(set)"},
 		{`{\"password\":\"hunter2\"}`, `{\"password\":(set)}`},
+		{`{"https://h.example.com/token": "abc"} Get "https://h.example.com/token": EOF token: abc`, `{"https://h.example.com/token": (set)} Get "https://h.example.com/token": EOF token: (set)`},
 		{`<Password type="x">hunter2</Password> <ns:password>x</ns:password>`, `<Password type="x">(set)</Password> <ns:password>(set)</ns:password>`},
 		{"Authorization: Basic YWxpY2U6aHVudGVyMg==", "Authorization: Basic (set)"},
 		{"run --api_key abc --x", "run --api_key (set) --x"},
@@ -128,6 +138,7 @@ func TestText(t *testing.T) {
 		{"\t/build/internal/auth/token.go:33 +0x25\n\tpassword_lockout.go:761", "\t/build/internal/auth/token.go:33 +0x25\n\tpassword_lockout.go:761"},
 		{"at P (https://nexara.example.com/assets/APIKeysPage-ab12.js:1:2345)", "at P (https://nexara.example.com/assets/APIKeysPage-ab12.js:1:2345)"},
 		{"token alice@pve!tok01: permission denied", "token alice@pve!tok01: permission denied"},
+		{`veeam: Post "https://vbr01.example.com:9419/api/oauth2/token": EOF`, `veeam: Post "https://vbr01.example.com:9419/api/oauth2/token": EOF`},
 		{"<token bucket> rate 5/s", "<token bucket> rate 5/s"},
 		{"UPID:pve-01:000A1B2C:0123ABCD:67A0B1C2:qmstart:100:alice@pve!ci: 11111111-2222-3333-4444-555555555555", "UPID:pve-01:000A1B2C:0123ABCD:67A0B1C2:qmstart:100:alice@pve!ci: 11111111-2222-3333-4444-555555555555"},
 		{"upid=UPID:pve-01:000A1B2C:0123ABCD:67A0B1C2:qmstart:100:alice@pve!token01: started (UPID:pve-01:000A1B2C:0123ABCD:67A0B1C2:qmstart:100:alice@pve!token01:) done",
@@ -140,5 +151,65 @@ func TestText(t *testing.T) {
 		if again := Text(got); again != got {
 			t.Errorf("Text(%q) a second time = %q, want it unchanged", got, again)
 		}
+	}
+}
+
+// TestGuard_TheMaskLeavesLogTextsAlone: the server log's files are masked by Text, messages and
+// errors alike. Of "decrypt token: cipher: message authentication failed" they kept
+// "decrypt token: (set) message authentication failed", the reason's first word taken for the
+// token. Say what became of it before the colon: "token not decrypted: ...".
+func TestGuard_TheMaskLeavesLogTextsAlone(t *testing.T) {
+	t.Parallel()
+	const writers = " Debug Info Warn Error Errorf New NewError InternalError "
+	seen := 0
+	for _, root := range []string{"../../internal", "../../cmd"} {
+		if err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") || strings.HasSuffix(path, ".sql.go") {
+				return err
+			}
+			fset := token.NewFileSet()
+			file, err := parser.ParseFile(fset, path, nil, 0)
+			if err != nil {
+				return err
+			}
+			check := func(n ast.Node) bool { // the parts of a "…"+what+"…" too
+				if text, ok := n.(*ast.BasicLit); ok && text.Kind == token.STRING {
+					seen++
+					s, _ := strconv.Unquote(text.Value)
+					// Not the example of a DATABASE_URL, masked as a real one is, nor what a command prints.
+					if Text(s) != s && !strings.HasPrefix(s, "postgres://user:password@") && !strings.HasPrefix(s, "Usage: ") {
+						t.Errorf("%s: the log keeps %q as %q", fset.Position(text.Pos()), s, Text(s))
+					}
+				}
+				return true
+			}
+			ast.Inspect(file, func(n ast.Node) bool {
+				var name string
+				switch n := n.(type) {
+				case *ast.GenDecl:
+					if n.Tok == token.CONST { // a text handed over by name
+						ast.Inspect(n, check)
+					}
+					return true
+				case *ast.CallExpr:
+					switch fn := n.Fun.(type) {
+					case *ast.SelectorExpr:
+						name = fn.Sel.Name
+					case *ast.Ident:
+						name = fn.Name
+					}
+				}
+				if name != "" && strings.Contains(writers, " "+name+" ") {
+					ast.Inspect(n, check)
+				}
+				return true
+			})
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if seen < 9000 {
+		t.Errorf("only %d texts were seen, of over 10000: the guard no longer finds them", seen)
 	}
 }

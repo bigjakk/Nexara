@@ -342,7 +342,7 @@ func Invite(ctx context.Context, deps InviteDeps, req InviteRequest) (InviteResu
 					return fmt.Errorf("replace links: %w", err)
 				}
 				if token, err = auth.GenerateRandomString(32); err != nil {
-					return fmt.Errorf("generate token: %w", err)
+					return fmt.Errorf("token not generated: %w", err)
 				}
 				expires = now().Add(time.Duration(settings.Defaults.InviteDays) * 24 * time.Hour)
 				if err := tx.InsertAccountSetupToken(ctx, db.InsertAccountSetupTokenParams{

@@ -69,7 +69,7 @@ func Plan(
 				continue
 			}
 
-			logger.Info("DRS planner: trying pair",
+			logger.Debug("DRS planner: trying pair",
 				"source", source,
 				"target", target,
 				"source_score", fmt.Sprintf("%.4f", currentScores[source].Score),
@@ -101,7 +101,7 @@ func Plan(
 				}
 
 				if allowed, reason := checkMigration(migration, currentWorkloads, rules); !allowed {
-					logger.Info("DRS planner: migration blocked by rule",
+					logger.Debug("DRS planner: migration blocked by rule",
 						"vmid", w.VMID, "source", source, "target", target, "reason", reason)
 					continue
 				}
@@ -132,7 +132,7 @@ func Plan(
 
 				// A NaN gain (+Inf imbalance on both sides, from absurd weights) reverts too.
 				if gain := scoreBefore - scoreAfter; math.IsNaN(gain) || gain < minImprovement {
-					logger.Info("DRS planner: move does not improve balance, reverting",
+					logger.Debug("DRS planner: move does not improve balance, reverting",
 						"vmid", w.VMID,
 						"name", w.Name,
 						"source", source,

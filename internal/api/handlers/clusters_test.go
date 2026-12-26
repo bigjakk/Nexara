@@ -130,9 +130,7 @@ func testErrorHandler(c fiber.Ctx, err error) error {
 		code = e.Code
 		message = e.Message
 	}
-	if code == fiber.StatusInternalServerError {
-		LogFailedRequest(c, err)
-	}
+	LogFailedRequest(c, code, err)
 	return c.Status(code).JSON(fiber.Map{
 		"error":   code,
 		"message": message,

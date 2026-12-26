@@ -445,7 +445,7 @@ func RotateRefreshToken(ctx context.Context, q *db.Queries, session db.Session, 
 		UserRole:     role,
 	})
 	if err != nil {
-		return fmt.Errorf("rotating session token: %w", err)
+		return fmt.Errorf("session token not rotated: %w", err)
 	}
 	if rows == 0 {
 		return fmt.Errorf("session %s changed since its refresh token was validated: %w", session.ID, ErrInvalidToken)

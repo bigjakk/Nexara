@@ -21,18 +21,23 @@ type upstreamRefusal struct{ err *fiber.Error }
 func (e upstreamRefusal) Error() string { return e.err.Message }
 func (e upstreamRefusal) Unwrap() error { return e.err }
 
-// upstreamForbidden is the 403 for a call Proxmox or PBS refused Nexara.
-func upstreamForbidden(message string) error {
-	return upstreamRefusal{err: fiber.NewError(fiber.StatusForbidden, message)}
+// upstreamForbidden is the 403 for a call Proxmox or PBS refused Nexara. cause, what they said,
+// goes to the server log: the access log's 403 alone reads as Nexara refusing the caller.
+func upstreamForbidden(cause error, message string) error {
+	return withCause(cause, upstreamRefusal{err: fiber.NewError(fiber.StatusForbidden, message)})
 }
 
-// reworded is mapped with another message, and stays an upstream refusal when it is one.
+// reworded is mapped with another message. It stays an upstream refusal when it is one, and
+// keeps its cause.
 func reworded(mapped error, code int, message string) error {
-	var upstream upstreamRefusal
-	if errors.As(mapped, &upstream) {
-		return upstreamForbidden(message)
+	var answer error = fiber.NewError(code, message)
+	if upstream := (upstreamRefusal{}); errors.As(mapped, &upstream) {
+		answer = upstreamRefusal{err: fiber.NewError(fiber.StatusForbidden, message)}
 	}
-	return fiber.NewError(code, message)
+	if caused := (*causedError)(nil); errors.As(mapped, &caused) {
+		return withCause(caused.cause, answer, caused.attrs...)
+	}
+	return answer
 }
 
 // RecordRefusals writes a request_refused audit row when a signed-in account's

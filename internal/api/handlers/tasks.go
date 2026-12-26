@@ -458,7 +458,7 @@ func (h *TaskHandler) Create(c fiber.Ctx, p *apischema.Params) error {
 			errors.Is(err, proxmox.ErrInvalidInput) {
 			return fiber.NewError(fiber.StatusBadRequest, "Proxmox has no such task on that node of the cluster")
 		}
-		return fiber.NewError(fiber.StatusBadGateway, "Could not read the task from Proxmox")
+		return withCause(err, fiber.NewError(fiber.StatusBadGateway, "Could not read the task from Proxmox"))
 	}
 	// Nor is a task filed twice: a row under a UPID already on record would
 	// stand beside, or over, the verdict the collector recorded for it. On

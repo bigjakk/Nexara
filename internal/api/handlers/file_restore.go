@@ -132,7 +132,7 @@ func (h *BackupHandler) snapshotFileSource(c fiber.Ctx, p *apischema.Params) (fi
 func mapFileRestoreError(src fileRestoreSource, err error) error {
 	var apiErr *proxmox.APIError
 	if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusServiceUnavailable {
-		return fiber.NewError(fiber.StatusServiceUnavailable, fileRestoreStarting)
+		return withCause(err, fiber.NewError(fiber.StatusServiceUnavailable, fileRestoreStarting))
 	}
 	if src.snapshot {
 		slog.Warn("file restore: Proxmox could not read the snapshot",

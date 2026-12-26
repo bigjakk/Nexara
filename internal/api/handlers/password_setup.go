@@ -61,7 +61,7 @@ func linkExpired(c fiber.Ctx) error {
 
 func setupLookupFailed(err error, attrs ...any) error {
 	if isTransientDBError(err) {
-		return fiber.NewError(fiber.StatusServiceUnavailable, "Could not check the link right now")
+		return withCause(err, fiber.NewError(fiber.StatusServiceUnavailable, "Could not check the link right now"), attrs...)
 	}
 	return InternalError(err, "Could not check the link", attrs...)
 }

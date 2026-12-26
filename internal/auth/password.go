@@ -89,7 +89,7 @@ func HashPassword(password string) (string, error) {
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), costOr(bcryptCost))
 	if err != nil {
-		return "", fmt.Errorf("hashing password: %w", err)
+		return "", fmt.Errorf("password not hashed: %w", err)
 	}
 	return string(hash), nil
 }

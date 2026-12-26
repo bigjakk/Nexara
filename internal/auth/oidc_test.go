@@ -21,6 +21,7 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/bigjakk/nexara/internal/notifications"
+	"github.com/bigjakk/nexara/internal/redact"
 )
 
 // TestEmailUnverified: only a claim that says false refuses the sign-in, the string
@@ -75,6 +76,32 @@ func TestExchangeAndVerify_PostsTheCodeThroughTheProvidersClient(t *testing.T) {
 
 	if !errors.Is(err, ErrOIDCTokenExchange) || !strings.Contains(err.Error(), "connection blocked") || reached.Load() {
 		t.Errorf("err = %v, token endpoint reached: %v; want the dial refused and nothing sent", err, reached.Load())
+	}
+}
+
+// TestExchangeAndVerify_ARefusalKeepsItsStatusInTheLog: the log's files are masked by
+// redact.Text, which took the status after the library's "cannot fetch token:" for a token.
+func TestExchangeAndVerify_ARefusalKeepsItsStatusInTheLog(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "away", http.StatusBadGateway)
+	}))
+	t.Cleanup(srv.Close)
+	mr := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { _ = rdb.Close() })
+	if err := mr.Set(oidcStateKey("state"), "nonce|verifier|digest"); err != nil {
+		t.Fatal(err)
+	}
+	p := &OIDCProvider{
+		oauth2Cfg: oauth2.Config{ClientID: "nexara", Endpoint: oauth2.Endpoint{TokenURL: srv.URL + "/token"}},
+		rdb:       rdb, client: srv.Client(),
+	}
+
+	_, err := p.ExchangeAndVerify(t.Context(), "idp-code", "state")
+
+	if !errors.Is(err, ErrOIDCTokenExchange) || !strings.Contains(redact.Text(err.Error()), "502 Bad Gateway") {
+		t.Errorf("err = %v, want the exchange refused with a status the mask leaves", err)
 	}
 }
 

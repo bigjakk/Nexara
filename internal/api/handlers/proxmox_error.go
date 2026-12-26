@@ -53,15 +53,15 @@ func mapProxmoxError(err error) error {
 		// Methods that declare no permissions (ACME accounts, wipe disk) pass
 		// only root@pam, and a token is never root@pam.
 		if strings.Contains(err.Error(), proxmoxRootOnlyMarker) {
-			return upstreamForbidden(proxmoxRootOnlyMessage)
+			return upstreamForbidden(err, proxmoxRootOnlyMessage)
 		}
 		if unwrapped := err.Error(); unwrapped != "" && unwrapped != "forbidden" {
-			return upstreamForbidden("Proxmox API: " + unwrapped)
+			return upstreamForbidden(err, "Proxmox API: "+unwrapped)
 		}
-		return upstreamForbidden("Proxmox API permission denied")
+		return upstreamForbidden(err, "Proxmox API permission denied")
 	}
 	if errors.Is(err, proxmox.ErrConnectionFailed) {
-		return fiber.NewError(fiber.StatusBadGateway, "Failed to connect to Proxmox")
+		return withCause(err, fiber.NewError(fiber.StatusBadGateway, "Failed to connect to Proxmox"))
 	}
 	var apiErr *proxmox.APIError
 	if errors.As(err, &apiErr) {
@@ -92,7 +92,7 @@ func mapProxmoxError(err error) error {
 		if strings.Contains(msg, proxmoxClusterVersionMarker) {
 			return fiber.NewError(fiber.StatusConflict, msg)
 		}
-		return fiber.NewError(fiber.StatusBadGateway, msg)
+		return withCause(err, fiber.NewError(fiber.StatusBadGateway, msg))
 	}
 	return fiber.NewError(fiber.StatusInternalServerError, "Proxmox operation failed: "+err.Error())
 }
@@ -228,7 +228,7 @@ func mapProxmoxDieError(status int, message string, phrases []string, err error)
 	for _, phrase := range phrases {
 		if strings.Contains(msg, phrase) {
 			if status == fiber.StatusForbidden {
-				return upstreamForbidden(message)
+				return upstreamForbidden(err, message)
 			}
 			return fiber.NewError(status, message)
 		}

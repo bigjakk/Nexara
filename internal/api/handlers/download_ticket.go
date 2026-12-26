@@ -155,7 +155,7 @@ func (t *DownloadTickets) takeStream(ctx context.Context, user uuid.UUID) (relea
 	key := "download-streams:" + user.String()
 	n, err := t.store.Incr(ctx, key).Result()
 	if err != nil {
-		return nil, fiber.NewError(fiber.StatusServiceUnavailable, "Downloads need Redis.")
+		return nil, withCause(err, fiber.NewError(fiber.StatusServiceUnavailable, "Downloads need Redis."))
 	}
 	release = func() { t.store.Decr(context.Background(), key) }
 	if n > maxUserStreams {
@@ -283,7 +283,7 @@ func (t *DownloadTickets) redeem(c fiber.Ctx, ticket string) error {
 		return fiber.NewError(fiber.StatusNotFound, downloadGoneMessage)
 	}
 	if err != nil {
-		return fiber.NewError(fiber.StatusServiceUnavailable, "Downloads need Redis.")
+		return withCause(err, fiber.NewError(fiber.StatusServiceUnavailable, "Downloads need Redis."))
 	}
 	var rec downloadRecord
 	if json.Unmarshal([]byte(raw), &rec) != nil {
@@ -297,7 +297,7 @@ func (t *DownloadTickets) redeem(c fiber.Ctx, ticket string) error {
 		if errors.Is(err, redis.Nil) {
 			return fiber.NewError(fiber.StatusNotFound, downloadGoneMessage)
 		}
-		return fiber.NewError(fiber.StatusServiceUnavailable, "Downloads need Redis.")
+		return withCause(err, fiber.NewError(fiber.StatusServiceUnavailable, "Downloads need Redis."))
 	}
 	downloadBinding.spend(c, ticket, rec.Binding)
 
@@ -308,7 +308,7 @@ func (t *DownloadTickets) redeem(c fiber.Ctx, ticket string) error {
 	})
 	switch {
 	case err != nil:
-		return fiber.NewError(fiber.StatusServiceUnavailable, "Service temporarily unavailable")
+		return withCause(err, fiber.NewError(fiber.StatusServiceUnavailable, "Service temporarily unavailable"))
 	case !live:
 		return fiber.NewError(fiber.StatusUnauthorized, sessionEndedMessage)
 	}

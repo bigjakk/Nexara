@@ -920,7 +920,7 @@ func (s *Server) claimPortalToken(ctx context.Context, claims *auth.Claims) erro
 	defer cancel()
 	first, err := s.redis.SetNX(ctx, "portal-console:jti:"+claims.ID, "1", ttl).Result()
 	if err != nil {
-		return fmt.Errorf("claim the token: %w", err)
+		return fmt.Errorf("token not claimed: %w", err)
 	}
 	if !first {
 		return errPortalTokenUsed

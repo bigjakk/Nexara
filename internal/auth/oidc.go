@@ -268,7 +268,9 @@ func (p *OIDCProvider) ExchangeAndVerify(ctx context.Context, code, state string
 		oauth2.SetAuthURLParam("code_verifier", codeVerifier),
 	)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrOIDCTokenExchange, err)
+		// The library's "cannot fetch token: 502 Bad Gateway" reads to the log's mask
+		// (redact.Text) as a token and its value.
+		return nil, fmt.Errorf("%w: %s", ErrOIDCTokenExchange, strings.Replace(err.Error(), "cannot fetch token: ", "cannot fetch token, ", 1))
 	}
 
 	// Extract and verify ID token

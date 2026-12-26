@@ -27,9 +27,8 @@ func errorHandler(c fiber.Ctx, err error) error {
 		code = e.Code
 		message = e.Message
 	}
-	// A 500 is Nexara's own failure. One that a panic came to is logged with its stack.
-	if code == fiber.StatusInternalServerError && !errors.Is(err, errPanicked) {
-		handlers.LogFailedRequest(c, err)
+	if !errors.Is(err, errPanicked) { // which is logged with its stack
+		handlers.LogFailedRequest(c, code, err)
 	}
 	slug := statusText(code)
 	// An error that names its own slug, so the SPA can tell one 409 from

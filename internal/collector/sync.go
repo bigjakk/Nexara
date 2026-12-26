@@ -530,7 +530,7 @@ func (s *Syncer) proxmoxClient(ctx context.Context, cluster db.Cluster) (Proxmox
 	}
 	tokenSecret, err := crypto.Decrypt(cluster.TokenSecretEncrypted, s.encryptionKey)
 	if err != nil {
-		return nil, fmt.Errorf("decrypt token: %w", err)
+		return nil, fmt.Errorf("token not decrypted: %w", err)
 	}
 	client, err := s.clientFactory(cluster.ApiUrl, cluster.TokenID, tokenSecret, cluster.TlsFingerprint)
 	if err != nil {
@@ -623,7 +623,7 @@ func (s *Syncer) pbsProxmoxClient(ctx context.Context, server db.PbsServer) (PBS
 	}
 	tokenSecret, err := crypto.Decrypt(server.TokenSecretEncrypted, s.encryptionKey)
 	if err != nil {
-		return nil, fmt.Errorf("decrypt token: %w", err)
+		return nil, fmt.Errorf("token not decrypted: %w", err)
 	}
 	client, err := s.pbsClientFactory(server.ApiUrl, server.TokenID, tokenSecret, server.TlsFingerprint)
 	if err != nil {

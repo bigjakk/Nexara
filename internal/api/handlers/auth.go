@@ -3257,7 +3257,7 @@ func (h *AuthHandler) ChangePassword(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return passwordNotChanged("start the transaction", userID, err)
 	}
-	release := releaseTx(tx, "change password")
+	release := releaseTx(tx, "password change")
 	defer release()
 	qx := h.queries.WithTx(tx)
 
@@ -3293,7 +3293,7 @@ func (h *AuthHandler) ChangePassword(c fiber.Ctx, p *apischema.Params) error {
 		}
 		switch h.settleCommit(ctx, userID, hashedPassword) {
 		case changeLanded:
-			slog.Warn("change password: the commit did not complete, but reading the user back shows the new password in place: the change was made",
+			slog.Warn("password change: the commit did not complete, but reading the user back shows the new password in place: the change was made",
 				"user_id", userID, "error", err)
 		case changeNotLanded:
 			return passwordNotChanged("commit the transaction (reading the user back found the old password in place)", userID, err)
@@ -3335,11 +3335,11 @@ func (h *AuthHandler) ChangePassword(c fiber.Ctx, p *apischema.Params) error {
 // id and never a password or a hash.
 func passwordNotChanged(step string, userID uuid.UUID, err error) error {
 	if isTransientDBError(err) {
-		slog.Warn("change password: could not "+step+"; the password was not changed",
+		slog.Warn("password change: could not "+step+"; the password was not changed",
 			"user_id", userID, "error", err)
 		return fiber.NewError(fiber.StatusServiceUnavailable, passwordNotChangedUnavailableMessage)
 	}
-	return InternalError(fmt.Errorf("change password: failed to %s: %w", step, err), passwordNotChangedMessage, "user_id", userID)
+	return InternalError(fmt.Errorf("password change: failed to %s: %w", step, err), passwordNotChangedMessage, "user_id", userID)
 }
 
 // passwordChangedMeanwhile answers an update that matched no row: the password the
@@ -3348,7 +3348,7 @@ func passwordNotChanged(step string, userID uuid.UUID, err error) error {
 // the answer is a 409 that says so, and is not a 200 for a change that went
 // nowhere or an overwrite of someone else's.
 func passwordChangedMeanwhile(userID uuid.UUID) error {
-	slog.Warn("change password: the password changed, or the account was removed, between the check of the old password and the update; nothing was changed",
+	slog.Warn("password change: the password changed, or the account was removed, between the check of the old password and the update; nothing was changed",
 		"user_id", userID)
 	return fiber.NewError(fiber.StatusConflict, passwordChangedMeanwhileMessage)
 }
@@ -3361,7 +3361,7 @@ func passwordChangedMeanwhile(userID uuid.UUID) error {
 // way.
 func passwordNotUpdated(ctx context.Context, qx *db.Queries, userID uuid.UUID) error {
 	if u, err := qx.GetUserByID(ctx, userID); err == nil && !u.IsActive {
-		slog.Warn("change password: the account was deactivated between the check of the old password and the update; nothing was changed",
+		slog.Warn("password change: the account was deactivated between the check of the old password and the update; nothing was changed",
 			"user_id", userID)
 		return fiber.NewError(fiber.StatusUnauthorized, "Account is disabled")
 	}
@@ -3423,11 +3423,11 @@ func (h *AuthHandler) settleCommit(ctx context.Context, userID uuid.UUID, newHas
 	stored, err := h.queries.GetPasswordHashForSettle(fctx, userID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			slog.Warn("change password: the account was removed before a commit whose outcome is unknown could be settled",
+			slog.Warn("password change: the account was removed before a commit whose outcome is unknown could be settled",
 				"user_id", userID)
 			return changeAccountGone
 		}
-		slog.Warn("change password: could not read the user back to settle a commit whose outcome is unknown",
+		slog.Warn("password change: could not read the user back to settle a commit whose outcome is unknown",
 			"user_id", userID, "error", err)
 		return changeUnknown
 	}
@@ -3443,10 +3443,10 @@ func (h *AuthHandler) settleCommit(ctx context.Context, userID uuid.UUID, newHas
 // unconfirmed and how to find out.
 func passwordCommitUnconfirmed(userID uuid.UUID, err error) error {
 	if isTransientDBError(err) {
-		slog.Warn("change password: the commit did not complete; its outcome is UNCONFIRMED — the password and the end of the user's sessions may both have taken effect",
+		slog.Warn("password change: the commit did not complete; its outcome is UNCONFIRMED — the password and the end of the user's sessions may both have taken effect",
 			"user_id", userID, "error", err)
 		return fiber.NewError(fiber.StatusServiceUnavailable, passwordChangeUnconfirmedMessage)
 	}
-	return InternalError(fmt.Errorf("change password: the commit failed; its outcome is UNCONFIRMED — the password and the end of the user's sessions may both have taken effect: %w", err),
+	return InternalError(fmt.Errorf("password change: the commit failed; its outcome is UNCONFIRMED — the password and the end of the user's sessions may both have taken effect: %w", err),
 		passwordChangeUnconfirmedMessage, "user_id", userID)
 }

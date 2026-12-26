@@ -225,34 +225,6 @@ func TestCORSAllowOrigins_SkipsWhatCORSRefuses(t *testing.T) {
 	}
 }
 
-// The refusal log names an origin at most once an hour and remembers at most max
-// origins at once, so a page sending many origins cannot grow it without bound.
-func TestCORSRefusalLog_OncePerOriginPerHour(t *testing.T) {
-	t.Parallel()
-	start := time.Unix(0, 0)
-	now := start
-	l := newCORSRefusalLog()
-	l.now = func() time.Time { return now }
-	l.max = 2
-	for _, step := range []struct {
-		advance time.Duration
-		origin  string
-		want    bool
-	}{
-		{0, "https://a.example.com", true},
-		{time.Minute, "https://a.example.com", false}, // within the hour
-		{0, "https://b.example.com", true},
-		{30 * time.Minute, "https://c.example.com", false}, // two remembered, both within the hour: no room
-		{30 * time.Minute, "https://a.example.com", true},  // an hour after a was logged, not after the full map was seen
-		{0, "https://c.example.com", true},                 // a and b aged out, so c has room
-	} {
-		now = now.Add(step.advance)
-		if got := l.due(step.origin); got != step.want {
-			t.Errorf("at +%v, %s: due %t, want %t", now.Sub(start), step.origin, got, step.want)
-		}
-	}
-}
-
 // TRUSTED_PROXIES decides whose address a limiter counts: behind a trusted proxy each
 // client named in X-Forwarded-For has its own sign-in budget; with the proxy not
 // trusted, the header is ignored and every client shares the proxy's.

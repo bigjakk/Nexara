@@ -414,7 +414,7 @@ func renderBootstrapError(c fiber.Ctx, err error, req *bootstrapRequest) error {
 	case errors.Is(err, proxmox.ErrInvalidInput):
 		return fiber.NewError(fiber.StatusBadRequest, err.Error())
 	case errors.Is(err, proxmox.ErrConnectionFailed):
-		return fiber.NewError(fiber.StatusBadGateway, "Could not reach the Proxmox host to set up the credential.")
+		return withCause(err, fiber.NewError(fiber.StatusBadGateway, "Could not reach the Proxmox host to set up the credential."))
 	default:
 		return fiber.NewError(fiber.StatusBadGateway, fmt.Sprintf("Proxmox rejected the credential setup: %s", err.Error()))
 	}

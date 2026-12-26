@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/google/uuid"
 
 	"github.com/bigjakk/nexara/internal/rolling"
 	sshpkg "github.com/bigjakk/nexara/internal/ssh"
@@ -56,7 +55,7 @@ func TestMaintenanceCommandError_SaysWhenTheLoginWasRefusedOrHeldBack(t *testing
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			var fe *fiber.Error
-			if err := maintenanceCommandError(tc.err, uuid.New(), "pve-01"); !errors.As(err, &fe) ||
+			if err := maintenanceCommandError(tc.err); !errors.As(err, &fe) ||
 				fe.Code != fiber.StatusBadGateway || !strings.Contains(fe.Message, tc.want) || strings.Contains(fe.Message, "192.0.2.10") {
 				t.Errorf("got %v, want a 502 saying %q and no address", err, tc.want)
 			}

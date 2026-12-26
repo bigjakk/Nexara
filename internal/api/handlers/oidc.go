@@ -1608,7 +1608,7 @@ func (h *OIDCHandler) buildOIDCConfig(cfg db.OidcConfig) (auth.OIDCConfig, error
 		var err error
 		clientSecret, err = crypto.Decrypt(cfg.ClientSecretEncrypted, h.encryptionKey)
 		if err != nil {
-			return auth.OIDCConfig{}, fmt.Errorf("decrypt client secret: %w", err)
+			return auth.OIDCConfig{}, fmt.Errorf("client secret not decrypted: %w", err)
 		}
 	}
 

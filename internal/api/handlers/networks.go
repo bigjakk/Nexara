@@ -395,7 +395,7 @@ func (h *NetworkHandler) UpdateNetworkInterface(c fiber.Ctx, p *apischema.Params
 	}
 	var before map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &before); err != nil {
-		return fiber.NewError(fiber.StatusBadGateway, "Proxmox returned the interface unreadably; nothing was changed")
+		return withCause(err, fiber.NewError(fiber.StatusBadGateway, "Proxmox returned the interface unreadably; nothing was changed"))
 	}
 	settings := networkAuditSettings(req.NetworkInterfaceOptions)
 	keepAddresses(&req, before)

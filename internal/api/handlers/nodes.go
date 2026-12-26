@@ -123,7 +123,7 @@ func (h *NodeHandler) SetNodeMaintenance(c fiber.Ctx, p *apischema.Params) error
 			return mapProxmoxError(refusal)
 		}
 		if err != nil {
-			return maintenanceCommandError(err, clusterID, nodeName)
+			return maintenanceCommandError(err)
 		}
 		if result.ExitCode != 0 {
 			msg := strings.TrimSpace(result.Stderr)
@@ -176,8 +176,8 @@ func (h *NodeHandler) requireMaintenancePower(ctx context.Context, c fiber.Ctx, 
 // errMaintenanceNotImplemented answers a 501 from the node that took the call
 // when the cluster has no SSH credential to fall back on. It is the status of a
 // refusal, and not logged as an error.
-var errMaintenanceNotImplemented = upstreamForbidden(
-	"Proxmox VE node maintenance through the API needs pve-manager 9.2.33 on the node that takes the call; " +
+var errMaintenanceNotImplemented = upstreamForbidden(nil,
+	"Proxmox VE node maintenance through the API needs pve-manager 9.2.33 on the node that takes the call; "+
 		"update it, or add SSH credentials for this cluster")
 
 // setNodeMaintenanceViaAPI sends the request through Proxmox's API when the
@@ -216,16 +216,12 @@ func (h *NodeHandler) setNodeMaintenanceViaAPI(ctx context.Context, c fiber.Ctx,
 // refused login, and one held back after a recent refusal, say which, in
 // rolling.UnavailableReason's words; anything else embeds node IPs, host-key or
 // decrypt detail, so it is logged and answered generically.
-func maintenanceCommandError(err error, clusterID uuid.UUID, nodeName string) error {
+func maintenanceCommandError(err error) error {
+	message := "Node command failed"
 	if errors.Is(err, sshpkg.ErrAuthRejected) {
-		reason, heldBack := rolling.UnavailableReason(err, "")
-		if !heldBack { // a login the node refused just now is worth a log line
-			slog.Warn("node maintenance: the node refused the SSH login", "cluster_id", clusterID, "node", nodeName, "error", err)
-		}
-		return fiber.NewError(fiber.StatusBadGateway, reason)
+		message, _ = rolling.UnavailableReason(err, "")
 	}
-	slog.Error("node maintenance command failed", "cluster_id", clusterID, "node", nodeName, "error", err)
-	return fiber.NewError(fiber.StatusBadGateway, "Node command failed")
+	return withCause(err, fiber.NewError(fiber.StatusBadGateway, message))
 }
 
 // createProxmoxClient creates a Proxmox client for the given cluster ID.

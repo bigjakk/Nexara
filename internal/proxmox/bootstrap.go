@@ -498,7 +498,7 @@ func (b *BootstrapClient) Mint(ctx context.Context, params MintParams) (*MintRes
 
 	// 5. Prove it works before anyone stores it.
 	if err := b.verifyMintedToken(ctx, result.TokenID, result.Secret); err != nil {
-		return nil, rollback(fmt.Errorf("verify minted token: %w", err))
+		return nil, rollback(fmt.Errorf("minted token not verified: %w", err))
 	}
 	result.Steps = append(result.Steps, MintStep{Step: "verify", Status: "verified", Detail: "authenticated with the new token"})
 

@@ -121,7 +121,7 @@ func mapPBSHostError(err error, needID string) error {
 	if need, ok := pbsNeedByID(needID); ok {
 		msg += fmt.Sprintf(" Nexara's token needs %s on %s for %s.", need.Privilege, need.Path, need.For)
 	}
-	return upstreamForbidden(msg)
+	return upstreamForbidden(err, msg)
 }
 
 // pbsProbeNeed is one need and whether the token holds it. Held is null when
@@ -233,7 +233,7 @@ var pbsConnectFailureRe = regexp.MustCompile(`(?i)error trying to connect|tcp co
 func pbsReachedHostError(err error, what string, mapped error) error {
 	var apiErr *proxmox.APIError
 	if errors.As(err, &apiErr) && apiErr.StatusCode >= 400 && pbsConnectFailureRe.MatchString(apiErr.Message) {
-		return fiber.NewError(fiber.StatusBadGateway, "PBS could not connect to "+what+".")
+		return withCause(err, fiber.NewError(fiber.StatusBadGateway, "PBS could not connect to "+what+"."))
 	}
 	return mapped
 }

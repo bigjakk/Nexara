@@ -55,7 +55,7 @@ func (c *Config) resolveSecrets(logger *slog.Logger, generate bool) error {
 		default:
 			secret, genErr := generateJWTSecret()
 			if genErr != nil {
-				return fmt.Errorf("generate JWT_SECRET: %w", genErr)
+				return fmt.Errorf("JWT_SECRET not generated: %w", genErr)
 			}
 			c.JWTSecret = secret
 			changed = true
@@ -73,7 +73,7 @@ func (c *Config) resolveSecrets(logger *slog.Logger, generate bool) error {
 		default:
 			key, genErr := generateEncryptionKey()
 			if genErr != nil {
-				return fmt.Errorf("generate ENCRYPTION_KEY: %w", genErr)
+				return fmt.Errorf("ENCRYPTION_KEY not generated: %w", genErr)
 			}
 			c.EncryptionKey = key
 			changed = true

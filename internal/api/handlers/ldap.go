@@ -1340,7 +1340,7 @@ func (h *LDAPHandler) buildLDAPConfig(cfg db.LdapConfig) (auth.LDAPConfig, error
 		var err error
 		bindPassword, err = crypto.Decrypt(cfg.BindPasswordEncrypted, h.encryptionKey)
 		if err != nil {
-			return auth.LDAPConfig{}, fmt.Errorf("decrypt bind password: %w", err)
+			return auth.LDAPConfig{}, fmt.Errorf("bind password not decrypted: %w", err)
 		}
 	}
 

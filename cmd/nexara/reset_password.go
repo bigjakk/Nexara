@@ -220,11 +220,11 @@ func readNewPassword(prompt io.Writer, account string) (string, error) {
 		}
 		first, err := ask("New password for " + account + ": ")
 		if err != nil {
-			return "", fmt.Errorf("read the new password: %w", err)
+			return "", fmt.Errorf("new password not read: %w", err)
 		}
 		second, err := ask("Repeat it: ")
 		if err != nil {
-			return "", fmt.Errorf("read the new password: %w", err)
+			return "", fmt.Errorf("new password not read: %w", err)
 		}
 		if first != second {
 			return "", errors.New("the two passwords differ, so nothing was changed")

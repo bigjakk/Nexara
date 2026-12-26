@@ -1096,7 +1096,7 @@ func TestChangePassword_WhatTheLockoutDoesAfterTheDecisionIsBestEffort(t *testin
 // password was right are not wrong passwords, and leave no such line; and no line
 // carries a password.
 func TestChangePassword_EveryWrongPasswordLeavesAWarning(t *testing.T) {
-	const message = "change password: wrong current password"
+	const message = "password change: wrong current password"
 	for _, kind := range []string{"redis", "memory"} {
 		t.Run(kind, func(t *testing.T) {
 			logs := captureProductionLog(t)

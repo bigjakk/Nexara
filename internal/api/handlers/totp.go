@@ -906,7 +906,7 @@ func (h *TOTPHandler) CreateTOTPPendingToken(ctx context.Context, userID uuid.UU
 	directory *pendingDirectoryEntry) (string, error) {
 	tokenBytes := make([]byte, 32)
 	if _, err := rand.Read(tokenBytes); err != nil {
-		return "", fmt.Errorf("generate pending token: %w", err)
+		return "", fmt.Errorf("pending token not generated: %w", err)
 	}
 	token := base64.RawURLEncoding.EncodeToString(tokenBytes)
 
@@ -922,7 +922,7 @@ func (h *TOTPHandler) CreateTOTPPendingToken(ctx context.Context, userID uuid.UU
 
 	key := fmt.Sprintf("totp:pending:%s", token)
 	if err := h.rdb.Set(ctx, key, string(data), totpPendingTTL).Err(); err != nil {
-		return "", fmt.Errorf("store pending token: %w", err)
+		return "", fmt.Errorf("pending token not stored: %w", err)
 	}
 
 	return token, nil
