@@ -3,9 +3,12 @@ package api
 import (
 	"encoding/json"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -114,6 +117,50 @@ func TestRegisterFrontend_StaticAssetServed(t *testing.T) {
 	body, _ := io.ReadAll(resp.Body)
 	if string(body) != "console.log('app')" {
 		t.Errorf("asset body = %q, want the JS file contents", body)
+	}
+}
+
+// openCounter counts how often one of its files is opened, as the file server does to compress it.
+type openCounter struct {
+	fstest.MapFS
+	file  string
+	opens atomic.Int32
+}
+
+func (f *openCounter) Open(name string) (fs.File, error) {
+	if name == f.file {
+		f.opens.Add(1)
+	}
+	return f.MapFS.Open(name)
+}
+
+// TestRegisterFrontend_CompressesAnAssetOnce: no rate limit counts these requests, so an asset is
+// compressed once however many ask for it together. fasthttp alone has every request that finds no
+// copy yet compress the file, and each takes the memory of an encoder.
+func TestRegisterFrontend_CompressesAnAssetOnce(t *testing.T) {
+	t.Parallel()
+	const asset = "assets/app-123.js"
+	bundle := &openCounter{MapFS: fstest.MapFS{asset: {Data: compressProbePayload(t)}}, file: asset}
+	s := newTestServer(t)
+	s.RegisterFrontend(bundle)
+	handler := s.App().Handler()
+
+	var asked sync.WaitGroup
+	together := make(chan struct{})
+	for range 40 {
+		fctx, _ := wireRequest{method: http.MethodGet, target: "/" + asset, lines: []string{"Accept-Encoding: br"}}.build(t)
+		asked.Go(func() {
+			<-together
+			handler(fctx)
+			if coding := string(fctx.Response.Header.ContentEncoding()); coding != "br" {
+				t.Errorf("Content-Encoding = %q, want br", coding)
+			}
+		})
+	}
+	close(together)
+	asked.Wait()
+	if n := bundle.opens.Load(); n != 1 {
+		t.Errorf("40 requests together compressed the asset %d times, want once", n)
 	}
 }
 

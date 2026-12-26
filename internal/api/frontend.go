@@ -3,6 +3,8 @@ package api
 import (
 	"io/fs"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/gofiber/fiber/v3/middleware/static"
@@ -52,9 +54,15 @@ func (s *Server) RegisterFrontend(distFS fs.FS) {
 		return c.Next()
 	})
 
-	s.app.Use("/", static.New("", static.Config{
+	files := static.New("", static.Config{
 		FS:     distFS,
 		Browse: false,
+		// Each file is compressed once and the copy kept, for good: the files are the
+		// binary's own. No rate limit counts these requests (spendsGeneralBudget), and
+		// the compress middleware, which would compress every answer afresh, took some
+		// 80 ms of CPU for the largest script; compressionSkipped keeps it off the assets.
+		Compress:      s.config.CompressionEnabled,
+		CacheDuration: 365 * 24 * time.Hour,
 		// Never serve the SPA shell for API paths — fall through to Fiber's
 		// native 404/405 JSON envelope (see the doc comment above).
 		Next: func(c fiber.Ctx) bool {
@@ -87,7 +95,20 @@ func (s *Server) RegisterFrontend(distFS fs.FS) {
 			c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
 			return c.Status(fiber.StatusOK).Send(indexHTML)
 		},
-	}))
+	})
+
+	// Requests for assets take turns, so that the first makes the copy and the rest find
+	// it. The file server alone has each request that finds none compress the file, and
+	// 600 at once took 4 GB. The lock is not held for the download, which is sent once
+	// the handlers have returned.
+	var turn sync.Mutex
+	s.app.Use("/", func(c fiber.Ctx) error {
+		if isHashedAsset(c) {
+			turn.Lock()
+			defer turn.Unlock()
+		}
+		return files(c)
+	})
 }
 
 // isHashedAsset reports whether this request is for a file under Vite's

@@ -689,7 +689,7 @@ and the two-factor codes.
 | NUT connect | 10/min, one budget for all of them | Create, probe, update and test a NUT server, each of which connects to an address the caller names |
 | UPS commands | 30/min per user | Running a UPS's instant commands and setting its variables |
 | Mapping usage | 10/min per user, USB and PCI checks together | `GET /clusters/:id/usb-mappings/:mapping_id/usage` and `GET /clusters/:id/pci-mappings/:mapping_id/usage` — each call reads the configuration of every VM in the cluster. The handlers also run at most two checks at once per cluster and one per user, of either kind, where a newer check replaces the older one, which answers `409`. It answers `429`, with the JSON error envelope, when the cluster has no room, when the older check has not stopped within two seconds, or when another of the user's own checks took the slot first |
-| General | `RATE_LIMIT_MAX` per `RATE_LIMIT_EXPIRATION` (default 600/min) | Everything whose path does not start with `/api/v1/auth/` or `/ws` — `/healthz` included |
+| General | `RATE_LIMIT_MAX` per `RATE_LIMIT_EXPIRATION` (default 600/min) | Everything under `/api/v1/` except `/api/v1/auth/`, and `/healthz`. The web UI's own files are not counted |
 
 The general limiter's exemption is by path prefix, not by coverage: the auth
 paths listed above carry their own budgets, but the remaining `/api/v1/auth/*`
@@ -858,7 +858,7 @@ grants is a `403`.
 ```
 GET /healthz
 ```
-Returns `200 OK` when the API server is ready, or `503` when the database ping fails. Not behind authentication, but the general rate limiter does apply — only `/api/v1/auth/*` and `/ws*` are exempt, so a probe interval must stay inside `RATE_LIMIT_MAX` (default 600 per minute per IP).
+Returns `200 OK` when the API server is ready, or `503` when the database ping fails. Not behind authentication, but the general rate limiter counts it, so a probe interval must stay inside `RATE_LIMIT_MAX` (default 600 per minute per IP).
 
 ```
 GET /api/v1/version

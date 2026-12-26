@@ -15,7 +15,7 @@ func (s *Server) setupRoutes() {
 	s.registry = s.buildRegistry()
 	mountRegistry(s.app, s.registry, s.authRequired(), s.nodeLookup, s.credentialLiveness)
 
-	// Health probe — not rate-limited, not behind /api/v1.
+	// Health probe — outside /api/v1, but counted by the general limiter (spendsGeneralBudget).
 	s.app.Get("/healthz", s.handleHealthz)
 
 	// API v1 group.

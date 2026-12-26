@@ -1,4 +1,4 @@
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import { createRequire } from "node:module";
 import { fileURLToPath, URL } from "node:url";
@@ -34,8 +34,32 @@ function vendorChunk(id: string): string | undefined {
   return undefined;
 }
 
+/** Fails a build whose first load would fetch more than `most` scripts. */
+function firstLoadWithin(most: number): Plugin {
+  return {
+    name: "nexara:first-load-within",
+    generateBundle(_options, bundle) {
+      const scripts = new Set<string>();
+      const load = (file: string) => {
+        const script = bundle[file];
+        if (script.type !== "chunk" || scripts.has(file)) return;
+        scripts.add(file);
+        script.imports.forEach(load);
+      };
+      for (const file of Object.values(bundle)) {
+        if (file.type === "chunk" && file.isEntry) load(file.fileName);
+      }
+      if (scripts.size > most) {
+        this.error(
+          `a first load would fetch ${String(scripts.size)} scripts, more than ${String(most)}: see codeSplitting in vite.config.ts`,
+        );
+      }
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), nexaraDocs(docsDir)],
+  plugins: [react(), nexaraDocs(docsDir), firstLoadWithin(15)],
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),
@@ -52,9 +76,20 @@ export default defineConfig({
     target: ["chrome89", "edge89", "firefox89", "safari15"],
     rolldownOptions: {
       output: {
-        // The vendor splits, keyed off the module path.
         codeSplitting: {
-          groups: [{ name: vendorChunk }],
+          groups: [
+            // What every page load starts with is grouped first. A group takes
+            // its modules' imports along, so React Flow's chunk would otherwise
+            // hold React's JSX runtime, and every page load would fetch it.
+            { name: vendorChunk, tags: ["$initial"] },
+            // The rest of the start that other pages import too, in one file.
+            // Without this group a first load is 235 scripts, one for each set
+            // of pages that shares a module: Rolldown merges none of them in a
+            // build with a top-level await, and noVNC has one.
+            { name: "app", tags: ["$initial"], minShareCount: 2 },
+            // The packages only some pages load.
+            { name: vendorChunk },
+          ],
         },
       },
     },

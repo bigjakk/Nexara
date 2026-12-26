@@ -438,23 +438,24 @@ func (s *Server) setupMiddleware() {
 	// General rate limiting, counted in each instance's own memory: unlike the
 	// limiters above (sharedLimiter, ratelimit.go) it is a coarse flood guard on
 	// every API request, not worth a Redis round trip on each, so with N replicas a
-	// client gets N times its budget.
-	// Skip everything under /api/v1/auth/ (and /ws). What needs a cap in the
-	// auth subtree has a limiter of its own above, sized for it — login and the
-	// TOTP codes, refresh, ws-token — and counting those requests against this
-	// budget as well would let ordinary traffic from the same address, a
-	// dashboard polling, spend what a refresh needs and have it refused. A
-	// refused refresh no longer signs the user out (the SPA keeps the session,
-	// fails the request that waited on it with the 429, and tries again after
-	// the Retry-After), but that request still fails, and the refresh is what
+	// client gets N times its budget. spendsGeneralBudget says what it counts.
+	//
+	// Not the auth subtree: what needs a cap there has a limiter of its own above,
+	// sized for it — login and the TOTP codes, refresh, ws-token — and counting
+	// those requests against this budget as well would let ordinary traffic from
+	// the same address, a dashboard polling, spend what a refresh needs and have it
+	// refused. A refused refresh no longer signs the user out (the SPA keeps the
+	// session, fails the request that waited on it with the 429, and tries again
+	// after the Retry-After), but that request still fails, and the refresh is what
 	// keeps a session alive.
+	//
+	// Nor the web UI's own files: a page load fetches them all at once, so a few
+	// people behind one address who reloaded together, as every open tab does after
+	// an upgrade, had their pages' scripts refused.
 	s.app.Use(limiter.New(limiter.Config{
 		Max:        s.config.RateLimitMax,
 		Expiration: s.config.RateLimitExpiration,
-		Next: func(c fiber.Ctx) bool {
-			return strings.HasPrefix(limiterPath(c), authCookieScopePrefix) ||
-				strings.HasPrefix(limiterPath(c), "/ws")
-		},
+		Next:       func(c fiber.Ctx) bool { return !spendsGeneralBudget(limiterPath(c)) },
 	}))
 
 	// Refuse a write whose path ends in "/" before it can reach a route. See
@@ -893,7 +894,13 @@ func compressionSkipped(c fiber.Ctx) bool {
 	// same causation scope as Rule 2's refresh cookie, and what it streams is an
 	// archive or a file that does not compress. Nor the support bundle, a zip whose
 	// stream must end in an error when it is cut short, which compressing would hide.
-	return strings.HasPrefix(p, routerFold(handlers.DownloadPathPrefix)) || p == routerFold(handlers.SupportBundlePath)
+	if strings.HasPrefix(p, routerFold(handlers.DownloadPathPrefix)) || p == routerFold(handlers.SupportBundlePath) {
+		return true
+	}
+
+	// Rule 4 — never compress the web UI's assets here: the file server does, once
+	// each, and keeps the copy (RegisterFrontend).
+	return isHashedAsset(c)
 }
 
 // authCookieScopePrefix names the part of the API the refresh cookie is scoped
@@ -1414,6 +1421,16 @@ func limiterPath(c fiber.Ctx) string {
 		p = strings.TrimRight(p, "/")
 	}
 	return p
+}
+
+// spendsGeneralBudget reports whether a request for path (see limiterPath) counts
+// against the general limiter: the API's do, but for the auth subtree, and so does
+// the health check, which pings the database for anyone. The rest is the WebSocket
+// upgrades and the web UI's files. RegisterFrontend answers every path no route has,
+// so a route added outside /api/v1 is counted only once it is named here;
+// TestGuard_EveryRouteSpendsTheGeneralBudget fails until it is.
+func spendsGeneralBudget(path string) bool {
+	return path == "/healthz" || isAPIPath(path) && !strings.HasPrefix(path, authCookieScopePrefix)
 }
 
 // authRequired returns middleware that rejects unauthenticated requests.

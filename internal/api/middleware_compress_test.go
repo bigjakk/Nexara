@@ -449,7 +449,7 @@ func TestCompressionSkipped_Decisions(t *testing.T) {
 	}{
 		{"safe method outside auth scope is compressed", http.MethodGet, "/api/v1/api-docs", false},
 		{"root SPA shell is compressed", http.MethodGet, "/", false},
-		{"hashed asset is compressed", http.MethodGet, "/assets/index-abc123.js", false},
+		{"hashed asset is skipped: the file server keeps a compressed copy", http.MethodGet, "/assets/index-abc123.js", true},
 		{"POST is skipped", http.MethodPost, "/api/v1/api-keys", true},
 		{"PUT is skipped", http.MethodPut, "/api/v1/clusters/x/access/users/u/tokens/t", true},
 		{"PATCH is skipped", http.MethodPatch, "/api/v1/settings/theme", true},
@@ -512,6 +512,12 @@ func TestCompression_DisabledByConfig(t *testing.T) {
 	}
 	if got.status != http.StatusOK {
 		t.Errorf("status = %d, want 200", got.status)
+	}
+
+	// The file server compresses the web UI's assets itself.
+	off.RegisterFrontend(fstest.MapFS{"assets/app-abc.js": {Data: compressProbePayload(t)}})
+	if got := doRequest(t, off, http.MethodGet, "/assets/app-abc.js", "", "gzip"); got.status != http.StatusOK || got.encoding != "" {
+		t.Errorf("asset with COMPRESSION_ENABLED=false: status %d, Content-Encoding %q; want 200 and none", got.status, got.encoding)
 	}
 }
 

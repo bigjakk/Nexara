@@ -1,3 +1,6 @@
+/* React Flow's stylesheet loads with the Topology page, after this one. Its layer is
+   named here first, so that Tailwind's still outrank it. */
+@layer xyflow;
 @import "tailwindcss";
 @import "tw-animate-css";
 
