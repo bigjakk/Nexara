@@ -76,7 +76,7 @@ func (h *VeeamHandler) ListVeeamClusters(c fiber.Ctx, p *apischema.Params) error
 
 	rows, err := h.queries.ListVeeamClustersWithCluster(c.Context(), server.ID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list Veeam clusters")
+		return InternalError(err, "Failed to list Veeam clusters")
 	}
 
 	resp := make([]veeamClusterResponse, len(rows))
@@ -144,7 +144,7 @@ func (h *VeeamHandler) MapVeeamCluster(c fiber.Ctx, p *apischema.Params) error {
 			if errors.Is(gErr, pgx.ErrNoRows) {
 				return fiber.NewError(fiber.StatusNotFound, "Veeam cluster not found")
 			}
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to read the Veeam cluster")
+			return InternalError(gErr, "Failed to read the Veeam cluster")
 		}
 		if row.IsPlaceholder {
 			return fiber.NewError(fiber.StatusBadRequest,
@@ -163,7 +163,7 @@ func (h *VeeamHandler) MapVeeamCluster(c fiber.Ctx, p *apischema.Params) error {
 			if errors.Is(cErr, pgx.ErrNoRows) {
 				return fiber.NewError(fiber.StatusNotFound, "Cluster not found")
 			}
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to resolve the cluster")
+			return InternalError(cErr, "Failed to resolve the cluster")
 		}
 		clusterName = cluster.Name
 		target = pgtype.UUID{Bytes: cluster.ID, Valid: true}
@@ -181,7 +181,7 @@ func (h *VeeamHandler) MapVeeamCluster(c fiber.Ctx, p *apischema.Params) error {
 			// an id nobody has observed is genuinely absent.
 			return fiber.NewError(fiber.StatusNotFound, "Veeam cluster not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to map the Veeam cluster")
+		return InternalError(err, "Failed to map the Veeam cluster")
 	}
 
 	// Re-correlate immediately rather than waiting for the next sync tick:
@@ -283,7 +283,7 @@ func (h *VeeamHandler) ListInfrastructure(c fiber.Ctx, p *apischema.Params) erro
 
 	rows, err := h.queries.ListVeeamInfrastructureByServer(c.Context(), server.ID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list Veeam infrastructure")
+		return InternalError(err, "Failed to list Veeam infrastructure")
 	}
 
 	resp := make([]veeamInfrastructureResponse, len(rows))

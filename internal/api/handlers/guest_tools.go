@@ -91,7 +91,7 @@ func (h *GuestToolsHandler) GetConfig(c fiber.Ctx, p *apischema.Params) error {
 
 	cfg, err := guesttools.ConfigOrDefault(c.Context(), h.queries, clusterID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "failed to read guest tools config")
+		return InternalError(err, "failed to read guest tools config")
 	}
 
 	return c.JSON(h.configResponse(c, clusterID, cfg))
@@ -158,7 +158,7 @@ func (h *GuestToolsHandler) UpdateConfig(c fiber.Ctx, p *apischema.Params) error
 		SnapshotBefore: optionalBool(optBoolPtr(p.OptBool("snapshot_before"))),
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "failed to save guest tools config")
+		return InternalError(err, "failed to save guest tools config")
 	}
 
 	details, _ := json.Marshal(map[string]any{
@@ -183,12 +183,12 @@ func (h *GuestToolsHandler) ListFleet(c fiber.Ctx, p *apischema.Params) error {
 
 	rows, err := h.queries.ListGuestToolsFleet(c.Context(), clusterID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "failed to list guests")
+		return InternalError(err, "failed to list guests")
 	}
 
 	cfg, err := guesttools.ConfigOrDefault(c.Context(), h.queries, clusterID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "failed to read guest tools config")
+		return InternalError(err, "failed to read guest tools config")
 	}
 
 	out := make([]guestToolsGuestResponse, 0, len(rows))
@@ -263,7 +263,7 @@ func (h *GuestToolsHandler) SetPolicy(c fiber.Ctx, p *apischema.Params) error {
 		Note: p.String("note"),
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "failed to save guest policy")
+		return InternalError(err, "failed to save guest policy")
 	}
 
 	details, _ := json.Marshal(map[string]any{

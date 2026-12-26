@@ -335,9 +335,10 @@ func (q *Queries) ListLeaderHeartbeats(ctx context.Context) ([]ListLeaderHeartbe
 
 const listNodeConnections = `-- name: ListNodeConnections :many
 
-SELECT cluster_id, name, status, pve_version, last_seen_at
-FROM nodes
-ORDER BY cluster_id, name
+SELECT n.cluster_id, n.name, n.status, n.pve_version, n.last_seen_at,
+       (SELECT count(*) FROM vms v WHERE v.node_id = n.id) AS guests
+FROM nodes n
+ORDER BY n.cluster_id, n.name
 `
 
 type ListNodeConnectionsRow struct {
@@ -346,10 +347,11 @@ type ListNodeConnectionsRow struct {
 	Status     string    `json:"status"`
 	PveVersion string    `json:"pve_version"`
 	LastSeenAt time.Time `json:"last_seen_at"`
+	Guests     int64     `json:"guests"`
 }
 
 // The two below feed the support bundle's connection list.
-// Every node and when Nexara last saw it.
+// Every node, when Nexara last saw it and how many guests it has.
 func (q *Queries) ListNodeConnections(ctx context.Context) ([]ListNodeConnectionsRow, error) {
 	rows, err := q.db.Query(ctx, listNodeConnections)
 	if err != nil {
@@ -365,6 +367,7 @@ func (q *Queries) ListNodeConnections(ctx context.Context) ([]ListNodeConnection
 			&i.Status,
 			&i.PveVersion,
 			&i.LastSeenAt,
+			&i.Guests,
 		); err != nil {
 			return nil, err
 		}

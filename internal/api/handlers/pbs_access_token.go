@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/url"
 	"strconv"
 	"time"
@@ -295,7 +296,7 @@ func (h *BackupHandler) RotatePBSToken(c fiber.Ctx, p *apischema.Params) error {
 
 	tx, err := h.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to rotate the token")
+		return InternalError(err, "Failed to rotate the token")
 	}
 	defer releaseTx(tx, "PBS token rotation")()
 	q := h.queries.WithTx(tx)
@@ -305,7 +306,7 @@ func (h *BackupHandler) RotatePBSToken(c fiber.Ctx, p *apischema.Params) error {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "PBS server not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get PBS server")
+		return InternalError(err, "Failed to get PBS server")
 	}
 	userid, name, ok := splitFullTokenID(row.TokenID)
 	if !ok {
@@ -313,14 +314,14 @@ func (h *BackupHandler) RotatePBSToken(c fiber.Ctx, p *apischema.Params) error {
 	}
 	current, err := crypto.Decrypt(row.TokenSecretEncrypted, h.encryptionKey)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to decrypt PBS credentials")
+		return InternalError(err, "Failed to decrypt PBS credentials")
 	}
 	client, err := proxmox.NewPBSClient(proxmox.ClientConfig{
 		BaseURL: row.ApiUrl, TokenID: row.TokenID, TokenSecret: current,
 		TLSFingerprint: row.TlsFingerprint, Timeout: 30 * time.Second,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to create PBS client")
+		return InternalError(err, "Failed to create PBS client")
 	}
 
 	secret, err := client.UpdateToken(ctx, userid, name, url.Values{"regenerate": {"true"}})
@@ -331,12 +332,12 @@ func (h *BackupHandler) RotatePBSToken(c fiber.Ctx, p *apischema.Params) error {
 		return fiber.NewError(fiber.StatusBadGateway, "PBS did not answer a new secret, so the token is unchanged")
 	}
 
-	stored := h.storeRotatedSecret(ctx, q, tx, row, secret.Value)
+	storeErr := h.storeRotatedSecret(ctx, q, tx, row, secret.Value)
 	h.auditPBS(c, scope, pbsID, "", "pbs_token_rotated", map[string]any{
-		"resource_name": row.TokenID, "tokenid": row.TokenID, "stored": stored,
+		"resource_name": row.TokenID, "tokenid": row.TokenID, "stored": storeErr == nil,
 	})
-	if !stored {
-		return fiber.NewError(fiber.StatusInternalServerError, pbsRotateBreak)
+	if storeErr != nil {
+		return InternalError(storeErr, pbsRotateBreak)
 	}
 	if cache := proxmoxCacheFromCtx(c); cache != nil {
 		cache.PublishInvalidation(c.Context(), proxmox.CacheKindPBS, pbsID)
@@ -345,34 +346,37 @@ func (h *BackupHandler) RotatePBSToken(c fiber.Ctx, p *apischema.Params) error {
 }
 
 // storeRotatedSecret writes the new secret on the transaction that holds the
-// row, commits, and reports whether the row now holds it. Whenever it fails it
+// row and commits; it answers nil when the row now holds it. Whenever it fails it
 // first ends the transaction, so the connection that holds the row is back in
 // the pool before anything else takes one (the audit row, the read-back). A
 // commit that failed may still have landed (a lost reply), so the row is read
 // back on a fresh connection and compared before the secret is called lost.
-func (h *BackupHandler) storeRotatedSecret(ctx context.Context, q *db.Queries, tx pgx.Tx, row db.PbsServer, secret string) bool {
+func (h *BackupHandler) storeRotatedSecret(ctx context.Context, q *db.Queries, tx pgx.Tx, row db.PbsServer, secret string) error {
 	endTx := releaseTx(tx, "PBS token rotation")
 	encrypted, err := crypto.Encrypt(secret, h.encryptionKey)
 	if err != nil {
 		endTx()
-		return false
+		return fmt.Errorf("encrypt the new secret: %w", err)
 	}
 	if _, err = q.UpdatePBSServerTokenSecret(ctx, db.UpdatePBSServerTokenSecretParams{
 		ID: row.ID, TokenID: row.TokenID, ApiUrl: row.ApiUrl, TokenSecretEncrypted: encrypted,
 	}); err != nil {
 		endTx()
-		return false
+		return fmt.Errorf("store the new secret: %w", err)
 	}
 	if err = tx.Commit(ctx); err == nil {
-		return true
+		return nil
 	}
 	endTx()
 	readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	now, readErr := h.queries.GetPBSServer(readCtx, row.ID)
 	if readErr != nil {
-		return false
+		return fmt.Errorf("commit the new secret: %w", errors.Join(err, readErr))
 	}
 	held, decErr := crypto.Decrypt(now.TokenSecretEncrypted, h.encryptionKey)
-	return decErr == nil && held == secret
+	if decErr != nil || held != secret {
+		return fmt.Errorf("commit the new secret: %w", errors.Join(err, decErr))
+	}
+	return nil
 }

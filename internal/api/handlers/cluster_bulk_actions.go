@@ -93,7 +93,7 @@ func (h *NodeHandler) clusterBulk(c fiber.Ctx, p *apischema.Params, action strin
 	// gets the oldest spelling of max_workers.
 	nodes, err := h.queries.ListNodesByCluster(c.Context(), clusterID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list nodes")
+		return InternalError(err, "Failed to list nodes")
 	}
 	oldest, known, aliasIgnored := "", true, ""
 	for _, n := range nodes {

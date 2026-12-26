@@ -1,6 +1,7 @@
 package collector
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -23,6 +25,7 @@ import (
 	"github.com/bigjakk/nexara/internal/events"
 	"github.com/bigjakk/nexara/internal/portal"
 	"github.com/bigjakk/nexara/internal/proxmox"
+	"github.com/bigjakk/nexara/internal/timings"
 )
 
 // --- Test encryption key ---
@@ -1658,10 +1661,13 @@ func TestSyncPasses_AStuckClusterHoldsBackNoOther(t *testing.T) {
 			defer srv.Close()
 			stuck := makeCluster(t, "https://stuck.example.com")
 			healthy := makeCluster(t, srv.URL)
+			stuck.Name, healthy.Name = "stuck", "healthy"
 			client := &stuckClient{entered: make(chan struct{}), release: make(chan struct{})}
 			mq := newMockQueries()
 			mq.clusters = []db.Cluster{stuck}
 			s := newTestSyncer(mq)
+			var log bytes.Buffer
+			s.SetTimings(timings.New(slog.New(slog.NewTextHandler(&log, nil)), nil))
 			s.clientFactory = func(apiURL, tokenID, secret, fp string) (ProxmoxClient, error) {
 				if apiURL == stuck.ApiUrl {
 					return client, nil
@@ -1688,6 +1694,12 @@ func TestSyncPasses_AStuckClusterHoldsBackNoOther(t *testing.T) {
 			close(client.release)
 			<-firstDone
 
+			s.timings.Log()
+			for _, want := range []string{"name=stuck skipped=1 count=1 failed=1", "name=healthy skipped=0 count=1 failed=0"} {
+				if !strings.Contains(log.String(), want) {
+					t.Errorf("the timings have no %q:\n%s", want, log.String())
+				}
+			}
 			if got := healthyPasses.Load(); got != 1 {
 				t.Errorf("the healthy cluster synced %d times while the other hung, want 1", got)
 			}

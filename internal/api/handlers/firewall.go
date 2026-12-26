@@ -351,12 +351,12 @@ func (h *NetworkHandler) resolveGuest(c fiber.Ctx, clusterID uuid.UUID, vmid int
 		if errors.Is(err, pgx.ErrNoRows) {
 			return "", "", fiber.NewError(fiber.StatusNotFound, "Guest not found")
 		}
-		return "", "", fiber.NewError(fiber.StatusInternalServerError, "Failed to look up guest")
+		return "", "", InternalError(err, "Failed to look up guest")
 	}
 
 	n, err := h.queries.GetNode(c.Context(), vm.NodeID)
 	if err != nil {
-		return "", "", fiber.NewError(fiber.StatusInternalServerError, "Failed to look up node")
+		return "", "", InternalError(err, "Failed to look up node")
 	}
 
 	return n.Name, vm.Type, nil

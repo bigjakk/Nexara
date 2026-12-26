@@ -112,10 +112,11 @@ WHERE c.is_active
 -- The two below feed the support bundle's connection list.
 
 -- name: ListNodeConnections :many
--- Every node and when Nexara last saw it.
-SELECT cluster_id, name, status, pve_version, last_seen_at
-FROM nodes
-ORDER BY cluster_id, name;
+-- Every node, when Nexara last saw it and how many guests it has.
+SELECT n.cluster_id, n.name, n.status, n.pve_version, n.last_seen_at,
+       (SELECT count(*) FROM vms v WHERE v.node_id = n.id) AS guests
+FROM nodes n
+ORDER BY n.cluster_id, n.name;
 
 -- name: ListLeaderHeartbeats :many
 -- The background roles a replica holds. A heartbeat over 30 seconds old means that

@@ -152,8 +152,7 @@ func (h *PortalHandler) ListMachines(c fiber.Ctx, _ *apischema.Params) error {
 func (h *PortalHandler) GetMachine(c fiber.Ctx, _ *apischema.Params) error {
 	a, ok := c.Locals(LocalsPortalAccess).(portal.Access)
 	if !ok {
-		slog.Error("portal machine: the gate left no access in the request")
-		return fiber.NewError(fiber.StatusInternalServerError, "Portal access not resolved")
+		return InternalError(errPortalGateLeftNoAccess, "Portal access not resolved")
 	}
 	// A member's first open of the machine is recorded once; a failure only costs the stamp.
 	if userID, ok := c.Locals("user_id").(uuid.UUID); ok && !a.IsOwner {

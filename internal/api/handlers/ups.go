@@ -108,7 +108,7 @@ type upsVariableResponse struct {
 func (h *NutHandler) ListDevices(c fiber.Ctx, _ *apischema.Params) error {
 	rows, err := h.queries.ListUpsDevices(c.Context())
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list UPS devices")
+		return InternalError(err, "Failed to list UPS devices")
 	}
 	open, err := h.openEpisodes(c)
 	if err != nil {
@@ -158,7 +158,7 @@ func (h *NutHandler) GetDevice(c fiber.Ctx, p *apischema.Params) error {
 func (h *NutHandler) upsOnRollingHosts(c fiber.Ctx) ([]uuid.UUID, error) {
 	ids, err := h.queries.ListUpsOnRollingUpdateHosts(c.Context())
 	if err != nil {
-		return nil, fiber.NewError(fiber.StatusInternalServerError, "Failed to list rolling updates")
+		return nil, InternalError(err, "Failed to list rolling updates")
 	}
 	return ids, nil
 }
@@ -173,7 +173,7 @@ func (h *NutHandler) fetchDevice(c fiber.Ctx, p *apischema.Params) (db.ListUpsDe
 		if errors.Is(err, pgx.ErrNoRows) {
 			return db.ListUpsDevicesRow{}, fiber.NewError(fiber.StatusNotFound, "UPS not found")
 		}
-		return db.ListUpsDevicesRow{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to get UPS")
+		return db.ListUpsDevicesRow{}, InternalError(err, "Failed to get UPS")
 	}
 	// The two queries select the same columns, so their rows convert.
 	return db.ListUpsDevicesRow(row), nil
@@ -182,7 +182,7 @@ func (h *NutHandler) fetchDevice(c fiber.Ctx, p *apischema.Params) (db.ListUpsDe
 func (h *NutHandler) openEpisodes(c fiber.Ctx) (map[uuid.UUID]map[string]time.Time, error) {
 	rows, err := h.queries.ListOpenUpsEvents(c.Context())
 	if err != nil {
-		return nil, fiber.NewError(fiber.StatusInternalServerError, "Failed to list UPS events")
+		return nil, InternalError(err, "Failed to list UPS events")
 	}
 	out := map[uuid.UUID]map[string]time.Time{}
 	for _, r := range rows {
@@ -442,7 +442,7 @@ func (h *NutHandler) GetDeviceMetrics(c fiber.Ctx, p *apischema.Params) error {
 		BucketSeconds: int32(bucket / time.Second), //nolint:gosec // G115: at most 30d/360 = 7200
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to load UPS metrics")
+		return InternalError(err, "Failed to load UPS metrics")
 	}
 	points := make([]upsMetricPoint, 0, len(rows))
 	for _, r := range rows {
@@ -513,7 +513,7 @@ func (h *NutHandler) ListEvents(c fiber.Ctx, p *apischema.Params) error {
 	}
 	rows, err := h.queries.ListUpsEvents(c.Context(), params)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list UPS events")
+		return InternalError(err, "Failed to list UPS events")
 	}
 	items := make([]upsEventResponse, 0, len(rows))
 	for _, r := range rows {

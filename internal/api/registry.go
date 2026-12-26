@@ -3,9 +3,7 @@ package api
 import (
 	"errors"
 	"fmt"
-	"log/slog"
 	"maps"
-	"runtime/debug"
 	"slices"
 	"strings"
 
@@ -881,7 +879,7 @@ func (e Endpoint) serve(nodes handlers.NodeLookup, nodeNames []string) fiber.Han
 				return err
 			}
 		}
-		return e.call(c, params)
+		return e.Handler(c, params)
 	}
 }
 
@@ -908,31 +906,6 @@ func (e Endpoint) namedNodes(params *apischema.Params, names []string) []string 
 	return out
 }
 
-// call runs the handler and makes sure a panic inside it leaves a trace.
-//
-// The Params accessors panic by design on a handler bug — an undeclared
-// key, or the accessor for the wrong type — because a silent zero value
-// is the failure apischema exists to prevent. That reaches the app-level
-// recover middleware, which is configured with EnableStackTrace false,
-// and errorHandler then drops everything that is not a *fiber.Error. The
-// operator gets a bare 500 and the server records nothing: the exact
-// outcome validationError goes out of its way to avoid one branch up.
-//
-// The panic is re-raised rather than swallowed, so the response is
-// unchanged and recover keeps its single responsibility. All this adds is
-// the record of which endpoint died and where.
-func (e Endpoint) call(c fiber.Ctx, params *apischema.Params) error {
-	defer func() {
-		if r := recover(); r != nil {
-			slog.Error("registry handler panicked",
-				"method", e.Method, "path", e.Path,
-				"panic", r, "stack", string(debug.Stack()))
-			panic(r)
-		}
-	}()
-	return e.Handler(c, params)
-}
-
 // validationError splits the caller's mistakes from ours.
 //
 // A *apischema.ValidationError is something about the REQUEST: it names
@@ -951,7 +924,5 @@ func (e Endpoint) validationError(err error) error {
 	if errors.As(err, &verr) {
 		return fiber.NewError(fiber.StatusBadRequest, verr.Error())
 	}
-	slog.Error("endpoint parameter schema is invalid",
-		"method", e.Method, "path", e.Path, "error", err)
-	return fiber.NewError(fiber.StatusInternalServerError, "Request validation failed")
+	return handlers.InternalError(fmt.Errorf("endpoint parameter schema is invalid: %w", err), "Request validation failed", "route", e.Path)
 }

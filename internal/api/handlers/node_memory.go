@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
@@ -99,8 +98,7 @@ func (h *NodeHandler) RefreshNodeMemoryModules(c fiber.Ctx, p *apischema.Params)
 	details, _ := json.Marshal(map[string]string{"status": status})
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "node", nodeName, "read_memory_modules", details)
 	if readErr != nil {
-		slog.Warn("store node memory read", "cluster_id", clusterID, "node", nodeName, "error", readErr)
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to store the node's memory read")
+		return InternalError(errors.Join(readErr, stateErr), "Failed to store the node's memory read")
 	}
 	if stateErr != nil {
 		return stateErr
@@ -114,7 +112,7 @@ func (h *NodeHandler) nodeByName(ctx context.Context, clusterID uuid.UUID, nodeN
 		return db.Node{}, fiber.NewError(fiber.StatusNotFound, "Node not found in this cluster")
 	}
 	if err != nil {
-		return db.Node{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to look up the node")
+		return db.Node{}, InternalError(err, "Failed to look up the node")
 	}
 	return node, nil
 }
@@ -128,12 +126,11 @@ func (h *NodeHandler) nodeMemoryState(ctx context.Context, node db.Node) (nodeMe
 		return resp, nil
 	}
 	if err != nil {
-		return nodeMemoryResponse{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to read the node's memory inventory")
+		return nodeMemoryResponse{}, InternalError(err, "Failed to read the node's memory inventory")
 	}
 	resp, err := nodeMemoryResponseFrom(row, node.MemTotal, autoRead)
 	if err != nil {
-		slog.Warn("decode node memory modules", "node_id", node.ID, "error", err)
-		return nodeMemoryResponse{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to read the node's memory inventory")
+		return nodeMemoryResponse{}, InternalError(fmt.Errorf("decode the modules: %w", err), "Failed to read the node's memory inventory")
 	}
 	return resp, nil
 }

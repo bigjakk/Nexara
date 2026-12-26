@@ -29,6 +29,7 @@ import (
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/logfile"
 	"github.com/bigjakk/nexara/internal/proxmox"
+	"github.com/bigjakk/nexara/internal/timings"
 )
 
 // supportCacheRows is what the Proxmox client cache builds its clients from.
@@ -81,7 +82,7 @@ func supportApp(t *testing.T, logs *logfile.Logs) (*fiber.App, *auditRowsDBTX, *
 	asked := &supportGrants{}
 	dbtx := &auditRowsDBTX{execOK: map[string]bool{"InsertAuditLog": true}, rowsFor: map[string][]any{
 		"ListClusters":           {up, down},
-		"ListNodeConnections":    {db.ListNodeConnectionsRow{ClusterID: up.ID, Name: "pve-01", Status: "online", LastSeenAt: now}},
+		"ListNodeConnections":    {db.ListNodeConnectionsRow{ClusterID: up.ID, Name: "pve-01", Status: "online", LastSeenAt: now, Guests: 12}},
 		"ListPBSServers":         {db.PbsServer{ID: uuid.New(), Name: "pbs01", ApiUrl: "https://192.0.2.7:8007"}},
 		"ListVeeamServers":       {db.VeeamServer{Name: "vbr01", BaseUrl: "https://192.0.2.8:9419", LastSyncError: "token=hunter2 refused"}},
 		"ListLeaderHeartbeats":   {db.ListLeaderHeartbeatsRow{Role: "collector", LastHeartbeat: now}},
@@ -94,7 +95,9 @@ func supportApp(t *testing.T, logs *logfile.Logs) (*fiber.App, *auditRowsDBTX, *
 			db.Setting{Key: "custom.note", Value: json.RawMessage(`"hunter2"`)},
 		},
 	}}
-	h := NewSupportHandler(SupportDeps{Queries: db.New(dbtx), Logs: logs, Build: SupportBuild{Version: "v9.9.9"},
+	times := timings.New(slog.New(slog.NewJSONHandler(logfile.Tee(io.Discard, logs.Server()), nil)), nil)
+	times.Pass("cluster sync", "cluster01", time.Second, false)
+	h := NewSupportHandler(SupportDeps{Queries: db.New(dbtx), Logs: logs, Timings: times, Build: SupportBuild{Version: "v9.9.9"},
 		Config: &config.Config{LogLevel: "debug", JWTSecret: "hunter2-hunter2", EncryptionKey: key, DatabaseURL: "postgres://nexara:hunter2@db/nexara"}})
 	cache := proxmox.NewClientCache(supportCacheRows{up.ID: up, down.ID: down}, key, nil, slog.New(slog.DiscardHandler))
 	t.Cleanup(cache.Close)
@@ -166,15 +169,15 @@ func TestSupportBundle(t *testing.T) {
 	_, _ = io.WriteString(server, `{"time":"`+stamp(2*time.Hour)+`","level":"INFO","msg":"two hours ago"}`+"\n")
 	_, _ = io.WriteString(server, `{"time":"`+stamp(0)+`","level":"ERROR","msg":"just now","error":"password=hunter2","node":"pve-01"}`+"\n")
 	_, _ = io.WriteString(logfile.Tee(io.Discard, logs.Access()), time.Now().Format(logfile.AccessTime)+" | 200 | GET /healthz\n")
-	app, dbtx, _ := supportApp(t, logs)
+	app, dbtx, _ := supportApp(t, logs) // whose timings go to the same log
 
 	files := bundleFiles(t, app, "/bundle?range=1h&access_log=true")
 	for name, want := range map[string][]string{
 		"about.txt":         {"v9.9.9", "DEBUG", "nexara.log", "(set)"},
-		"nexara.log":        {"just now", `"error":"password=(set)","node":"pve-01"}`},
+		"nexara.log":        {"just now", `"error":"password=(set)","node":"pve-01"}`, `"msg":"timings","work":"cluster sync"`},
 		"access.log":        {"GET /healthz"},
 		"failed-tasks.json": {`"location": "cluster01"`, `"vmid": 101`, "password=(set)"},
-		"connections.json": {`"version": "9.2.4"`, "127.0.0.1:1: connect: connection refused", `"name": "pve-01"`, `"role": "collector"`,
+		"connections.json": {`"version": "9.2.4"`, "127.0.0.1:1: connect: connection refused", `"name": "pve-01"`, `"guests": 12`, `"role": "collector"`,
 			`"name": "pbs01"`, "token=(set)"},
 		"settings.json": {`"JWT_SECRET": "(set)"`, `"DATABASE_URL": "(set)"`, `"LOG_LEVEL": "debug"`, `"branding.app_title": "Rack"`,
 			`"host": "192.0.2.9"`, `"portal.public_url": "(needs manage:portal)"`, `"custom.note": "(set)"`},

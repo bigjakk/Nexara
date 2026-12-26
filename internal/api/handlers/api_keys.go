@@ -135,7 +135,7 @@ func (h *APIKeyHandler) mintKey(c fiber.Ctx, p *apischema.Params, ownerID uuid.U
 	// Enforce per-user key limit.
 	count, err := h.queries.CountActiveAPIKeysByUser(c.Context(), ownerID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to check API key count")
+		return InternalError(err, "Failed to check API key count")
 	}
 	if count >= 25 {
 		return fiber.NewError(fiber.StatusConflict, "Maximum of 25 active API keys per user")
@@ -144,7 +144,7 @@ func (h *APIKeyHandler) mintKey(c fiber.Ctx, p *apischema.Params, ownerID uuid.U
 	// Generate a cryptographically random key.
 	randomBytes := make([]byte, 32)
 	if _, err := rand.Read(randomBytes); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to generate API key")
+		return InternalError(err, "Failed to generate API key")
 	}
 	fullKey := APIKeyTokenPrefix + base64.RawURLEncoding.EncodeToString(randomBytes)
 
@@ -162,7 +162,7 @@ func (h *APIKeyHandler) mintKey(c fiber.Ctx, p *apischema.Params, ownerID uuid.U
 		ExpiresAt: expiresAt,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to create API key")
+		return InternalError(err, "Failed to create API key")
 	}
 
 	var recorded json.RawMessage
@@ -195,7 +195,7 @@ func (h *APIKeyHandler) List(c fiber.Ctx, _ *apischema.Params) error {
 func (h *APIKeyHandler) listKeysOf(c fiber.Ctx, ownerID uuid.UUID) error {
 	keys, err := h.queries.ListAPIKeysByUser(c.Context(), ownerID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list API keys")
+		return InternalError(err, "Failed to list API keys")
 	}
 
 	resp := make([]apiKeyResponse, len(keys))
@@ -233,14 +233,14 @@ func (h *APIKeyHandler) Revoke(c fiber.Ctx, p *apischema.Params) error {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "API key not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get API key")
+		return InternalError(err, "Failed to get API key")
 	}
 	if key.UserID != userID {
 		return fiber.NewError(fiber.StatusForbidden, "Cannot revoke another user's API key")
 	}
 
 	if err := h.queries.RevokeAPIKey(c.Context(), keyID); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to revoke API key")
+		return InternalError(err, "Failed to revoke API key")
 	}
 
 	AuditLog(c, h.queries, h.eventPub, pgtype.UUID{}, "api_key", keyID.String(), "api_key_revoked", nil)
@@ -256,7 +256,7 @@ func (h *APIKeyHandler) RevokeAll(c fiber.Ctx, _ *apischema.Params) error {
 	}
 
 	if err := h.queries.RevokeAllUserAPIKeys(c.Context(), userID); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to revoke API keys")
+		return InternalError(err, "Failed to revoke API keys")
 	}
 
 	AuditLog(c, h.queries, h.eventPub, pgtype.UUID{}, "api_key", userID.String(), "api_keys_revoked_all", nil)
@@ -268,7 +268,7 @@ func (h *APIKeyHandler) RevokeAll(c fiber.Ctx, _ *apischema.Params) error {
 func (h *APIKeyHandler) AdminList(c fiber.Ctx, _ *apischema.Params) error {
 	keys, err := h.queries.ListAllAPIKeys(c.Context())
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list API keys")
+		return InternalError(err, "Failed to list API keys")
 	}
 
 	resp := make([]adminAPIKeyResponse, len(keys))
@@ -304,11 +304,11 @@ func (h *APIKeyHandler) AdminRevoke(c fiber.Ctx, p *apischema.Params) error {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "API key not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get API key")
+		return InternalError(err, "Failed to get API key")
 	}
 
 	if err := h.queries.RevokeAPIKey(c.Context(), keyID); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to revoke API key")
+		return InternalError(err, "Failed to revoke API key")
 	}
 
 	details, _ := json.Marshal(map[string]string{

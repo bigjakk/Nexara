@@ -87,7 +87,7 @@ func (h *UserHandler) Delete(c fiber.Ctx, p *apischema.Params) error {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, userNotFoundMessage)
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get user")
+		return InternalError(err, "Failed to get user")
 	}
 
 	var want []uuid.UUID // the machines the delete may detach: none without detach_machines
@@ -197,12 +197,12 @@ func (h *UserHandler) deleteAccount(c fiber.Ctx, userID uuid.UUID, want []uuid.U
 		if !commitOutcomeUnknown(err) {
 			return accountRemoval{}, false, deleteNotDone("commit the transaction", userID, err)
 		}
-		slog.Error("delete user: the commit's outcome is UNCONFIRMED; the account may be deleted, with its machines detached and its places removed",
-			"user_id", userID, "error", err)
+		const what = "delete user: the commit's outcome is UNCONFIRMED; the account may be deleted, with its machines detached and its places removed"
 		if isTransientDBError(err) {
+			slog.Error(what, "user_id", userID, "error", err)
 			return out, true, fiber.NewError(fiber.StatusServiceUnavailable, deleteUnconfirmedMessage)
 		}
-		return out, true, fiber.NewError(fiber.StatusInternalServerError, deleteUnconfirmedMessage)
+		return out, true, InternalError(fmt.Errorf(what+": %w", err), deleteUnconfirmedMessage, "user_id", userID)
 	}
 	return out, false, nil
 }
@@ -214,8 +214,7 @@ func deleteNotDone(step string, userID uuid.UUID, err error) error {
 		slog.Warn("delete user: could not "+step+"; nothing was changed", "user_id", userID, "error", err)
 		return fiber.NewError(fiber.StatusServiceUnavailable, deleteNotDoneMessage)
 	}
-	slog.Error("delete user: failed to "+step+"; nothing was changed", "user_id", userID, "error", err)
-	return fiber.NewError(fiber.StatusInternalServerError, deleteNotDoneMessage)
+	return InternalError(fmt.Errorf("delete user: failed to %s: %w", step, err), deleteNotDoneMessage, "user_id", userID)
 }
 
 // ownsMachinesRefusal is the refusal of a delete whose account owns active portal machines, read

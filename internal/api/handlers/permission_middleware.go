@@ -198,6 +198,10 @@ const (
 	LocalsPortalAccess = "portal_access"
 )
 
+// errPortalGateLeftNoAccess is a portal handler that ran without the gate that resolves
+// LocalsPortalAccess: the route is mounted wrong.
+var errPortalGateLeftNoAccess = errors.New("the portal gate left no access in the request")
+
 // PortalLoader is what the portal gate and the portal handlers ask: whether the
 // portal is on, what a person may do with a machine, and the audit row a
 // detaching request writes.
@@ -269,8 +273,7 @@ func RequirePortalPermission(p portal.Permission) fiber.Handler {
 		}
 		loader, ok := c.Locals(LocalsPortalLoader).(PortalLoader)
 		if !ok || loader == nil {
-			slog.Error("portal gate: no loader in the request", "path", c.Path())
-			return fiber.NewError(fiber.StatusInternalServerError, "Portal not configured")
+			return InternalError(errors.New("portal gate: no loader in the request"), "Portal not configured")
 		}
 		on, err := loader.Enabled(c.Context())
 		if err != nil {

@@ -3376,10 +3376,10 @@ Navigate to **Admin > Branding**, which needs an install-wide `manage:settings`.
 
 **Admin > Logs** hands out Nexara's own logs. Nexara writes them to its data volume as well as to the container's output, so they outlive the container, which every upgrade replaces.
 
-- **Server log** — what Nexara itself logs, as much as [`LOG_LEVEL`](installation.md#configuration-reference) asks for, and the stack of a crash
+- **Server log** — what Nexara itself logs, as much as [`LOG_LEVEL`](installation.md#configuration-reference) asks for: its errors, what caused each request that failed on its side (the `cause` of an `a request failed` line), where in its code a crash was, a page of the web UI that crashed for anyone signed in, and [how long its work takes](#timings)
 - **Access log** — one line for each HTTP request
 
-The page shows how far back each goes, and how much room it takes.
+The page shows how far back each goes, and how much room it takes. **Nexara sends none of it anywhere**, and no usage data either: a crash in someone's browser is told to your Nexara alone, and a support bundle goes where you send it.
 
 ### How Long Logs Are Kept
 
@@ -3388,6 +3388,17 @@ Nexara keeps everything it logs, and compresses older files. To delete lines aft
 **A nearly full data volume is the one exception.** The logs can share a disk with the database, which stops when the disk is full. So when the volume has less than 1 GB free (or less than a tenth, on one under 10 GB), Nexara removes as many of the oldest log files as it takes to get back there. The newest 50 MB of each log always stay. The page says so while it lasts, and the log keeps a line saying up to when it was removed.
 
 **The log says when it may have a gap.** A line that could not be written, because the disk was full or away, is counted, and the log notes how many were left out. After a power cut or a kill, the next start notes that the last lines may be missing.
+
+### Timings
+
+Once an hour, and when a support bundle is made, the server log gets a few lines with the message `timings`, unless `LOG_LEVEL` is `warn` or `error`. They are where to look when Nexara is slow. `count` is how many there were, `median_ms` and `p95_ms` what half and 95 in 100 of them took at most (to within a quarter), and `max_ms` the longest.
+
+| `work` | What was timed |
+|--------|----------------|
+| `cluster sync`, `fast cluster sync`, `PBS sync` | Reading each cluster and PBS server. `skipped` counts the times it was due while the last one still ran: above 0, pages are staler than the interval you set. One cause is an enabled storage whose server no longer answers, which Proxmox tries each time it lists a node's storages: disable or remove it |
+| `requests` | The requests to Nexara's API. `slow_or_failed` names up to ten routes that took a second or longer, or answered with a server error |
+| `database ping` | The container's health check, which only asks the database whether it is there |
+| `process` | Nexara's memory, and how often its work waited for a database connection, and for how long in all (`db_waits`, `db_waited_ms`). Many short waits are normal, as opening a connection counts as one |
 
 ### Downloading a Support Bundle
 
@@ -3399,7 +3410,7 @@ Nexara keeps everything it logs, and compresses older files. To delete lines aft
 | `nexara.log` | The server log |
 | `access.log` | The access log, with **Include the access log** on |
 | `failed-tasks.json` | The Proxmox and PBS tasks that failed in that time, as far back as Nexara keeps tasks (`TASK_HISTORY_RETENTION`, 30 days by default) |
-| `connections.json` | The database, Redis, every cluster with its nodes and health issues, and the PBS, Veeam and NUT servers. The database, Redis, each active cluster and each PBS server are tried as the zip is built, for up to 8 seconds; the rest is as Nexara last read it |
+| `connections.json` | The database, Redis, every cluster with its nodes, their number of guests and its health issues, and the PBS, Veeam and NUT servers. The database, Redis, each active cluster and each PBS server are tried as the zip is built, for up to 8 seconds; the rest is as Nexara last read it |
 | `settings.json` | The environment settings, and the install-wide ones kept in the database |
 
 **Everything kept** is just that. The browser saves the zip as it is built, so its size does not matter, though a year of access log takes about a minute.

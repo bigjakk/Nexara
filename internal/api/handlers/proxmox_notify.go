@@ -195,7 +195,7 @@ const notifyExpressionFloor = proxmox.CapNodeNotifyMatchExpression
 func (h *NotifyHandler) notifyExpressionRefusal(c fiber.Ctx, clusterID uuid.UUID) error {
 	nodes, err := h.queries.ListNodesByCluster(c.Context(), clusterID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to look up the cluster's nodes")
+		return InternalError(err, "Failed to look up the cluster's nodes")
 	}
 	versions := make([]string, 0, len(nodes))
 	for _, n := range nodes {

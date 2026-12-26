@@ -46,7 +46,7 @@ func requirePerm(c fiber.Ctx, action, resource string) error {
 	}
 	allowed, err := eng.HasGlobalPermission(c.Context(), userID, action, resource)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Permission check failed")
+		return InternalError(err, "Permission check failed")
 	}
 	if !allowed {
 		return fiber.NewError(fiber.StatusForbidden, "Insufficient permissions")
@@ -65,7 +65,7 @@ func requireClusterPerm(c fiber.Ctx, action, resource string, clusterID uuid.UUI
 	}
 	allowed, err := eng.HasPermission(c.Context(), userID, action, resource, "cluster", clusterID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Permission check failed")
+		return InternalError(err, "Permission check failed")
 	}
 	if !allowed {
 		return fiber.NewError(fiber.StatusForbidden, "Insufficient permissions")
@@ -85,7 +85,7 @@ func hasClusterPerm(c fiber.Ctx, action, resource string, clusterID uuid.UUID) (
 	}
 	allowed, err := eng.HasPermission(c.Context(), userID, action, resource, "cluster", clusterID)
 	if err != nil {
-		return false, fiber.NewError(fiber.StatusInternalServerError, "Permission check failed")
+		return false, InternalError(err, "Permission check failed")
 	}
 	return allowed, nil
 }
@@ -101,7 +101,7 @@ func hasGlobalPerm(c fiber.Ctx, action, resource string) (bool, error) {
 	}
 	allowed, err := eng.HasGlobalPermission(c.Context(), userID, action, resource)
 	if err != nil {
-		return false, fiber.NewError(fiber.StatusInternalServerError, "Permission check failed")
+		return false, InternalError(err, "Permission check failed")
 	}
 	return allowed, nil
 }
@@ -204,7 +204,7 @@ func accessibleClusters(c fiber.Ctx, action, resource string) (clusterAccess, er
 
 	perms, err := eng.LoadUserPermissions(c.Context(), userID)
 	if err != nil {
-		return clusterAccess{}, fiber.NewError(fiber.StatusInternalServerError, "Permission check failed")
+		return clusterAccess{}, InternalError(err, "Permission check failed")
 	}
 
 	access := clusterAccess{Allowed: make(map[uuid.UUID]bool)}

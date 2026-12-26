@@ -845,7 +845,7 @@ func (h *CephHandler) GetHistorical(c fiber.Ctx, p *apischema.Params) error {
 		EndTime:       now,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get ceph metrics")
+		return InternalError(err, "Failed to get ceph metrics")
 	}
 
 	return RespondItems(c, toCephClusterMetricResponses(metrics))
@@ -860,7 +860,7 @@ func (h *CephHandler) GetOSDMetrics(c fiber.Ctx, p *apischema.Params) error {
 
 	metrics, err := h.queries.GetLatestCephOSDMetrics(c.Context(), clusterID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get OSD metrics")
+		return InternalError(err, "Failed to get OSD metrics")
 	}
 
 	return RespondItems(c, metrics)
@@ -875,7 +875,7 @@ func (h *CephHandler) GetPoolMetrics(c fiber.Ctx, p *apischema.Params) error {
 
 	metrics, err := h.queries.GetLatestCephPoolMetrics(c.Context(), clusterID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get pool metrics")
+		return InternalError(err, "Failed to get pool metrics")
 	}
 
 	return RespondItems(c, metrics)

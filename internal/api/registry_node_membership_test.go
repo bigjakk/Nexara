@@ -353,15 +353,14 @@ func probeNodeMembership(t *testing.T, e Endpoint, under string, all []string) {
 		}
 	}
 
-	// A lookup that fails is a 500, never a member — and says why in the log, since
-	// the error handler records nothing.
+	// A lookup that fails is a 500, never a member — and says why in the log.
 	logged := captureSlog(t)
 	failing := &nodeMembershipFake{err: errors.New("connection refused")}
 	if got := dispatch(granted, failing, memberNode); got.status != fiber.StatusInternalServerError ||
 		got.message != "Failed to look up the node" || got.reached {
 		t.Errorf("a failed lookup: got %+v, want 500 \"Failed to look up the node\" with the handler not reached", got)
 	}
-	if out := logged(); !strings.Contains(out, "node membership lookup failed") || !strings.Contains(out, "connection refused") {
+	if out := logged(); !strings.Contains(out, "Failed to look up the node") || !strings.Contains(out, "connection refused") {
 		t.Errorf("a failed lookup logged %q, want the lookup's own error", out)
 	}
 

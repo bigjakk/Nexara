@@ -264,7 +264,7 @@ func (h *RollingUpdateHandler) ListJobs(c fiber.Ctx, p *apischema.Params) error 
 		Offset:    safeconv.Int32(int(p.Int("offset"))),
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list rolling update jobs")
+		return InternalError(err, "Failed to list rolling update jobs")
 	}
 
 	result := make([]rollingUpdateJobResponse, len(jobs))
@@ -312,7 +312,7 @@ func (h *RollingUpdateHandler) CreateJob(c fiber.Ctx, p *apischema.Params) error
 	// Prevent concurrent jobs for the same cluster.
 	hasRunning, err := h.queries.HasRunningJobForCluster(c.Context(), clusterID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to check for running jobs")
+		return InternalError(err, "Failed to check for running jobs")
 	}
 	if hasRunning {
 		// Pending counts: a job created and not started yet still blocks, so
@@ -344,7 +344,7 @@ func (h *RollingUpdateHandler) CreateJob(c fiber.Ctx, p *apischema.Params) error
 	// if something still couldn't be released.
 	pendingJobs, err := h.queries.ListCleanupPendingJobsForCluster(c.Context(), clusterID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to check for pending cleanup")
+		return InternalError(err, "Failed to check for pending cleanup")
 	}
 	for _, pj := range pendingJobs {
 		if stillHeld, _ := h.orchestrator.ReleaseJobState(c.Context(), pj.ID); stillHeld != "" {
@@ -453,7 +453,7 @@ func (h *RollingUpdateHandler) CreateJob(c fiber.Ctx, p *apischema.Params) error
 		NotifyChannelID:   notifyChannelID,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to create rolling update job")
+		return InternalError(err, "Failed to create rolling update job")
 	}
 
 	// Fetch packages for each node and insert node rows.
@@ -481,7 +481,7 @@ func (h *RollingUpdateHandler) CreateJob(c fiber.Ctx, p *apischema.Params) error
 			PackagesJson: packagesJSON,
 		})
 		if err != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to create rolling update node")
+			return InternalError(err, "Failed to create rolling update node")
 		}
 	}
 
@@ -503,8 +503,7 @@ func (h *RollingUpdateHandler) requireNodesReachableBySSH(ctx context.Context, c
 		case err == nil:
 			continue
 		case errors.Is(err, rolling.ErrSSHLookup):
-			slog.Error("rolling-update create: SSH settings lookup failed", "node", name, "error", err)
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to check the nodes' SSH settings")
+			return InternalError(err, "Failed to check the nodes' SSH settings", "node", name)
 		case errors.Is(err, rolling.ErrHostKeyNotPinned):
 			why = "its SSH host key is not pinned"
 		case errors.Is(err, rolling.ErrNodeAddressUnknown):
@@ -560,7 +559,7 @@ func (h *RollingUpdateHandler) StartJob(c fiber.Ctx, p *apischema.Params) error 
 	}
 
 	if err := h.queries.StartRollingUpdateJob(c.Context(), jobID); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to start job")
+		return InternalError(err, "Failed to start job")
 	}
 
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "rolling_update", jobID.String(), "rolling_update_started", nil)
@@ -586,7 +585,7 @@ func (h *RollingUpdateHandler) CancelJob(c fiber.Ctx, p *apischema.Params) error
 
 	rows, err := h.queries.CancelRollingUpdateJob(c.Context(), jobID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to cancel job")
+		return InternalError(err, "Failed to cancel job")
 	}
 	if rows == 0 {
 		return fiber.NewError(fiber.StatusBadRequest, "Job is not active (already finished or cancelled)")
@@ -629,7 +628,7 @@ func (h *RollingUpdateHandler) PauseJob(c fiber.Ctx, p *apischema.Params) error 
 	}
 
 	if err := h.queries.PauseRollingUpdateJob(c.Context(), jobID); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to pause job")
+		return InternalError(err, "Failed to pause job")
 	}
 
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "rolling_update", jobID.String(), "rolling_update_paused", nil)
@@ -659,7 +658,7 @@ func (h *RollingUpdateHandler) ResumeJob(c fiber.Ctx, p *apischema.Params) error
 	}
 
 	if err := h.queries.ResumeRollingUpdateJob(c.Context(), jobID); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to resume job")
+		return InternalError(err, "Failed to resume job")
 	}
 
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "rolling_update", jobID.String(), "rolling_update_resumed", nil)
@@ -684,7 +683,7 @@ func (h *RollingUpdateHandler) ListNodes(c fiber.Ctx, p *apischema.Params) error
 
 	nodes, err := h.queries.ListRollingUpdateNodes(c.Context(), jobID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list nodes")
+		return InternalError(err, "Failed to list nodes")
 	}
 
 	result := make([]rollingUpdateNodeResponse, len(nodes))
@@ -734,7 +733,7 @@ func (h *RollingUpdateHandler) ConfirmUpgrade(c fiber.Ctx, p *apischema.Params) 
 			// the node and its job have been failed.
 			return fiber.NewError(fiber.StatusConflict, err.Error())
 		case errors.As(err, new(*nodemember.LookupError)):
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to look up the node")
+			return InternalError(err, "Failed to look up the node")
 		}
 		return fiber.NewError(fiber.StatusBadRequest, err.Error())
 	}
@@ -778,7 +777,7 @@ func (h *RollingUpdateHandler) SkipNode(c fiber.Ctx, p *apischema.Params) error 
 		SkipReason: "manually skipped by user",
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to skip node")
+		return InternalError(err, "Failed to skip node")
 	}
 	if rows == 0 {
 		// The guarded UPDATE matched nothing — the node already started (it
@@ -917,7 +916,7 @@ func (h *RollingUpdateHandler) PreflightHA(c fiber.Ctx, p *apischema.Params) err
 
 	client, err := CreateProxmoxClient(c, h.queries, h.encryptionKey, clusterID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to connect to cluster")
+		return InternalError(err, "Failed to connect to cluster")
 	}
 
 	report, err := rolling.AnalyzeHAConstraints(c.Context(), client, h.queries, clusterID, nodes)
@@ -1032,13 +1031,13 @@ func (h *RollingUpdateHandler) UpsertSSHCredentials(c fiber.Ctx, p *apischema.Pa
 	if password != "" {
 		encPassword, err = crypto.Encrypt(password, h.encryptionKey)
 		if err != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to encrypt credentials")
+			return InternalError(err, "Failed to encrypt credentials")
 		}
 	}
 	if privateKey != "" {
 		encKey, err = crypto.Encrypt(privateKey, h.encryptionKey)
 		if err != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to encrypt credentials")
+			return InternalError(err, "Failed to encrypt credentials")
 		}
 	}
 
@@ -1051,7 +1050,7 @@ func (h *RollingUpdateHandler) UpsertSSHCredentials(c fiber.Ctx, p *apischema.Pa
 		EncryptedPrivateKey: encKey,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to save SSH credentials")
+		return InternalError(err, "Failed to save SSH credentials")
 	}
 
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "rolling_update", clusterID.String(), "ssh_credentials_updated", nil)
@@ -1075,7 +1074,7 @@ func (h *RollingUpdateHandler) DeleteSSHCredentials(c fiber.Ctx, p *apischema.Pa
 	}
 
 	if err := h.queries.DeleteClusterSSHCredentials(c.Context(), clusterID); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to delete SSH credentials")
+		return InternalError(err, "Failed to delete SSH credentials")
 	}
 
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "rolling_update", clusterID.String(), "ssh_credentials_deleted", nil)
@@ -1161,7 +1160,7 @@ func (h *RollingUpdateHandler) TestSSHConnection(c fiber.Ctx, p *apischema.Param
 	// mismatch error if the remote key has changed.
 	knownKey, parseErr := sshpkg.ParseAuthorizedKey(pinned.PublicKey)
 	if parseErr != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Stored host key is corrupt — delete and re-pin")
+		return InternalError(parseErr, "Stored host key is corrupt — delete and re-pin")
 	}
 
 	password, privateKey, decErr := h.decryptSSHCredentials(creds)
@@ -1236,7 +1235,7 @@ func (h *RollingUpdateHandler) ListSSHKnownHosts(c fiber.Ctx, p *apischema.Param
 
 	rows, err := h.queries.ListSSHKnownHosts(c.Context(), clusterID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list pinned host keys")
+		return InternalError(err, "Failed to list pinned host keys")
 	}
 
 	out := make([]sshKnownHostResponse, 0, len(rows))
@@ -1320,7 +1319,7 @@ func (h *RollingUpdateHandler) PinSSHHostKey(c fiber.Ctx, p *apischema.Params) e
 		PinnedBy:    pinnedBy,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to pin host key")
+		return InternalError(err, "Failed to pin host key")
 	}
 
 	details, _ := json.Marshal(fiber.Map{
@@ -1359,7 +1358,7 @@ func (h *RollingUpdateHandler) DeleteSSHKnownHost(c fiber.Ctx, p *apischema.Para
 		ID:        id,
 		ClusterID: clusterID,
 	}); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to delete pinned host key")
+		return InternalError(err, "Failed to delete pinned host key")
 	}
 
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "rolling_update", id.String(), "ssh_host_key_unpinned", nil)
@@ -1436,14 +1435,14 @@ func (h *RollingUpdateHandler) decryptSSHCredentials(creds db.ClusterSshCredenti
 	if creds.EncryptedPassword != "" {
 		p, decErr := crypto.Decrypt(creds.EncryptedPassword, h.encryptionKey)
 		if decErr != nil {
-			return "", "", fiber.NewError(fiber.StatusInternalServerError, "Failed to decrypt credentials")
+			return "", "", InternalError(decErr, "Failed to decrypt credentials")
 		}
 		password = p
 	}
 	if creds.EncryptedPrivateKey != "" {
 		k, decErr := crypto.Decrypt(creds.EncryptedPrivateKey, h.encryptionKey)
 		if decErr != nil {
-			return "", "", fiber.NewError(fiber.StatusInternalServerError, "Failed to decrypt credentials")
+			return "", "", InternalError(decErr, "Failed to decrypt credentials")
 		}
 		privateKey = k
 	}

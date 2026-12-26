@@ -115,7 +115,7 @@ func (h *MetricsHandler) GetClusterHistorical(c fiber.Ctx, p *apischema.Params) 
 			Since:     rawFetchSince(since),
 		})
 		if qErr != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to query metrics")
+			return InternalError(qErr, "Failed to query metrics")
 		}
 		samples := map[uuid.UUID][]rawSample{}
 		for _, r := range dbRows {
@@ -135,7 +135,7 @@ func (h *MetricsHandler) GetClusterHistorical(c fiber.Ctx, p *apischema.Params) 
 			Since:     since,
 		})
 		if qErr != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to query metrics")
+			return InternalError(qErr, "Failed to query metrics")
 		}
 		rows := map[uuid.UUID][]rollupRow{}
 		for _, r := range dbRows {
@@ -151,7 +151,7 @@ func (h *MetricsHandler) GetClusterHistorical(c fiber.Ctx, p *apischema.Params) 
 			Since:     since,
 		})
 		if qErr != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to query metrics")
+			return InternalError(qErr, "Failed to query metrics")
 		}
 		rows := map[uuid.UUID][]rollupRow{}
 		for _, r := range dbRows {
@@ -200,7 +200,7 @@ func (h *MetricsHandler) GetVMHistorical(c fiber.Ctx, p *apischema.Params) error
 			Time: rawFetchSince(since),
 		})
 		if qErr != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to query VM metrics")
+			return InternalError(qErr, "Failed to query VM metrics")
 		}
 		rated = rateSamples(oldestFirst(dbRows, func(r db.GetVMRecentMetricsRow) rawSample {
 			return rawSample{
@@ -216,7 +216,7 @@ func (h *MetricsHandler) GetVMHistorical(c fiber.Ctx, p *apischema.Params) error
 			Bucket: since,
 		})
 		if qErr != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to query VM metrics")
+			return InternalError(qErr, "Failed to query VM metrics")
 		}
 		rows := make([]rollupRow, len(dbRows))
 		for i, r := range dbRows {
@@ -230,7 +230,7 @@ func (h *MetricsHandler) GetVMHistorical(c fiber.Ctx, p *apischema.Params) error
 			Bucket: since,
 		})
 		if qErr != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to query VM metrics")
+			return InternalError(qErr, "Failed to query VM metrics")
 		}
 		rows := make([]rollupRow, len(dbRows))
 		for i, r := range dbRows {
@@ -275,7 +275,7 @@ func (h *MetricsHandler) GetNodeHistorical(c fiber.Ctx, p *apischema.Params) err
 			Time:   rawFetchSince(since),
 		})
 		if qErr != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to query node metrics")
+			return InternalError(qErr, "Failed to query node metrics")
 		}
 		rated = rateSamples(oldestFirst(dbRows, func(r db.GetNodeRecentMetricsRow) rawSample {
 			return rawSample{
@@ -291,7 +291,7 @@ func (h *MetricsHandler) GetNodeHistorical(c fiber.Ctx, p *apischema.Params) err
 			Bucket: since,
 		})
 		if qErr != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to query node metrics")
+			return InternalError(qErr, "Failed to query node metrics")
 		}
 		rows := make([]rollupRow, len(dbRows))
 		for i, r := range dbRows {
@@ -305,7 +305,7 @@ func (h *MetricsHandler) GetNodeHistorical(c fiber.Ctx, p *apischema.Params) err
 			Bucket: since,
 		})
 		if qErr != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to query node metrics")
+			return InternalError(qErr, "Failed to query node metrics")
 		}
 		rows := make([]rollupRow, len(dbRows))
 		for i, r := range dbRows {
@@ -376,7 +376,7 @@ func (h *MetricsHandler) GetNodePressure(c fiber.Ctx, p *apischema.Params) error
 		Since:         time.Now().Add(-window),
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to query node pressure")
+		return InternalError(err, "Failed to query node pressure")
 	}
 	points := make([]pressurePoint, len(rows))
 	for i, r := range rows {
@@ -418,7 +418,7 @@ func (h *MetricsHandler) GetVMPressure(c fiber.Ctx, p *apischema.Params) error {
 		Since:         time.Now().Add(-window),
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to query VM pressure")
+		return InternalError(err, "Failed to query VM pressure")
 	}
 	points := make([]pressurePoint, len(rows))
 	for i, r := range rows {

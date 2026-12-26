@@ -101,7 +101,7 @@ func diskAttachRequestFrom(p *apischema.Params) (diskAttachRequest, error) {
 	// format, which is our bug and not theirs.
 	sizeGiB, err := strconv.ParseInt(p.String("size"), 10, 64)
 	if err != nil {
-		return diskAttachRequest{}, fiber.NewError(fiber.StatusInternalServerError, "Request validation failed")
+		return diskAttachRequest{}, InternalError(err, "Request validation failed")
 	}
 
 	index, hasIndex := p.OptInt("index")

@@ -55,7 +55,7 @@ type createTemplateRequest struct {
 func (h *NetworkHandler) ListTemplates(c fiber.Ctx, _ *apischema.Params) error {
 	templates, err := h.queries.ListFirewallTemplates(c.Context())
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list firewall templates")
+		return InternalError(err, "Failed to list firewall templates")
 	}
 
 	resp := make([]templateResponse, len(templates))
@@ -78,7 +78,7 @@ func (h *NetworkHandler) GetTemplate(c fiber.Ctx, p *apischema.Params) error {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "Template not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get template")
+		return InternalError(err, "Failed to get template")
 	}
 
 	return c.JSON(toTemplateResponse(tmpl))
@@ -114,7 +114,7 @@ func (h *NetworkHandler) CreateTemplate(c fiber.Ctx) error {
 		Rules:       req.Rules,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to create template")
+		return InternalError(err, "Failed to create template")
 	}
 
 	details, _ := json.Marshal(map[string]string{"name": req.Name, "template_id": tmpl.ID.String()})
@@ -159,7 +159,7 @@ func (h *NetworkHandler) UpdateTemplate(c fiber.Ctx) error {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "Template not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to update template")
+		return InternalError(err, "Failed to update template")
 	}
 
 	details, _ := json.Marshal(map[string]string{"name": req.Name, "template_id": templateID.String()})
@@ -176,7 +176,7 @@ func (h *NetworkHandler) DeleteTemplate(c fiber.Ctx, p *apischema.Params) error 
 	}
 
 	if err := h.queries.DeleteFirewallTemplate(c.Context(), templateID); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to delete template")
+		return InternalError(err, "Failed to delete template")
 	}
 
 	details, _ := json.Marshal(map[string]string{"template_id": templateID.String()})
@@ -201,12 +201,12 @@ func (h *NetworkHandler) ApplyTemplate(c fiber.Ctx, p *apischema.Params) error {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "Template not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get template")
+		return InternalError(err, "Failed to get template")
 	}
 
 	var rules []proxmox.FirewallRuleParams
 	if err := json.Unmarshal(tmpl.Rules, &rules); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to parse template rules")
+		return InternalError(err, "Failed to parse template rules")
 	}
 
 	pxClient, err := h.createProxmoxClient(c, clusterID)

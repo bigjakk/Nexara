@@ -88,11 +88,11 @@ type portalSettingsResponse struct {
 func (h *PortalAdminHandler) settingsResponse(c fiber.Ctx) (portalSettingsResponse, error) {
 	s, err := portal.LoadSettings(c.Context(), h.queries)
 	if err != nil {
-		return portalSettingsResponse{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to read the portal settings")
+		return portalSettingsResponse{}, InternalError(err, "Failed to read the portal settings")
 	}
 	ready, err := portal.CheckReady(c.Context(), h.queries, s)
 	if err != nil {
-		return portalSettingsResponse{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to read the portal settings")
+		return portalSettingsResponse{}, InternalError(err, "Failed to read the portal settings")
 	}
 	resp := portalSettingsResponse{
 		Enabled: s.Enabled, PublicURL: s.PublicURL,
@@ -252,7 +252,7 @@ func (h *PortalAdminHandler) UpdateSettings(c fiber.Ctx, p *apischema.Params) er
 	}
 	current, err := portal.LoadSettings(c.Context(), h.queries)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to read the portal settings")
+		return InternalError(err, "Failed to read the portal settings")
 	}
 
 	var upd portal.SettingsUpdate
@@ -290,7 +290,7 @@ func (h *PortalAdminHandler) UpdateSettings(c fiber.Ctx, p *apischema.Params) er
 				errs[f.param] = f.mustBe
 				continue
 			case cerr != nil:
-				return fiber.NewError(fiber.StatusInternalServerError, "Failed to read the "+f.name)
+				return InternalError(cerr, "Failed to read the "+f.name)
 			case !f.fits(ch):
 				errs[f.param] = f.mustBe
 				continue
@@ -350,7 +350,7 @@ func (h *PortalAdminHandler) UpdateSettings(c fiber.Ctx, p *apischema.Params) er
 	if len(changed) > 0 {
 		tx, err := h.pool.BeginTx(c.Context(), pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 		if err != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to save the portal settings")
+			return InternalError(err, "Failed to save the portal settings")
 		}
 		defer func() { _ = tx.Rollback(c.Context()) }()
 		for _, f := range portalChannelFields {
@@ -365,7 +365,7 @@ func (h *PortalAdminHandler) UpdateSettings(c fiber.Ctx, p *apischema.Params) er
 			case errors.Is(cerr, pgx.ErrNoRows) || (cerr == nil && !f.fits(ch)):
 				return portalFieldErrors(c, map[string]string{f.param: f.mustBe})
 			case cerr != nil:
-				return fiber.NewError(fiber.StatusInternalServerError, "Failed to read the "+f.name)
+				return InternalError(cerr, "Failed to read the "+f.name)
 			}
 			// The page chose the channel as it showed it: another edit since then (its host, its sender)
 			// may point messages somewhere the staff did not see.
@@ -378,11 +378,10 @@ func (h *PortalAdminHandler) UpdateSettings(c fiber.Ctx, p *apischema.Params) er
 			}
 		}
 		if err := portal.SaveSettings(c.Context(), h.queries.WithTx(tx), upd); err != nil {
-			slog.Error("portal settings: save failed", "error", err)
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to save the portal settings")
+			return InternalError(err, "Failed to save the portal settings")
 		}
 		if err := tx.Commit(c.Context()); err != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to save the portal settings")
+			return InternalError(err, "Failed to save the portal settings")
 		}
 		details, _ := json.Marshal(map[string]any{"changed": changed})
 		AuditLog(c, h.queries, h.eventPub, pgtype.UUID{}, settingResourceType, "portal", "portal_settings_update", details)
@@ -405,18 +404,18 @@ func (h *PortalAdminHandler) TestMail(c fiber.Ctx, _ *apischema.Params) error {
 	callerID, _ := c.Locals("user_id").(uuid.UUID)
 	s, err := portal.LoadSettings(c.Context(), h.queries)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to read the portal settings")
+		return InternalError(err, "Failed to read the portal settings")
 	}
 	ready, err := portal.CheckReady(c.Context(), h.queries, s)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to read the portal settings")
+		return InternalError(err, "Failed to read the portal settings")
 	}
 	if !ready.Mail || h.mailer == nil {
 		return portalInvitesNotSetUp(c)
 	}
 	user, err := h.queries.GetUserByID(c.Context(), callerID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to read your account")
+		return InternalError(err, "Failed to read your account")
 	}
 	msg, err := portal.RenderTest(portal.ProviderName(c.Context(), h.queries))
 	if err == nil {
@@ -448,7 +447,7 @@ func portalInvitesNotSetUp(c fiber.Ctx) error {
 func requirePortalForMailChannel(c fiber.Ctx, q portal.SettingsQuerier, channelID uuid.UUID, portalPerm error) error {
 	s, err := portal.LoadSettings(c.Context(), q)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to read the portal settings")
+		return InternalError(err, "Failed to read the portal settings")
 	}
 	if s.MailChannelID != channelID && s.StaffChannelID != channelID {
 		return nil

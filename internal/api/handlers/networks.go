@@ -53,7 +53,7 @@ func (h *NetworkHandler) ListNetworkInterfaces(c fiber.Ctx, p *apischema.Params)
 
 	nodes, err := h.queries.ListNodesByCluster(c.Context(), clusterID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list nodes")
+		return InternalError(err, "Failed to list nodes")
 	}
 
 	type nodeIfaces struct {
@@ -147,7 +147,7 @@ func (h *NetworkHandler) refuseParamsOnOlderNode(c fiber.Ctx, clusterID uuid.UUI
 		return nil
 	}
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to look up the node")
+		return InternalError(err, "Failed to look up the node")
 	}
 	return refuseOnOlderNode(params, minVer, node)
 }

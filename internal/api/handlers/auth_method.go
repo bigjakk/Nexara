@@ -138,8 +138,7 @@ func LiveCredential(c fiber.Ctx, live CredentialLiveness) (auth.ConsoleCredentia
 		slog.Warn("the caller's session could not be checked; answering 503", "route", route, "user_id", userID, "error", err)
 		return auth.ConsoleCredential{}, fiber.NewError(fiber.StatusServiceUnavailable, "Service temporarily unavailable")
 	case err != nil:
-		slog.Error("checking the caller's session failed; answering 500", "route", route, "user_id", userID, "error", err)
-		return auth.ConsoleCredential{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to check the session")
+		return auth.ConsoleCredential{}, InternalError(err, "Failed to check the session", "user_id", userID)
 	case !ok:
 		slog.Info("refused, as the caller's session has ended", "route", route, "user_id", userID, "session_id", sessionID)
 		return auth.ConsoleCredential{}, errSessionEnded
@@ -171,8 +170,7 @@ func OwnSession(c fiber.Ctx, own SessionOwnership) error {
 		slog.Warn("the caller's session could not be looked up; answering 503", "route", route, "user_id", userID, "error", err)
 		return fiber.NewError(fiber.StatusServiceUnavailable, "Service temporarily unavailable")
 	case err != nil:
-		slog.Error("looking up the caller's session failed; answering 500", "route", route, "user_id", userID, "error", err)
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to check the session")
+		return InternalError(err, "Failed to check the session", "user_id", userID)
 	case !ok:
 		slog.Warn("refused, as the access token names a session its user does not have", "route", route,
 			"user_id", userID, "session_id", sessionID)

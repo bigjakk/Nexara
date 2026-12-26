@@ -81,7 +81,7 @@ func pveConfigTokenMatches(encryptionKey string, clusterID uuid.UUID, file, id, 
 func readPVEConfigToken(encryptionKey string, clusterID uuid.UUID, file, id, digest string) (string, error) {
 	token, err := pveConfigToken(encryptionKey, clusterID, file, id, digest)
 	if err != nil {
-		return "", fiber.NewError(fiber.StatusInternalServerError, "Failed to build the save token")
+		return "", InternalError(err, "Failed to build the save token")
 	}
 	return token, nil
 }
@@ -96,7 +96,7 @@ func pveConfigSaveDigest(encryptionKey string, clusterID uuid.UUID, file, id, re
 	if token != "" {
 		ok, err := pveConfigTokenMatches(encryptionKey, clusterID, file, id, readDigest, token)
 		if err != nil {
-			return "", fiber.NewError(fiber.StatusInternalServerError, "Failed to check the save token")
+			return "", InternalError(err, "Failed to check the save token")
 		}
 		if !ok {
 			return "", fiber.NewError(fiber.StatusConflict, pveConfigChangedMessage)

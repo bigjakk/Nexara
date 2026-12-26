@@ -318,7 +318,7 @@ func (h *BackupHandler) pbsMetricRedirectGate(ctx context.Context, c fiber.Ctx, 
 	if saveToken != "" {
 		ok, err := pbsConfigTokenMatches(h.encryptionKey, pbsID, pbsCfgMetrics, fresh, saveToken)
 		if err != nil {
-			return "", fiber.NewError(fiber.StatusInternalServerError, "Failed to check the save token")
+			return "", InternalError(err, "Failed to check the save token")
 		}
 		if !ok {
 			return "", fiber.NewError(fiber.StatusConflict, pbsConfigChangedMessage)

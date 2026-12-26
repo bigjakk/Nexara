@@ -210,7 +210,7 @@ func (h *VeeamHandler) veeamScopeForAction(c fiber.Ctx, action string, serverID 
 func (h *VeeamHandler) veeamClusterMap(c fiber.Ctx, serverID uuid.UUID) (map[uuid.UUID]uuid.UUID, error) {
 	rows, err := h.queries.ListVeeamClustersByServer(c.Context(), serverID)
 	if err != nil {
-		return nil, fiber.NewError(fiber.StatusInternalServerError, "Failed to resolve Veeam clusters")
+		return nil, InternalError(err, "Failed to resolve Veeam clusters")
 	}
 	clusterOf := make(map[uuid.UUID]uuid.UUID, len(rows))
 	for _, r := range rows {
@@ -248,7 +248,7 @@ func (h *VeeamHandler) ListRepositories(c fiber.Ctx, p *apischema.Params) error 
 
 	repos, err := h.queries.ListVeeamRepositoriesByServer(c.Context(), server.ID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list Veeam repositories")
+		return InternalError(err, "Failed to list Veeam repositories")
 	}
 
 	resp := make([]veeamRepositoryResponse, len(repos))
@@ -298,7 +298,7 @@ func (h *VeeamHandler) GetRepositoryMetrics(c fiber.Ctx, p *apischema.Params) er
 		Bucket:            since,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to load repository metrics")
+		return InternalError(err, "Failed to load repository metrics")
 	}
 
 	resp := make([]veeamRepositoryMetricResponse, len(rows))
@@ -392,7 +392,7 @@ func (h *VeeamHandler) ListJobs(c fiber.Ctx, p *apischema.Params) error {
 
 	jobs, err := h.queries.ListVeeamJobsByServer(c.Context(), server.ID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list Veeam jobs")
+		return InternalError(err, "Failed to list Veeam jobs")
 	}
 
 	resp := make([]veeamJobResponse, 0, len(jobs))
@@ -542,7 +542,7 @@ func (h *VeeamHandler) ListSessions(c fiber.Ctx, p *apischema.Params) error {
 		RowLimit:         maxVeeamSessionRows,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list Veeam sessions")
+		return InternalError(err, "Failed to list Veeam sessions")
 	}
 
 	resp := make([]veeamSessionResponse, 0, len(sessions))
@@ -606,7 +606,7 @@ func (h *VeeamHandler) ListBackupObjects(c fiber.Ctx, p *apischema.Params) error
 
 	objects, err := h.queries.ListVeeamBackupObjectsByServer(c.Context(), server.ID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list Veeam backup objects")
+		return InternalError(err, "Failed to list Veeam backup objects")
 	}
 
 	resp := make([]veeamBackupObjectResponse, 0, len(objects))
@@ -672,7 +672,7 @@ func (h *VeeamHandler) ListRestorePoints(c fiber.Ctx, p *apischema.Params) error
 
 	objects, err := h.queries.ListVeeamBackupObjectsByServer(c.Context(), server.ID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to resolve the backup object")
+		return InternalError(err, "Failed to resolve the backup object")
 	}
 
 	var parent *db.VeeamBackupObject
@@ -693,7 +693,7 @@ func (h *VeeamHandler) ListRestorePoints(c fiber.Ctx, p *apischema.Params) error
 
 	points, err := h.queries.ListVeeamRestorePointsByObject(c.Context(), parent.ID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list restore points")
+		return InternalError(err, "Failed to list restore points")
 	}
 
 	resp := make([]veeamRestorePointResponse, len(points))

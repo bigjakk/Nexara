@@ -12,7 +12,6 @@ import (
 	"log/slog"
 	"maps"
 	"runtime"
-	"runtime/debug"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -30,6 +29,7 @@ import (
 	"github.com/bigjakk/nexara/internal/events"
 	"github.com/bigjakk/nexara/internal/logfile"
 	"github.com/bigjakk/nexara/internal/redact"
+	"github.com/bigjakk/nexara/internal/timings"
 )
 
 // SupportBundlePath is the bundle's route. The compression middleware leaves it alone: a
@@ -57,6 +57,7 @@ type SupportDeps struct {
 	EventPub *events.Publisher
 	Config   *config.Config
 	Logs     *logfile.Logs // nil when no log files are kept
+	Timings  *timings.Recorder
 	Build    SupportBuild
 }
 
@@ -102,6 +103,15 @@ func (h *SupportHandler) GetLogs(c fiber.Ctx, _ *apischema.Params) error {
 		ServerLog        supportLog `json:"server_log"`
 		AccessLog        supportLog `json:"access_log"`
 	}{h.Logs != nil, int64(keepFor.Seconds()), h.Logs.NearlyFull(), describeLog(h.Logs.Server()), describeLog(h.Logs.Access())})
+}
+
+// ReportUICrash handles POST /api/v1/support/ui-crashes. What it logs came from a browser, so
+// anyone signed in can write it.
+func (h *SupportHandler) ReportUICrash(c fiber.Ctx, p *apischema.Params) error {
+	browser := c.Get(fiber.HeaderUserAgent)
+	slog.Error("the web UI crashed", "page", p.String("page"), "error", p.String("error"), "stack", p.String("stack"),
+		"component_stack", p.String("component_stack"), "user_id", c.Locals("user_id"), "browser", browser[:min(len(browser), 300)])
+	return c.SendStatus(fiber.StatusNoContent)
 }
 
 // supportFile is one file of a bundle: its name, what about.txt says of it, and its content.
@@ -179,7 +189,7 @@ func (h *SupportHandler) MintBundle(c fiber.Ctx, p *apischema.Params) error {
 func (h *SupportHandler) openBundle(c fiber.Ctx, g DownloadGrant) (*DownloadStream, error) {
 	var ask supportAsk
 	if err := json.Unmarshal(g.Payload, &ask); err != nil {
-		return nil, fiber.NewError(fiber.StatusInternalServerError, "The download could not be read")
+		return nil, InternalError(err, "The download could not be read")
 	}
 	name, body := h.bundle(c, ask, g.UserID)
 	return &DownloadStream{Body: body, Size: -1, Filename: name}, nil
@@ -198,6 +208,7 @@ func (h *SupportHandler) bundle(c fiber.Ctx, ask supportAsk, user uuid.UUID) (na
 		since = now.Add(-d)
 		covers = "since " + since.UTC().Format(time.RFC3339)
 	}
+	h.Timings.Log() // up to now, not to the last full hour
 	flushCtx, cancel := context.WithTimeout(c.Context(), 2*time.Second)
 	flushed := h.Logs.Flush(flushCtx) // a disk that hangs costs the last lines, not the bundle
 	cancel()
@@ -234,7 +245,7 @@ func supportZip(at time.Time, files []supportFile) io.ReadCloser {
 func writeSupportZip(w io.Writer, at time.Time, files []supportFile) (err error) {
 	defer func() {
 		if r := recover(); r != nil { // outside any request, it would end the process
-			slog.Error("support bundle: panic", "panic", r, "stack", string(debug.Stack()))
+			slog.Error("support bundle: panic", "panic", r)
 			err = errors.New("support bundle: panic")
 		}
 	}()

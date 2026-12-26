@@ -156,7 +156,7 @@ func selfCredentialRefusal(force bool, lookupErr error, ownTokenID, userid, toke
 		if errors.Is(lookupErr, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "Cluster not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError,
+		return InternalError(lookupErr,
 			"Nexara could not check whether this is the credential it uses to reach this cluster, "+
 				"so nothing was changed. Try again.")
 	}

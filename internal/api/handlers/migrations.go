@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strconv"
 	"time"
@@ -105,7 +106,7 @@ func migrationMapJSON(m map[string]string) (json.RawMessage, error) {
 	}
 	raw, err := json.Marshal(m)
 	if err != nil {
-		return nil, fiber.NewError(fiber.StatusInternalServerError, "Request validation failed")
+		return nil, InternalError(err, "Request validation failed")
 	}
 	return raw, nil
 }
@@ -404,7 +405,7 @@ func (h *MigrationHandler) Create(c fiber.Ctx, p *apischema.Params) error {
 		WithConntrackState: withConntrack,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to create migration job")
+		return InternalError(err, "Failed to create migration job")
 	}
 
 	typeLabel := "VM"
@@ -458,7 +459,7 @@ func (h *MigrationHandler) List(c fiber.Ctx, p *apischema.Params) error {
 		AccessibleClusterIds: scope,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list migration jobs")
+		return InternalError(err, "Failed to list migration jobs")
 	}
 
 	resp := make([]migrationJobResponse, 0, len(jobs))
@@ -533,8 +534,7 @@ func (h *MigrationHandler) RunCheck(c fiber.Ctx, p *apischema.Params) error {
 
 	plan, err := planPortalMove(c, h.queries, job)
 	if err != nil {
-		slog.Error("migration pre-flight: reading the handover failed", "job_id", jobID, "error", err)
-		return fiber.NewError(fiber.StatusInternalServerError, "Pre-flight check failed")
+		return InternalError(fmt.Errorf("read the handover: %w", err), "Pre-flight check failed")
 	}
 	orch := h.newOrchestrator(c)
 	report, err := orch.RunPreFlight(c.Context(), jobID, plan.checks()...)
@@ -546,8 +546,7 @@ func (h *MigrationHandler) RunCheck(c fiber.Ctx, p *apischema.Params) error {
 		return fiber.NewError(fiber.StatusConflict,
 			"Job changed while it was being checked (status: "+h.statusNow(c, jobID, job.Status)+"); the report was not saved")
 	case err != nil:
-		slog.Error("migration pre-flight failed", "job_id", jobID, "error", err)
-		return fiber.NewError(fiber.StatusInternalServerError, "Pre-flight check failed")
+		return InternalError(err, "Pre-flight check failed")
 	}
 
 	return c.JSON(report)
@@ -610,8 +609,7 @@ func (h *MigrationHandler) Execute(c fiber.Ctx, p *apischema.Params) error {
 	}
 	plan, err := planPortalMove(c, h.queries, job)
 	if err != nil {
-		slog.Error("migration: reading the handover failed", "job_id", jobID, "error", err)
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to start migration job")
+		return InternalError(fmt.Errorf("read the handover: %w", err), "Failed to start migration job")
 	}
 
 	// Reserve a concurrency slot up-front. Non-blocking — if the cap is
@@ -631,7 +629,7 @@ func (h *MigrationHandler) Execute(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil || claimed == 0 {
 		<-h.slots
 		if err != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to start migration job")
+			return InternalError(err, "Failed to start migration job")
 		}
 		return fiber.NewError(fiber.StatusConflict,
 			"Job is not in a state that can be executed (status: "+h.statusNow(c, jobID, job.Status)+")")
@@ -699,7 +697,7 @@ func (h *MigrationHandler) Cancel(c fiber.Ctx, p *apischema.Params) error {
 	orch := h.newOrchestrator(c)
 	cancelled, err := orch.Cancel(c.Context(), jobID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to cancel migration job")
+		return InternalError(err, "Failed to cancel migration job")
 	}
 	if !cancelled {
 		// Only a job that has not started can be cancelled. This one had, or
@@ -735,7 +733,7 @@ func (h *MigrationHandler) ListByCluster(c fiber.Ctx, p *apischema.Params) error
 		Offset: safeconv.Int32(int(p.Int("offset"))),
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list migration jobs")
+		return InternalError(err, "Failed to list migration jobs")
 	}
 
 	resp := make([]migrationJobResponse, len(jobs))

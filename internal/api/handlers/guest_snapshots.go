@@ -105,7 +105,7 @@ func (h *GuestSnapshotHandler) List(c fiber.Ctx, p *apischema.Params) error {
 
 	rows, err := h.queries.ListAllGuestSnapshots(c.Context())
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list snapshots")
+		return InternalError(err, "Failed to list snapshots")
 	}
 
 	items := filterGuestSnapshotRows(rows, vmAccess, ctAccess, clusterFilter)
@@ -203,7 +203,7 @@ func (h *GuestSnapshotHandler) Resync(c fiber.Ctx, p *apischema.Params) error {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "Guest not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to look up guest")
+		return InternalError(err, "Failed to look up guest")
 	}
 
 	// Precise per-class gate. 404, not 403: a caller holding only the other
@@ -218,7 +218,7 @@ func (h *GuestSnapshotHandler) Resync(c fiber.Ctx, p *apischema.Params) error {
 
 	node, err := h.queries.GetNode(c.Context(), vm.NodeID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get node for guest")
+		return InternalError(err, "Failed to get node for guest")
 	}
 
 	client, err := CreateProxmoxClient(c, h.queries, h.encryptionKey, clusterID)
@@ -266,7 +266,7 @@ func (h *GuestSnapshotHandler) Resync(c fiber.Ctx, p *apischema.Params) error {
 			Vmstate:     snap.VMState != 0,
 			SnapTime:    snap.SnapTime,
 		}); upErr != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to store snapshot")
+			return InternalError(upErr, "Failed to store snapshot")
 		}
 	}
 	removed, err := h.queries.DeleteGuestSnapshotsNotInSet(c.Context(), db.DeleteGuestSnapshotsNotInSetParams{
@@ -275,7 +275,7 @@ func (h *GuestSnapshotHandler) Resync(c fiber.Ctx, p *apischema.Params) error {
 		Names:     names,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to prune stale snapshots")
+		return InternalError(err, "Failed to prune stale snapshots")
 	}
 	// The upserts are derived cache, but the prune deletes rows that back
 	// the snapshot_age_days alert metric — leave a trace when it acted.

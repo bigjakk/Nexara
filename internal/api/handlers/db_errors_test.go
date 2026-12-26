@@ -256,7 +256,7 @@ func TestCommitOutcomeUnknown(t *testing.T) {
 // the database being away is a Warn and a defect an Error, for the lookup of Refresh and the
 // lookup and revoke of Logout and LogoutAll. An operator tells "the database blipped" from "the
 // code is broken" by the level, not by reading the status; a defect logged as a Warn is the one
-// nobody pages on. Refresh's line also says which answer it is giving and names the session.
+// nobody pages on. Refresh's line also names the session.
 func TestAFailedCallIsLoggedAtTheLevelOfWhatItIs(t *testing.T) {
 	type site struct {
 		name   string
@@ -272,7 +272,7 @@ func TestAFailedCallIsLoggedAtTheLevelOfWhatItIs(t *testing.T) {
 		{
 			name: "Refresh's user lookup", inject: func(s *raceStore, err error) { s.userErr = err },
 			path: "/auth/refresh", cookie: raceCurrentToken,
-			away: "refresh: user lookup failed; answering 503", defect: "refresh: user lookup failed; answering 500", namesSession: true,
+			away: "refresh: user lookup failed; answering 503", defect: "refresh: user lookup failed; leaving the cookie alone", namesSession: true,
 		},
 		{
 			name: "Logout's session lookup", inject: func(s *raceStore, err error) { s.currentErr = err },
@@ -282,12 +282,12 @@ func TestAFailedCallIsLoggedAtTheLevelOfWhatItIs(t *testing.T) {
 		{
 			name: "Logout's revoke", inject: func(s *raceStore, err error) { s.revokeErr = err },
 			path: "/auth/logout", cookie: raceCurrentToken,
-			away: "logout: revoking the session did not complete", defect: "logout: revoking the session failed",
+			away: "logout: revoking the session did not complete", defect: "Failed to revoke session",
 		},
 		{
 			name: "LogoutAll's revoke", inject: func(s *raceStore, err error) { s.revokeAllErr = err },
 			path: "/auth/logout-all", asUser: true,
-			away: "logout-all: revoking the sessions did not complete", defect: "logout-all: revoking the sessions failed",
+			away: "logout-all: revoking the sessions did not complete", defect: "Failed to revoke sessions",
 		},
 	}
 
@@ -321,8 +321,8 @@ func TestAFailedCallIsLoggedAtTheLevelOfWhatItIs(t *testing.T) {
 				if found == "" {
 					t.Fatalf("no %q line in the log: %q", want, logs.String())
 				}
-				if !strings.Contains(found, kind.level) {
-					t.Errorf("the line is not logged at %s: %s", kind.level, found)
+				if !strings.Contains(found, kind.level) || !strings.Contains(found, kind.err.Error()) {
+					t.Errorf("the line is not logged at %s with its cause, %v: %s", kind.level, kind.err, found)
 				}
 				if st.namesSession && !strings.Contains(found, a.store.session.ID.String()) {
 					t.Errorf("the line does not name the session: %s", found)

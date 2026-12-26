@@ -225,30 +225,30 @@ func (t *DownloadTickets) Mint(c fiber.Ctx, kind string, checks []DownloadCheck,
 	}
 	ok, err := t.allowed(c.Context(), userID, checks)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Permission check failed")
+		return InternalError(err, "Permission check failed")
 	}
 	if !ok {
 		return fiber.NewError(fiber.StatusForbidden, "Insufficient permissions")
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to start the download")
+		return InternalError(err, "Failed to start the download")
 	}
 	ticket, err := auth.GenerateRandomString(32)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to start the download")
+		return InternalError(err, "Failed to start the download")
 	}
 	secure := downloadBindingSecure(c)
 	secret, record, err := newBinding(secure)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to start the download")
+		return InternalError(err, "Failed to start the download")
 	}
 	stored, err := json.Marshal(downloadRecord{
 		Kind: kind, UserID: userID, SessionID: cred.SessionID, APIKeyID: cred.APIKeyID,
 		Checks: checks, Binding: record, Payload: raw,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to start the download")
+		return InternalError(err, "Failed to start the download")
 	}
 	if len(stored) > maxDownloadRecordLen {
 		return fiber.NewError(fiber.StatusRequestEntityTooLarge, "This download request is too large.")
@@ -314,7 +314,7 @@ func (t *DownloadTickets) redeem(c fiber.Ctx, ticket string) error {
 	}
 	ok, err := t.allowed(c.Context(), rec.UserID, rec.Checks)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Permission check failed")
+		return InternalError(err, "Permission check failed")
 	}
 	if !ok {
 		return fiber.NewError(fiber.StatusForbidden, "Insufficient permissions")

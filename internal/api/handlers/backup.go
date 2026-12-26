@@ -125,7 +125,7 @@ func (h *BackupHandler) createPBSClientWithTimeout(c fiber.Ctx, pbsServerID uuid
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, fiber.NewError(fiber.StatusNotFound, "PBS server not found")
 		}
-		return nil, fiber.NewError(fiber.StatusInternalServerError, "Failed to create PBS client")
+		return nil, InternalError(err, "Failed to create PBS client")
 	}
 
 	server, err := h.queries.GetPBSServer(c.Context(), pbsServerID)
@@ -133,12 +133,12 @@ func (h *BackupHandler) createPBSClientWithTimeout(c fiber.Ctx, pbsServerID uuid
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, fiber.NewError(fiber.StatusNotFound, "PBS server not found")
 		}
-		return nil, fiber.NewError(fiber.StatusInternalServerError, "Failed to get PBS server")
+		return nil, InternalError(err, "Failed to get PBS server")
 	}
 
 	tokenSecret, err := crypto.Decrypt(server.TokenSecretEncrypted, h.encryptionKey)
 	if err != nil {
-		return nil, fiber.NewError(fiber.StatusInternalServerError, "Failed to decrypt PBS credentials")
+		return nil, InternalError(err, "Failed to decrypt PBS credentials")
 	}
 
 	client, err := proxmox.NewPBSClient(proxmox.ClientConfig{
@@ -149,7 +149,7 @@ func (h *BackupHandler) createPBSClientWithTimeout(c fiber.Ctx, pbsServerID uuid
 		Timeout:        timeout,
 	})
 	if err != nil {
-		return nil, fiber.NewError(fiber.StatusInternalServerError, "Failed to create PBS client")
+		return nil, InternalError(err, "Failed to create PBS client")
 	}
 
 	return client, nil
@@ -220,7 +220,7 @@ func (h *BackupHandler) requirePBSPerm(c fiber.Ctx, pbsID uuid.UUID, action stri
 		if errors.Is(err, pgx.ErrNoRows) {
 			return pgtype.UUID{}, fiber.NewError(fiber.StatusNotFound, "PBS server not found")
 		}
-		return pgtype.UUID{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to get PBS server")
+		return pgtype.UUID{}, InternalError(err, "Failed to get PBS server")
 	}
 	if server.ClusterID.Valid {
 		return server.ClusterID, requireClusterPerm(c, action, "backup", uuid.UUID(server.ClusterID.Bytes))
@@ -1065,14 +1065,14 @@ func (h *BackupHandler) ListSnapshots(c fiber.Ctx, p *apischema.Params) error {
 			Datastore:   datastore,
 		})
 		if err != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to list snapshots")
+			return InternalError(err, "Failed to list snapshots")
 		}
 		return RespondItems(c, snaps)
 	}
 
 	snaps, err := h.queries.ListPBSSnapshotsByServer(c.Context(), pbsID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list snapshots")
+		return InternalError(err, "Failed to list snapshots")
 	}
 
 	return RespondItems(c, snaps)
@@ -1090,7 +1090,7 @@ func (h *BackupHandler) ListSyncJobs(c fiber.Ctx, p *apischema.Params) error {
 
 	jobs, err := h.queries.ListPBSSyncJobsByServer(c.Context(), pbsID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list sync jobs")
+		return InternalError(err, "Failed to list sync jobs")
 	}
 
 	return RespondItems(c, jobs)
@@ -1157,7 +1157,7 @@ func (h *BackupHandler) ListVerifyJobs(c fiber.Ctx, p *apischema.Params) error {
 
 	jobs, err := h.queries.ListPBSVerifyJobsByServer(c.Context(), pbsID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list verify jobs")
+		return InternalError(err, "Failed to list verify jobs")
 	}
 
 	return RespondItems(c, jobs)
@@ -1239,7 +1239,7 @@ func (h *BackupHandler) GetDatastoreMetrics(c fiber.Ctx, p *apischema.Params) er
 	if timeframe == PBSMetricsLatestTimeframe {
 		metrics, err := h.queries.GetLatestPBSDatastoreMetrics(c.Context(), pbsID)
 		if err != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to get datastore metrics")
+			return InternalError(err, "Failed to get datastore metrics")
 		}
 		return RespondItems(c, metrics)
 	}
@@ -1254,7 +1254,7 @@ func (h *BackupHandler) GetDatastoreMetrics(c fiber.Ctx, p *apischema.Params) er
 		EndTime:       now,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get datastore metrics history")
+		return InternalError(err, "Failed to get datastore metrics history")
 	}
 
 	return RespondItems(c, metrics)
@@ -1301,13 +1301,13 @@ func (h *BackupHandler) ListSnapshotsByBackupID(c fiber.Ctx, p *apischema.Params
 
 	servers, err := h.queries.ListPBSServers(c.Context())
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list PBS servers")
+		return InternalError(err, "Failed to list PBS servers")
 	}
 	allowedPBS := visiblePBSServers(access, servers)
 
 	snaps, err := h.queries.ListPBSSnapshotsByBackupID(c.Context(), p.String("backup_id"))
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list snapshots")
+		return InternalError(err, "Failed to list snapshots")
 	}
 
 	filtered := snaps[:0]
@@ -1354,7 +1354,7 @@ func (h *BackupHandler) ListClusterSnapshotsByBackupID(c fiber.Ctx, p *apischema
 	}
 	servers, err := h.queries.ListPBSServers(c.Context())
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list PBS servers")
+		return InternalError(err, "Failed to list PBS servers")
 	}
 	allowedPBS := visiblePBSServers(access, servers)
 
@@ -1383,7 +1383,7 @@ func (h *BackupHandler) ListClusterSnapshotsByBackupID(c fiber.Ctx, p *apischema
 
 	snaps, err := h.queries.ListPBSSnapshotsByBackupID(c.Context(), p.String("backup_id"))
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list snapshots")
+		return InternalError(err, "Failed to list snapshots")
 	}
 	filtered := make([]db.PbsSnapshot, 0, len(snaps))
 	for _, sn := range snaps {
@@ -1663,7 +1663,7 @@ func (h *BackupHandler) vzdumpVersionRefusal(c fiber.Ctx, clusterID uuid.UUID, r
 		return nil
 	}
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to look up the node")
+		return InternalError(err, "Failed to look up the node")
 	}
 	version := proxmox.NodeVersion(node.PveVersion)
 	if _, _, _, known := proxmox.ParseVersion(version); !known {
@@ -2815,7 +2815,7 @@ func (h *BackupHandler) RestoreBackup(c fiber.Ctx, p *apischema.Params) error {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "PBS server not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get PBS server")
+		return InternalError(err, "Failed to get PBS server")
 	}
 
 	// Verify the target cluster exists. The actual *Client is fetched
@@ -2824,7 +2824,7 @@ func (h *BackupHandler) RestoreBackup(c fiber.Ctx, p *apischema.Params) error {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "Cluster not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get cluster")
+		return InternalError(err, "Failed to get cluster")
 	}
 
 	pveClient, err := CreateProxmoxClient(c, h.queries, h.encryptionKey, clusterID, 60*time.Second)
@@ -2960,7 +2960,7 @@ func (h *BackupHandler) nodeKeepsIdentity(c fiber.Ctx, clusterID uuid.UUID, node
 		return false, nil
 	}
 	if err != nil {
-		return false, fiber.NewError(fiber.StatusInternalServerError, "Failed to look up the target node")
+		return false, InternalError(err, "Failed to look up the target node")
 	}
 	return proxmox.NodeVersionAtLeast(n.PveVersion, proxmox.CapNodeGuestIdentity), nil
 }
@@ -3033,7 +3033,7 @@ func (h *BackupHandler) restoreOverwriteOf(c fiber.Ctx, clusterID uuid.UUID, vmi
 		return restoreOverwrite{}, nil
 	}
 	if err != nil {
-		return restoreOverwrite{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to check existing VM")
+		return restoreOverwrite{}, InternalError(err, "Failed to check existing VM")
 	}
 	if (vm.Type == "lxc") != container {
 		held, backup := "a VM", "a container"
@@ -3046,7 +3046,7 @@ func (h *BackupHandler) restoreOverwriteOf(c fiber.Ctx, clusterID uuid.UUID, vmi
 	}
 	node, err := h.queries.GetNode(c.Context(), vm.NodeID)
 	if err != nil {
-		return restoreOverwrite{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to look up VM node")
+		return restoreOverwrite{}, InternalError(err, "Failed to look up VM node")
 	}
 	o := restoreOverwrite{exists: true, vm: vm, node: node.Name}
 	if vm.Status != "stopped" {
@@ -3473,8 +3473,7 @@ func (h *BackupHandler) GetBackupCoverage(c fiber.Ctx, p *apischema.Params) erro
 
 	entries, err := backupcoverage.Compute(c.Context(), h.queries, scope, opts)
 	if err != nil {
-		slog.Error("backup coverage: computation failed", "error", err)
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to compute backup coverage")
+		return InternalError(err, "Failed to compute backup coverage")
 	}
 	if err := h.addRunsAndJobs(c, entries, opts.VMID); err != nil {
 		return err
@@ -3559,8 +3558,7 @@ func (h *BackupHandler) addRunsAndJobs(c fiber.Ctx, entries []backupcoverage.Ent
 		runs, err = h.ownRuns(c.Context(), runs)
 	}
 	if err != nil {
-		slog.Error("backup coverage: reading the backup runs failed", "error", err)
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to compute backup coverage")
+		return InternalError(fmt.Errorf("read the backup runs: %w", err), "Failed to compute backup coverage")
 	}
 	backupcoverage.ApplyRuns(entries, runs)
 

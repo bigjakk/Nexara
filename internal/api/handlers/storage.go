@@ -193,7 +193,7 @@ func (h *StorageHandler) ListByCluster(c fiber.Ctx, p *apischema.Params) error {
 
 	pools, err := h.queries.ListStoragePoolsByCluster(c.Context(), clusterID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list storage pools")
+		return InternalError(err, "Failed to list storage pools")
 	}
 
 	// `pool`, not `p`: the handler's own p is the *apischema.Params, and a
@@ -216,7 +216,7 @@ func (h *StorageHandler) GetContent(c fiber.Ctx, p *apischema.Params) error {
 
 	node, err := h.queries.GetNode(c.Context(), pool.NodeID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get node for storage pool")
+		return InternalError(err, "Failed to get node for storage pool")
 	}
 
 	items, err := pxClient.GetStorageContent(c.Context(), node.Name, pool.Storage)
@@ -309,7 +309,7 @@ func (h *StorageHandler) UploadFile(c fiber.Ctx, p *apischema.Params) error {
 
 	node, err := h.queries.GetNode(c.Context(), pool.NodeID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get node for storage pool")
+		return InternalError(err, "Failed to get node for storage pool")
 	}
 
 	// Parse the multipart boundary from the Content-Type header.
@@ -508,7 +508,7 @@ func (h *StorageHandler) DeleteContent(c fiber.Ctx) error {
 
 	node, err := h.queries.GetNode(c.Context(), pool.NodeID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get node for storage pool")
+		return InternalError(err, "Failed to get node for storage pool")
 	}
 
 	rawVolume := c.Params("*")
@@ -1144,7 +1144,7 @@ func (h *StorageHandler) resolveStorageByID(c fiber.Ctx, clusterID, storageID uu
 		if errors.Is(err, pgx.ErrNoRows) {
 			return zero, nil, fiber.NewError(fiber.StatusNotFound, "Storage pool not found")
 		}
-		return zero, nil, fiber.NewError(fiber.StatusInternalServerError, "Failed to get storage pool")
+		return zero, nil, InternalError(err, "Failed to get storage pool")
 	}
 
 	if pool.ClusterID != clusterID {

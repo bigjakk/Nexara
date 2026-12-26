@@ -259,7 +259,7 @@ func (h *VMHandler) ListByCluster(c fiber.Ctx, p *apischema.Params) error {
 
 	vms, err := h.queries.ListVMsByCluster(c.Context(), clusterID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list VMs")
+		return InternalError(err, "Failed to list VMs")
 	}
 
 	resp := make([]vmResponse, len(vms))
@@ -285,7 +285,7 @@ func (h *VMHandler) guestInCluster(c fiber.Ctx, clusterID, vmID uuid.UUID) (db.V
 		if errors.Is(err, pgx.ErrNoRows) {
 			return db.Vm{}, fiber.NewError(fiber.StatusNotFound, "VM not found")
 		}
-		return db.Vm{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to get VM")
+		return db.Vm{}, InternalError(err, "Failed to get VM")
 	}
 	if vm.ClusterID != clusterID {
 		// 404 rather than 403, matching resolveVM: whether a guest exists
@@ -1178,7 +1178,7 @@ func (h *VMHandler) resolveGuest(c fiber.Ctx, clusterID, vmID uuid.UUID) (db.Vm,
 		if errors.Is(err, pgx.ErrNoRows) {
 			return zeroVM, zeroNode, zeroCluster, nil, fiber.NewError(fiber.StatusNotFound, "VM not found")
 		}
-		return zeroVM, zeroNode, zeroCluster, nil, fiber.NewError(fiber.StatusInternalServerError, "Failed to get VM")
+		return zeroVM, zeroNode, zeroCluster, nil, InternalError(err, "Failed to get VM")
 	}
 
 	if vm.ClusterID != clusterID {
@@ -1187,7 +1187,7 @@ func (h *VMHandler) resolveGuest(c fiber.Ctx, clusterID, vmID uuid.UUID) (db.Vm,
 
 	node, err := h.queries.GetNode(c.Context(), vm.NodeID)
 	if err != nil {
-		return zeroVM, zeroNode, zeroCluster, nil, fiber.NewError(fiber.StatusInternalServerError, "Failed to get node for VM")
+		return zeroVM, zeroNode, zeroCluster, nil, InternalError(err, "Failed to get node for VM")
 	}
 
 	cluster, err := h.queries.GetCluster(c.Context(), clusterID)
@@ -1195,7 +1195,7 @@ func (h *VMHandler) resolveGuest(c fiber.Ctx, clusterID, vmID uuid.UUID) (db.Vm,
 		if errors.Is(err, pgx.ErrNoRows) {
 			return zeroVM, zeroNode, zeroCluster, nil, fiber.NewError(fiber.StatusNotFound, "Cluster not found")
 		}
-		return zeroVM, zeroNode, zeroCluster, nil, fiber.NewError(fiber.StatusInternalServerError, "Failed to get cluster")
+		return zeroVM, zeroNode, zeroCluster, nil, InternalError(err, "Failed to get cluster")
 	}
 
 	pxClient, err := CreateProxmoxClient(c, h.queries, h.encryptionKey, clusterID)
@@ -1347,16 +1347,9 @@ func snapshotRuleError(kind snapshotGuestKind, err error) error {
 	case err == nil:
 		return nil
 	case errors.Is(err, proxmox.ErrUnknownSnapshotGuestKind):
-		// The kind has to be recorded SOMEWHERE. errorHandler renders the
-		// envelope without logging (errors.go), so dropping err here would
-		// leave a bare 500 whose cause exists nowhere — the same outcome
-		// Endpoint.call goes out of its way to avoid by logging a panic
-		// itself. Keeping it out of the response and in the log is the
-		// whole point: the caller cannot act on it, the operator can.
-		slog.Error("snapshot name validation has no reserved set for this guest kind",
-			"guest_kind", kind, "error", err)
-		return fiber.NewError(fiber.StatusInternalServerError,
-			"snapshot name validation is not configured for this guest kind")
+		// The kind goes to the log and not into the response: the caller
+		// cannot act on it, the operator can.
+		return InternalError(err, "snapshot name validation is not configured for this guest kind", "guest_kind", kind)
 	default:
 		return fiber.NewError(fiber.StatusBadRequest, err.Error())
 	}
@@ -2645,7 +2638,7 @@ func (h *VMHandler) ListNodePCIMdevTypes(c fiber.Ctx, p *apischema.Params) error
 		node, err := h.queries.GetNodeByClusterAndName(c.Context(),
 			db.GetNodeByClusterAndNameParams{ClusterID: clusterID, Name: p.String("node_name")})
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to look up the node")
+			return InternalError(err, "Failed to look up the node")
 		}
 		if err == nil {
 			if err := refuseOnOlderNode("Listing a PCI mapping's mediated device types",

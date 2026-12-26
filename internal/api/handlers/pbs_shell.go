@@ -89,7 +89,7 @@ func (h *BackupHandler) MintPBSShellToken(c fiber.Ctx, p *apischema.Params) erro
 	token, _, err := h.consoleJWT.GenerateConsoleToken(user.ID, user.Email, user.Role, cred,
 		auth.ConsoleScope{Node: "localhost", Type: "pbs_shell", PBSServerID: pbsID.String()}, pbsShellTokenTTL)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to mint console token")
+		return InternalError(err, "Failed to mint console token")
 	}
 	extra := map[string]any{}
 	if server, err := h.queries.GetPBSServer(c.Context(), pbsID); err == nil {

@@ -245,7 +245,7 @@ func toLDAPConfigResponse(cfg db.LdapConfig) ldapConfigResponse {
 func (h *LDAPHandler) List(c fiber.Ctx, _ *apischema.Params) error {
 	configs, err := h.queries.ListLDAPConfigs(c.Context())
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list LDAP configs")
+		return InternalError(err, "Failed to list LDAP configs")
 	}
 
 	resp := make([]ldapConfigResponse, len(configs))
@@ -268,7 +268,7 @@ func (h *LDAPHandler) Get(c fiber.Ctx, p *apischema.Params) error {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "LDAP config not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get LDAP config")
+		return InternalError(err, "Failed to get LDAP config")
 	}
 
 	return c.JSON(toLDAPConfigResponse(cfg))
@@ -304,7 +304,7 @@ func (h *LDAPHandler) Create(c fiber.Ctx, p *apischema.Params) error {
 		var encErr error
 		encPassword, encErr = crypto.Encrypt(req.BindPassword, h.encryptionKey)
 		if encErr != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to encrypt bind password")
+			return InternalError(encErr, "Failed to encrypt bind password")
 		}
 	}
 
@@ -338,7 +338,7 @@ func (h *LDAPHandler) Create(c fiber.Ctx, p *apischema.Params) error {
 		SyncIntervalMinutes:   syncInterval,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to create LDAP config")
+		return InternalError(err, "Failed to create LDAP config")
 	}
 
 	// Same reasoning as Update: a directory created straight into cleartext is
@@ -369,7 +369,7 @@ func (h *LDAPHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "LDAP config not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get LDAP config")
+		return InternalError(err, "Failed to get LDAP config")
 	}
 
 	req, err := ldapConfigFromParams(p)
@@ -424,7 +424,7 @@ func (h *LDAPHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 	if req.BindPassword != "" {
 		encPassword, err = crypto.Encrypt(req.BindPassword, h.encryptionKey)
 		if err != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to encrypt bind password")
+			return InternalError(err, "Failed to encrypt bind password")
 		}
 	}
 
@@ -459,7 +459,7 @@ func (h *LDAPHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 		SyncIntervalMinutes:   syncInterval,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to update LDAP config")
+		return InternalError(err, "Failed to update LDAP config")
 	}
 
 	// An acknowledged downgrade is the one action in this file the project
@@ -488,7 +488,7 @@ func (h *LDAPHandler) Delete(c fiber.Ctx, p *apischema.Params) error {
 	}
 
 	if err := h.queries.DeleteLDAPConfig(c.Context(), id); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to delete LDAP config")
+		return InternalError(err, "Failed to delete LDAP config")
 	}
 
 	AuditLog(c, h.queries, h.eventPub, pgtype.UUID{}, "ldap", id.String(), "ldap_config_deleted", nil)
@@ -513,7 +513,7 @@ func (h *LDAPHandler) TestConnection(c fiber.Ctx, p *apischema.Params) error {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "LDAP config not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get LDAP config")
+		return InternalError(err, "Failed to get LDAP config")
 	}
 
 	ldapCfg, err := h.buildLDAPConfig(cfg)
@@ -569,7 +569,7 @@ func (h *LDAPHandler) Sync(c fiber.Ctx, p *apischema.Params) error {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "LDAP config not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get LDAP config")
+		return InternalError(err, "Failed to get LDAP config")
 	}
 
 	// The count a confirm named, to pass the mass-miss rule on purpose (0: not given).
@@ -621,8 +621,7 @@ func (h *LDAPHandler) Sync(c fiber.Ctx, p *apischema.Params) error {
 		return fiber.NewError(fiber.StatusUnprocessableEntity, "The sync did not run, so nobody was deactivated by it: "+
 			strings.TrimPrefix(err.Error(), "ldap: ")+". Correct the filter in the directory settings and save them.")
 	default:
-		slog.Error("LDAP sync failed", "config_id", id, "error", err)
-		return fiber.NewError(fiber.StatusInternalServerError, "The sync failed; the server log has the reason.")
+		return InternalError(err, "The sync failed; the server log has the reason.")
 	}
 
 	return c.JSON(fiber.Map{

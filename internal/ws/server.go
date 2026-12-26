@@ -218,6 +218,13 @@ func (s *Server) RegisterRoutes(app *fiber.App) {
 // and the unified binary cannot mount them differently.
 func (s *Server) mountRoutes(app *fiber.App) {
 	cfg := wsConfigWithSubprotocol(s.allowedOrigins)
+	// The library's own prints to stderr, which the log files do not hold. It closes the
+	// connection after this one too.
+	cfg.RecoverHandler = func(*websocket.Conn) {
+		if r := recover(); r != nil {
+			s.logger.Error("a WebSocket handler panicked", "panic", r)
+		}
+	}
 	// The two hubs send JSON that repeats itself (a portal machine's frame is mostly
 	// its hour of history), so they offer per-message compression: about a quarter
 	// of the bytes. The library compresses each message on its own (no context

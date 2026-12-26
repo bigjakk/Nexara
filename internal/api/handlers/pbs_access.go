@@ -32,7 +32,7 @@ func (h *BackupHandler) pbsOwnTokenID(c fiber.Ctx, pbsID uuid.UUID) (string, err
 		if errors.Is(err, pgx.ErrNoRows) {
 			return "", fiber.NewError(fiber.StatusNotFound, "PBS server not found")
 		}
-		return "", fiber.NewError(fiber.StatusInternalServerError, "Failed to get PBS server")
+		return "", InternalError(err, "Failed to get PBS server")
 	}
 	return server.TokenID, nil
 }

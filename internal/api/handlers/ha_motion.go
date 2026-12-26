@@ -163,7 +163,7 @@ func (h *HAHandler) requireHAStatePower(c fiber.Ctx, clusterID uuid.UUID, sid st
 func (h *HAHandler) requireHAMigrateOptionsEverywhere(c fiber.Ctx, clusterID uuid.UUID, option string) error {
 	nodes, err := h.queries.ListNodesByCluster(c.Context(), clusterID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to read the cluster's nodes")
+		return InternalError(err, "Failed to read the cluster's nodes")
 	}
 	for i := range nodes {
 		if !proxmox.NodeVersionAtLeast(nodes[i].PveVersion, proxmox.CapNodeHAMigrateOptions) {

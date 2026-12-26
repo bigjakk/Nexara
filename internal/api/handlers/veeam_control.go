@@ -549,7 +549,7 @@ func (h *VeeamHandler) jobClusterRefs(c fiber.Ctx, serverID uuid.UUID, jobID pgt
 		JobVeeamID:    uuid.UUID(jobID.Bytes),
 	})
 	if err != nil {
-		return nil, false, fiber.NewError(fiber.StatusInternalServerError, "Failed to resolve the job's clusters")
+		return nil, false, InternalError(err, "Failed to resolve the job's clusters")
 	}
 	job, err := h.queries.GetVeeamJobByVeeamID(c.Context(), db.GetVeeamJobByVeeamIDParams{
 		VeeamServerID: serverID,
@@ -559,7 +559,7 @@ func (h *VeeamHandler) jobClusterRefs(c fiber.Ctx, serverID uuid.UUID, jobID pgt
 	case errors.Is(err, pgx.ErrNoRows):
 		return refs, true, nil
 	case err != nil:
-		return nil, false, fiber.NewError(fiber.StatusInternalServerError, "Failed to get Veeam job")
+		return nil, false, InternalError(err, "Failed to get Veeam job")
 	}
 	return refs, job.ClustersUnresolved, nil
 }
@@ -605,14 +605,14 @@ func (h *VeeamHandler) resolveJobForControl(c fiber.Ctx, p *apischema.Params) (v
 		if errors.Is(err, pgx.ErrNoRows) {
 			return veeamJobTarget{}, fiber.NewError(fiber.StatusNotFound, "Veeam job not found")
 		}
-		return veeamJobTarget{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to get Veeam job")
+		return veeamJobTarget{}, InternalError(err, "Failed to get Veeam job")
 	}
 	refs, err := h.queries.ListVeeamJobClusterRefs(c.Context(), db.ListVeeamJobClusterRefsParams{
 		VeeamServerID: server.ID,
 		JobVeeamID:    job.VeeamID,
 	})
 	if err != nil {
-		return veeamJobTarget{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to resolve the job's clusters")
+		return veeamJobTarget{}, InternalError(err, "Failed to resolve the job's clusters")
 	}
 
 	view, err := h.viewScopeLike(c, scope)
@@ -661,7 +661,7 @@ func (h *VeeamHandler) resolveSessionForControl(c fiber.Ctx, p *apischema.Params
 		if errors.Is(err, pgx.ErrNoRows) {
 			return veeamSessionTarget{}, fiber.NewError(fiber.StatusNotFound, "Veeam session not found")
 		}
-		return veeamSessionTarget{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to get Veeam session")
+		return veeamSessionTarget{}, InternalError(err, "Failed to get Veeam session")
 	}
 	refs, unresolved, err := h.jobClusterRefs(c, server.ID, session.JobVeeamID)
 	if err != nil {
@@ -704,7 +704,7 @@ func (h *VeeamHandler) resolveSessionForControl(c fiber.Ctx, p *apischema.Params
 func (h *VeeamHandler) controlClient(ctx context.Context, server db.VeeamServer) (*veeam.Client, func(), error) {
 	password, err := crypto.Decrypt(server.PasswordEncrypted, h.encryptionKey)
 	if err != nil {
-		return nil, nil, fiber.NewError(fiber.StatusInternalServerError, "Failed to decrypt stored password")
+		return nil, nil, InternalError(err, "Failed to decrypt stored password")
 	}
 
 	client, err := veeam.New(veeam.Config{
@@ -912,7 +912,7 @@ func renderVeeamControlError(c fiber.Ctx, err error) error {
 		// its own status rather than being flattened to 502.
 		var fe *fiber.Error
 		if errors.As(err, &fe) {
-			return fe
+			return err
 		}
 		return fiber.NewError(fiber.StatusBadGateway, err.Error())
 	}

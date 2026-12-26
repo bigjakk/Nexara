@@ -62,7 +62,7 @@ func selectFolder(ctx context.Context, r HistoryRequest) (HistorySelection, erro
 	if param := r.Params.String("folder_id"); param == UnfiledFolderSegment {
 		unfiled, err := r.Queries.ListUnfiledGuests(ctx, r.ClusterID)
 		if err != nil {
-			return HistorySelection{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to read the folder")
+			return HistorySelection{}, InternalError(err, "Failed to read the folder")
 		}
 		vmids = unfiled
 	} else {
@@ -72,14 +72,14 @@ func selectFolder(ctx context.Context, r HistoryRequest) (HistorySelection, erro
 		}
 		all, err := r.Queries.ListVMFoldersByCluster(ctx, r.ClusterID)
 		if err != nil {
-			return HistorySelection{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to read the folder")
+			return HistorySelection{}, InternalError(err, "Failed to read the folder")
 		}
 		if folders = folderSubtree(all, id); len(folders) == 0 {
 			return HistorySelection{}, fiber.NewError(fiber.StatusNotFound, "Folder not found")
 		}
 		members, err := r.Queries.ListVMFolderMembers(ctx, r.ClusterID)
 		if err != nil {
-			return HistorySelection{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to read the folder")
+			return HistorySelection{}, InternalError(err, "Failed to read the folder")
 		}
 		for _, m := range members {
 			if slices.Contains(folders, m.FolderID) {
@@ -97,7 +97,7 @@ func selectFolder(ctx context.Context, r HistoryRequest) (HistorySelection, erro
 	if len(vmids) > 0 {
 		types, err := r.Queries.ListGuestTypes(ctx, db.ListGuestTypesParams{ClusterID: r.ClusterID, Vmids: vmids})
 		if err != nil {
-			return HistorySelection{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to read the folder")
+			return HistorySelection{}, InternalError(err, "Failed to read the folder")
 		}
 		members := make([]HistoryGuest, 0, len(vmids))
 		for _, v := range vmids {
@@ -114,7 +114,7 @@ func selectFolder(ctx context.Context, r HistoryRequest) (HistorySelection, erro
 			ClusterID: r.ClusterID, Vmids: vmids, RowLimit: folderHistoryGuestCap,
 		})
 		if err != nil {
-			return HistorySelection{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to read the folder")
+			return HistorySelection{}, InternalError(err, "Failed to read the folder")
 		}
 		vmids = active
 	}
@@ -125,7 +125,7 @@ func selectFolder(ctx context.Context, r HistoryRequest) (HistorySelection, erro
 			Vmids:     vmids,
 		})
 		if err != nil {
-			return HistorySelection{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to read the folder's history")
+			return HistorySelection{}, InternalError(err, "Failed to read the folder's history")
 		}
 		byGuest := make(map[int32][]db.ListGuestLifecycleEventsRow, len(vmids))
 		for _, e := range events {

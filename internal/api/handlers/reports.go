@@ -196,7 +196,7 @@ func (h *ReportHandler) ListSchedules(c fiber.Ctx, _ *apischema.Params) error {
 		AccessibleClusterIds: scope,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list schedules")
+		return InternalError(err, "Failed to list schedules")
 	}
 
 	out := make([]reportScheduleResponse, 0, len(schedules))
@@ -302,7 +302,7 @@ func (h *ReportHandler) CreateSchedule(c fiber.Ctx, p *apischema.Params) error {
 		RunAs:           userID,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to create schedule")
+		return InternalError(err, "Failed to create schedule")
 	}
 
 	// report_schedules.cluster_id is NOT NULL, so the schedule always belongs to
@@ -493,7 +493,7 @@ func (h *ReportHandler) UpdateSchedule(c fiber.Ctx, p *apischema.Params) error {
 		RunAs:           editorID,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to update schedule")
+		return InternalError(err, "Failed to update schedule")
 	}
 
 	// Attribute to the cluster the schedule now belongs to, so a reassignment
@@ -519,7 +519,7 @@ func (h *ReportHandler) DeleteSchedule(c fiber.Ctx, p *apischema.Params) error {
 	}
 
 	if err := h.queries.DeleteReportSchedule(c.Context(), id); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to delete schedule")
+		return InternalError(err, "Failed to delete schedule")
 	}
 
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(existing.ClusterID), "report_schedule", id.String(), "deleted", nil)
@@ -567,7 +567,7 @@ func (h *ReportHandler) GenerateReport(c fiber.Ctx, p *apischema.Params) error {
 		CreatedBy:      userID,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to create report run")
+		return InternalError(err, "Failed to create report run")
 	}
 
 	_ = h.queries.UpdateReportRunStarted(c.Context(), run.ID)
@@ -586,8 +586,7 @@ func (h *ReportHandler) GenerateReport(c fiber.Ctx, p *apischema.Params) error {
 			ID:           run.ID,
 			ErrorMessage: err.Error(),
 		})
-		h.logger.Error("report generation failed", "error", err, "cluster_id", clusterID, "type", reportType)
-		return fiber.NewError(fiber.StatusInternalServerError, "Report generation failed")
+		return InternalError(err, "Report generation failed", "cluster_id", clusterID, "type", reportType)
 	}
 
 	htmlOutput, err := reports.RenderHTML(data)
@@ -596,7 +595,7 @@ func (h *ReportHandler) GenerateReport(c fiber.Ctx, p *apischema.Params) error {
 			ID:           run.ID,
 			ErrorMessage: fmt.Sprintf("render HTML: %v", err),
 		})
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to render report")
+		return InternalError(err, "Failed to render report")
 	}
 
 	csvOutput, err := reports.RenderCSV(data)
@@ -605,7 +604,7 @@ func (h *ReportHandler) GenerateReport(c fiber.Ctx, p *apischema.Params) error {
 			ID:           run.ID,
 			ErrorMessage: fmt.Sprintf("render CSV: %v", err),
 		})
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to render report")
+		return InternalError(err, "Failed to render report")
 	}
 
 	dataJSON, _ := json.Marshal(data)
@@ -618,13 +617,13 @@ func (h *ReportHandler) GenerateReport(c fiber.Ctx, p *apischema.Params) error {
 		// The window the report covered, which can be shorter than the one asked for.
 		TimeRangeHours: safeconv.Int32(data.TimeRange.Hours),
 	}); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to save report")
+		return InternalError(err, "Failed to save report")
 	}
 
 	// Refresh run for response.
 	completed, err := h.queries.GetReportRun(c.Context(), run.ID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get report run")
+		return InternalError(err, "Failed to get report run")
 	}
 
 	if h.eventPub != nil {
@@ -658,7 +657,7 @@ func (h *ReportHandler) ListRuns(c fiber.Ctx, _ *apischema.Params) error {
 		AccessibleClusterIds: scope,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list runs")
+		return InternalError(err, "Failed to list runs")
 	}
 
 	out := make([]reportRunResponse, 0, len(runs))
@@ -892,7 +891,7 @@ func (h *ReportHandler) DeleteRun(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 	if err := h.queries.DeleteReportRun(c.Context(), id); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to delete run")
+		return InternalError(err, "Failed to delete run")
 	}
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(run.ClusterID), "report", id.String(), "deleted", nil)
 	return c.SendStatus(fiber.StatusNoContent)

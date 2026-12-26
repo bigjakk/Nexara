@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"strconv"
 	"strings"
 	"time"
@@ -317,7 +316,7 @@ func (h *ClusterHandler) Create(c fiber.Ctx, p *apischema.Params) error {
 
 	encrypted, err := crypto.Encrypt(cred.Secret, h.encryptionKey)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to encrypt token secret")
+		return InternalError(err, "Failed to encrypt token secret")
 	}
 
 	cluster, err := h.queries.CreateCluster(c.Context(), db.CreateClusterParams{
@@ -358,16 +357,14 @@ func (h *ClusterHandler) Create(c fiber.Ctx, p *apischema.Params) error {
 			})
 
 			if rb.RemainingUser || rb.RemainingACL || rb.RemainingToken {
-				slog.Error("cluster insert failed after minting a credential, and rolling it back left objects behind",
-					"token_id", cred.TokenID, "user_id", cred.UserID,
-					"remaining_user", rb.RemainingUser, "remaining_acl", rb.RemainingACL,
-					"remaining_token", rb.RemainingToken)
-				return fiber.NewError(fiber.StatusInternalServerError, fmt.Sprintf(
+				return InternalError(err, fmt.Sprintf(
 					"Failed to create the cluster, and the Proxmox objects created for it could not all be removed. Check %s in Proxmox before retrying.",
-					cred.UserID))
+					cred.UserID),
+					"token_id", cred.TokenID, "remaining_user", rb.RemainingUser, "remaining_acl", rb.RemainingACL,
+					"remaining_token", rb.RemainingToken)
 			}
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to create cluster")
+		return InternalError(err, "Failed to create cluster")
 	}
 
 	auditDetails := map[string]any{
@@ -432,7 +429,7 @@ func (h *ClusterHandler) List(c fiber.Ctx, _ *apischema.Params) error {
 
 	clusters, err := h.queries.ListClusters(c.Context())
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list clusters")
+		return InternalError(err, "Failed to list clusters")
 	}
 
 	// Build a map of cluster_id → node status counts for computing cluster status.
@@ -473,7 +470,7 @@ func (h *ClusterHandler) Get(c fiber.Ctx, p *apischema.Params) error {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "Cluster not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get cluster")
+		return InternalError(err, "Failed to get cluster")
 	}
 
 	var nsi nodeStatusInfo
@@ -517,7 +514,7 @@ func (h *ClusterHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "Cluster not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get cluster")
+		return InternalError(err, "Failed to get cluster")
 	}
 
 	// Merge changed fields.
@@ -550,7 +547,7 @@ func (h *ClusterHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 	if req.TokenSecret != nil {
 		encrypted, err := crypto.Encrypt(*req.TokenSecret, h.encryptionKey)
 		if err != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to encrypt token secret")
+			return InternalError(err, "Failed to encrypt token secret")
 		}
 		params.TokenSecretEncrypted = encrypted
 	}
@@ -631,7 +628,7 @@ func (h *ClusterHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 		// itself errors, since we cannot rule an active job out.
 		busy, busyErr := h.queries.HasRunningJobForCluster(c.Context(), id)
 		if busyErr != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to check for active rolling update jobs")
+			return InternalError(busyErr, "Failed to check for active rolling update jobs")
 		}
 		if busy {
 			return fiber.NewError(fiber.StatusConflict,
@@ -647,7 +644,7 @@ func (h *ClusterHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 		// usually gone for good and the state could never be released, here the
 		// old address still works and the sweep can finish against it.
 		if pending, pendErr := h.queries.ListCleanupPendingJobsForCluster(c.Context(), id); pendErr != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to check for pending rolling-update cleanup")
+			return InternalError(pendErr, "Failed to check for pending rolling-update cleanup")
 		} else if len(pending) > 0 {
 			return fiber.NewError(fiber.StatusConflict,
 				"Cluster has rolling-update state that has not been released yet (CRS pause / HA-rule "+
@@ -672,7 +669,7 @@ func (h *ClusterHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 
 	cluster, err := h.queries.UpdateCluster(c.Context(), params)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to update cluster")
+		return InternalError(err, "Failed to update cluster")
 	}
 
 	// Re-pointing a cluster at a different endpoint or a different token
@@ -686,9 +683,7 @@ func (h *ClusterHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 	if params.ApiUrl != existing.ApiUrl || params.TokenID != existing.TokenID {
 		if existing.CredentialSource == credentialSourceBootstrap {
 			if clearErr := h.queries.ClearClusterCredentialProvenance(c.Context(), id); clearErr != nil {
-				slog.Error("failed to clear stale cluster credential provenance",
-					"cluster_id", id, "error", clearErr)
-				return fiber.NewError(fiber.StatusInternalServerError, "Failed to update cluster credential provenance")
+				return InternalError(clearErr, "Failed to update cluster credential provenance")
 			}
 
 			// Forgetting the provenance also forgets the objects Nexara created
@@ -780,7 +775,7 @@ func (h *ClusterHandler) Delete(c fiber.Ctx, p *apischema.Params) error {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "Cluster not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get cluster")
+		return InternalError(err, "Failed to get cluster")
 	}
 
 	// An active rolling update holds cluster-side state (paused CRS
@@ -789,7 +784,7 @@ func (h *ClusterHandler) Delete(c fiber.Ctx, p *apischema.Params) error {
 	// closed: if the check itself errors we can't rule out an active job.
 	busy, busyErr := h.queries.HasRunningJobForCluster(c.Context(), id)
 	if busyErr != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to check for active rolling update jobs")
+		return InternalError(busyErr, "Failed to check for active rolling update jobs")
 	}
 	if busy {
 		h.auditDeleteRefused(c, id, "rolling_update_active")
@@ -876,7 +871,7 @@ func (h *ClusterHandler) Delete(c fiber.Ctx, p *apischema.Params) error {
 		auditFields["error"] = auditSafe(err.Error())
 		failDetails, _ := json.Marshal(auditFields)
 		AuditLog(c, h.queries, h.eventPub, ClusterUUID(id), "cluster", id.String(), "cluster_deleted", failDetails)
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to delete cluster")
+		return InternalError(err, "Failed to delete cluster")
 	}
 	// Before anything below can fail: a cached permission set keeps a grant for up
 	// to five minutes after its row is gone.
@@ -944,9 +939,7 @@ func (h *ClusterHandler) requireSSHTrustResetAck(ctx context.Context, id uuid.UU
 
 	hasCreds, err := h.queries.HasClusterSSHCredentials(ctx, id)
 	if err != nil {
-		slog.Error("failed to check for cluster SSH credentials before re-home",
-			"cluster_id", id, "error", err)
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to check for SSH credentials")
+		return InternalError(err, "Failed to check for SSH credentials")
 	}
 
 	// #8: the pins are destroyed too, and they outlive the credential — a
@@ -954,9 +947,7 @@ func (h *ClusterHandler) requireSSHTrustResetAck(ctx context.Context, id uuid.UU
 	// credential would silently discard trust the operator established.
 	pins, pinErr := h.queries.ListSSHKnownHosts(ctx, id)
 	if pinErr != nil {
-		slog.Error("failed to list pinned SSH host keys before re-home",
-			"cluster_id", id, "error", pinErr)
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to read pinned SSH host keys")
+		return InternalError(pinErr, "Failed to read pinned SSH host keys")
 	}
 
 	if !hasCreds && len(pins) == 0 {
@@ -986,16 +977,12 @@ func (h *ClusterHandler) resetClusterSSHTrust(c fiber.Ctx, id uuid.UUID, previou
 	creds, credErr := h.queries.GetClusterSSHCredentials(c.Context(), id)
 	hadCreds := credErr == nil
 	if credErr != nil && !errors.Is(credErr, pgx.ErrNoRows) {
-		slog.Error("failed to read cluster SSH credentials before re-home",
-			"cluster_id", id, "error", credErr)
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to read cluster SSH credentials")
+		return InternalError(credErr, "Failed to read cluster SSH credentials")
 	}
 
 	pins, pinErr := h.queries.ListSSHKnownHosts(c.Context(), id)
 	if pinErr != nil {
-		slog.Error("failed to list pinned SSH host keys before re-home",
-			"cluster_id", id, "error", pinErr)
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to read pinned SSH host keys")
+		return InternalError(pinErr, "Failed to read pinned SSH host keys")
 	}
 
 	if !hadCreds && len(pins) == 0 {
@@ -1010,9 +997,7 @@ func (h *ClusterHandler) resetClusterSSHTrust(c fiber.Ctx, id uuid.UUID, previou
 	credsCleared := false
 	if hadCreds {
 		if err := h.queries.DeleteClusterSSHCredentials(c.Context(), id); err != nil {
-			slog.Error("failed to clear cluster SSH credentials on re-home",
-				"cluster_id", id, "error", err)
-			failure = fiber.NewError(fiber.StatusInternalServerError, "Failed to clear cluster SSH credentials")
+			failure = InternalError(err, "Failed to clear cluster SSH credentials")
 		} else {
 			credsCleared = true
 		}
@@ -1020,9 +1005,7 @@ func (h *ClusterHandler) resetClusterSSHTrust(c fiber.Ctx, id uuid.UUID, previou
 	pinsCleared := false
 	if len(pins) > 0 && failure == nil {
 		if err := h.queries.DeleteSSHKnownHostsForCluster(c.Context(), id); err != nil {
-			slog.Error("failed to clear pinned SSH host keys on re-home",
-				"cluster_id", id, "error", err)
-			failure = fiber.NewError(fiber.StatusInternalServerError, "Failed to clear pinned SSH host keys")
+			failure = InternalError(err, "Failed to clear pinned SSH host keys")
 		} else {
 			pinsCleared = true
 		}
@@ -1212,7 +1195,7 @@ func (h *ClusterHandler) VerifyCertificate(c fiber.Ctx, p *apischema.Params) err
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "Cluster not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get cluster")
+		return InternalError(err, "Failed to get cluster")
 	}
 
 	// Re-check before dialling. allowPrivate is true because the address is
@@ -1269,7 +1252,7 @@ func (h *ClusterHandler) VerifyCertificate(c fiber.Ctx, p *apischema.Params) err
 		ApiUrl:         cluster.ApiUrl,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to update cluster fingerprint")
+		return InternalError(err, "Failed to update cluster fingerprint")
 	}
 	if rows == 0 {
 		return fiber.NewError(fiber.StatusConflict,
@@ -1304,7 +1287,7 @@ func (h *ClusterHandler) VerifyCertificate(c fiber.Ctx, p *apischema.Params) err
 func (h *ClusterHandler) attestedFingerprint(c fiber.Ctx, cluster db.Cluster) (string, error) {
 	endpoints, err := h.queries.ListNodeEndpoints(c.Context(), cluster.ID)
 	if err != nil {
-		return "", fiber.NewError(fiber.StatusInternalServerError, "Failed to list cluster nodes")
+		return "", InternalError(err, "Failed to list cluster nodes")
 	}
 
 	// nodes.ssl_fingerprint describes pveproxy's certificate only, so it can
@@ -1399,7 +1382,7 @@ func (h *ClusterHandler) AcceptClusterName(c fiber.Ctx, p *apischema.Params) err
 	name := p.String("cluster_name")
 	n, err := h.queries.AcceptClusterCorosyncName(c.Context(), db.AcceptClusterCorosyncNameParams{ID: id, Reported: name})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to accept the cluster name")
+		return InternalError(err, "Failed to accept the cluster name")
 	}
 	if n == 0 {
 		return fiber.NewError(fiber.StatusConflict,

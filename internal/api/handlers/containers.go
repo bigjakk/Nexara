@@ -88,7 +88,7 @@ func (h *ContainerHandler) ListByCluster(c fiber.Ctx, p *apischema.Params) error
 
 	cts, err := h.queries.ListContainersByCluster(c.Context(), clusterID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list containers")
+		return InternalError(err, "Failed to list containers")
 	}
 
 	resp := make([]vmResponse, len(cts))
@@ -111,7 +111,7 @@ func (h *ContainerHandler) GetContainer(c fiber.Ctx, p *apischema.Params) error 
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "Container not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get container")
+		return InternalError(err, "Failed to get container")
 	}
 	// A container id says nothing about which cluster it is in, while the
 	// route's permission middleware authorized the cluster in the PATH — so
@@ -491,7 +491,7 @@ func (h *ContainerHandler) resolveCT(c fiber.Ctx, clusterID, ctID uuid.UUID) (db
 		if errors.Is(err, pgx.ErrNoRows) {
 			return zeroCT, zeroNode, zeroCluster, nil, fiber.NewError(fiber.StatusNotFound, "Container not found")
 		}
-		return zeroCT, zeroNode, zeroCluster, nil, fiber.NewError(fiber.StatusInternalServerError, "Failed to get container")
+		return zeroCT, zeroNode, zeroCluster, nil, InternalError(err, "Failed to get container")
 	}
 
 	if ct.ClusterID != clusterID {
@@ -500,7 +500,7 @@ func (h *ContainerHandler) resolveCT(c fiber.Ctx, clusterID, ctID uuid.UUID) (db
 
 	node, err := h.queries.GetNode(c.Context(), ct.NodeID)
 	if err != nil {
-		return zeroCT, zeroNode, zeroCluster, nil, fiber.NewError(fiber.StatusInternalServerError, "Failed to get node for container")
+		return zeroCT, zeroNode, zeroCluster, nil, InternalError(err, "Failed to get node for container")
 	}
 
 	cluster, err := h.queries.GetCluster(c.Context(), clusterID)
@@ -508,7 +508,7 @@ func (h *ContainerHandler) resolveCT(c fiber.Ctx, clusterID, ctID uuid.UUID) (db
 		if errors.Is(err, pgx.ErrNoRows) {
 			return zeroCT, zeroNode, zeroCluster, nil, fiber.NewError(fiber.StatusNotFound, "Cluster not found")
 		}
-		return zeroCT, zeroNode, zeroCluster, nil, fiber.NewError(fiber.StatusInternalServerError, "Failed to get cluster")
+		return zeroCT, zeroNode, zeroCluster, nil, InternalError(err, "Failed to get cluster")
 	}
 
 	pxClient, err := CreateProxmoxClient(c, h.queries, h.encryptionKey, clusterID)

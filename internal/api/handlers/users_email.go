@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 
@@ -59,12 +60,14 @@ const (
 		"and the rights a handover needs on their clusters."
 )
 
-// dbFailure answers a database failure: 503 when it was away, else 500.
-func dbFailure(err error, message string) error {
+// dbFailure answers a database failure and has it logged once, as what: 503 when the
+// database was away, logged here, else a 500, which LogFailedRequest logs.
+func dbFailure(err error, message, what string, attrs ...any) error {
 	if isTransientDBError(err) {
+		slog.Warn(what, append(attrs, "error", err)...)
 		return fiber.NewError(fiber.StatusServiceUnavailable, message)
 	}
-	return fiber.NewError(fiber.StatusInternalServerError, message)
+	return InternalError(fmt.Errorf("%s: %w", what, err), message, attrs...)
 }
 
 // emailFacts is what an account holds that decides who may change its address.
@@ -154,7 +157,7 @@ func (h *UserHandler) prepareEmailChange(c fiber.Ctx, user db.User, email string
 	}
 	facts, err := emailFactsOf(c.Context(), h.queries, user)
 	if err != nil {
-		return nil, fiber.NewError(fiber.StatusInternalServerError, "Failed to check the account")
+		return nil, InternalError(err, "Failed to check the account")
 	}
 	if callerID, _ := c.Locals("user_id").(uuid.UUID); callerID != user.ID {
 		if err := requireEmailChange(c, facts); err != nil {
@@ -181,8 +184,7 @@ func (h *UserHandler) changeEmail(c fiber.Ctx, profile db.UpdateUserProfileParam
 	defer cancel()
 
 	notDone := func(step string, err error) (db.User, []uuid.UUID, bool, error) {
-		slog.Warn("change email: could not "+step+"; nothing was changed", "user_id", profile.ID, "error", err)
-		return db.User{}, nil, false, dbFailure(err, emailNotDoneMessage)
+		return db.User{}, nil, false, dbFailure(err, emailNotDoneMessage, "change email: could not "+step+"; nothing was changed", "user_id", profile.ID)
 	}
 	tx, err := h.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
@@ -232,8 +234,11 @@ func (h *UserHandler) changeEmail(c fiber.Ctx, profile db.UpdateUserProfileParam
 		if !commitOutcomeUnknown(err) {
 			return notDone("commit", err)
 		}
-		slog.Error("change email: the commit's outcome is UNCONFIRMED", "user_id", profile.ID, "error", err)
-		return db.User{}, nil, true, dbFailure(err, emailUnconfirmedMessage)
+		if isTransientDBError(err) {
+			slog.Error("change email: the commit's outcome is UNCONFIRMED", "user_id", profile.ID, "error", err)
+			return db.User{}, nil, true, fiber.NewError(fiber.StatusServiceUnavailable, emailUnconfirmedMessage)
+		}
+		return db.User{}, nil, true, InternalError(fmt.Errorf("the commit's outcome is UNCONFIRMED: %w", err), emailUnconfirmedMessage, "user_id", profile.ID)
 	}
 	return user, revoked, false, nil
 }

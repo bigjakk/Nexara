@@ -108,7 +108,7 @@ func (h *PBSHandler) Create(c fiber.Ctx, p *apischema.Params) error {
 
 	encrypted, err := crypto.Encrypt(p.String("token_secret"), h.encryptionKey)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to encrypt token secret")
+		return InternalError(err, "Failed to encrypt token secret")
 	}
 	paired, err := h.tokenClusterURL(c, clusterID)
 	if err != nil {
@@ -125,7 +125,7 @@ func (h *PBSHandler) Create(c fiber.Ctx, p *apischema.Params) error {
 		TokenClusterApiUrl:   paired,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to create PBS server")
+		return InternalError(err, "Failed to create PBS server")
 	}
 
 	AuditLog(c, h.queries, h.eventPub,
@@ -148,7 +148,7 @@ func (h *PBSHandler) List(c fiber.Ctx, _ *apischema.Params) error {
 
 	servers, err := h.queries.ListPBSServers(c.Context())
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list PBS servers")
+		return InternalError(err, "Failed to list PBS servers")
 	}
 
 	resp := make([]pbsResponse, 0, len(servers))
@@ -180,7 +180,7 @@ func (h *PBSHandler) ListByCluster(c fiber.Ctx, p *apischema.Params) error {
 
 	servers, err := h.queries.ListPBSServersByCluster(c.Context(), pgtype.UUID{Bytes: clusterID, Valid: true})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list PBS servers")
+		return InternalError(err, "Failed to list PBS servers")
 	}
 
 	resp := make([]pbsResponse, len(servers))
@@ -206,7 +206,7 @@ func (h *PBSHandler) tokenClusterURL(c fiber.Ctx, clusterID pgtype.UUID) (string
 		return "", fiber.NewError(fiber.StatusNotFound, "Cluster not found")
 	}
 	if err != nil {
-		return "", fiber.NewError(fiber.StatusInternalServerError, "Failed to get cluster")
+		return "", InternalError(err, "Failed to get cluster")
 	}
 	return cluster.ApiUrl, nil
 }
@@ -227,7 +227,7 @@ func (h *PBSHandler) Get(c fiber.Ctx, p *apischema.Params) error {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "PBS server not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get PBS server")
+		return InternalError(err, "Failed to get PBS server")
 	}
 
 	if pbs.ClusterID.Valid {
@@ -271,7 +271,7 @@ func (h *PBSHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "PBS server not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get PBS server")
+		return InternalError(err, "Failed to get PBS server")
 	}
 
 	if existing.ClusterID.Valid {
@@ -331,7 +331,7 @@ func (h *PBSHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 	if secretSupplied {
 		encrypted, err := crypto.Encrypt(suppliedSecret, h.encryptionKey)
 		if err != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to encrypt token secret")
+			return InternalError(err, "Failed to encrypt token secret")
 		}
 		params.TokenSecretEncrypted = encrypted
 	}
@@ -389,7 +389,7 @@ func (h *PBSHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 		return fiber.NewError(fiber.StatusConflict, "The server changed since it was read. Reload and try again.")
 	}
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to update PBS server")
+		return InternalError(err, "Failed to update PBS server")
 	}
 
 	if cache := proxmoxCacheFromCtx(c); cache != nil {
@@ -417,7 +417,7 @@ func (h *PBSHandler) Delete(c fiber.Ctx, p *apischema.Params) error {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "PBS server not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get PBS server")
+		return InternalError(err, "Failed to get PBS server")
 	}
 
 	if existing.ClusterID.Valid {
@@ -433,7 +433,7 @@ func (h *PBSHandler) Delete(c fiber.Ctx, p *apischema.Params) error {
 		pbsAuditName(existing.Name))
 
 	if err := h.queries.DeletePBSServer(c.Context(), id); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to delete PBS server")
+		return InternalError(err, "Failed to delete PBS server")
 	}
 
 	if cache := proxmoxCacheFromCtx(c); cache != nil {

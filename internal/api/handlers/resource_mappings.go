@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -425,7 +424,7 @@ func eachWithin[T any](budget context.Context, workers int, items []T, work, ski
 	run := func(item T) {
 		defer func() {
 			if r := recover(); r != nil {
-				slog.Error("a mapping check panicked", "panic", r, "stack", string(debug.Stack()))
+				slog.Error("a mapping check panicked", "panic", r)
 				failed(item)
 			}
 		}()

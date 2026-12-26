@@ -27,6 +27,7 @@ import (
 	"github.com/bigjakk/nexara/internal/portalmove"
 	"github.com/bigjakk/nexara/internal/proxmox"
 	proxsyslog "github.com/bigjakk/nexara/internal/syslog"
+	"github.com/bigjakk/nexara/internal/timings"
 )
 
 // Server is the API server that holds all dependencies.
@@ -65,6 +66,8 @@ type Server struct {
 
 	// logs are the log files the access log is written to besides stdout; nil keeps none.
 	logs *logfile.Logs
+	// timings is told how long each request took; nil records none.
+	timings *timings.Recorder
 
 	config                 *config.Config
 	db                     *pgxpool.Pool
@@ -221,7 +224,7 @@ func New(a *nexapp.App) *Server {
 	// Apply the refresh-cookie Secure policy (SECURE_COOKIES) once, before serving.
 	handlers.SetCookieSecureMode(cfg.SecureCookies)
 
-	s := &Server{config: cfg, db: a.Pool, redis: a.Redis, queries: d.queries, eventPub: d.eventPub, logs: a.Logs}
+	s := &Server{config: cfg, db: a.Pool, redis: a.Redis, queries: d.queries, eventPub: d.eventPub, logs: a.Logs, timings: a.Timings}
 	// Only a real *db.Queries: a nil one stored in the interface would be a
 	// non-nil NodeLookup, and mountRegistry could no longer tell that none was
 	// configured. The routes that need it are built only when queries exist
@@ -553,7 +556,7 @@ func (s *Server) registerSettingsAndKeys(d *serverDeps) {
 	if d.hasDB() {
 		s.settingsHandler = handlers.NewSettingsHandler(d.queries, d.eventPub, d.cfg.DataDir)
 		s.supportHandler = handlers.NewSupportHandler(handlers.SupportDeps{
-			Queries: d.queries, Pool: d.pool, Redis: d.rdb, EventPub: d.eventPub, Config: d.cfg, Logs: d.app.Logs,
+			Queries: d.queries, Pool: d.pool, Redis: d.rdb, EventPub: d.eventPub, Config: d.cfg, Logs: d.app.Logs, Timings: d.app.Timings,
 			Versions: func(ctx context.Context) (any, error) { return nexdb.ReadVersions(ctx, d.pool) },
 			Build:    handlers.SupportBuild{Version: Version, Commit: Commit, BuildTime: BuildTime},
 		})

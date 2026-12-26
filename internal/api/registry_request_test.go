@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -13,7 +14,6 @@ import (
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/gofiber/fiber/v3/middleware/recover"
 	"github.com/google/uuid"
 	"github.com/valyala/fasthttp"
 
@@ -762,41 +762,51 @@ func TestRegistryRefusesAnUntypedBodyWhereJSONWasDeclared(t *testing.T) {
 	}
 }
 
-// TestRegistryLogsAHandlerPanic covers the diagnosis gap the Params
-// accessors create by design: they panic on a handler bug, the app-level
-// recover middleware runs with EnableStackTrace false, and errorHandler
-// drops everything that is not a *fiber.Error. Without this the operator
-// gets a bare 500 and the server records nothing at all.
-func TestRegistryLogsAHandlerPanic(t *testing.T) {
-	app := fiber.New(fiber.Config{ErrorHandler: errorHandler})
-	app.Use(recover.New())
-
-	reg := NewRegistry()
-	reg.Register(Endpoint{
-		Method:      fiber.MethodGet,
-		Path:        "/api/v1/widgets",
-		Description: "Read a parameter it does not declare.",
-		Group:       "Widgets",
-		Permissions: Permissions{SelfService: "synthetic route"},
-		Parameters:  apischema.Properties{},
-		Handler: func(_ fiber.Ctx, p *apischema.Params) error {
-			// The handler bug Params is built to make loud.
+// TestAFailedRequestIsLogged: a request that ends in a 500 is on the server log once, whether
+// its handler panicked (the Params accessors do, on an undeclared key), returned an error it
+// did not make a *fiber.Error, whose text the caller never sees, or answered the 500 itself. An
+// InternalError's cause is on that line, down to the first when one 500 came of another.
+func TestAFailedRequestIsLogged(t *testing.T) {
+	for _, tt := range []struct {
+		name, line, cause string
+		handler           Handler
+	}{
+		{"a panic", "a request panicked", "undeclared", func(_ fiber.Ctx, p *apischema.Params) error {
 			return errors.New(p.String("undeclared"))
-		},
-	})
-	mountRegistry(app, reg, noAuth(), nil, everySessionIsLive())
+		}},
+		{"a plain error", "a request failed", "list widgets", func(fiber.Ctx, *apischema.Params) error {
+			return errors.New("list widgets: no answer")
+		}},
+		{"a 500 of the handler's own", "a request failed", "Internal Server Error", func(fiber.Ctx, *apischema.Params) error {
+			return fiber.NewError(fiber.StatusInternalServerError)
+		}},
+		{"a 500 with its cause", "a request failed", `cluster_id=c1 cause="read the widget: Failed to look up the node: connection refused"`, func(fiber.Ctx, *apischema.Params) error {
+			lookup := handlers.InternalError(errors.New("connection refused"), "Failed to look up the node", "cluster_id", "c1")
+			return handlers.InternalError(fmt.Errorf("read the widget: %w", lookup), "Internal Server Error")
+		}},
+	} {
+		app := fiber.New(fiber.Config{ErrorHandler: errorHandler})
+		app.Use(recoverPanics())
+		reg := NewRegistry()
+		reg.Register(Endpoint{
+			Method:      fiber.MethodGet,
+			Path:        "/api/v1/widgets",
+			Description: "Fail.",
+			Group:       "Widgets",
+			Permissions: Permissions{SelfService: "synthetic route"},
+			Parameters:  apischema.Properties{},
+			Handler:     tt.handler,
+		})
+		mountRegistry(app, reg, noAuth(), nil, everySessionIsLive())
 
-	logged := captureSlog(t)
-
-	status, _ := send(t, app, httptest.NewRequest(http.MethodGet, "/api/v1/widgets", nil))
-	if status != fiber.StatusInternalServerError {
-		t.Fatalf("status = %d, want 500", status)
-	}
-
-	out := logged()
-	for _, want := range []string{"registry handler panicked", "/api/v1/widgets", "undeclared"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("server log = %q, want it to record %q", out, want)
+		logged := captureSlog(t)
+		status, env := send(t, app, httptest.NewRequest(http.MethodGet, "/api/v1/widgets", nil))
+		if status != fiber.StatusInternalServerError || env.Message != "Internal Server Error" {
+			t.Errorf("%s: answered %d %q, want a 500 that says nothing of the cause", tt.name, status, env.Message)
+		}
+		out := logged()
+		if strings.Count(out, "\n") != 1 || !strings.Contains(out, tt.line) || !strings.Contains(out, "/api/v1/widgets") || !strings.Contains(out, tt.cause) {
+			t.Errorf("%s: the server log has %q, want one line %q with the path and %q", tt.name, out, tt.line, tt.cause)
 		}
 	}
 }

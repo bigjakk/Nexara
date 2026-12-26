@@ -25,6 +25,7 @@ import (
 	"github.com/bigjakk/nexara/internal/events"
 	"github.com/bigjakk/nexara/internal/proxmox"
 	"github.com/bigjakk/nexara/internal/safeconv"
+	"github.com/bigjakk/nexara/internal/timings"
 )
 
 // staleVMGrace is how long a guest must go unseen on an otherwise-healthy node
@@ -382,6 +383,7 @@ type Syncer struct {
 	healthMonitor        *HealthMonitor
 	eventPub             eventPublisher
 	alertNotifier        alertResolveNotifier // sends a resolved alert's "resolved"; nil sends none
+	timings              *timings.Recorder    // how long each pass takes (SetTimings); nil records none
 	logger               *slog.Logger
 	outages              outages     // each cluster's current outage, told once (outage.go)
 	pbsOutages           outages     // each PBS server's, for the server log only
@@ -462,6 +464,17 @@ type alertResolveNotifier interface {
 func (s *Syncer) SetAlertResolveNotifier(n alertResolveNotifier) {
 	s.alertNotifier = n
 }
+
+// SetTimings attaches what records how long each cluster's and PBS server's passes take, and
+// the ones left out because the last had not ended.
+func (s *Syncer) SetTimings(r *timings.Recorder) { s.timings = r }
+
+// The passes, as the server log's timings name them.
+const (
+	fullSyncWork = "cluster sync"
+	fastSyncWork = "fast cluster sync"
+	pbsSyncWork  = "PBS sync"
+)
 
 // SetEventPublisher attaches an event publisher for status change notifications.
 func (s *Syncer) SetEventPublisher(pub eventPublisher) {
@@ -1817,12 +1830,15 @@ func (s *Syncer) SyncAllPBS(ctx context.Context, emit func(*PBSMetricResult)) {
 	var wg sync.WaitGroup
 	for _, server := range servers {
 		if _, running := s.pbsSyncInFlight.LoadOrStore(server.ID, struct{}{}); running {
+			s.timings.Skipped(pbsSyncWork, server.Name)
 			continue
 		}
 		wg.Add(1)
 		go func(server db.PbsServer) {
 			defer wg.Done()
 			defer s.pbsSyncInFlight.Delete(server.ID)
+			started, failed := time.Now(), true
+			defer func() { s.timings.Pass(pbsSyncWork, server.Name, time.Since(started), failed) }()
 			defer func() {
 				if r := recover(); r != nil {
 					s.logger.Error("PBS server sync panicked",
@@ -1851,6 +1867,7 @@ func (s *Syncer) SyncAllPBS(ctx context.Context, emit func(*PBSMetricResult)) {
 			if result != nil {
 				emit(result)
 			}
+			failed = false
 		}(server)
 	}
 	wg.Wait()
@@ -2297,12 +2314,15 @@ func (s *Syncer) SyncAll(ctx context.Context, emit func(*ClusterMetricResult)) {
 	var wg sync.WaitGroup
 	for _, cluster := range clusters {
 		if _, running := s.fullSyncInFlight.LoadOrStore(cluster.ID, struct{}{}); running {
+			s.timings.Skipped(fullSyncWork, cluster.Name)
 			continue
 		}
 		wg.Add(1)
 		go func(cluster db.Cluster) {
 			defer wg.Done()
 			defer s.fullSyncInFlight.Delete(cluster.ID)
+			started, failed := time.Now(), true
+			defer func() { s.timings.Pass(fullSyncWork, cluster.Name, time.Since(started), failed) }()
 			defer func() {
 				if r := recover(); r != nil {
 					s.logger.Error("cluster sync panicked",
@@ -2332,6 +2352,7 @@ func (s *Syncer) SyncAll(ctx context.Context, emit func(*ClusterMetricResult)) {
 			}
 			s.syncSucceeded(ctx, cluster)
 			emit(result)
+			failed = false
 		}(cluster)
 	}
 	wg.Wait()

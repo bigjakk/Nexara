@@ -59,7 +59,7 @@ func (h *NutHandler) AddFeed(c fiber.Ctx, p *apischema.Params) error {
 	case isUniqueViolation(err):
 		return fiber.NewError(fiber.StatusConflict, "This UPS already powers a load by that name")
 	case err != nil:
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to add what the UPS powers")
+		return InternalError(err, "Failed to add what the UPS powers")
 	}
 	h.auditFeed(c, dev, feed, "ups_feed_added", nil)
 	return c.Status(fiber.StatusCreated).JSON(upsFeedOf(feed))
@@ -82,7 +82,7 @@ func (h *NutHandler) RemoveFeed(c fiber.Ctx, p *apischema.Params) error {
 	case errors.Is(err, pgx.ErrNoRows):
 		return fiber.NewError(fiber.StatusNotFound, "Feed not found")
 	case err != nil:
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to remove what the UPS powers")
+		return InternalError(err, "Failed to remove what the UPS powers")
 	}
 	h.auditFeed(c, dev, feed, "ups_feed_removed", nil)
 	return c.SendStatus(fiber.StatusNoContent)
@@ -106,7 +106,7 @@ func (h *NutHandler) UpdateFeed(c fiber.Ctx, p *apischema.Params) error {
 	case errors.Is(err, pgx.ErrNoRows):
 		return fiber.NewError(fiber.StatusNotFound, "Feed not found")
 	case err != nil:
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to change what the UPS powers")
+		return InternalError(err, "Failed to change what the UPS powers")
 	}
 	h.auditFeed(c, dev, updated, "ups_feed_updated", map[string]any{"protected_elsewhere": elsewhere})
 	return c.JSON(upsFeedOf(updated))
@@ -132,7 +132,7 @@ func (h *NutHandler) authorizedFeed(c fiber.Ctx, p *apischema.Params) (db.ListUp
 		return db.ListUpsDevicesRow{}, db.UpsFeed{}, fiber.NewError(fiber.StatusNotFound, "Feed not found")
 	}
 	if err != nil {
-		return db.ListUpsDevicesRow{}, db.UpsFeed{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to read what the UPS powers")
+		return db.ListUpsDevicesRow{}, db.UpsFeed{}, InternalError(err, "Failed to read what the UPS powers")
 	}
 	if feed.ClusterID.Valid {
 		ok, err := hasClusterPerm(c, "view", "node", uuid.UUID(feed.ClusterID.Bytes))
@@ -222,7 +222,7 @@ func (h *NutHandler) SetHostNode(c fiber.Ctx, p *apischema.Params) error {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "NUT server not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to set the NUT server's host node")
+		return InternalError(err, "Failed to set the NUT server's host node")
 	}
 	// On the node's cluster, like a feed, and on the cluster that lost its host
 	// as well when that is another one; each row names only its own cluster's node.

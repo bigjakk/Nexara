@@ -132,7 +132,7 @@ func callerManagesUsers(c fiber.Ctx) bool {
 func (h *UserHandler) List(c fiber.Ctx, _ *apischema.Params) error {
 	users, err := h.queries.ListUsersWithRoles(c.Context())
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list users")
+		return InternalError(err, "Failed to list users")
 	}
 	showLinks := callerManagesUsers(c)
 	// Which accounts hold portal machines is the staff's to know, in the clusters where the
@@ -148,12 +148,12 @@ func (h *UserHandler) List(c fiber.Ctx, _ *apischema.Params) error {
 			vmAccess, verr := accessibleClusters(c, "view", "vm")
 			ctAccess, cerr := accessibleClusters(c, "view", "container")
 			if verr != nil || cerr != nil {
-				return fiber.NewError(fiber.StatusInternalServerError, "Failed to list users")
+				return InternalError(errors.Join(verr, cerr), "Failed to list users")
 			}
 			counts, err := h.queries.CountPortalMachinesByUser(c.Context(), db.CountPortalMachinesByUserParams{
 				UserIds: ids, ClusterIds: scope, VmClusterIds: vmAccess.ScopedIDs(), ContainerClusterIds: ctAccess.ScopedIDs()})
 			if err != nil {
-				return fiber.NewError(fiber.StatusInternalServerError, "Failed to list users")
+				return InternalError(err, "Failed to list users")
 			}
 			portalMachines = make(map[uuid.UUID]int64, len(counts))
 			for _, n := range counts {
@@ -166,7 +166,7 @@ func (h *UserHandler) List(c fiber.Ctx, _ *apischema.Params) error {
 	if showLinks {
 		rows, err := h.queries.ListServiceUserKeyUse(c.Context())
 		if err != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to list users")
+			return InternalError(err, "Failed to list users")
 		}
 		for _, r := range rows {
 			keyUse[r.UserID] = r
@@ -220,12 +220,12 @@ func (h *UserHandler) Get(c fiber.Ctx, p *apischema.Params) error {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "User not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get user")
+		return InternalError(err, "Failed to get user")
 	}
 
 	roles, err := h.globalRoleNames(c.Context(), id)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get user")
+		return InternalError(err, "Failed to get user")
 	}
 
 	return c.JSON(userListResponse{
@@ -286,7 +286,7 @@ func (h *UserHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "User not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get user")
+		return InternalError(err, "Failed to get user")
 	}
 
 	// Tristate reads throughout: every refusal below keys on the field having
@@ -381,7 +381,7 @@ func (h *UserHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 	default:
 		user, err = h.queries.UpdateUserProfile(c.Context(), profile)
 		if err != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to update user")
+			return InternalError(err, "Failed to update user")
 		}
 	}
 
@@ -562,9 +562,7 @@ func deactivationNotDone(step string, userID uuid.UUID, err error) error {
 			"user_id", userID, "error", err)
 		return fiber.NewError(fiber.StatusServiceUnavailable, deactivationNotDoneUnavailableMessage)
 	}
-	slog.Error("deactivate user: failed to "+step+"; the account was not changed",
-		"user_id", userID, "error", err)
-	return fiber.NewError(fiber.StatusInternalServerError, deactivationNotDoneMessage)
+	return InternalError(fmt.Errorf("deactivate user: failed to %s: %w", step, err), deactivationNotDoneMessage, "user_id", userID)
 }
 
 // deactivationCommitUnconfirmed answers a COMMIT that went out and whose answer was
@@ -579,9 +577,8 @@ func deactivationCommitUnconfirmed(userID uuid.UUID, err error) error {
 			"user_id", userID, "error", err)
 		return fiber.NewError(fiber.StatusServiceUnavailable, deactivationUnconfirmedMessage)
 	}
-	slog.Error("deactivate user: the commit failed; its outcome is UNCONFIRMED — the account may be deactivated and its sessions ended",
-		"user_id", userID, "error", err)
-	return fiber.NewError(fiber.StatusInternalServerError, deactivationUnconfirmedMessage)
+	return InternalError(fmt.Errorf("deactivate user: the commit failed; its outcome is UNCONFIRMED — the account may be deactivated and its sessions ended: %w", err),
+		deactivationUnconfirmedMessage, "user_id", userID)
 }
 
 // followUpDuration is the deadline of one follow-up: authFollowUpTimeout unless a
@@ -621,7 +618,7 @@ func (h *UserHandler) ResetSSOLink(c fiber.Ctx, p *apischema.Params) error {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "User not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get user")
+		return InternalError(err, "Failed to get user")
 	}
 
 	revoked, unconfirmed, err := h.resetSSOLinks(c, ssoLinkNotResetMessage, func(ctx context.Context, qx *db.Queries) ([]uuid.UUID, error) {
@@ -675,7 +672,7 @@ func (h *UserHandler) ResetDirectoryLink(c fiber.Ctx, p *apischema.Params) error
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "User not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get user")
+		return InternalError(err, "Failed to get user")
 	}
 
 	revoked, unconfirmed, err := h.resetSSOLinks(c, directoryLinkNotResetMessage, func(ctx context.Context, qx *db.Queries) ([]uuid.UUID, error) {
@@ -779,11 +776,11 @@ func (h *UserHandler) resetSSOLinks(c fiber.Ctx, notReset string, clearLinks fun
 		if !commitOutcomeUnknown(err) {
 			return nil, false, ssoLinkNotReset(err, notReset)
 		}
-		slog.Error("reset sso link: the commit's outcome is UNCONFIRMED", "error", err)
 		if isTransientDBError(err) {
+			slog.Error("reset sso link: the commit's outcome is UNCONFIRMED", "error", err)
 			return nil, true, fiber.NewError(fiber.StatusServiceUnavailable, ssoLinkUnconfirmedMessage)
 		}
-		return nil, true, fiber.NewError(fiber.StatusInternalServerError, ssoLinkUnconfirmedMessage)
+		return nil, true, InternalError(fmt.Errorf("the commit's outcome is UNCONFIRMED: %w", err), ssoLinkUnconfirmedMessage)
 	}
 	return revoked, false, nil
 }
@@ -799,11 +796,11 @@ const (
 // ssoLinkNotReset answers a reset that rolled back with message: 503 when the database
 // was away (isTransientDBError), else 500.
 func ssoLinkNotReset(err error, message string) error {
-	slog.Warn("reset sso link: not done; nothing was changed", "error", err)
 	if isTransientDBError(err) {
+		slog.Warn("reset sso link: not done; nothing was changed", "error", err)
 		return fiber.NewError(fiber.StatusServiceUnavailable, message)
 	}
-	return fiber.NewError(fiber.StatusInternalServerError, message)
+	return InternalError(err, message)
 }
 
 // forgetSessions drops the Redis rows of revoked sessions under a follow-up deadline.

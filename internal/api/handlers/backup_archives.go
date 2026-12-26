@@ -123,11 +123,11 @@ func (h *BackupHandler) ListClusterBackupArchives(c fiber.Ctx, p *apischema.Para
 		ClusterID: clusterID, Vmid: safeconv.Int32(int(p.Int("vmid"))),
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list backup archives")
+		return InternalError(err, "Failed to list backup archives")
 	}
 	listings, err := h.queries.ListPVEBackupListingsByCluster(c.Context(), clusterID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list backup storages")
+		return InternalError(err, "Failed to list backup storages")
 	}
 
 	out := guestArchiveList{Items: make([]pveArchive, 0, len(rows)), Listings: make([]pveListing, 0, len(listings))}
@@ -182,7 +182,7 @@ func (h *BackupHandler) ListBackupArchives(c fiber.Ctx, p *apischema.Params) err
 		AccessibleClusterIds: ids, ClusterID: filter,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list backup archives")
+		return InternalError(err, "Failed to list backup archives")
 	}
 	items := make([]pveArchiveListed, 0, len(rows))
 	for _, r := range rows {
@@ -220,7 +220,7 @@ func (h *BackupHandler) ListBackupStorages(c fiber.Ctx, p *apischema.Params) err
 	}
 	rows, err := h.queries.ListPVEBackupStorages(c.Context(), ids)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list backup storages")
+		return InternalError(err, "Failed to list backup storages")
 	}
 	items := make([]pveStorage, 0, len(rows))
 	for _, r := range rows {
@@ -276,7 +276,7 @@ func (h *BackupHandler) archiveFor(c fiber.Ctx, clusterID uuid.UUID, ref archive
 		return a, fiber.NewError(fiber.StatusNotFound, "Nexara has not listed this backup archive. Refresh the list and try again.")
 	}
 	if err != nil {
-		return a, fiber.NewError(fiber.StatusInternalServerError, "Failed to read the backup archive")
+		return a, InternalError(err, "Failed to read the backup archive")
 	}
 	if a.ListingState != "listed" {
 		return a, fiber.NewError(fiber.StatusConflict, fmt.Sprintf(
@@ -298,12 +298,12 @@ func (h *BackupHandler) archiveNode(c fiber.Ctx, clusterID uuid.UUID, a db.GetPV
 func (h *BackupHandler) listingNode(c fiber.Ctx, clusterID uuid.UUID, storage, node, listedThrough string) (string, error) {
 	nodes, err := h.queries.ListNodesByCluster(c.Context(), clusterID)
 	if err != nil {
-		return "", fiber.NewError(fiber.StatusInternalServerError, "Failed to list nodes")
+		return "", InternalError(err, "Failed to list nodes")
 	}
 	var pools []db.StoragePool
 	if node == "" {
 		if pools, err = h.queries.ListStoragePoolsByCluster(c.Context(), clusterID); err != nil {
-			return "", fiber.NewError(fiber.StatusInternalServerError, "Failed to list storage pools")
+			return "", InternalError(err, "Failed to list storage pools")
 		}
 	}
 	read := backuparchive.ReadNode(storage, node, listedThrough, nodes, pools)
@@ -322,11 +322,11 @@ func (h *BackupHandler) listingNode(c fiber.Ctx, clusterID uuid.UUID, storage, n
 func (h *BackupHandler) storageReachableFrom(c fiber.Ctx, clusterID uuid.UUID, storage, node string) error {
 	nodes, err := h.queries.ListNodesByCluster(c.Context(), clusterID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list nodes")
+		return InternalError(err, "Failed to list nodes")
 	}
 	pools, err := h.queries.ListStoragePoolsByCluster(c.Context(), clusterID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list storage pools")
+		return InternalError(err, "Failed to list storage pools")
 	}
 	if !backuparchive.ActiveOn(storage, node, nodes, pools) {
 		return fiber.NewError(fiber.StatusConflict, fmt.Sprintf(
@@ -685,7 +685,7 @@ func (h *BackupHandler) GetClusterSnapshotIdentity(c fiber.Ctx, p *apischema.Par
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "PBS server not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get PBS server")
+		return InternalError(err, "Failed to get PBS server")
 	}
 	client, err := CreateProxmoxClient(c, h.queries, h.encryptionKey, clusterID)
 	if err != nil {
@@ -834,7 +834,7 @@ func pruneRequestOf(p *apischema.Params) proxmox.PruneBackupsRequest {
 func (h *BackupHandler) pruneNode(c fiber.Ctx, clusterID uuid.UUID, storage, node string) (string, error) {
 	listings, err := h.queries.ListPVEBackupListingsByCluster(c.Context(), clusterID)
 	if err != nil {
-		return "", fiber.NewError(fiber.StatusInternalServerError, "Failed to read the backup listings")
+		return "", InternalError(err, "Failed to read the backup listings")
 	}
 	i := slices.IndexFunc(listings, func(l db.PveBackupListing) bool { return l.Storage == storage && l.Node == node })
 	if i < 0 {
@@ -967,7 +967,7 @@ func (h *BackupHandler) RefreshBackupArchives(c fiber.Ctx, p *apischema.Params) 
 		return fiber.NewError(fiber.StatusNotFound, "Cluster not found")
 	}
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get cluster")
+		return InternalError(err, "Failed to get cluster")
 	}
 	if !cluster.IsActive {
 		return fiber.NewError(fiber.StatusConflict, "This cluster is inactive, and Nexara lists nothing on it.")

@@ -48,12 +48,12 @@ func reassignTarget(c fiber.Ctx, q *db.Queries, clusterID uuid.UUID, k reassignK
 		if err == nil || errors.Is(err, pgx.ErrNoRows) {
 			return db.Vm{}, fiber.NewError(fiber.StatusBadRequest, fmt.Sprintf("could not find target %s %d", k.label, targetVMID))
 		}
-		return db.Vm{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to get the target guest")
+		return db.Vm{}, InternalError(err, "Failed to get the target guest")
 	}
 	if target.NodeID != source.NodeID {
 		targetNode, err := q.GetNode(c.Context(), target.NodeID)
 		if err != nil {
-			return db.Vm{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to get the target guest's node")
+			return db.Vm{}, InternalError(err, "Failed to get the target guest's node")
 		}
 		return db.Vm{}, fiber.NewError(fiber.StatusBadRequest, fmt.Sprintf(k.sameNodeMsg, sourceNode.Name, targetNode.Name))
 	}

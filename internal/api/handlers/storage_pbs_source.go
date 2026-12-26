@@ -68,7 +68,7 @@ func (h *StorageHandler) pbsSourceSettings(c fiber.Ctx, clusterID, pbsID uuid.UU
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, db.Cluster{}, fiber.NewError(fiber.StatusNotFound, "PBS server not found")
 		}
-		return nil, db.Cluster{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to get PBS server")
+		return nil, db.Cluster{}, InternalError(err, "Failed to get PBS server")
 	}
 	if ok, err := pbsServerPerm(c, server, "view"); err != nil {
 		return nil, db.Cluster{}, err
@@ -90,7 +90,7 @@ func (h *StorageHandler) pbsSourceSettings(c fiber.Ctx, clusterID, pbsID uuid.UU
 		return nil, db.Cluster{}, fiber.NewError(fiber.StatusNotFound, "Cluster not found")
 	}
 	if err != nil {
-		return nil, db.Cluster{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to get cluster")
+		return nil, db.Cluster{}, InternalError(err, "Failed to get cluster")
 	}
 	if server.TokenClusterApiUrl == "" || server.TokenClusterApiUrl != cluster.ApiUrl {
 		return nil, db.Cluster{}, fiber.NewError(fiber.StatusConflict,
@@ -104,7 +104,7 @@ func (h *StorageHandler) pbsSourceSettings(c fiber.Ctx, clusterID, pbsID uuid.UU
 	}
 	secret, err := crypto.Decrypt(server.TokenSecretEncrypted, h.encryptionKey)
 	if err != nil {
-		return nil, db.Cluster{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to decrypt PBS credentials")
+		return nil, db.Cluster{}, InternalError(err, "Failed to decrypt PBS credentials")
 	}
 	settings.Set("username", server.TokenID)
 	settings.Set("password", secret)
@@ -133,7 +133,7 @@ func pbsServerPerm(c fiber.Ctx, server db.PbsServer, action string) (bool, error
 func pbsConnectionSettings(apiURL, fingerprint string) (url.Values, error) {
 	u, err := url.Parse(apiURL)
 	if err != nil || u.Hostname() == "" {
-		return nil, fiber.NewError(fiber.StatusInternalServerError, "The PBS server's API URL cannot be read")
+		return nil, InternalError(err, "The PBS server's API URL cannot be read")
 	}
 	settings := url.Values{}
 	settings.Set("server", u.Hostname())

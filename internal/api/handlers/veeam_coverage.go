@@ -67,7 +67,7 @@ func (h *VeeamHandler) ListOrphanedObjects(c fiber.Ctx, p *apischema.Params) err
 
 	rows, err := h.queries.ListVeeamOrphanedObjects(c.Context(), server.ID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list orphaned Veeam objects")
+		return InternalError(err, "Failed to list orphaned Veeam objects")
 	}
 
 	resp := make([]veeamOrphanResponse, 0, len(rows))
@@ -167,7 +167,7 @@ func (h *VeeamHandler) MapBackupObjectGuest(c fiber.Ctx, p *apischema.Params) er
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "Backup object not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to resolve the backup object")
+		return InternalError(err, "Failed to resolve the backup object")
 	}
 	if !scope.permitsVeeamCluster(object.VeeamClusterRef) {
 		return fiber.NewError(fiber.StatusNotFound, "Backup object not found")
@@ -211,7 +211,7 @@ func (h *VeeamHandler) MapBackupObjectGuest(c fiber.Ctx, p *apischema.Params) er
 			if errors.Is(gErr, pgx.ErrNoRows) {
 				return fiber.NewError(fiber.StatusNotFound, "Guest not found on that cluster")
 			}
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to resolve the guest")
+			return InternalError(gErr, "Failed to resolve the guest")
 		}
 		guestName = guest.Name
 		target = pgtype.UUID{Bytes: *targetCluster, Valid: true}
@@ -228,7 +228,7 @@ func (h *VeeamHandler) MapBackupObjectGuest(c fiber.Ctx, p *apischema.Params) er
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "Backup object not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to map the backup object")
+		return InternalError(err, "Failed to map the backup object")
 	}
 
 	// Clearing hands the row back to automatic resolution, so re-run it now
@@ -335,7 +335,7 @@ func (h *VeeamHandler) GetGuestVeeamProtection(c fiber.Ctx, p *apischema.Params)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "VM not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get VM")
+		return InternalError(err, "Failed to get VM")
 	}
 	// A guest id from another cluster must not be readable through this
 	// cluster's authorization.
@@ -348,7 +348,7 @@ func (h *VeeamHandler) GetGuestVeeamProtection(c fiber.Ctx, p *apischema.Params)
 		Vmid:      vm.Vmid,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to load Veeam protection")
+		return InternalError(err, "Failed to load Veeam protection")
 	}
 
 	resp := veeamGuestProtectionResponse{
@@ -373,7 +373,7 @@ func (h *VeeamHandler) GetGuestVeeamProtection(c fiber.Ctx, p *apischema.Params)
 		RowLimit:  maxVeeamGuestRestorePoints,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to load restore points")
+		return InternalError(err, "Failed to load restore points")
 	}
 	// `point` rather than the `p` this loop used to bind: p is the request's
 	// parameters now, and shadowing it inside the loop would give one letter two

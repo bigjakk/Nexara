@@ -171,7 +171,7 @@ func (h *NotificationDLQHandler) List(c fiber.Ctx, p *apischema.Params) error {
 		OffsetVal:     safeconv.Int32(int(p.Int("offset"))),
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list DLQ entries")
+		return InternalError(err, "Failed to list DLQ entries")
 	}
 
 	hiddenPayload := hiddenPayloadReader(c)
@@ -305,7 +305,7 @@ func (h *NotificationDLQHandler) Summary(c fiber.Ctx, _ *apischema.Params) error
 	}
 	row, err := h.queries.CountNotificationDLQByState(c.Context(), hidden)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to count DLQ entries")
+		return InternalError(err, "Failed to count DLQ entries")
 	}
 	return c.JSON(fiber.Map{
 		"pending":      row.PendingCount,
@@ -346,7 +346,7 @@ func (h *NotificationDLQHandler) Retry(c fiber.Ctx, p *apischema.Params) error {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "DLQ entry not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to load DLQ entry")
+		return InternalError(err, "Failed to load DLQ entry")
 	}
 	if row.ClusterID.Valid {
 		if err := requireClusterPerm(c, "manage", "notification_dlq", uuid.UUID(row.ClusterID.Bytes)); err != nil {
@@ -396,7 +396,7 @@ func (h *NotificationDLQHandler) Dismiss(c fiber.Ctx, p *apischema.Params) error
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "DLQ entry not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to load DLQ entry")
+		return InternalError(err, "Failed to load DLQ entry")
 	}
 	if row.ClusterID.Valid {
 		if err := requireClusterPerm(c, "manage", "notification_dlq", uuid.UUID(row.ClusterID.Bytes)); err != nil {
@@ -405,7 +405,7 @@ func (h *NotificationDLQHandler) Dismiss(c fiber.Ctx, p *apischema.Params) error
 	}
 
 	if err := h.queries.DismissNotificationDLQ(c.Context(), id); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to dismiss DLQ entry")
+		return InternalError(err, "Failed to dismiss DLQ entry")
 	}
 
 	AuditLog(c, h.queries, h.eventPub, row.ClusterID, "notification_dlq", id.String(), "dlq_dismissed", nil)
@@ -425,7 +425,7 @@ func (h *NotificationDLQHandler) Delete(c fiber.Ctx, p *apischema.Params) error 
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "DLQ entry not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to load DLQ entry")
+		return InternalError(err, "Failed to load DLQ entry")
 	}
 	if row.ClusterID.Valid {
 		if err := requireClusterPerm(c, "manage", "notification_dlq", uuid.UUID(row.ClusterID.Bytes)); err != nil {
@@ -434,7 +434,7 @@ func (h *NotificationDLQHandler) Delete(c fiber.Ctx, p *apischema.Params) error 
 	}
 
 	if err := h.queries.DeleteNotificationDLQ(c.Context(), id); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to delete DLQ entry")
+		return InternalError(err, "Failed to delete DLQ entry")
 	}
 
 	AuditLog(c, h.queries, h.eventPub, row.ClusterID, "notification_dlq", id.String(), "dlq_deleted", nil)

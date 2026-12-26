@@ -37,7 +37,7 @@ import (
 func parseParamUUID(value string) (uuid.UUID, error) {
 	id, err := uuid.Parse(value)
 	if err != nil {
-		return uuid.Nil, fiber.NewError(fiber.StatusInternalServerError, "Request validation failed")
+		return uuid.Nil, InternalError(err, "Request validation failed")
 	}
 	return id, nil
 }
@@ -129,7 +129,7 @@ func intListFromStrings(values []string) ([]int, error) {
 	for _, v := range values {
 		n, err := strconv.Atoi(v)
 		if err != nil {
-			return nil, fiber.NewError(fiber.StatusInternalServerError, "Request validation failed")
+			return nil, InternalError(err, "Request validation failed")
 		}
 		out = append(out, n)
 	}
@@ -155,7 +155,7 @@ func uuidListFromStrings(values []string) ([]uuid.UUID, error) {
 	for _, v := range values {
 		id, err := uuid.Parse(v)
 		if err != nil {
-			return nil, fiber.NewError(fiber.StatusInternalServerError, "Request validation failed")
+			return nil, InternalError(err, "Request validation failed")
 		}
 		out = append(out, id)
 	}

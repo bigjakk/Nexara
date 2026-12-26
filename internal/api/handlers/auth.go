@@ -589,7 +589,7 @@ func (h *AuthHandler) Register(c fiber.Ctx) error {
 	// administrator's is not.
 	tx, err := h.pool.BeginTx(c.Context(), pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to start transaction")
+		return InternalError(err, "Failed to start transaction")
 	}
 	// Rollback runs after request context is already cancelled on a happy
 	// commit (no-op since the tx is closed) or after an early return on
@@ -610,14 +610,14 @@ func (h *AuthHandler) Register(c fiber.Ctx) error {
 	// authoritative answer for this candidate registration. Lock auto-
 	// releases on COMMIT/ROLLBACK.
 	if _, err := tx.Exec(c.Context(), "SELECT pg_advisory_xact_lock($1)", firstUserAdvisoryLockKey); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to acquire registration lock")
+		return InternalError(err, "Failed to acquire registration lock")
 	}
 
 	q := h.queries.WithTx(tx)
 
 	count, err := q.CountUsers(c.Context())
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to check user count")
+		return InternalError(err, "Failed to check user count")
 	}
 
 	// Whether this is the bootstrap registration (no account exists yet) or an
@@ -630,7 +630,7 @@ func (h *AuthHandler) Register(c fiber.Ctx) error {
 		role = "admin"
 	} else {
 		if permErr != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Permission check failed")
+			return InternalError(permErr, "Permission check failed")
 		}
 		if !mayCreate {
 			// Reject before bcrypt — this is the entire point of #17.
@@ -642,7 +642,7 @@ func (h *AuthHandler) Register(c fiber.Ctx) error {
 	// as a duplicate, under the advisory lock, so two registrations cannot both pass.
 	taken, err := q.EmailTakenIgnoringCase(c.Context(), req.Email)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to check the email address")
+		return InternalError(err, "Failed to check the email address")
 	}
 	if taken {
 		return fiber.NewError(fiber.StatusConflict, "Email already registered")
@@ -663,7 +663,7 @@ func (h *AuthHandler) Register(c fiber.Ctx) error {
 		if errors.Is(err, auth.ErrPasswordTooShort) || errors.Is(err, auth.ErrPasswordTooLong) || errors.Is(err, auth.ErrPasswordWeak) {
 			return fiber.NewError(fiber.StatusBadRequest, err.Error())
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to process password")
+		return InternalError(err, "Failed to process password")
 	}
 
 	displayName := req.DisplayName
@@ -682,7 +682,7 @@ func (h *AuthHandler) Register(c fiber.Ctx) error {
 		if isDuplicateKeyError(err) {
 			return fiber.NewError(fiber.StatusConflict, "Email already registered")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to create user")
+		return InternalError(err, "Failed to create user")
 	}
 
 	// The RBAC role (admin -> Admin, user -> Viewer unless the request asked for none)
@@ -700,13 +700,12 @@ func (h *AuthHandler) Register(c fiber.Ctx) error {
 			RoleID:    rbacRoleID,
 			ScopeType: "global",
 		}); err != nil {
-			slog.Error("register: could not assign the account's role; the account was not created", "error", err)
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to assign the account's role; no account was created")
+			return InternalError(err, "Failed to assign the account's role; no account was created")
 		}
 	}
 
 	if err := tx.Commit(c.Context()); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to commit registration")
+		return InternalError(err, "Failed to commit registration")
 	}
 
 	// An administrator created this account for someone else. The administrator is
@@ -746,7 +745,7 @@ func (h *AuthHandler) Register(c fiber.Ctx) error {
 
 	refreshToken, err := h.jwtService.GenerateRefreshToken()
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to generate refresh token")
+		return InternalError(err, "Failed to generate refresh token")
 	}
 
 	// The account was created a moment ago, in this very request, so the epoch on
@@ -779,7 +778,7 @@ func (h *AuthHandler) Register(c fiber.Ctx) error {
 	// Minted once the session exists: the token names it (see issueTokens).
 	accessToken, expiresAt, err := h.jwtService.GenerateAccessToken(user.ID, user.Email, user.Role, session.ID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to generate access token")
+		return InternalError(err, "Failed to generate access token")
 	}
 
 	details, _ := json.Marshal(map[string]string{"email": user.Email, "role": user.Role})
@@ -883,7 +882,7 @@ func (h *AuthHandler) Login(c fiber.Ctx, p *apischema.Params) error {
 	}
 	if err != nil {
 		if !errors.Is(err, pgx.ErrNoRows) {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to look up user")
+			return InternalError(err, "Failed to look up user")
 		}
 		// No local user with this email. If LDAP is enabled, try it —
 		// the LDAP path handles JIT-provisioning of new directory users.
@@ -1160,8 +1159,7 @@ func (h *AuthHandler) ProveDirectoryPassword(c fiber.Ctx, userID uuid.UUID, pass
 	}
 	authCfg, err := h.ldapHandler.BuildLDAPConfigFromDB(ldapCfg)
 	if err != nil {
-		slog.Error("two-factor setup: the stored LDAP configuration is not usable", "user_id", userID, "error", err)
-		return fiber.NewError(fiber.StatusInternalServerError, totpSetupFailedMessage)
+		return InternalError(fmt.Errorf("the stored LDAP configuration is not usable: %w", err), totpSetupFailedMessage, "user_id", userID)
 	}
 
 	dir, err := h.ldapHandler.openSignIn(authCfg)
@@ -1519,7 +1517,7 @@ func (h *AuthHandler) writeDirectoryIdentity(c fiber.Ctx, cfgID uuid.UUID, user 
 func (h *AuthHandler) FinishDirectorySignInAfterSecondFactor(c fiber.Ctx, userID uuid.UUID, e *pendingDirectoryEntry) (db.User, error) {
 	user, err := h.queries.GetUserByID(c.Context(), userID)
 	if err != nil {
-		return db.User{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to complete the sign-in")
+		return db.User{}, InternalError(err, "Failed to complete the sign-in")
 	}
 	cfg, err := h.queries.GetEnabledLDAPConfig(c.Context())
 	if err != nil || cfg.ID.String() != e.ConfigID {
@@ -1538,8 +1536,8 @@ func (h *AuthHandler) FinishDirectorySignInAfterSecondFactor(c fiber.Ctx, userID
 		return db.User{}, fiber.NewError(fiber.StatusForbidden, ldapEntryMismatchMessage)
 	}
 	if err != nil {
-		slog.Error("ldap sign-in after the second factor: could not bind the account", "user_id", userID, "reason", ldapLinkFailureClass(err))
-		return db.User{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to complete the sign-in")
+		return db.User{}, InternalError(fmt.Errorf("bind the account to its directory entry: %w", err), "Failed to complete the sign-in",
+			"user_id", userID, "reason", ldapLinkFailureClass(err))
 	}
 	// The name and the roles the password step held back, as a sign-in without a second
 	// factor applies them (provisionLDAPUser).
@@ -1622,9 +1620,7 @@ func sessionNotCreated(userID uuid.UUID, err error) error {
 			"user_id", userID, "error", err)
 		return fiber.NewError(fiber.StatusServiceUnavailable, signInUnavailableMessage)
 	default:
-		slog.Error("sign-in: creating the session failed; answering 500, nothing was issued",
-			"user_id", userID, "error", err)
-		return fiber.NewError(fiber.StatusInternalServerError, signInFailedMessage)
+		return InternalError(fmt.Errorf("create the session: %w", err), signInFailedMessage, "user_id", userID)
 	}
 }
 
@@ -1650,7 +1646,7 @@ func sessionNotCreated(userID uuid.UUID, err error) error {
 func (h *AuthHandler) issueTokens(c fiber.Ctx, user db.User, epoch int64, auditAction string) error {
 	refreshToken, err := h.jwtService.GenerateRefreshToken()
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to generate refresh token")
+		return InternalError(err, "Failed to generate refresh token")
 	}
 
 	ctx, cancel := h.dbContext(c)
@@ -1682,7 +1678,7 @@ func (h *AuthHandler) issueTokens(c fiber.Ctx, user db.User, epoch int64, auditA
 	// Signing cannot fail for an HMAC key, so no session is left without a token.
 	accessToken, expiresAt, err := h.jwtService.GenerateAccessToken(user.ID, user.Email, user.Role, session.ID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to generate access token")
+		return InternalError(err, "Failed to generate access token")
 	}
 
 	details, _ := json.Marshal(map[string]string{"email": user.Email, "ip": c.IP()})
@@ -1904,7 +1900,7 @@ func (h *AuthHandler) ConsoleToken(c fiber.Ctx, p *apischema.Params) error {
 		consoleTokenTTL,
 	)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to mint console token")
+		return InternalError(err, "Failed to mint console token")
 	}
 
 	// Honour silent only for VNC types — the "preview thumbnail" use case.
@@ -2031,7 +2027,7 @@ func (h *AuthHandler) WSToken(c fiber.Ctx, _ *apischema.Params) error {
 	const wsHubTokenTTL = 60 * time.Second
 	token, _, err := h.jwtService.GenerateWSHubToken(user.ID, user.Email, user.Role, cred, wsHubTokenTTL)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to mint ws token")
+		return InternalError(err, "Failed to mint ws token")
 	}
 
 	return c.JSON(wsTokenResponse{
@@ -2205,12 +2201,12 @@ func (h *AuthHandler) Refresh(c fiber.Ctx, p *apischema.Params) error {
 
 	accessToken, expiresAt, err := h.jwtService.GenerateAccessToken(user.ID, user.Email, user.Role, session.ID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to generate access token")
+		return InternalError(err, "Failed to generate access token")
 	}
 
 	newRefreshToken, err := h.jwtService.GenerateRefreshToken()
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to generate refresh token")
+		return InternalError(err, "Failed to generate refresh token")
 	}
 
 	// The rotation is the one step that has to be atomic with the question "is
@@ -2428,21 +2424,20 @@ func releaseTx(tx pgx.Tx, who string) func() {
 // unreachable, too busy or out of its bound is a 503, "nothing was decided,
 // retry"; anything else is a defect and a 500, which says so and is not worth
 // retrying. Neither touches the cookie or the session, and neither reports
-// success; both log, with the session id where it is known — it is what lets an
-// operator find the session that was being refreshed — and never a token or a
-// hash.
+// success; both reach the log, with the session id where it is known — it is what
+// lets an operator find the session that was being refreshed — and never a token or
+// a hash.
 //
 // what names the step in the log, message is the 500's text.
 func refreshDBFailed(what, message string, sessionID uuid.UUID, err error) error {
 	if isTransientDBError(err) {
 		return refreshLookupFailed(what, sessionID, err)
 	}
+	err = fmt.Errorf("refresh: %s failed; leaving the cookie alone: %w", what, err)
 	if sessionID == uuid.Nil {
-		slog.Error("refresh: "+what+" failed; answering 500 and leaving the cookie alone", "error", err)
-	} else {
-		slog.Error("refresh: "+what+" failed; answering 500 and leaving the cookie alone", "session_id", sessionID, "error", err)
+		return InternalError(err, message)
 	}
-	return fiber.NewError(fiber.StatusInternalServerError, message)
+	return InternalError(err, message, "session_id", sessionID)
 }
 
 // refreshCommitFailed answers a COMMIT of the refresh that returned an error. The
@@ -2462,9 +2457,8 @@ func refreshCommitFailed(sessionID uuid.UUID, err error) error {
 			"session_id", sessionID, "error", err)
 		return fiber.NewError(fiber.StatusServiceUnavailable, "Could not verify the refresh token right now; please retry shortly")
 	}
-	slog.Error("refresh: commit failed; its outcome is UNCONFIRMED — the session may have been rotated although this client will not receive the new cookie; answering 500 and leaving the cookie alone",
-		"session_id", sessionID, "error", err)
-	return fiber.NewError(fiber.StatusInternalServerError, "Failed to commit refresh")
+	return InternalError(fmt.Errorf("refresh: commit failed; its outcome is UNCONFIRMED — the session may have been rotated although this client will not receive the new cookie; leaving the cookie alone: %w", err),
+		"Failed to commit refresh", "session_id", sessionID)
 }
 
 // revokeRefusedSession ends the session of a refresh that was refused because of
@@ -2707,8 +2701,7 @@ func (h *AuthHandler) Logout(c fiber.Ctx) error {
 			slog.Warn("logout: session lookup failed, nothing revoked", "error", err)
 			return fiber.NewError(fiber.StatusServiceUnavailable, logoutUnconfirmedMessage)
 		}
-		slog.Error("logout: session lookup failed, nothing revoked", "error", err)
-		return fiber.NewError(fiber.StatusInternalServerError, logoutUnconfirmedMessage)
+		return InternalError(fmt.Errorf("logout: session lookup failed, nothing revoked: %w", err), logoutUnconfirmedMessage)
 	}
 
 	// The session is someone else's when the request names a caller and it is not
@@ -2734,8 +2727,7 @@ func (h *AuthHandler) Logout(c fiber.Ctx) error {
 			slog.Warn("logout: revoking the session did not complete", "session_id", session.ID, "error", err)
 			return fiber.NewError(fiber.StatusServiceUnavailable, logoutUnconfirmedMessage)
 		}
-		slog.Error("logout: revoking the session failed", "session_id", session.ID, "error", err)
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to revoke session")
+		return InternalError(err, "Failed to revoke session", "session_id", session.ID)
 	}
 
 	var details json.RawMessage
@@ -2835,8 +2827,7 @@ func (h *AuthHandler) LogoutAll(c fiber.Ctx, _ *apischema.Params) error {
 			slog.Warn("logout-all: revoking the sessions did not complete", "user_id", userID, "error", err)
 			return fiber.NewError(fiber.StatusServiceUnavailable, logoutAllUnconfirmedMessage)
 		}
-		slog.Error("logout-all: revoking the sessions failed", "user_id", userID, "error", err)
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to revoke sessions")
+		return InternalError(err, "Failed to revoke sessions", "user_id", userID)
 	}
 
 	if clearCookie {
@@ -2855,7 +2846,7 @@ func (h *AuthHandler) LogoutAll(c fiber.Ctx, _ *apischema.Params) error {
 func (h *AuthHandler) SetupStatus(c fiber.Ctx, _ *apischema.Params) error {
 	count, err := h.queries.CountUsers(c.Context())
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to check user count")
+		return InternalError(err, "Failed to check user count")
 	}
 	return c.JSON(fiber.Map{
 		"needs_setup": count == 0,
@@ -2959,12 +2950,12 @@ func (h *AuthHandler) OIDCTokenExchange(c fiber.Ctx, p *apischema.Params) error 
 
 	var exchangeData map[string]string
 	if err := json.Unmarshal([]byte(data), &exchangeData); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Invalid exchange data")
+		return InternalError(err, "Invalid exchange data")
 	}
 
 	userID, err := uuid.Parse(exchangeData["user_id"])
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Invalid user in exchange data")
+		return InternalError(err, "Invalid user in exchange data")
 	}
 
 	epoch, err := strconv.ParseInt(exchangeData[oidcExchangeEpochKey], 10, 64)
@@ -2979,13 +2970,13 @@ func (h *AuthHandler) OIDCTokenExchange(c fiber.Ctx, p *apischema.Params) error 
 	if raw, ok := exchangeData[oidcExchangeIdentityKey]; ok {
 		deferred = new(pendingSSOIdentity)
 		if err := json.Unmarshal([]byte(raw), deferred); err != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Invalid exchange data")
+			return InternalError(err, "Invalid exchange data")
 		}
 	}
 
 	user, err := h.queries.GetUserByID(c.Context(), userID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "User not found")
+		return InternalError(err, "User not found")
 	}
 
 	if !user.IsActive {
@@ -3032,7 +3023,7 @@ func (h *AuthHandler) issueOrTOTP(c fiber.Ctx, user db.User, epoch int64, auditA
 	if user.TotpSecret.Valid && h.totpHandler != nil {
 		token, err := h.totpHandler.CreateTOTPPendingToken(c.Context(), user.ID, epoch, auditAction, sso, callbackEmail, directory)
 		if err != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to create TOTP challenge")
+			return InternalError(err, "Failed to create TOTP challenge")
 		}
 		return c.JSON(totpRequiredResponse{
 			TOTPRequired:     true,
@@ -3075,7 +3066,7 @@ func (h *AuthHandler) GetMe(c fiber.Ctx, _ *apischema.Params) error {
 
 	user, err := h.queries.GetUserByID(c.Context(), userID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to fetch user")
+		return InternalError(err, "Failed to fetch user")
 	}
 
 	return c.JSON(profileResponse{
@@ -3099,7 +3090,7 @@ func (h *AuthHandler) UpdateProfile(c fiber.Ctx, p *apischema.Params) error {
 
 	user, err := h.queries.GetUserByID(c.Context(), userID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to fetch user")
+		return InternalError(err, "Failed to fetch user")
 	}
 
 	if user.AuthSource != "local" {
@@ -3119,7 +3110,7 @@ func (h *AuthHandler) UpdateProfile(c fiber.Ctx, p *apischema.Params) error {
 		DisplayName: displayName,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to update profile")
+		return InternalError(err, "Failed to update profile")
 	}
 
 	details, _ := json.Marshal(map[string]string{"display_name": displayName})
@@ -3259,7 +3250,7 @@ func (h *AuthHandler) ChangePassword(c fiber.Ctx, p *apischema.Params) error {
 		if errors.Is(hashErr, auth.ErrPasswordTooShort) || errors.Is(hashErr, auth.ErrPasswordTooLong) || errors.Is(hashErr, auth.ErrPasswordWeak) {
 			return fiber.NewError(fiber.StatusBadRequest, hashErr.Error())
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to process password")
+		return InternalError(hashErr, "Failed to process password")
 	}
 
 	tx, err := h.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}) // named, not defaulted: see auth.RevokeAllUserSessionsIn
@@ -3348,9 +3339,7 @@ func passwordNotChanged(step string, userID uuid.UUID, err error) error {
 			"user_id", userID, "error", err)
 		return fiber.NewError(fiber.StatusServiceUnavailable, passwordNotChangedUnavailableMessage)
 	}
-	slog.Error("change password: failed to "+step+"; the password was not changed",
-		"user_id", userID, "error", err)
-	return fiber.NewError(fiber.StatusInternalServerError, passwordNotChangedMessage)
+	return InternalError(fmt.Errorf("change password: failed to %s: %w", step, err), passwordNotChangedMessage, "user_id", userID)
 }
 
 // passwordChangedMeanwhile answers an update that matched no row: the password the
@@ -3458,7 +3447,6 @@ func passwordCommitUnconfirmed(userID uuid.UUID, err error) error {
 			"user_id", userID, "error", err)
 		return fiber.NewError(fiber.StatusServiceUnavailable, passwordChangeUnconfirmedMessage)
 	}
-	slog.Error("change password: the commit failed; its outcome is UNCONFIRMED — the password and the end of the user's sessions may both have taken effect",
-		"user_id", userID, "error", err)
-	return fiber.NewError(fiber.StatusInternalServerError, passwordChangeUnconfirmedMessage)
+	return InternalError(fmt.Errorf("change password: the commit failed; its outcome is UNCONFIRMED — the password and the end of the user's sessions may both have taken effect: %w", err),
+		passwordChangeUnconfirmedMessage, "user_id", userID)
 }

@@ -68,15 +68,15 @@ func (h *NutHandler) loadPower(c fiber.Ctx) (*upsPower, error) {
 	// status stops counting as current.
 	feeds, err := h.queries.ListUpsFeeds(ctx, time.Now().Add(-max(2*time.Minute, 3*h.nodeSyncInterval)))
 	if err != nil {
-		return nil, fiber.NewError(fiber.StatusInternalServerError, "Failed to list what UPS devices power")
+		return nil, InternalError(err, "Failed to list what UPS devices power")
 	}
 	clients, err := h.queries.ListUpsClients(ctx)
 	if err != nil {
-		return nil, fiber.NewError(fiber.StatusInternalServerError, "Failed to list UPS logins")
+		return nil, InternalError(err, "Failed to list UPS logins")
 	}
 	addrs, err := h.queries.ListNodeLoginAddresses(ctx)
 	if err != nil {
-		return nil, fiber.NewError(fiber.StatusInternalServerError, "Failed to list node addresses")
+		return nil, InternalError(err, "Failed to list node addresses")
 	}
 	pw := &upsPower{
 		feeds: map[uuid.UUID][]db.ListUpsFeedsRow{}, clients: map[uuid.UUID][]db.UpsClient{},

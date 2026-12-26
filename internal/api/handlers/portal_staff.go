@@ -526,8 +526,7 @@ func staffError(c fiber.Ctx, err error) error {
 	case errors.Is(err, portal.ErrInviteRateLimited):
 		return portalFail(c, fiber.StatusTooManyRequests, "too_many_invites", "Too many invites in the last hour. Try again later.", nil)
 	}
-	slog.Error("portal staff change failed", "error", err)
-	return fiber.NewError(fiber.StatusInternalServerError, "The change could not be made")
+	return InternalError(err, "The change could not be made")
 }
 
 // guestKind is the RBAC resource of a guest type.
@@ -1640,8 +1639,7 @@ func (h *PortalStaffHandler) Machines(c fiber.Ctx, _ *apischema.Params) error {
 	}
 	rows, err := h.q.ListPortalAdminMachines(c.Context(), ids)
 	if err != nil {
-		slog.Error("portal machines list failed", "error", err)
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list the portal's machines")
+		return InternalError(err, "Failed to list the portal's machines")
 	}
 	// A row shows only to a caller who may view that kind of guest in its cluster.
 	canView := map[string]clusterAccess{}

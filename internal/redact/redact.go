@@ -106,6 +106,10 @@ var (
 	secretNameRe  = regexp.MustCompile(`(?i)` + secretWords)
 	// secretPathRe is a name whose value is the path of a secret, not the secret.
 	secretPathRe = regexp.MustCompile(`(?:password|passwd|passphrase|secret|token|key)[_-]?file$`)
+	// sourceFileRe is a source file's name and the colon a stack trace puts after it, and
+	// positionRe what follows: the line, or the line and column, of a crash.
+	sourceFileRe = regexp.MustCompile(`\.(?:go|js):$`)
+	positionRe   = regexp.MustCompile(`^\d+(?::\d+)?(?:[\s)]|$)`)
 	cephAuthRe   = regexp.MustCompile(`(\bauth\(key=)(?:\(set\)|[^)\s]+)`)
 	cephKeyRe    = regexp.MustCompile(`\bAQ[A-Za-z0-9+/]{36}==`)
 	// keyLineRe is a line that is a key and its value, as a Ceph keyring ("key = …") and
@@ -180,9 +184,9 @@ func replaceTokens(re *regexp.Regexp, s string) string {
 
 // replaceValues keeps as Set the value valueRe reads right after each name nameRe
 // finds, except after a name that holds none: a secret's path (secretfile=,
-// --password-file: secretPathRe) and the token id that ends a UPID. The names are
-// found in one pass and a value is read only where it is kept, so the work stays
-// linear in the text however many names it holds.
+// --password-file: secretPathRe), a source file's in a stack trace and the token id
+// that ends a UPID. The names are found in one pass and a value is read only where it
+// is kept, so the work stays linear in the text however many names it holds.
 func replaceValues(nameRe, valueRe *regexp.Regexp, s string) string {
 	var b strings.Builder
 	w := words{s: s}
@@ -194,7 +198,8 @@ func replaceValues(nameRe, valueRe *regexp.Regexp, s string) string {
 		}
 		name := strings.ToLower(strings.TrimRight(s[start:end], " \t=:>\"'\\"))
 		sep := start + strings.IndexAny(s[start:end], "=:")
-		if secretPathRe.MatchString(name) || sep >= start && s[sep] == ':' && w.upidColon(sep) {
+		if secretPathRe.MatchString(name) || sourceFileRe.MatchString(s[start:end]) && positionRe.MatchString(s[end:]) ||
+			sep >= start && s[sep] == ':' && w.upidColon(sep) {
 			continue
 		}
 		v := valueRe.FindStringIndex(s[end:])

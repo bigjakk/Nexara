@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"context"
-	"log/slog"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -54,11 +53,7 @@ func nodeMembership(q NodeLookup, clusterID uuid.UUID) func(context.Context, str
 	return func(ctx context.Context, node string) (bool, error) {
 		member, err := nodemember.Check(ctx, q, clusterID, node)
 		if err != nil {
-			// The error handler logs nothing, so without this a database
-			// outage would read as an unexplained 500 on every route that
-			// names a node.
-			slog.Error("node membership lookup failed", "cluster_id", clusterID, "error", err)
-			return false, fiber.NewError(fiber.StatusInternalServerError, "Failed to look up the node")
+			return false, InternalError(err, "Failed to look up the node", "cluster_id", clusterID)
 		}
 		return member, nil
 	}

@@ -2865,7 +2865,7 @@ type Querier interface {
 	// first among equals.
 	ListMostActiveGuests(ctx context.Context, arg ListMostActiveGuestsParams) ([]int32, error)
 	// The two below feed the support bundle's connection list.
-	// Every node and when Nexara last saw it.
+	// Every node, when Nexara last saw it and how many guests it has.
 	ListNodeConnections(ctx context.Context) ([]ListNodeConnectionsRow, error)
 	ListNodeDisksByNode(ctx context.Context, nodeID uuid.UUID) ([]NodeDisk, error)
 	// status is included so callers can prefer a member that is actually up when

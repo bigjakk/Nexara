@@ -3,6 +3,7 @@ package redisutil
 import (
 	"context"
 	"fmt"
+	"log/slog"
 )
 
 // BoundedByContext runs call and stops WAITING for it when ctx ends, answering
@@ -14,7 +15,7 @@ import (
 // call runs on a goroutine of its own and the caller waits for whichever comes
 // first. The call given up on is not cancelled: it ends when the client's own
 // timeout ends it, and its answer goes into a buffered channel nobody reads. A
-// panic in it is recovered into an error, since nothing is waiting on it.
+// panic in it is logged and recovered into an error, which nobody may be waiting for.
 func BoundedByContext[T any](ctx context.Context, call func(context.Context) (T, error)) (T, error) {
 	type outcome struct {
 		value T
@@ -24,6 +25,7 @@ func BoundedByContext[T any](ctx context.Context, call func(context.Context) (T,
 	go func() {
 		defer func() {
 			if r := recover(); r != nil {
+				slog.Error("a Redis call panicked", "panic", r)
 				done <- outcome{err: fmt.Errorf("the Redis call panicked: %v", r)}
 			}
 		}()

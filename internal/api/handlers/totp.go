@@ -225,21 +225,20 @@ func (h *TOTPHandler) BeginSSOStepUp(c fiber.Ctx, _ *apischema.Params) error {
 	}
 	row, err := h.queries.GetUserTOTPSecret(c.Context(), userID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to check TOTP status")
+		return InternalError(err, "Failed to check TOTP status")
 	}
 	if row.TotpSecret.Valid {
 		return fiber.NewError(fiber.StatusConflict, "TOTP is already enabled")
 	}
 	user, err := h.queries.GetUserByID(c.Context(), userID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get user")
+		return InternalError(err, "Failed to get user")
 	}
 	if user.AuthSource != "oidc" {
 		return fiber.NewError(fiber.StatusForbidden, "Only an account that signs in through single sign-on confirms with its identity provider")
 	}
 	if h.startSSOStepUp == nil {
-		slog.Error("two-factor setup: no SSO step-up is wired, so no single sign-on account can begin a setup", "user_id", userID)
-		return fiber.NewError(fiber.StatusInternalServerError, totpSetupFailedMessage)
+		return InternalError(errors.New("no SSO step-up is wired, so no single sign-on account can begin a setup"), totpSetupFailedMessage)
 	}
 	redirectURL, err := h.startSSOStepUp(c, userID, sessionID)
 	if err != nil {
@@ -263,7 +262,7 @@ func (h *TOTPHandler) BeginSetup(c fiber.Ctx, p *apischema.Params) error {
 
 	row, err := h.queries.GetUserTOTPSecret(c.Context(), userID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to check TOTP status")
+		return InternalError(err, "Failed to check TOTP status")
 	}
 	if row.TotpSecret.Valid {
 		return fiber.NewError(fiber.StatusConflict, "TOTP is already enabled")
@@ -271,7 +270,7 @@ func (h *TOTPHandler) BeginSetup(c fiber.Ctx, p *apischema.Params) error {
 
 	user, err := h.queries.GetUserByID(c.Context(), userID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get user")
+		return InternalError(err, "Failed to get user")
 	}
 	if err := h.confirmItIsTheOwner(c, user, p.String("current_password")); err != nil {
 		return err
@@ -279,12 +278,12 @@ func (h *TOTPHandler) BeginSetup(c fiber.Ctx, p *apischema.Params) error {
 
 	encrypted, otpauthURL, plainSecret, err := h.totpService.GenerateSecret(user.Email)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to generate TOTP secret")
+		return InternalError(err, "Failed to generate TOTP secret")
 	}
 
 	key := totpSetupKey(userID)
 	if err := h.rdb.Set(c.Context(), key, encrypted, totpSetupTTL).Err(); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to store setup data")
+		return InternalError(err, "Failed to store setup data")
 	}
 	// Wipe any leftover counter from a prior setup attempt so the user gets a
 	// fresh budget on this enrollment.
@@ -325,8 +324,7 @@ func (h *TOTPHandler) confirmItIsTheOwner(c fiber.Ctx, user db.User, password st
 			return fiber.NewError(fiber.StatusBadRequest, totpPasswordRequiredMessage)
 		}
 		if h.proveCurrentPassword == nil {
-			slog.Error("two-factor setup: no current-password check is wired, so no local account can begin a setup", "user_id", user.ID)
-			return fiber.NewError(fiber.StatusInternalServerError, totpSetupFailedMessage)
+			return InternalError(errors.New("no current-password check is wired, so no local account can begin a setup"), totpSetupFailedMessage)
 		}
 		return h.proveCurrentPassword(c, user.ID, password)
 	}
@@ -335,8 +333,7 @@ func (h *TOTPHandler) confirmItIsTheOwner(c fiber.Ctx, user db.User, password st
 			return fiber.NewError(fiber.StatusBadRequest, totpDirectoryPasswordRequiredMessage)
 		}
 		if h.proveDirectoryPassword == nil {
-			slog.Error("two-factor setup: no directory-password check is wired, so no directory account can begin a setup", "user_id", user.ID)
-			return fiber.NewError(fiber.StatusInternalServerError, totpSetupFailedMessage)
+			return InternalError(errors.New("no directory-password check is wired, so no directory account can begin a setup"), totpSetupFailedMessage)
 		}
 		return h.proveDirectoryPassword(c, user.ID, password)
 	}
@@ -412,7 +409,7 @@ func (h *TOTPHandler) ConfirmSetup(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		// Don't fail-open on the budget side either: if Redis can't track
 		// the counter, refuse rather than allow unlimited attempts.
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to record attempt")
+		return InternalError(err, "Failed to record attempt")
 	}
 	if attempts == 1 {
 		_ = h.rdb.Expire(c.Context(), attemptsKey, totpSetupTTL).Err()
@@ -424,7 +421,7 @@ func (h *TOTPHandler) ConfirmSetup(c fiber.Ctx, p *apischema.Params) error {
 
 	valid, err := h.totpService.ValidateCode(encrypted, code)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to validate code")
+		return InternalError(err, "Failed to validate code")
 	}
 	if !valid {
 		c.Locals(audit.LocalRefusalAudited, true) // a typo in one's own setup, not a refused request
@@ -443,12 +440,12 @@ func (h *TOTPHandler) ConfirmSetup(c fiber.Ctx, p *apischema.Params) error {
 		ID:         userID,
 		TotpSecret: pgtype.Text{String: encrypted, Valid: true},
 	}); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to enable TOTP")
+		return InternalError(err, "Failed to enable TOTP")
 	}
 
 	plainCodes, hashedCodes, err := h.totpService.GenerateRecoveryCodes(totpRecoveryCount)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to generate recovery codes")
+		return InternalError(err, "Failed to generate recovery codes")
 	}
 
 	// Clear any stale recovery codes and store new ones.
@@ -458,7 +455,7 @@ func (h *TOTPHandler) ConfirmSetup(c fiber.Ctx, p *apischema.Params) error {
 			UserID:   userID,
 			CodeHash: hash,
 		}); err != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to store recovery codes")
+			return InternalError(err, "Failed to store recovery codes")
 		}
 	}
 
@@ -493,7 +490,7 @@ func (h *TOTPHandler) Disable(c fiber.Ctx, p *apischema.Params) error {
 
 	row, err := h.queries.GetUserTOTPSecret(c.Context(), userID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to check TOTP status")
+		return InternalError(err, "Failed to check TOTP status")
 	}
 	if !row.TotpSecret.Valid {
 		return fiber.NewError(fiber.StatusBadRequest, "TOTP is not enabled")
@@ -508,7 +505,7 @@ func (h *TOTPHandler) Disable(c fiber.Ctx, p *apischema.Params) error {
 	}
 
 	if err := h.queries.ClearTOTPSecret(c.Context(), userID); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to disable TOTP")
+		return InternalError(err, "Failed to disable TOTP")
 	}
 	_ = h.queries.DeleteAllRecoveryCodes(c.Context(), userID)
 	h.forgetTOTPFailures(c, totpManageLockoutPolicy, passwordLockoutSubject(c, userID), userID)
@@ -527,7 +524,7 @@ func (h *TOTPHandler) Status(c fiber.Ctx, _ *apischema.Params) error {
 
 	row, err := h.queries.GetUserTOTPSecret(c.Context(), userID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to check TOTP status")
+		return InternalError(err, "Failed to check TOTP status")
 	}
 
 	count, err := h.queries.CountRecoveryCodes(c.Context(), userID)
@@ -571,7 +568,7 @@ func (h *TOTPHandler) RegenerateRecoveryCodes(c fiber.Ctx, p *apischema.Params) 
 
 	plainCodes, hashedCodes, err := h.totpService.GenerateRecoveryCodes(totpRecoveryCount)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to generate recovery codes")
+		return InternalError(err, "Failed to generate recovery codes")
 	}
 
 	for _, hash := range hashedCodes {
@@ -579,7 +576,7 @@ func (h *TOTPHandler) RegenerateRecoveryCodes(c fiber.Ctx, p *apischema.Params) 
 			UserID:   userID,
 			CodeHash: hash,
 		}); err != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to store recovery codes")
+			return InternalError(err, "Failed to store recovery codes")
 		}
 	}
 
@@ -613,7 +610,7 @@ func (h *TOTPHandler) VerifyLogin(c fiber.Ctx, p *apischema.Params) error {
 	// regardless of which user it belongs to.
 	attempts, err := h.rdb.Incr(c.Context(), attemptKey).Result()
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to record attempt")
+		return InternalError(err, "Failed to record attempt")
 	}
 	if attempts == 1 {
 		_ = h.rdb.Expire(c.Context(), attemptKey, totpPendingTTL).Err()
@@ -633,12 +630,12 @@ func (h *TOTPHandler) VerifyLogin(c fiber.Ctx, p *apischema.Params) error {
 
 	var pending totpPendingLogin
 	if err := json.Unmarshal([]byte(data), &pending); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Invalid pending data")
+		return InternalError(err, "Invalid pending data")
 	}
 
 	userID, err := uuid.Parse(pending.UserID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Invalid user in pending data")
+		return InternalError(err, "Invalid user in pending data")
 	}
 
 	// A pending token minted without an epoch (by a release before it existed, in
@@ -658,7 +655,7 @@ func (h *TOTPHandler) VerifyLogin(c fiber.Ctx, p *apischema.Params) error {
 	// is created against (see the issueTokens call at the end).
 	user, err := h.queries.GetUserByID(c.Context(), userID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "User not found")
+		return InternalError(err, "User not found")
 	}
 	if !user.IsActive {
 		return fiber.NewError(fiber.StatusForbidden, "Account is disabled")
@@ -723,7 +720,7 @@ func (h *TOTPHandler) VerifyLogin(c fiber.Ctx, p *apischema.Params) error {
 		return fiber.NewError(fiber.StatusServiceUnavailable, totpUncheckedMessage)
 	}
 	if verr != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to validate code")
+		return InternalError(verr, "Failed to validate code")
 	}
 	if verdict != codeAccepted {
 		h.recordWrongSignInCode(c, user, attempt, verdict)
@@ -754,8 +751,7 @@ func (h *TOTPHandler) VerifyLogin(c fiber.Ctx, p *apischema.Params) error {
 	// spent: putting it back would make a single-use code reusable.
 	if pending.SSO != nil {
 		if h.finishSSOSignIn == nil {
-			slog.Error("totp verify-login: no SSO finish is wired, so no SSO sign-in can pass its second factor", "user_id", userID)
-			return fiber.NewError(fiber.StatusInternalServerError, oidcCouldNotCompleteMessage)
+			return InternalError(errors.New("no SSO finish is wired, so no SSO sign-in can pass its second factor"), oidcCouldNotCompleteMessage)
 		}
 		finished, err := h.finishSSOSignIn(c, userID, pending.SSO)
 		if err != nil {
@@ -766,8 +762,7 @@ func (h *TOTPHandler) VerifyLogin(c fiber.Ctx, p *apischema.Params) error {
 	// A directory sign-in's binding, address and sign-in name, written only now.
 	if pending.Directory != nil {
 		if h.finishDirectorySignIn == nil {
-			slog.Error("totp verify-login: no directory finish is wired, so no directory sign-in can pass its second factor", "user_id", userID)
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to complete the sign-in")
+			return InternalError(errors.New("no directory finish is wired, so no directory sign-in can pass its second factor"), "Failed to complete the sign-in")
 		}
 		finished, err := h.finishDirectorySignIn(c, userID, pending.Directory)
 		if err != nil {
@@ -876,11 +871,11 @@ func (h *TOTPHandler) resetSecondFactor(c fiber.Ctx, id uuid.UUID) (revoked []uu
 		if !commitOutcomeUnknown(err) {
 			return nil, false, totpResetNotDone(err)
 		}
-		slog.Error("admin totp reset: the commit's outcome is UNCONFIRMED", "user_id", id, "error", err)
 		if isTransientDBError(err) {
+			slog.Error("admin totp reset: the commit's outcome is UNCONFIRMED", "user_id", id, "error", err)
 			return nil, true, fiber.NewError(fiber.StatusServiceUnavailable, totpResetUnconfirmedMessage)
 		}
-		return nil, true, fiber.NewError(fiber.StatusInternalServerError, totpResetUnconfirmedMessage)
+		return nil, true, InternalError(fmt.Errorf("the commit's outcome is UNCONFIRMED: %w", err), totpResetUnconfirmedMessage, "user_id", id)
 	}
 	return revoked, false, nil
 }
@@ -894,11 +889,11 @@ const (
 // totpResetNotDone answers a reset that rolled back: 503 when the database was away,
 // else 500.
 func totpResetNotDone(err error) error {
-	slog.Warn("admin totp reset: not done; nothing was changed", "error", err)
 	if isTransientDBError(err) {
+		slog.Warn("admin totp reset: not done; nothing was changed", "error", err)
 		return fiber.NewError(fiber.StatusServiceUnavailable, totpResetNotDoneMessage)
 	}
-	return fiber.NewError(fiber.StatusInternalServerError, totpResetNotDoneMessage)
+	return InternalError(err, totpResetNotDoneMessage)
 }
 
 // CreateTOTPPendingToken generates a random token and stores it in Redis with user
@@ -1172,7 +1167,7 @@ func (h *TOTPHandler) checkManageCode(c fiber.Ctx, what string, userID uuid.UUID
 		return fiber.NewError(fiber.StatusServiceUnavailable, totpUncheckedMessage)
 	}
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to validate code")
+		return InternalError(err, "Failed to validate code")
 	}
 	if verdict == codeAccepted {
 		return nil

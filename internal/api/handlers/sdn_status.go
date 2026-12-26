@@ -40,7 +40,7 @@ func (h *NetworkHandler) SDNStatus(c fiber.Ctx, p *apischema.Params) error {
 	}
 	nodes, err := h.queries.ListNodesByCluster(c.Context(), clusterID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list nodes")
+		return InternalError(err, "Failed to list nodes")
 	}
 	results := make([]sdnStatusNode, len(nodes))
 	reqCtx := c.Context()

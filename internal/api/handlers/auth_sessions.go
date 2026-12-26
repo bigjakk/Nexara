@@ -93,7 +93,7 @@ func (h *AuthHandler) ListSessions(c fiber.Ctx, _ *apischema.Params) error {
 
 	sessions, err := h.queries.ListUserSessions(c.Context(), userID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list sessions")
+		return InternalError(err, "Failed to list sessions")
 	}
 
 	currentID := h.currentSessionID(c)
@@ -125,7 +125,7 @@ func (h *AuthHandler) RevokeSessionByID(c fiber.Ctx, p *apischema.Params) error 
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "Session not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to look up session")
+		return InternalError(err, "Failed to look up session")
 	}
 
 	// Someone else's session answers 404, not 403. A 403 would confirm that
@@ -156,7 +156,7 @@ func (h *AuthHandler) RevokeSessionByID(c fiber.Ctx, p *apischema.Params) error 
 	currentID := h.currentSessionID(c)
 
 	if err := h.sessionManager.RevokeSession(c.Context(), sessionID); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to revoke session")
+		return InternalError(err, "Failed to revoke session")
 	}
 
 	// Revoking the session you are using is allowed — it is how you sign this

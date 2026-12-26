@@ -191,39 +191,29 @@ func captureSlog(t *testing.T) func() string {
 	return buf.String
 }
 
-// TestSnapshotNameErrorLogsTheUnknownKind is the other half of keeping the
-// guest kind out of the response.
-//
-// Withholding it from the caller is only correct if it goes somewhere.
-// errorHandler (internal/api/errors.go) renders the envelope without
-// logging, so if snapshotNameError dropped the cause the operator would
-// get a bare 500 whose reason exists nowhere at all — which is worse than
-// the 400 this replaced, not better. That is the moved-swallow shape:
-// attribution moves up a layer, the payload gets dropped, and a comment
-// says it is fixed.
+// TestSnapshotNameErrorLogsTheUnknownKind: a guest kind Nexara has no rule for is its own bug, kept
+// out of the answer, so the log is the only place the kind exists. A name the caller can fix is a
+// 400 and no server fault.
 func TestSnapshotNameErrorLogsTheUnknownKind(t *testing.T) {
-	logged := captureSlog(t)
-
-	if err := snapshotNameError("not-a-guest-kind", "snap01"); err == nil {
-		t.Fatal("snapshotNameError returned nil for an unknown guest kind")
-	}
-
-	out := logged()
-	for _, want := range []string{"not-a-guest-kind", "reserved set"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("server log = %q, want it to record %q — the caller is deliberately not "+
-				"told which kind, so the log is the only place it exists", out, want)
+	for _, tt := range []struct {
+		kind   snapshotGuestKind
+		status int
+		log    string
+	}{
+		{"not-a-guest-kind", fiber.StatusInternalServerError, "guest_kind=not-a-guest-kind"},
+		{qemuSnapshot, fiber.StatusBadRequest, ""},
+	} {
+		logged := captureSlog(t)
+		app := fiber.New(fiber.Config{ErrorHandler: testErrorHandler})
+		app.Get("/", func(fiber.Ctx) error { return snapshotNameError(tt.kind, "current") })
+		resp, err := app.Test(httptest.NewRequest(http.MethodGet, "/", nil))
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-
-	// A refusal the caller CAN act on must not be logged as a server fault.
-	quiet := captureSlog(t)
-	if err := snapshotNameError(qemuSnapshot, "current"); err == nil {
-		t.Fatal(`snapshotNameError returned nil for the reserved name "current"`)
-	}
-	if out := quiet(); strings.Contains(out, "reserved set") {
-		t.Errorf("server log = %q; a caller's bad name is a 400 and must not be logged as "+
-			"Nexara's own misconfiguration", out)
+		_ = resp.Body.Close()
+		if out := logged(); resp.StatusCode != tt.status || !strings.Contains(out, tt.log) || (tt.log == "") != (out == "") {
+			t.Errorf("%s: answered %d and logged %q, want %d and %q", tt.kind, resp.StatusCode, out, tt.status, tt.log)
+		}
 	}
 }
 

@@ -109,7 +109,7 @@ func (h *BackupHandler) requirePBSTrustSecret(c fiber.Ctx, p *apischema.Params, 
 	}
 	stored, err := crypto.Decrypt(server.TokenSecretEncrypted, h.encryptionKey)
 	if err != nil {
-		return "", fiber.NewError(fiber.StatusInternalServerError, "Failed to read the stored token secret")
+		return "", InternalError(err, "Failed to read the stored token secret")
 	}
 	if subtle.ConstantTimeCompare([]byte(supplied), []byte(stored)) != 1 {
 		return "", fiber.NewError(fiber.StatusBadRequest, "The API token secret is not the one stored for this server.")
@@ -147,7 +147,7 @@ func (h *BackupHandler) pbsServerRow(c fiber.Ctx, pbsID uuid.UUID) (db.PbsServer
 		if errors.Is(err, pgx.ErrNoRows) {
 			return db.PbsServer{}, fiber.NewError(fiber.StatusNotFound, "PBS server not found")
 		}
-		return db.PbsServer{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to get PBS server")
+		return db.PbsServer{}, InternalError(err, "Failed to get PBS server")
 	}
 	return server, nil
 }
@@ -245,7 +245,7 @@ func (h *BackupHandler) TrustPBSCertificate(c fiber.Ctx, p *apischema.Params) er
 			return fiber.NewError(fiber.StatusConflict,
 				"The server's address or pin changed while its certificate was being trusted; reload and compare.")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to update the pinned certificate")
+		return InternalError(err, "Failed to update the pinned certificate")
 	}
 	if cache := proxmoxCacheFromCtx(c); cache != nil {
 		cache.PublishInvalidation(c.Context(), proxmox.CacheKindPBS, pbsID)

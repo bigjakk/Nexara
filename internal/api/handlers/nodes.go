@@ -313,7 +313,7 @@ func (h *NodeHandler) ListByCluster(c fiber.Ctx, p *apischema.Params) error {
 
 	nodes, err := h.queries.ListNodesByCluster(c.Context(), clusterID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list nodes")
+		return InternalError(err, "Failed to list nodes")
 	}
 
 	resp := make([]nodeResponse, len(nodes))
@@ -392,7 +392,7 @@ func (h *NodeHandler) nodeInCluster(c fiber.Ctx, clusterID, nodeID uuid.UUID) er
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "Node not found in this cluster")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to look up node")
+		return InternalError(err, "Failed to look up node")
 	}
 	if node.ClusterID != clusterID {
 		return fiber.NewError(fiber.StatusNotFound, "Node not found in this cluster")
@@ -438,7 +438,7 @@ func (h *NodeHandler) ListNodeDisks(c fiber.Ctx, p *apischema.Params) error {
 	}
 	disks, err := h.queries.ListNodeDisksByNode(c.Context(), nodeID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list disks")
+		return InternalError(err, "Failed to list disks")
 	}
 	resp := make([]nodeDiskResponse, len(disks))
 	for i, d := range disks {
@@ -459,7 +459,7 @@ func (h *NodeHandler) ListNodeNetworkInterfaces(c fiber.Ctx, p *apischema.Params
 	}
 	ifaces, err := h.queries.ListNodeNetworkInterfacesByNode(c.Context(), nodeID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list network interfaces")
+		return InternalError(err, "Failed to list network interfaces")
 	}
 	resp := make([]nodeNetworkInterfaceResponse, len(ifaces))
 	for i, f := range ifaces {
@@ -483,7 +483,7 @@ func (h *NodeHandler) ListNodePCIDevices(c fiber.Ctx, p *apischema.Params) error
 	}
 	devs, err := h.queries.ListNodePCIDevicesByNode(c.Context(), nodeID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list PCI devices")
+		return InternalError(err, "Failed to list PCI devices")
 	}
 	resp := make([]nodePCIDeviceResponse, len(devs))
 	for i, d := range devs {

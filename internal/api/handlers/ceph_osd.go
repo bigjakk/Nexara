@@ -655,7 +655,7 @@ func (h *CephHandler) cephDaemonHost(c fiber.Ctx, clusterID uuid.UUID, label, ho
 
 	nodes, err := h.queries.ListNodesByCluster(c.Context(), clusterID)
 	if err != nil {
-		return "", fiber.NewError(fiber.StatusInternalServerError, "Failed to list cluster nodes")
+		return "", InternalError(err, "Failed to list cluster nodes")
 	}
 	for _, n := range nodes {
 		if n.Name == host {

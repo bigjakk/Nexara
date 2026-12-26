@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"sync/atomic"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -57,11 +59,20 @@ func linkExpired(c fiber.Ctx) error {
 	})
 }
 
-func setupLookupFailed(err error) error {
+func setupLookupFailed(err error, attrs ...any) error {
 	if isTransientDBError(err) {
 		return fiber.NewError(fiber.StatusServiceUnavailable, "Could not check the link right now")
 	}
-	return fiber.NewError(fiber.StatusInternalServerError, "Could not check the link")
+	return InternalError(err, "Could not check the link", attrs...)
+}
+
+// setupCommitFailed is setupLookupFailed for a COMMIT of what (a setup or a reset), after
+// which the password may be set or not: its 503 is logged too.
+func setupCommitFailed(what string, userID uuid.UUID, err error) error {
+	if isTransientDBError(err) {
+		slog.Error(what+": commit failed", "user_id", userID, "error", err)
+	}
+	return setupLookupFailed(fmt.Errorf("%s: commit failed: %w", what, err), "user_id", userID)
 }
 
 // Check handles POST /api/v1/auth/password-setup/check: the address the link is for,
@@ -100,7 +111,7 @@ func (h *PasswordSetupHandler) Setup(c fiber.Ctx, p *apischema.Params) error {
 	}
 	hashed, err := auth.HashPassword(password)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to process password")
+		return InternalError(err, "Failed to process password")
 	}
 
 	tx, err := h.pool.BeginTx(c.Context(), pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
@@ -127,8 +138,7 @@ func (h *PasswordSetupHandler) Setup(c fiber.Ctx, p *apischema.Params) error {
 		return linkExpired(c)
 	}
 	if err := tx.Commit(c.Context()); err != nil {
-		slog.Error("password setup: commit failed", "user_id", userID, "error", err)
-		return setupLookupFailed(err)
+		return setupCommitFailed("password setup", userID, err)
 	}
 
 	details, _ := json.Marshal(map[string]any{})

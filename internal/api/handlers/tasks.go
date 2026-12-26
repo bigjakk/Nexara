@@ -254,7 +254,7 @@ func (h *TaskHandler) List(c fiber.Ctx, p *apischema.Params) error {
 	// an Enum would otherwise reach the SQL as an unsorted page.
 	sortBy, order, err := parseTaskSort(p.String("sort"), p.String("order"))
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Unsupported task sort")
+		return InternalError(err, "Unsupported task sort")
 	}
 
 	listP := db.ListTaskHistoryFilteredParams{
@@ -314,12 +314,12 @@ func (h *TaskHandler) List(c fiber.Ctx, p *apischema.Params) error {
 
 	total, err := h.queries.CountTaskHistoryFiltered(c.Context(), countP)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to count tasks")
+		return InternalError(err, "Failed to count tasks")
 	}
 
 	tasks, err := h.queries.ListTaskHistoryFiltered(c.Context(), listP)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list tasks")
+		return InternalError(err, "Failed to list tasks")
 	}
 
 	resp := make([]taskResponse, 0, len(tasks))
@@ -334,7 +334,7 @@ func (h *TaskHandler) List(c fiber.Ctx, p *apischema.Params) error {
 			if pbsServers == nil {
 				servers, listErr := h.queries.ListPBSServers(c.Context())
 				if listErr != nil {
-					return fiber.NewError(fiber.StatusInternalServerError, "Failed to list tasks")
+					return InternalError(listErr, "Failed to list tasks")
 				}
 				pbsServers = make(map[uuid.UUID]db.PbsServer, len(servers))
 				for _, srv := range servers {
@@ -451,7 +451,7 @@ func (h *TaskHandler) Create(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		var fe *fiber.Error
 		if errors.As(err, &fe) {
-			return fe
+			return err
 		}
 		var apiErr *proxmox.APIError
 		if errors.As(err, &apiErr) && apiErr.IsParameterRejection() || errors.Is(err, proxmox.ErrNotFound) ||
@@ -465,7 +465,7 @@ func (h *TaskHandler) Create(c fiber.Ctx, p *apischema.Params) error {
 	// record anywhere: asked only of a UPID the body's cluster runs.
 	onRecord, err := h.queries.TaskUPIDOnRecord(c.Context(), upid)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to create task record")
+		return InternalError(err, "Failed to create task record")
 	}
 	if onRecord {
 		return fiber.NewError(fiber.StatusConflict, "The task is already on record")
@@ -490,7 +490,7 @@ func (h *TaskHandler) Create(c fiber.Ctx, p *apischema.Params) error {
 		return fiber.NewError(fiber.StatusConflict, "The task is already on record")
 	}
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to create task record")
+		return InternalError(err, "Failed to create task record")
 	}
 
 	// Under recorded_upid, not upid: an audit row naming the task's UPID
@@ -588,7 +588,7 @@ func (h *TaskHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 
 	updated, err := h.queries.UpdateTaskHistory(c.Context(), params)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to update task")
+		return InternalError(err, "Failed to update task")
 	}
 	if updated == 0 {
 		// The statement holds the ownership too: taken over in between, the row
@@ -617,7 +617,7 @@ func (h *TaskHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 // scoped only to cluster X cannot wipe history that includes cluster Y.
 func (h *TaskHandler) ClearCompleted(c fiber.Ctx, _ *apischema.Params) error {
 	if err := h.queries.DeleteCompletedTasks(c.Context(), time.Now().Add(-h.retention)); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to clear tasks")
+		return InternalError(err, "Failed to clear tasks")
 	}
 
 	AuditLog(c, h.queries, h.eventPub, pgtype.UUID{}, "task", "all", "clear_completed", nil)

@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -52,8 +53,7 @@ func (h *PortalConsoleHandler) MintToken(c fiber.Ctx, _ *apischema.Params) error
 	}
 	a, ok := c.Locals(LocalsPortalAccess).(portal.Access)
 	if !ok {
-		slog.Error("portal console: the gate left no access in the request")
-		return fiber.NewError(fiber.StatusInternalServerError, "Portal access not resolved")
+		return InternalError(errPortalGateLeftNoAccess, "Portal access not resolved")
 	}
 	if h.jwt == nil {
 		return fiber.NewError(fiber.StatusServiceUnavailable, "Console tokens are not available")
@@ -74,8 +74,7 @@ func (h *PortalConsoleHandler) MintToken(c fiber.Ctx, _ *apischema.Params) error
 		return fiber.NewError(fiber.StatusUnauthorized, "User not found")
 	}
 	if err != nil {
-		slog.Error("portal console: reading the account failed", "error", err)
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to mint console token")
+		return InternalError(fmt.Errorf("read the account: %w", err), "Failed to mint console token")
 	}
 	if !user.IsActive {
 		return fiber.NewError(fiber.StatusUnauthorized, "Account is disabled")
@@ -88,7 +87,7 @@ func (h *PortalConsoleHandler) MintToken(c fiber.Ctx, _ *apischema.Params) error
 	token, _, err := h.jwt.GenerateConsoleToken(user.ID, user.Email, user.Role, cred,
 		auth.ConsoleScope{PortalMachineID: a.MachineID.String(), Type: consoleType}, portalConsoleTokenTTL)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to mint console token")
+		return InternalError(err, "Failed to mint console token")
 	}
 	// The row carries the guest's VMID and cluster, so the guest's History shows it;
 	// the portal's own responses never do.
@@ -122,8 +121,7 @@ func (h *PortalConsoleHandler) MintSocketToken(c fiber.Ctx, _ *apischema.Params)
 	}
 	loader, ok := c.Locals(LocalsPortalLoader).(PortalLoader)
 	if !ok || loader == nil {
-		slog.Error("portal socket: no loader in the request", "path", c.Path())
-		return fiber.NewError(fiber.StatusInternalServerError, "Portal not configured")
+		return InternalError(errors.New("portal socket: no loader in the request"), "Portal not configured")
 	}
 	on, err := loader.Enabled(c.Context())
 	if err != nil {
@@ -138,8 +136,7 @@ func (h *PortalConsoleHandler) MintSocketToken(c fiber.Ctx, _ *apischema.Params)
 		return fiber.NewError(fiber.StatusUnauthorized, "User not found")
 	}
 	if err != nil {
-		slog.Error("portal socket: reading the account failed", "error", err)
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to mint socket token")
+		return InternalError(fmt.Errorf("read the account: %w", err), "Failed to mint socket token")
 	}
 	if !user.IsActive {
 		return fiber.NewError(fiber.StatusUnauthorized, "Account is disabled")
@@ -151,7 +148,7 @@ func (h *PortalConsoleHandler) MintSocketToken(c fiber.Ctx, _ *apischema.Params)
 	}
 	token, _, err := h.jwt.GeneratePortalSocketToken(user.ID, user.Email, user.Role, cred.SessionID, portalConsoleTokenTTL)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to mint socket token")
+		return InternalError(err, "Failed to mint socket token")
 	}
 	return c.JSON(wsTokenResponse{Token: token, ExpiresIn: int(portalConsoleTokenTTL.Seconds())})
 }

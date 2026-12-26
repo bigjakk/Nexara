@@ -428,12 +428,12 @@ func (h *AuditHandler) List(c fiber.Ctx, p *apischema.Params) error {
 
 	items, err := h.queries.ListAuditLogAdvanced(c.Context(), listP)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list audit log")
+		return InternalError(err, "Failed to list audit log")
 	}
 
 	total, err := h.queries.CountAuditLogAdvanced(c.Context(), countP)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to count audit log")
+		return InternalError(err, "Failed to count audit log")
 	}
 
 	resp := make([]auditLogResponse, 0, len(items))
@@ -476,7 +476,7 @@ func (h *AuditHandler) ListRecent(c fiber.Ctx, _ *apischema.Params) error {
 	if query {
 		items, err = h.queries.ListRecentAuditLogEnriched(c.Context(), scope)
 		if err != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to list recent activity")
+			return InternalError(err, "Failed to list recent activity")
 		}
 	}
 
@@ -595,14 +595,14 @@ func (h *AuditHandler) ListByCluster(c fiber.Ctx, p *apischema.Params) error {
 	if query {
 		items, err = h.queries.ListAuditLogAdvanced(c.Context(), listP)
 		if err != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to list audit log")
+			return InternalError(err, "Failed to list audit log")
 		}
 		// Counted under the same filters and the same scope as the page, so a
 		// caller can tell a full page from a truncated one — which a bare array
 		// with no total could not express at all.
 		total, err = h.queries.CountAuditLogAdvanced(c.Context(), countP)
 		if err != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to list audit log")
+			return InternalError(err, "Failed to list audit log")
 		}
 	}
 
@@ -643,7 +643,7 @@ func (h *AuditHandler) addTaskOutcomes(ctx context.Context, resp []auditLogRespo
 	}
 	outcomes, err := h.queries.ListAuditTaskOutcomes(ctx, ids)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list audit log")
+		return InternalError(err, "Failed to list audit log")
 	}
 	byID := make(map[uuid.UUID]db.ListAuditTaskOutcomesRow, len(outcomes))
 	for _, o := range outcomes {
@@ -662,7 +662,7 @@ func (h *AuditHandler) addTaskOutcomes(ctx context.Context, resp []auditLogRespo
 func (h *AuditHandler) ListActions(c fiber.Ctx, _ *apischema.Params) error {
 	actions, err := h.queries.ListDistinctAuditActions(c.Context())
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list actions")
+		return InternalError(err, "Failed to list actions")
 	}
 
 	return RespondItems(c, actions)
@@ -672,7 +672,7 @@ func (h *AuditHandler) ListActions(c fiber.Ctx, _ *apischema.Params) error {
 func (h *AuditHandler) ListUsers(c fiber.Ctx, _ *apischema.Params) error {
 	users, err := h.queries.ListDistinctAuditUsers(c.Context())
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list users")
+		return InternalError(err, "Failed to list users")
 	}
 
 	type userRef struct {
@@ -727,7 +727,7 @@ func (h *AuditHandler) Export(c fiber.Ctx, p *apischema.Params) error {
 	if query {
 		rawItems, err = h.queries.ListAuditLogAdvanced(c.Context(), listP)
 		if err != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to list audit log for export")
+			return InternalError(err, "Failed to list audit log for export")
 		}
 		// The count under the same filters and scope, so a JSON export that hit
 		// exportRowCap says so in the file rather than looking complete. The
@@ -735,7 +735,7 @@ func (h *AuditHandler) Export(c fiber.Ctx, p *apischema.Params) error {
 		// distinction should export JSON or narrow the time range.
 		total, err = h.queries.CountAuditLogAdvanced(c.Context(), countP)
 		if err != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to list audit log for export")
+			return InternalError(err, "Failed to list audit log for export")
 		}
 	}
 
@@ -1085,7 +1085,7 @@ func (h *AuditHandler) GetSyslogConfig(c fiber.Ctx, _ *apischema.Params) error {
 		// Not folded into the defaults below. Showing "disabled, udp, 514" for a
 		// config that exists but could not be read invites the operator to save
 		// that straight back over a live one.
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to read syslog config")
+		return InternalError(err, "Failed to read syslog config")
 	}
 	if !found {
 		return c.JSON(defaultSyslogConfig())
@@ -1147,7 +1147,7 @@ func (h *AuditHandler) UpdateSyslogConfig(c fiber.Ctx, p *apischema.Params) erro
 
 	data, err := json.Marshal(cfg)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to marshal config")
+		return InternalError(err, "Failed to marshal config")
 	}
 
 	previous, previousUnavailable := h.previousSyslogAudit(c)
@@ -1158,7 +1158,7 @@ func (h *AuditHandler) UpdateSyslogConfig(c fiber.Ctx, p *apischema.Params) erro
 		Scope: "global",
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to save syslog config")
+		return InternalError(err, "Failed to save syslog config")
 	}
 
 	// Where the audit log itself is sent — and whether it is sent at all — is

@@ -149,8 +149,7 @@ func peopleError(c fiber.Ctx, err error) error {
 	case errors.Is(err, portal.ErrNoAccess):
 		return portalNotFound()
 	}
-	slog.Error("portal people change failed", "error", err)
-	return fiber.NewError(fiber.StatusInternalServerError, "The change could not be made")
+	return InternalError(err, "The change could not be made")
 }
 
 func portalStrings(in []portal.Permission) []string {
@@ -250,8 +249,7 @@ func viewOf(caller uuid.UUID, st standing, id uuid.UUID, email string, perms []p
 func portalAccessOf(c fiber.Ctx, p portal.Permission) (portal.Access, error) {
 	a, ok := c.Locals(LocalsPortalAccess).(portal.Access)
 	if !ok {
-		slog.Error("portal people: the gate left no access in the request")
-		return portal.Access{}, fiber.NewError(fiber.StatusInternalServerError, "Portal access not resolved")
+		return portal.Access{}, InternalError(errPortalGateLeftNoAccess, "Portal access not resolved")
 	}
 	if err := a.Allow(p); err != nil {
 		return a, portalRefusal(err)

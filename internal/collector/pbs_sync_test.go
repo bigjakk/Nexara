@@ -1,11 +1,13 @@
 package collector
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path"
 	"reflect"
@@ -20,6 +22,7 @@ import (
 	"github.com/bigjakk/nexara/internal/crypto"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/proxmox"
+	"github.com/bigjakk/nexara/internal/timings"
 )
 
 // pbsFakeClient answers the reads syncPBSServer makes: two datastores, each a
@@ -386,8 +389,9 @@ func TestSyncAllPBS_AHungServerHoldsBackNoOther(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hung := db.PbsServer{ID: uuid.New(), ApiUrl: "https://192.0.2.20:8007", TokenSecretEncrypted: secret}
-	healthy := db.PbsServer{ID: uuid.New(), ApiUrl: "https://192.0.2.21:8007", TokenSecretEncrypted: secret}
+	hung := db.PbsServer{ID: uuid.New(), Name: "hung", ApiUrl: "https://192.0.2.20:8007", TokenSecretEncrypted: secret}
+	healthy := db.PbsServer{ID: uuid.New(), Name: "healthy", ApiUrl: "https://192.0.2.21:8007", TokenSecretEncrypted: secret}
+	var log bytes.Buffer
 	entered, release := make(chan struct{}), make(chan struct{})
 	var hungPasses atomic.Int32
 	s := &Syncer{
@@ -400,7 +404,8 @@ func TestSyncAllPBS_AHungServerHoldsBackNoOther(t *testing.T) {
 			}
 			return &pbsFakeClient{}, nil
 		},
-		logger: testLogger(),
+		logger:  testLogger(),
+		timings: timings.New(slog.New(slog.NewTextHandler(&log, nil)), nil),
 	}
 	emitted := make(chan uuid.UUID, 8)
 	emit := func(r *PBSMetricResult) { emitted <- r.PBSServerID }
@@ -429,6 +434,12 @@ func TestSyncAllPBS_AHungServerHoldsBackNoOther(t *testing.T) {
 	s.SyncAllPBS(context.Background(), emit)
 	if got := hungPasses.Load(); got != 2 {
 		t.Errorf("after its pass ended the hung server was synced %d times, want 2", got)
+	}
+	s.timings.Log()
+	for _, want := range []string{"name=hung skipped=1 count=2", "name=healthy skipped=0 count=3 failed=0"} {
+		if !strings.Contains(log.String(), want) {
+			t.Errorf("the timings have no %q:\n%s", want, log.String())
+		}
 	}
 }
 

@@ -22,7 +22,7 @@ func (h *RollingUpdateHandler) SSHCredentialsConfigured(c fiber.Ctx, p *apischem
 	}
 	configured, err := h.queries.HasClusterSSHCredentials(c.Context(), clusterID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to check SSH credentials")
+		return InternalError(err, "Failed to check SSH credentials")
 	}
 	return c.JSON(sshConfiguredResponse{Configured: configured})
 }

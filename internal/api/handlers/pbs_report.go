@@ -32,7 +32,7 @@ func (h *BackupHandler) GetPBSReport(c fiber.Ctx, p *apischema.Params) error {
 	}
 	server, err := h.queries.GetPBSServer(c.Context(), pbsID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get PBS server")
+		return InternalError(err, "Failed to get PBS server")
 	}
 	client, err := h.createPBSClientWithTimeout(c, pbsID, pbsReportTimeout)
 	if err != nil {

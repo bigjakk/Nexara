@@ -1,6 +1,7 @@
 import { Component } from "react";
 import type { ErrorInfo, ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { isStaleChunkError } from "@/lib/crash-report";
 
 interface Props {
   children: ReactNode;
@@ -15,16 +16,6 @@ interface State {
 
 const CHUNK_RELOAD_KEY = "nexara-chunk-reload-at";
 
-// A deploy replaces the content-hashed chunk files, so a still-open tab's
-// lazy route imports start rejecting — and React.lazy caches the rejection,
-// making any in-place retry useless. Only a full reload (fresh index.html →
-// fresh chunk names) recovers.
-function isStaleChunkError(error: Error): boolean {
-  return /failed to fetch dynamically imported module|error loading dynamically imported module|loading chunk \S+ failed/i.test(
-    error.message,
-  );
-}
-
 export class ErrorBoundary extends Component<Props, State> {
   constructor(props: Props) {
     super(props);
@@ -36,7 +27,10 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo): void {
+    // The server log is told by the root (lib/crash-report.ts).
     console.error("ErrorBoundary caught:", error, errorInfo);
+    // React.lazy caches the rejection, so no retry in place helps: only a full
+    // reload (fresh index.html → fresh chunk names) does.
     if (isStaleChunkError(error)) {
       this.tryAutoReload();
     }

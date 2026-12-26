@@ -15,8 +15,8 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"log/slog"
 	"maps"
 	"regexp"
 	"slices"
@@ -1056,8 +1056,7 @@ func (r *HistoryRoute) List(c fiber.Ctx, p *apischema.Params) error {
 	// filter below.
 	if r.kind.GuestFromPath != "" && (len(sel.Guests) != 1 ||
 		int64(sel.Guests[0].VMID) != p.Int(r.kind.GuestFromPath) || len(sel.Objects) > 0) {
-		slog.Error("history selection refused: a guest-from-path kind selected more than the path's guest", "kind", r.kind.Name)
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to read the history")
+		return InternalError(errors.New("a guest-from-path kind selected more than the path's guest"), "Failed to read the history", "kind", r.kind.Name)
 	}
 	if r.kind.GuestFromPath == "" && len(sel.Guests) > 0 {
 		vmids := make([]int32, 0, len(sel.Guests))
@@ -1066,7 +1065,7 @@ func (r *HistoryRoute) List(c fiber.Ctx, p *apischema.Params) error {
 		}
 		types, typesErr := r.h.queries.ListGuestTypes(ctx, db.ListGuestTypesParams{ClusterID: clusterID, Vmids: vmids})
 		if typesErr != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to read the history")
+			return InternalError(typesErr, "Failed to read the history")
 		}
 		sel.Guests = viewableGuests(sel.Guests, types, statusTypes)
 		// A guest dropped here takes its own objects with it, rather than
@@ -1078,8 +1077,7 @@ func (r *HistoryRoute) List(c fiber.Ctx, p *apischema.Params) error {
 	}
 	params, err := r.kind.ListParams(clusterID, sel)
 	if err != nil {
-		slog.Error("history selection refused", "kind", r.kind.Name, "cluster_id", clusterID, "error", err)
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to read the history")
+		return InternalError(err, "Failed to read the history")
 	}
 	params.IncludeTasks = includeTasks
 	params.StatusGuestTypes = statusTypes
@@ -1107,7 +1105,7 @@ func (r *HistoryRoute) List(c fiber.Ctx, p *apischema.Params) error {
 	}
 	rows, err := r.h.history.ListHistory(ctx, params)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to read the history")
+		return InternalError(err, "Failed to read the history")
 	}
 
 	// Every row carries the same total and horizon; a page past the end
@@ -1168,7 +1166,7 @@ func (r *HistoryRoute) attachAlsoChanged(ctx context.Context, page *historyPage,
 		AuditIds: ids, ObservedTypes: params.ObservedTypes, Global: params.Global, ClusterID: params.ClusterID,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to read the history")
+		return InternalError(err, "Failed to read the history")
 	}
 	for _, row := range rows {
 		if i, ok := at[row.AuditID.String()]; ok {

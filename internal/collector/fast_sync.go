@@ -53,12 +53,15 @@ func (s *Syncer) SyncAllResources(ctx context.Context) {
 	var wg sync.WaitGroup
 	for _, cluster := range clusters {
 		if _, running := s.fastSyncInFlight.LoadOrStore(cluster.ID, struct{}{}); running {
+			s.timings.Skipped(fastSyncWork, cluster.Name)
 			continue
 		}
 		wg.Add(1)
 		go func(cluster db.Cluster) {
 			defer wg.Done()
 			defer s.fastSyncInFlight.Delete(cluster.ID)
+			started, failed := time.Now(), true
+			defer func() { s.timings.Pass(fastSyncWork, cluster.Name, time.Since(started), failed) }()
 			defer func() {
 				if r := recover(); r != nil {
 					s.logger.Error("fast sync panicked",
@@ -72,7 +75,9 @@ func (s *Syncer) SyncAllResources(ctx context.Context) {
 				// loop already reports cluster reachability problems loudly.
 				s.logger.Debug("fast sync failed",
 					"cluster_id", cluster.ID, "error", err)
+				return
 			}
+			failed = false
 		}(cluster)
 	}
 	wg.Wait()

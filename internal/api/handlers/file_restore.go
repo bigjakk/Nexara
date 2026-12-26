@@ -97,7 +97,7 @@ func (h *BackupHandler) snapshotFileSource(c fiber.Ctx, p *apischema.Params) (fi
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fileRestoreSource{}, fiber.NewError(fiber.StatusNotFound, "PBS server not found")
 		}
-		return fileRestoreSource{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to get PBS server")
+		return fileRestoreSource{}, InternalError(err, "Failed to get PBS server")
 	}
 	client, err := CreateProxmoxClient(c, h.queries, h.encryptionKey, clusterID)
 	if err != nil {

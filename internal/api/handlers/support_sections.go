@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
-	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -78,7 +77,7 @@ func (s *supportCheck) run(ctx context.Context, try func(context.Context) (versi
 	defer cancel()
 	defer func() { // no recover above a goroutine of its own: a panic would end the process
 		if r := recover(); r != nil {
-			slog.Error("support bundle: a connection check panicked", "panic", r, "stack", string(debug.Stack()))
+			slog.Error("support bundle: a connection check panicked", "panic", r)
 			s.Error = "the check failed inside Nexara; the server log has it"
 		}
 	}()
@@ -97,6 +96,7 @@ type supportNode struct {
 	Status     string    `json:"status"`
 	PVEVersion string    `json:"pve_version"`
 	LastSeenAt time.Time `json:"last_seen_at"`
+	Guests     int64     `json:"guests"` // with the timings in the log: how much there is to read
 }
 
 type supportCluster struct {
@@ -169,7 +169,7 @@ func (h *SupportHandler) connections(ctx context.Context, cache *proxmox.ClientC
 			Active: row.IsActive, Nodes: []supportNode{}, Issues: append([]healthIssueResponse{}, issues[row.ID]...)}
 		for _, n := range nodes {
 			if n.ClusterID == row.ID {
-				cl.Nodes = append(cl.Nodes, supportNode{Name: n.Name, Status: n.Status, PVEVersion: n.PveVersion, LastSeenAt: n.LastSeenAt})
+				cl.Nodes = append(cl.Nodes, supportNode{Name: n.Name, Status: n.Status, PVEVersion: n.PveVersion, LastSeenAt: n.LastSeenAt, Guests: n.Guests})
 			}
 		}
 		if row.IsActive && cache != nil {

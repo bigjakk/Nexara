@@ -171,7 +171,7 @@ func (h *VirtioWinHandler) toVirtioWinConfigResponse(c fiber.Ctx, cfg db.VirtioW
 func (h *VirtioWinHandler) ListReleases(c fiber.Ctx, _ *apischema.Params) error {
 	releases, err := h.queries.ListVirtioWinReleases(c.Context())
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "failed to list virtio-win releases")
+		return InternalError(err, "failed to list virtio-win releases")
 	}
 	// Resolved once for the whole list: it is the same answer for every row.
 	base := ""
@@ -198,7 +198,7 @@ func (h *VirtioWinHandler) GetConfig(c fiber.Ctx, p *apischema.Params) error {
 			// Do NOT fall through to the default here. Rendering a real read
 			// failure as "never configured" shows the operator an empty form,
 			// and their next save would assert those blanks over a live config.
-			return fiber.NewError(fiber.StatusInternalServerError, "failed to read virtio-win config")
+			return InternalError(err, "failed to read virtio-win config")
 		}
 		// No row means the feature was never configured — the default state.
 		cfg = db.VirtioWinConfig{ClusterID: clusterID}
@@ -256,7 +256,7 @@ func (h *VirtioWinHandler) UpdateConfig(c fiber.Ctx, p *apischema.Params) error 
 		NextCheckAt: virtiowin.NextCheck(checkSchedule, checkTimezone, time.Now()),
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "failed to save virtio-win config")
+		return InternalError(err, "failed to save virtio-win config")
 	}
 
 	// Enabling is the moment the operator expects to see something. The
@@ -315,7 +315,7 @@ func (h *VirtioWinHandler) Download(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		// A read failure is not the operator forgetting to configure a storage;
 		// telling them to go configure one sends them to fix the wrong thing.
-		return fiber.NewError(fiber.StatusInternalServerError, "failed to read virtio-win config")
+		return InternalError(err, "failed to read virtio-win config")
 	}
 	if cfg.Storage == "" {
 		return fiber.NewError(fiber.StatusBadRequest, "configure a target ISO storage for this cluster first")
@@ -349,7 +349,7 @@ func (h *VirtioWinHandler) Download(c fiber.Ctx, p *apischema.Params) error {
 			// config, not a retry.
 			return fiber.NewError(fiber.StatusConflict, err.Error())
 		case errors.As(err, new(*nodemember.LookupError)):
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to look up the node")
+			return InternalError(err, "Failed to look up the node")
 		default:
 			return fiber.NewError(fiber.StatusBadGateway, err.Error())
 		}
@@ -408,7 +408,7 @@ func (h *VirtioWinHandler) ListDownloads(c fiber.Ctx, p *apischema.Params) error
 		Limit: safeconv.Int32(int(p.Int("limit"))),
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "failed to list virtio-win downloads")
+		return InternalError(err, "failed to list virtio-win downloads")
 	}
 	total, err := h.queries.CountVirtioWinDownloadsByCluster(c.Context(), clusterID)
 	if err != nil {
@@ -447,7 +447,7 @@ func (h *VirtioWinHandler) CheckNow(c fiber.Ctx, p *apischema.Params) error {
 	// the wrong thing.
 	cfg, err := h.queries.GetVirtioWinConfig(c.Context(), clusterID)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return fiber.NewError(fiber.StatusInternalServerError, "failed to read virtio-win config")
+		return InternalError(err, "failed to read virtio-win config")
 	}
 	if cfg.Storage == "" {
 		return fiber.NewError(fiber.StatusBadRequest, "configure a target ISO storage for this cluster first")
@@ -484,7 +484,7 @@ func (h *VirtioWinHandler) CheckNow(c fiber.Ctx, p *apischema.Params) error {
 	// Re-read so the response carries the timestamps MarkChecked just wrote.
 	updated, err := h.queries.GetVirtioWinConfig(c.Context(), clusterID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "check ran, but its outcome could not be read back")
+		return InternalError(err, "check ran, but its outcome could not be read back")
 	}
 	resp := h.toVirtioWinConfigResponse(c, updated)
 	if download != nil {
@@ -541,7 +541,7 @@ func (h *VirtioWinHandler) GetMirror(c fiber.Ctx, _ *apischema.Params) error {
 			base = mirror.BaseURL
 		}
 	case !errors.Is(err, pgx.ErrNoRows):
-		return fiber.NewError(fiber.StatusInternalServerError, "failed to read the virtio-win source")
+		return InternalError(err, "failed to read the virtio-win source")
 	}
 	return c.JSON(mirrorResponse(base))
 }
@@ -582,7 +582,7 @@ func (h *VirtioWinHandler) SetMirror(c fiber.Ctx, p *apischema.Params) error {
 
 	value, err := json.Marshal(virtiowin.Mirror{BaseURL: base})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "failed to encode the virtio-win source")
+		return InternalError(err, "failed to encode the virtio-win source")
 	}
 	if _, err := h.queries.UpsertSetting(c.Context(), db.UpsertSettingParams{
 		Key:     virtioWinMirrorSettingKey,
@@ -590,7 +590,7 @@ func (h *VirtioWinHandler) SetMirror(c fiber.Ctx, p *apischema.Params) error {
 		Scope:   "global",
 		ScopeID: pgtype.UUID{},
 	}); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "failed to save the virtio-win source")
+		return InternalError(err, "failed to save the virtio-win source")
 	}
 
 	details, _ := json.Marshal(map[string]any{"base_url": base})

@@ -59,14 +59,14 @@ func (h *VMImportHandler) resolveNode(c fiber.Ctx, clusterID uuid.UUID, nodeName
 		if errors.Is(err, pgx.ErrNoRows) {
 			return zeroNode, zeroCluster, nil, fiber.NewError(fiber.StatusNotFound, "Node not found in this cluster")
 		}
-		return zeroNode, zeroCluster, nil, fiber.NewError(fiber.StatusInternalServerError, "Failed to get node")
+		return zeroNode, zeroCluster, nil, InternalError(err, "Failed to get node")
 	}
 	cluster, err := h.queries.GetCluster(c.Context(), clusterID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return zeroNode, zeroCluster, nil, fiber.NewError(fiber.StatusNotFound, "Cluster not found")
 		}
-		return zeroNode, zeroCluster, nil, fiber.NewError(fiber.StatusInternalServerError, "Failed to get cluster")
+		return zeroNode, zeroCluster, nil, InternalError(err, "Failed to get cluster")
 	}
 	pxClient, err := CreateProxmoxClient(c, h.queries, h.encryptionKey, clusterID, importClientTimeout)
 	if err != nil {
@@ -194,13 +194,13 @@ func (h *VMImportHandler) pickImportNode(c fiber.Ctx, clusterID uuid.UUID, nodeN
 			if errors.Is(err, pgx.ErrNoRows) {
 				return "", fiber.NewError(fiber.StatusNotFound, "Node not found in this cluster")
 			}
-			return "", fiber.NewError(fiber.StatusInternalServerError, "Failed to get node")
+			return "", InternalError(err, "Failed to get node")
 		}
 		return node.Name, nil
 	}
 	nodes, err := h.queries.ListNodesByCluster(c.Context(), clusterID)
 	if err != nil {
-		return "", fiber.NewError(fiber.StatusInternalServerError, "Failed to list nodes")
+		return "", InternalError(err, "Failed to list nodes")
 	}
 	for _, n := range nodes {
 		if n.Status == "online" {
@@ -263,7 +263,7 @@ func (h *VMImportHandler) ListImportSources(c fiber.Ctx, p *apischema.Params) er
 
 	nodes, err := h.queries.ListNodesByCluster(c.Context(), clusterID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list nodes")
+		return InternalError(err, "Failed to list nodes")
 	}
 	onlineNodes := make([]db.Node, 0, len(nodes))
 	nodeByID := make(map[uuid.UUID]string, len(nodes))
@@ -373,7 +373,7 @@ func (h *VMImportHandler) ListImportContent(c fiber.Ctx, p *apischema.Params) er
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "Node not found in this cluster")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get node")
+		return InternalError(err, "Failed to get node")
 	}
 	pxClient, err := CreateProxmoxClient(c, h.queries, h.encryptionKey, clusterID, importClientTimeout)
 	if err != nil {
@@ -608,7 +608,7 @@ func (h *VMImportHandler) StartVMImport(c fiber.Ctx, p *apischema.Params) error 
 		CreatedBy:         userID,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to record import job")
+		return InternalError(err, "Failed to record import job")
 	}
 
 	upid, err := pxClient.CreateVM(c.Context(), node.Name, params)
@@ -683,7 +683,7 @@ func (h *VMImportHandler) ListVMImports(c fiber.Ctx, p *apischema.Params) error 
 		Offset:    safeconv.Int32(int(p.Int("offset"))),
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list import jobs")
+		return InternalError(err, "Failed to list import jobs")
 	}
 	out := make([]vmImportJobResponse, 0, len(jobs))
 	for _, j := range jobs {
@@ -740,7 +740,7 @@ func (h *VMImportHandler) CancelVMImport(c fiber.Ctx, p *apischema.Params) error
 
 	cluster, err := h.queries.GetCluster(c.Context(), clusterID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get cluster")
+		return InternalError(err, "Failed to get cluster")
 	}
 	pxClient, err := CreateProxmoxClient(c, h.queries, h.encryptionKey, clusterID, importClientTimeout)
 	if err != nil {
@@ -771,7 +771,7 @@ func (h *VMImportHandler) CancelVMImport(c fiber.Ctx, p *apischema.Params) error
 	}
 
 	if err := h.queries.CancelVMImportJob(c.Context(), job.ID); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to cancel import job")
+		return InternalError(err, "Failed to cancel import job")
 	}
 	details, _ := json.Marshal(map[string]any{"job_id": job.ID.String(), "vmid": job.TargetVmid, "delete_vm": deleteVM})
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "vm_import", job.ID.String(), "cancel", details)
@@ -817,7 +817,7 @@ func (h *VMImportHandler) RegisterEsxiSource(c fiber.Ctx, p *apischema.Params) e
 
 	cluster, err := h.queries.GetCluster(c.Context(), clusterID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get cluster")
+		return InternalError(err, "Failed to get cluster")
 	}
 	pxClient, err := CreateProxmoxClient(c, h.queries, h.encryptionKey, clusterID)
 	if err != nil {
@@ -853,7 +853,7 @@ func (h *VMImportHandler) DeleteImportSource(c fiber.Ctx, p *apischema.Params) e
 	storageName := p.String("storage")
 	cluster, err := h.queries.GetCluster(c.Context(), clusterID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get cluster")
+		return InternalError(err, "Failed to get cluster")
 	}
 	pxClient, err := CreateProxmoxClient(c, h.queries, h.encryptionKey, clusterID)
 	if err != nil {
@@ -872,13 +872,13 @@ func (h *VMImportHandler) DeleteImportSource(c fiber.Ctx, p *apischema.Params) e
 	reading, err := h.queries.CountActiveVMImportJobsReadingStorage(c.Context(),
 		db.CountActiveVMImportJobsReadingStorageParams{ClusterID: clusterID, Storage: storageName})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to check the imports reading this source")
+		return InternalError(err, "Failed to check the imports reading this source")
 	}
 	// A disk import (Import hard disk) has no job row: its task is counted.
 	disks, err := h.queries.CountRunningDiskImportsReadingStorage(c.Context(),
 		db.CountRunningDiskImportsReadingStorageParams{ClusterID: clusterID, Storage: storageName})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to check the imports reading this source")
+		return InternalError(err, "Failed to check the imports reading this source")
 	}
 	reading += disks
 	switch {
@@ -928,7 +928,7 @@ func (h *VMImportHandler) EnableImportContent(c fiber.Ctx, p *apischema.Params) 
 	storage := p.String("storage")
 	cluster, err := h.queries.GetCluster(c.Context(), clusterID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get cluster")
+		return InternalError(err, "Failed to get cluster")
 	}
 	pxClient, err := CreateProxmoxClient(c, h.queries, h.encryptionKey, clusterID)
 	if err != nil {
@@ -1007,7 +1007,7 @@ func (h *VMImportHandler) getJobForCluster(c fiber.Ctx, p *apischema.Params, clu
 		if errors.Is(err, pgx.ErrNoRows) {
 			return zero, fiber.NewError(fiber.StatusNotFound, "Import job not found")
 		}
-		return zero, fiber.NewError(fiber.StatusInternalServerError, "Failed to get import job")
+		return zero, InternalError(err, "Failed to get import job")
 	}
 	if job.ClusterID != clusterID {
 		return zero, fiber.NewError(fiber.StatusNotFound, "Import job not found in this cluster")

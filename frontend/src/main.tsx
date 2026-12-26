@@ -2,6 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import { QueryClientProvider } from "@tanstack/react-query";
 import App from "./App";
+import { crashReporting, watchForCrashes } from "./lib/crash-report";
 import { queryClient } from "./lib/query-client";
 import { useAuthStore } from "./stores/auth-store";
 import "./lib/i18n"; // Initialize i18next before render
@@ -14,23 +15,24 @@ import "./index.css";
 // hashed filenames no longer exist; Vite surfaces that as vite:preloadError.
 // Reload once to pick up the new shell instead of dying on a blank route.
 // The timestamp guard prevents a reload loop if the server keeps failing.
-window.addEventListener("vite:preloadError", (event) => {
+window.addEventListener("vite:preloadError", () => {
   const key = "nexara-chunk-reload-at";
   const last = Number(sessionStorage.getItem(key) ?? "0");
   if (Date.now() - last < 30_000) return;
   sessionStorage.setItem(key, String(Date.now()));
-  event.preventDefault();
+  // Not prevented: the import must fail as what it is. Prevented, it resolves to
+  // nothing, and React.lazy fails on that with an error that reads as a crash.
   window.location.reload();
 });
 
 // Initialize auth state — calls /auth/refresh against the HttpOnly cookie to
 // validate the session before rendering anything that depends on auth.
-void useAuthStore.getState().initialize();
+watchForCrashes(useAuthStore.getState().initialize());
 
 const rootEl = document.getElementById("root");
 if (!rootEl) throw new Error("Root element not found");
 
-ReactDOM.createRoot(rootEl).render(
+ReactDOM.createRoot(rootEl, crashReporting).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
       <App />

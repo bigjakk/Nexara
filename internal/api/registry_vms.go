@@ -263,7 +263,7 @@ func (s *Server) buildRegistry() *Registry {
 		registerSettingsEndpoints(reg, s.settingsHandler)
 	}
 	if s.supportHandler != nil {
-		registerSupportEndpoints(reg, s.supportHandler, s.downloadTickets != nil)
+		registerSupportEndpoints(reg, s.supportHandler, s.downloadTickets != nil, s.uiCrashLimiter())
 	}
 	if s.clusterHandler != nil {
 		// THREE limiter instances, exactly as the legacy block built them.

@@ -160,7 +160,7 @@ func nodeConfigSaveDigest(ctx context.Context, px *proxmox.Client, encryptionKey
 	}
 	ok, err := nodeConfigTokenMatches(encryptionKey, clusterID, node, fresh, token)
 	if err != nil {
-		return "", fiber.NewError(fiber.StatusInternalServerError, "Failed to check the save token")
+		return "", InternalError(err, "Failed to check the save token")
 	}
 	if !ok {
 		return "", fiber.NewError(fiber.StatusConflict, nodeConfigChangedMessage)
@@ -220,7 +220,7 @@ func nodeACMEConfigForAudit(req proxmox.NodeACMEConfig) proxmox.NodeACMEConfig {
 func readNodeConfigToken(encryptionKey string, clusterID uuid.UUID, node, digest string) (string, error) {
 	token, err := nodeConfigToken(encryptionKey, clusterID, node, digest)
 	if err != nil {
-		return "", fiber.NewError(fiber.StatusInternalServerError, "Failed to build the save token")
+		return "", InternalError(err, "Failed to build the save token")
 	}
 	return token, nil
 }

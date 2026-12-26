@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -24,10 +25,11 @@ import (
 const authSourceService = "service"
 
 const (
-	serviceUserNotFoundMessage = "Service user not found"
-	serviceUserTakenMessage    = "An account with this name already exists"
-	serviceUserNotDoneMessage  = "Failed to create the service user; nothing was changed."
-	serviceKeyForbiddenMessage = "This service user holds a role other than Viewer, and a key acts with it: " +
+	serviceUserNotFoundMessage    = "Service user not found"
+	serviceUserTakenMessage       = "An account with this name already exists"
+	serviceUserNotDoneMessage     = "Failed to create the service user; nothing was changed."
+	serviceUserUnconfirmedMessage = "The service user may or may not have been created. Reload the list to see."
+	serviceKeyForbiddenMessage    = "This service user holds a role other than Viewer, and a key acts with it: " +
 		"creating one needs permission to manage roles."
 )
 
@@ -51,8 +53,7 @@ func (h *UserHandler) CreateServiceUser(c fiber.Ctx, p *apischema.Params) error 
 	ctx, cancel := context.WithTimeout(c.Context(), d)
 	defer cancel()
 	notDone := func(step string, err error) error {
-		slog.Warn("create service user: could not "+step+"; nothing was changed", "error", err)
-		return dbFailure(err, serviceUserNotDoneMessage)
+		return dbFailure(err, serviceUserNotDoneMessage, "create service user: could not "+step+"; nothing was changed")
 	}
 
 	tx, err := h.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
@@ -99,8 +100,11 @@ func (h *UserHandler) CreateServiceUser(c fiber.Ctx, p *apischema.Params) error 
 		if commitOutcomeUnknown(err) {
 			details["outcome"] = "unconfirmed"
 			audited()
-			slog.Error("create service user: the commit's outcome is UNCONFIRMED", "error", err)
-			return dbFailure(err, "The service user may or may not have been created. Reload the list to see.")
+			if isTransientDBError(err) {
+				slog.Error("create service user: the commit's outcome is UNCONFIRMED", "error", err)
+				return fiber.NewError(fiber.StatusServiceUnavailable, serviceUserUnconfirmedMessage)
+			}
+			return InternalError(fmt.Errorf("the commit's outcome is UNCONFIRMED: %w", err), serviceUserUnconfirmedMessage)
 		}
 		return notDone("commit", err)
 	}
@@ -129,7 +133,7 @@ func (h *APIKeyHandler) serviceUser(c fiber.Ctx, p *apischema.Params) (db.User, 
 	}
 	user, err := h.queries.GetUserByID(c.Context(), id)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return db.User{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to get the service user")
+		return db.User{}, InternalError(err, "Failed to get the service user")
 	}
 	if err != nil || user.AuthSource != authSourceService {
 		return db.User{}, fiber.NewError(fiber.StatusNotFound, serviceUserNotFoundMessage)
@@ -159,7 +163,7 @@ func (h *APIKeyHandler) CreateForServiceUser(c fiber.Ctx, p *apischema.Params) e
 	}
 	roles, err := h.queries.ListUserRoles(c.Context(), user.ID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to read the service user's roles")
+		return InternalError(err, "Failed to read the service user's roles")
 	}
 	if holdsMoreThanViewer(roles) {
 		if err := requirePerm(c, "manage", "role"); err != nil {

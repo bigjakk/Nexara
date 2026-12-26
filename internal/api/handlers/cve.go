@@ -241,7 +241,7 @@ func (h *CVEHandler) ListScans(c fiber.Ctx, p *apischema.Params) error {
 		Offset: safeconv.Int32(int(p.Int("offset"))),
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list scans")
+		return InternalError(err, "Failed to list scans")
 	}
 
 	result := make([]cveScanResponse, len(scans))
@@ -282,7 +282,7 @@ func (h *CVEHandler) TriggerScan(c fiber.Ctx, p *apischema.Params) error {
 		TotalNodes: 0,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to create scan record")
+		return InternalError(err, "Failed to create scan record")
 	}
 
 	// Reuse the handler's long-lived scanner Engine so the in-memory
@@ -347,7 +347,7 @@ func (h *CVEHandler) GetScan(c fiber.Ctx, p *apischema.Params) error {
 
 	nodes, err := h.queries.ListCVEScanNodes(c.Context(), scanID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list scan nodes")
+		return InternalError(err, "Failed to list scan nodes")
 	}
 
 	nodeResponses := make([]cveScanNodeResponse, len(nodes))
@@ -428,7 +428,7 @@ func (h *CVEHandler) ListVulnerabilities(c fiber.Ctx, p *apischema.Params) error
 	}
 
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list vulnerabilities")
+		return InternalError(err, "Failed to list vulnerabilities")
 	}
 
 	result := make([]cveScanVulnResponse, len(vulns))
@@ -460,7 +460,7 @@ func (h *CVEHandler) DeleteScan(c fiber.Ctx, p *apischema.Params) error {
 	}
 
 	if err := h.queries.DeleteCVEScan(c.Context(), scanID); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to delete scan")
+		return InternalError(err, "Failed to delete scan")
 	}
 
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "cve_scan", scanID.String(), "cve_scan_deleted", nil)
@@ -484,7 +484,7 @@ func (h *CVEHandler) GetSecurityPosture(c fiber.Ctx, p *apischema.Params) error 
 		})
 	}
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get security posture")
+		return InternalError(err, "Failed to get security posture")
 	}
 
 	// Phase 2 stores unknown_count and kev_count directly. Older scans
@@ -598,7 +598,7 @@ func (h *CVEHandler) UpdateSchedule(c fiber.Ctx, p *apischema.Params) error {
 		IntervalHours: intervalHours,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to update schedule")
+		return InternalError(err, "Failed to update schedule")
 	}
 
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "cve_scan", clusterID.String(), "cve_scan_schedule_updated", nil)
@@ -648,7 +648,7 @@ func (h *CVEHandler) GetCVENotificationConfig(c fiber.Ctx, p *apischema.Params) 
 	// deleted (FK on the join cleans up; array has none).
 	channelIDs, err := h.queries.ListCVENotificationConfigChannels(c.Context(), clusterID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to load notification channels")
+		return InternalError(err, "Failed to load notification channels")
 	}
 	if channelIDs == nil {
 		channelIDs = []uuid.UUID{}
@@ -699,7 +699,7 @@ func (h *CVEHandler) UpdateCVENotificationConfig(c fiber.Ctx, p *apischema.Param
 		// than a transient failure that the user can retry.
 		existingChannels, lerr := h.queries.ListCVENotificationConfigChannels(c.Context(), clusterID)
 		if lerr != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to load existing notification channels")
+			return InternalError(lerr, "Failed to load existing notification channels")
 		}
 		channelIDs = existingChannels
 	}
@@ -749,7 +749,7 @@ func (h *CVEHandler) UpdateCVENotificationConfig(c fiber.Ctx, p *apischema.Param
 	if h.pool != nil {
 		tx, err := h.pool.Begin(c.Context())
 		if err != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to start transaction")
+			return InternalError(err, "Failed to start transaction")
 		}
 		defer func() {
 			rbCtx, rbCancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -768,10 +768,10 @@ func (h *CVEHandler) UpdateCVENotificationConfig(c fiber.Ctx, p *apischema.Param
 			CooldownMinutes: cooldownMinutes,
 		})
 		if err != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to update notification config")
+			return InternalError(err, "Failed to update notification config")
 		}
 		if err := qx.DeleteCVENotificationConfigChannels(c.Context(), clusterID); err != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to update notification channels")
+			return InternalError(err, "Failed to update notification channels")
 		}
 		for _, chID := range channelIDs {
 			if err := qx.InsertCVENotificationConfigChannel(c.Context(), db.InsertCVENotificationConfigChannelParams{
@@ -787,11 +787,11 @@ func (h *CVEHandler) UpdateCVENotificationConfig(c fiber.Ctx, p *apischema.Param
 					return fiber.NewError(fiber.StatusConflict,
 						"One or more channels were deleted while saving; refresh and retry")
 				}
-				return fiber.NewError(fiber.StatusInternalServerError, "Failed to update notification channels")
+				return InternalError(err, "Failed to update notification channels")
 			}
 		}
 		if err := tx.Commit(c.Context()); err != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to commit notification config update")
+			return InternalError(err, "Failed to commit notification config update")
 		}
 	} else {
 		var err error
@@ -803,7 +803,7 @@ func (h *CVEHandler) UpdateCVENotificationConfig(c fiber.Ctx, p *apischema.Param
 			CooldownMinutes: cooldownMinutes,
 		})
 		if err != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to update notification config")
+			return InternalError(err, "Failed to update notification config")
 		}
 	}
 

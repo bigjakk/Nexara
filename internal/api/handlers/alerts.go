@@ -516,7 +516,7 @@ func (h *AlertHandler) ListRules(c fiber.Ctx, p *apischema.Params) error {
 			Offset:    safeconv.Int32(offset),
 		})
 		if err != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to list alert rules")
+			return InternalError(err, "Failed to list alert rules")
 		}
 		result := make([]alertRuleResponse, len(rules))
 		for i, r := range rules {
@@ -539,7 +539,7 @@ func (h *AlertHandler) ListRules(c fiber.Ctx, p *apischema.Params) error {
 		AccessibleClusterIds: scope,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list alert rules")
+		return InternalError(err, "Failed to list alert rules")
 	}
 
 	result := make([]alertRuleResponse, 0, len(rules))
@@ -836,7 +836,7 @@ func (h *AlertHandler) resolveAlertRuleScope(c fiber.Ctx, base alertRuleScope, r
 		if _, err := h.queries.GetUpsDevice(c.Context(), uid); errors.Is(err, pgx.ErrNoRows) {
 			return zero, fiber.NewError(fiber.StatusBadRequest, "Unknown ups_id")
 		} else if err != nil {
-			return zero, fiber.NewError(fiber.StatusInternalServerError, "Failed to look up the UPS")
+			return zero, InternalError(err, "Failed to look up the UPS")
 		}
 		s.UpsID = pgtype.UUID{Bytes: uid, Valid: true}
 	}
@@ -1015,7 +1015,7 @@ func (h *AlertHandler) CreateRule(c fiber.Ctx) error {
 		MessageTemplate: messageTemplate,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to create alert rule")
+		return InternalError(err, "Failed to create alert rule")
 	}
 
 	AuditLog(c, h.queries, h.eventPub, rule.ClusterID, "alert_rule", rule.ID.String(), "alert_rule_created", nil)
@@ -1217,7 +1217,7 @@ func (h *AlertHandler) UpdateRule(c fiber.Ctx) error {
 
 	rule, err := h.queries.UpdateAlertRule(c.Context(), params)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to update alert rule")
+		return InternalError(err, "Failed to update alert rule")
 	}
 
 	// Attribute to the rule's cluster after the merge, so a reassignment lands
@@ -1250,7 +1250,7 @@ func (h *AlertHandler) DeleteRule(c fiber.Ctx, p *apischema.Params) error {
 	}
 
 	if err := h.queries.DeleteAlertRule(c.Context(), id); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to delete alert rule")
+		return InternalError(err, "Failed to delete alert rule")
 	}
 
 	AuditLog(c, h.queries, h.eventPub, existing.ClusterID, "alert_rule", id.String(), "alert_rule_deleted", nil)
@@ -1346,7 +1346,7 @@ func (h *AlertHandler) ListAlerts(c fiber.Ctx, p *apischema.Params) error {
 		HiddenMetrics:        hidden,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list alerts")
+		return InternalError(err, "Failed to list alerts")
 	}
 
 	result := make([]alertHistoryResponse, 0, len(alerts))
@@ -1440,7 +1440,7 @@ func (h *AlertHandler) AcknowledgeAlert(c fiber.Ctx, p *apischema.Params) error 
 		ID:             id,
 		AcknowledgedBy: pgtype.UUID{Bytes: userID, Valid: true},
 	}); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to acknowledge alert")
+		return InternalError(err, "Failed to acknowledge alert")
 	}
 
 	// Carry the alert's own cluster, the same value the permission check and the
@@ -1492,7 +1492,7 @@ func (h *AlertHandler) ResolveAlert(c fiber.Ctx, p *apischema.Params) error {
 		ResolvedBy: pgtype.UUID{Bytes: userID, Valid: true},
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to resolve alert")
+		return InternalError(err, "Failed to resolve alert")
 	}
 	// Resolved meanwhile — by the engine, or another caller — which sent its
 	// own "resolved": sending a second would repeat it on every channel.
@@ -1536,7 +1536,7 @@ func (h *AlertHandler) ListAlertsByCluster(c fiber.Ctx, p *apischema.Params) err
 		Offset:    safeconv.Int32(offset),
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list alerts")
+		return InternalError(err, "Failed to list alerts")
 	}
 
 	result := make([]alertHistoryResponse, len(alerts))
@@ -1571,7 +1571,7 @@ func (h *AlertHandler) CountActiveAlertsByCluster(c fiber.Ctx, p *apischema.Para
 func (h *AlertHandler) ListChannels(c fiber.Ctx, _ *apischema.Params) error {
 	channels, err := h.queries.ListNotificationChannels(c.Context())
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list channels")
+		return InternalError(err, "Failed to list channels")
 	}
 
 	// The mail server's host and sender are for those who manage channels or the portal; the
@@ -1623,7 +1623,7 @@ func (h *AlertHandler) CreateChannel(c fiber.Ctx, p *apischema.Params) error {
 
 	encrypted, err := crypto.Encrypt(string(config), h.encryptionKey)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to encrypt config")
+		return InternalError(err, "Failed to encrypt config")
 	}
 
 	userID, _ := c.Locals("user_id").(uuid.UUID)
@@ -1637,7 +1637,7 @@ func (h *AlertHandler) CreateChannel(c fiber.Ctx, p *apischema.Params) error {
 		AllowPrivateAddress: allowPrivate,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to create channel")
+		return InternalError(err, "Failed to create channel")
 	}
 
 	AuditLog(c, h.queries, h.eventPub, pgtype.UUID{}, "notification_channel", ch.ID.String(), "channel_created",
@@ -1709,7 +1709,7 @@ func (h *AlertHandler) UpdateChannel(c fiber.Ctx, p *apischema.Params) error {
 		newAllow = allow
 		enc, encErr := crypto.Encrypt(string(config), h.encryptionKey)
 		if encErr != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to encrypt config")
+			return InternalError(encErr, "Failed to encrypt config")
 		}
 		newConfig = &enc
 	}
@@ -1766,7 +1766,7 @@ func (h *AlertHandler) UpdateChannel(c fiber.Ctx, p *apischema.Params) error {
 		if errors.As(err, &fe) {
 			return err
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to update channel")
+		return InternalError(err, "Failed to update channel")
 	}
 
 	// Recorded whenever the allowance is or was held: a write that confirms it
@@ -1808,7 +1808,7 @@ func (h *AlertHandler) DeleteChannel(c fiber.Ctx, p *apischema.Params) error {
 		if errors.As(err, &fe) {
 			return err
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to delete channel")
+		return InternalError(err, "Failed to delete channel")
 	}
 
 	AuditLog(c, h.queries, h.eventPub, pgtype.UUID{}, "notification_channel", id.String(), "channel_deleted", nil)
@@ -1839,7 +1839,7 @@ func (h *AlertHandler) TestChannel(c fiber.Ctx, p *apischema.Params) error {
 
 	configJSON, err := crypto.Decrypt(ch.ConfigEncrypted, h.encryptionKey)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to decrypt channel config")
+		return InternalError(err, "Failed to decrypt channel config")
 	}
 
 	payload := notifications.AlertPayload{
@@ -1938,7 +1938,7 @@ func (h *AlertHandler) ListMaintenanceWindows(c fiber.Ctx, p *apischema.Params) 
 		Offset:    safeconv.Int32(offset),
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list maintenance windows")
+		return InternalError(err, "Failed to list maintenance windows")
 	}
 
 	result := make([]maintenanceWindowResponse, len(windows))
@@ -1993,7 +1993,7 @@ func (h *AlertHandler) CreateMaintenanceWindow(c fiber.Ctx, p *apischema.Params)
 		CreatedBy:   userID,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to create maintenance window")
+		return InternalError(err, "Failed to create maintenance window")
 	}
 
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "maintenance_window", window.ID.String(), "maintenance_window_created", nil)
@@ -2053,7 +2053,7 @@ func (h *AlertHandler) UpdateMaintenanceWindow(c fiber.Ctx, p *apischema.Params)
 		NodeID:      nodeID,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to update maintenance window")
+		return InternalError(err, "Failed to update maintenance window")
 	}
 
 	AuditLog(c, h.queries, h.eventPub, existing.ClusterID, "maintenance_window", id.String(), "maintenance_window_updated", nil)
@@ -2085,7 +2085,7 @@ func (h *AlertHandler) DeleteMaintenanceWindow(c fiber.Ctx, p *apischema.Params)
 	}
 
 	if err := h.queries.DeleteMaintenanceWindow(c.Context(), id); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to delete maintenance window")
+		return InternalError(err, "Failed to delete maintenance window")
 	}
 
 	AuditLog(c, h.queries, h.eventPub, existing.ClusterID, "maintenance_window", id.String(), "maintenance_window_deleted", nil)

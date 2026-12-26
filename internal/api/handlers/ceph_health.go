@@ -100,7 +100,7 @@ func (h *CephHandler) GetFlags(c fiber.Ctx, p *apischema.Params) error {
 	} else if may {
 		running, err := h.queries.HasRunningJobForCluster(c.Context(), clusterID)
 		if err != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to read rolling update state")
+			return InternalError(err, "Failed to read rolling update state")
 		}
 		out.RollingUpdateRunning = &running
 	}

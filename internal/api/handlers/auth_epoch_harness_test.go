@@ -848,7 +848,8 @@ func epochUser(t *testing.T, email string, epoch int64) db.User {
 	}
 }
 
-// authErrorHandler turns a fiber error into the envelope the API answers with.
+// authErrorHandler turns a fiber error into the envelope the API answers with, and logs a 500
+// as api.errorHandler does: these tests read the line an operator would.
 func authErrorHandler(c fiber.Ctx, err error) error {
 	code := fiber.StatusInternalServerError
 	message := "Internal Server Error"
@@ -856,6 +857,9 @@ func authErrorHandler(c fiber.Ctx, err error) error {
 	if errors.As(err, &e) {
 		code = e.Code
 		message = e.Message
+	}
+	if code == fiber.StatusInternalServerError {
+		LogFailedRequest(c, err)
 	}
 	return c.Status(code).JSON(fiber.Map{"error": code, "message": message})
 }

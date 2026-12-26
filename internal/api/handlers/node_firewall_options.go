@@ -143,7 +143,7 @@ func (h *NodeHandler) refuseNodeFirewallOptionsOnOlderNode(c fiber.Ctx, clusterI
 		return nil
 	}
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to look up the node")
+		return InternalError(err, "Failed to look up the node")
 	}
 	for _, key := range used {
 		if err := refuseOnOlderNode(key, nodeFirewallOptionFloors[key], node); err != nil {

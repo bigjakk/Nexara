@@ -345,7 +345,7 @@ func requireCluster(ctx context.Context, queries *db.Queries, id uuid.UUID) erro
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "Cluster not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get cluster")
+		return InternalError(err, "Failed to get cluster")
 	}
 	return nil
 }
@@ -403,7 +403,7 @@ func CreateProxmoxClient(c fiber.Ctx, queries *db.Queries, encryptionKey string,
 		// Decrypt / construction failures surface as 500. The cache
 		// already drops failed entries, so retrying after fixing the
 		// root cause works without further intervention.
-		return nil, fiber.NewError(fiber.StatusInternalServerError, "Failed to create Proxmox client")
+		return nil, InternalError(err, "Failed to create Proxmox client")
 	}
 
 	cluster, err := queries.GetCluster(c.Context(), clusterID)
@@ -411,7 +411,7 @@ func CreateProxmoxClient(c fiber.Ctx, queries *db.Queries, encryptionKey string,
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, fiber.NewError(fiber.StatusNotFound, "Cluster not found")
 		}
-		return nil, fiber.NewError(fiber.StatusInternalServerError, "Failed to get cluster")
+		return nil, InternalError(err, "Failed to get cluster")
 	}
 
 	t := 30 * time.Second
@@ -427,7 +427,7 @@ func CreateProxmoxClient(c fiber.Ctx, queries *db.Queries, encryptionKey string,
 func clusterRowClient(cluster db.Cluster, encryptionKey string, timeout time.Duration) (*proxmox.Client, error) {
 	tokenSecret, err := crypto.Decrypt(cluster.TokenSecretEncrypted, encryptionKey)
 	if err != nil {
-		return nil, fiber.NewError(fiber.StatusInternalServerError, "Failed to decrypt cluster credentials")
+		return nil, InternalError(err, "Failed to decrypt cluster credentials")
 	}
 
 	pxClient, err := proxmox.NewClient(proxmox.ClientConfig{
@@ -438,7 +438,7 @@ func clusterRowClient(cluster db.Cluster, encryptionKey string, timeout time.Dur
 		Timeout:        timeout,
 	})
 	if err != nil {
-		return nil, fiber.NewError(fiber.StatusInternalServerError, "Failed to create Proxmox client")
+		return nil, InternalError(err, "Failed to create Proxmox client")
 	}
 
 	return pxClient, nil

@@ -67,9 +67,39 @@ func isAPIPath(path string) bool {
 	return p == "/api/v1" || strings.HasPrefix(p, "/api/v1/")
 }
 
+// recoverPanics answers a request that panicked with a 500, and logs what it raised and, through
+// crashlog, where. Nothing else would: the access log's line is written once the chain returns.
+func recoverPanics() fiber.Handler {
+	return recover.New(recover.Config{PanicHandler: func(c fiber.Ctx, caught any) error {
+		slog.Error("a request panicked", "method", c.Method(), "path", c.Path(), "route", c.Route().Path,
+			"request_id", requestid.FromContext(c), "user_id", c.Locals("user_id"), "panic", caught)
+		return errPanicked
+	}})
+}
+
+// errPanicked is a request that panicked, for errorHandler: what it raised has been logged.
+var errPanicked = fiber.NewError(fiber.StatusInternalServerError)
+
+// timeRequests tells the timings how long each request to the API took, by the route that
+// answered it. It stands outside everything, so a panic has been answered for and an error
+// has its status. The health check, which only pings the database, is timed apart: the
+// container asks it every 10 seconds, so it says how the database has been doing.
+func (s *Server) timeRequests(c fiber.Ctx) error {
+	started := time.Now()
+	err := c.Next()
+	took, failed := time.Since(started), err != nil || c.Response().StatusCode() >= fiber.StatusInternalServerError
+	switch route := c.Route().Path; {
+	case route == "/healthz":
+		s.timings.Pass("database ping", "", took, failed)
+	case strings.HasPrefix(route, pathPrefix):
+		s.timings.Request(c.Method()+" "+route, took, failed)
+	}
+	return err
+}
+
 func (s *Server) setupMiddleware() {
-	// Recover from panics.
-	s.app.Use(recover.New())
+	s.app.Use(s.timeRequests)
+	s.app.Use(recoverPanics())
 
 	// Security headers (proxy-agnostic — always present regardless of reverse proxy choice).
 	s.app.Use(func(c fiber.Ctx) error {
@@ -487,7 +517,7 @@ func (s *Server) setupMiddleware() {
 	// The ordering is load-bearing in four places, each of which breaks
 	// something if reversed:
 	//
-	//   - Inside recover.New(). Fiber's compress middleware post-processes
+	//   - Inside recoverPanics. Fiber's compress middleware post-processes
 	//     after c.Next() returns and has no deferred recover of its own, so a
 	//     panic unwinds straight past it: recover catches it and the 500 goes
 	//     out uncompressed, rather than compress running against a

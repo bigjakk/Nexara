@@ -28,7 +28,7 @@ func (h *BackupHandler) requirePBSHostPerm(c fiber.Ctx, pbsID uuid.UUID, action 
 		if errors.Is(err, pgx.ErrNoRows) {
 			return pgtype.UUID{}, fiber.NewError(fiber.StatusNotFound, "PBS server not found")
 		}
-		return pgtype.UUID{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to get PBS server")
+		return pgtype.UUID{}, InternalError(err, "Failed to get PBS server")
 	}
 	if server.ClusterID.Valid {
 		return server.ClusterID, requireClusterPerm(c, action, "pbs", uuid.UUID(server.ClusterID.Bytes))
@@ -90,7 +90,7 @@ func (h *BackupHandler) ListPBSPVEStorages(c fiber.Ctx, p *apischema.Params) err
 	}
 	rows, err := h.queries.ListPVEStoragesOfPBSServer(c.Context(), pbsID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list the storages")
+		return InternalError(err, "Failed to list the storages")
 	}
 	items := []pbsPVEStorage{}
 	mayView := map[uuid.UUID]bool{}

@@ -2,16 +2,64 @@ package api
 
 import (
 	"strings"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/gofiber/fiber/v3/middleware/limiter"
+	"github.com/google/uuid"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	"github.com/bigjakk/nexara/internal/api/handlers"
 )
 
-// registerSupportEndpoints declares Admin > Logs. mints says that there is a ticket service,
-// which needs Redis; without one the page downloads the bundle with GET.
-func registerSupportEndpoints(reg *Registry, h *handlers.SupportHandler, mints bool) {
+// uiCrashLimiter caps the web UI crashes one account may have logged at 20 an hour. A browser
+// sends five for each page load at most, and what is logged is kept.
+func (s *Server) uiCrashLimiter() fiber.Handler {
+	return s.sharedLimiter(limiter.Config{
+		Max:        20,
+		Expiration: time.Hour,
+		KeyGenerator: func(c fiber.Ctx) string {
+			if uid, ok := c.Locals("user_id").(uuid.UUID); ok {
+				return "user:" + uid.String() + ":ui-crash"
+			}
+			return c.IP() + ":ui-crash"
+		},
+	})
+}
+
+// registerSupportEndpoints declares Admin > Logs, and where the web UI tells of its crashes.
+// mints says that there is a ticket service, which needs Redis; without one the page downloads
+// the bundle with GET.
+func registerSupportEndpoints(reg *Registry, h *handlers.SupportHandler, mints bool, uiCrashes fiber.Handler) {
+	reg.Register(Endpoint{
+		Method: fiber.MethodPost,
+		Path:   pathPrefix + "support/ui-crashes",
+		Description: "Note a crash of the web UI in the server log, with the caller's account and browser: only the " +
+			"browser knows of it. The web UI calls this for whoever is signed in. The line stays in this Nexara's log; " +
+			"nothing is sent on. At most 20 an hour per account.",
+		Group:       "Support",
+		Permissions: Permissions{SelfService: "adds a line to the server log in the caller's own name, and reads and changes nothing"},
+		Parameters: apischema.Properties{
+			"error": {
+				Type: apischema.String, Source: apischema.SourceBody, MaxLength: apischema.Ptr(1000), Typetext: "<string>",
+				Description: "What was raised: its name and message.",
+			},
+			"page": {
+				Type: apischema.String, Source: apischema.SourceBody, MaxLength: apischema.Ptr(300), Typetext: "<path>",
+				Description: "The path of the page it was raised on, without the query.",
+			},
+			"stack": {
+				Type: apischema.String, Source: apischema.SourceBody, Optional: true, MaxLength: apischema.Ptr(8000), Typetext: "<string>",
+				Description: "The script's stack where it was raised.",
+			},
+			"component_stack": {
+				Type: apischema.String, Source: apischema.SourceBody, Optional: true, MaxLength: apischema.Ptr(8000), Typetext: "<string>",
+				Description: "The components it was raised in, for an error raised while drawing.",
+			},
+		},
+		RateLimiter: uiCrashes,
+		Handler:     h.ReportUICrash,
+	})
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
 		Path:   pathPrefix + "support/logs",

@@ -19,7 +19,7 @@ func (h *StorageHandler) GetStorageRRD(c fiber.Ctx, p *apischema.Params) error {
 	}
 	node, err := h.queries.GetNode(c.Context(), pool.NodeID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get node for storage pool")
+		return InternalError(err, "Failed to get node for storage pool")
 	}
 	timeframe, cf := rrdQuery(p)
 	steps, err := pxClient.GetStorageRRDData(c.Context(), node.Name, pool.Storage, timeframe, cf)
@@ -38,7 +38,7 @@ func (h *StorageHandler) GetOCITags(c fiber.Ctx, p *apischema.Params) error {
 	}
 	node, err := h.queries.GetNode(c.Context(), pool.NodeID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get node for storage pool")
+		return InternalError(err, "Failed to get node for storage pool")
 	}
 	tags, err := pxClient.QueryOCIRepoTags(c.Context(), node.Name, p.String("reference"))
 	if err != nil {
@@ -63,7 +63,7 @@ func (h *StorageHandler) GetIdentity(c fiber.Ctx, p *apischema.Params) error {
 	}
 	node, err := h.queries.GetNode(c.Context(), pool.NodeID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get node for storage pool")
+		return InternalError(err, "Failed to get node for storage pool")
 	}
 	id, err := pxClient.GetStorageIdentity(c.Context(), node.Name, pool.Storage)
 	if err != nil {
@@ -78,7 +78,7 @@ func (h *StorageHandler) GetIdentity(c fiber.Ctx, p *apischema.Params) error {
 	if id.Type == "pbs" && id.ID != "" {
 		servers, err := h.queries.ListPBSServers(c.Context())
 		if err != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to list PBS servers")
+			return InternalError(err, "Failed to list PBS servers")
 		}
 		resp.PBSServerID, err = viewablePBSServerFor(servers, id.ID, func(server db.PbsServer) (bool, error) {
 			return pbsServerPerm(c, server, "view")

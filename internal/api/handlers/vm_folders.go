@@ -57,7 +57,7 @@ func NewVMFoldersHandler(pool txOptionsBeginner, queries *db.Queries, eventPub *
 func (h *VMFoldersHandler) inFolderTree(ctx context.Context, clusterID uuid.UUID, fn func(*db.Queries) error) error {
 	tx, err := h.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to change the folder tree")
+		return InternalError(err, "Failed to change the folder tree")
 	}
 	defer releaseTx(tx, "folder tree change")()
 	q := h.queries.WithTx(tx)
@@ -69,13 +69,13 @@ func (h *VMFoldersHandler) inFolderTree(ctx context.Context, clusterID uuid.UUID
 		return fiber.NewError(fiber.StatusServiceUnavailable, "Another change to this cluster's folders is under way; try again")
 	}
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to change the folder tree")
+		return InternalError(err, "Failed to change the folder tree")
 	}
 	if err := fn(q); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to change the folder tree")
+		return InternalError(err, "Failed to change the folder tree")
 	}
 	return nil
 }
@@ -93,7 +93,7 @@ func treeFolder(ctx context.Context, q *db.Queries, folderID, clusterID uuid.UUI
 		return db.VmFolder{}, fiber.NewError(fiber.StatusNotFound, "Folder not found")
 	}
 	if err != nil {
-		return db.VmFolder{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to get folder")
+		return db.VmFolder{}, InternalError(err, "Failed to get folder")
 	}
 	return folder, nil
 }
@@ -139,12 +139,12 @@ func (h *VMFoldersHandler) List(c fiber.Ctx, p *apischema.Params) error {
 
 	folders, err := h.queries.ListVMFoldersByCluster(c.Context(), clusterID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list folders")
+		return InternalError(err, "Failed to list folders")
 	}
 
 	members, err := h.queries.ListVMFolderMembershipsByCluster(c.Context(), clusterID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list memberships")
+		return InternalError(err, "Failed to list memberships")
 	}
 
 	folderResp := make([]vmFolderResponse, len(folders))
@@ -202,7 +202,7 @@ func (h *VMFoldersHandler) Create(c fiber.Ctx, p *apischema.Params) error {
 		if isUniqueViolation(err) {
 			return fiber.NewError(fiber.StatusConflict, "A folder with this name already exists at this level")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to create folder")
+		return InternalError(err, "Failed to create folder")
 	}
 
 	details, _ := json.Marshal(map[string]any{"name": folder.Name, "parent_id": parentID})
@@ -257,7 +257,7 @@ func (h *VMFoldersHandler) Update(c fiber.Ctx) error {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "Folder not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get folder")
+		return InternalError(err, "Failed to get folder")
 	}
 	if folder.ClusterID != clusterID {
 		return fiber.NewError(fiber.StatusNotFound, "Folder not found")
@@ -280,7 +280,7 @@ func (h *VMFoldersHandler) Update(c fiber.Ctx) error {
 			if isUniqueViolation(renameErr) {
 				return fiber.NewError(fiber.StatusConflict, "A folder with this name already exists at this level")
 			}
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to rename folder")
+			return InternalError(renameErr, "Failed to rename folder")
 		}
 		folder = updated
 		auditFields["name"] = name
@@ -316,7 +316,7 @@ func (h *VMFoldersHandler) Update(c fiber.Ctx) error {
 			case isUniqueViolation(err):
 				return fiber.NewError(fiber.StatusConflict, "A folder with this name already exists at the new location")
 			case err != nil:
-				return fiber.NewError(fiber.StatusInternalServerError, "Failed to move folder")
+				return InternalError(err, "Failed to move folder")
 			}
 			folder = moved
 			return nil
@@ -352,7 +352,7 @@ func (h *VMFoldersHandler) Delete(c fiber.Ctx, p *apischema.Params) error {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "Folder not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get folder")
+		return InternalError(err, "Failed to get folder")
 	}
 	if folder.ClusterID != clusterID {
 		return fiber.NewError(fiber.StatusNotFound, "Folder not found")
@@ -367,7 +367,7 @@ func (h *VMFoldersHandler) Delete(c fiber.Ctx, p *apischema.Params) error {
 		}
 		folder = current
 		if err := q.DeleteVMFolder(ctx, folderID); err != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to delete folder")
+			return InternalError(err, "Failed to delete folder")
 		}
 		return nil
 	}); err != nil {
@@ -399,7 +399,7 @@ func (h *VMFoldersHandler) AssignVM(c fiber.Ctx, p *apischema.Params) error {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "VM not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get VM")
+		return InternalError(err, "Failed to get VM")
 	}
 	if vm.ClusterID != clusterID {
 		return fiber.NewError(fiber.StatusNotFound, "VM not found")
@@ -424,7 +424,7 @@ func (h *VMFoldersHandler) AssignVM(c fiber.Ctx, p *apischema.Params) error {
 		if err := h.inFolderTree(ctx, clusterID, func(q *db.Queries) error {
 			from, err := q.UnassignVMFromFolder(ctx, db.UnassignVMFromFolderParams{ClusterID: clusterID, Vmid: vm.Vmid})
 			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-				return fiber.NewError(fiber.StatusInternalServerError, "Failed to unassign VM")
+				return InternalError(err, "Failed to unassign VM")
 			}
 			if err == nil {
 				fields["from_folder_id"] = from
@@ -446,7 +446,7 @@ func (h *VMFoldersHandler) AssignVM(c fiber.Ctx, p *apischema.Params) error {
 		var err error
 		from, err = q.AssignVMToFolder(ctx, db.AssignVMToFolderParams{ClusterID: clusterID, Vmid: vm.Vmid, FolderID: *folderID})
 		if err != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to assign VM")
+			return InternalError(err, "Failed to assign VM")
 		}
 		return nil
 	}); err != nil {
@@ -481,7 +481,7 @@ func (h *VMFoldersHandler) ensureFolderInCluster(c fiber.Ctx, folderID, clusterI
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "Folder not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to look up folder")
+		return InternalError(err, "Failed to look up folder")
 	}
 	if folder.ClusterID != clusterID {
 		return fiber.NewError(fiber.StatusNotFound, "Folder not found")

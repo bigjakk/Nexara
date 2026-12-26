@@ -72,7 +72,7 @@ func (h *PBSHandler) Check(c fiber.Ctx, p *apischema.Params) error {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return fiber.NewError(fiber.StatusNotFound, "PBS server not found")
 			}
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to get PBS server")
+			return InternalError(err, "Failed to get PBS server")
 		}
 		if existing.ClusterID.Valid {
 			if err := requireClusterPerm(c, "manage", "pbs", uuid.UUID(existing.ClusterID.Bytes)); err != nil {
@@ -104,7 +104,7 @@ func (h *PBSHandler) Check(c fiber.Ctx, p *apischema.Params) error {
 			}
 			stored, err := crypto.Decrypt(existing.TokenSecretEncrypted, h.encryptionKey)
 			if err != nil {
-				return fiber.NewError(fiber.StatusInternalServerError, "Failed to decrypt PBS credentials")
+				return InternalError(err, "Failed to decrypt PBS credentials")
 			}
 			secret = stored
 		}

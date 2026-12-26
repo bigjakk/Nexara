@@ -121,7 +121,7 @@ func (h *NodeHandler) nodeBulk(c fiber.Ctx, p *apischema.Params, action string, 
 		db.GetNodeByClusterAndNameParams{ClusterID: clusterID, Name: nodeName}); nodeErr == nil {
 		version = node.PveVersion
 	} else if !errors.Is(nodeErr, pgx.ErrNoRows) {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to read the node")
+		return InternalError(nodeErr, "Failed to read the node")
 	}
 	if action == "suspendall" && nodeKnownOlder(version, proxmox.CapNodeSuspendAll) {
 		return fiber.NewError(fiber.StatusBadRequest,

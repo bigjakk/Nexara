@@ -380,11 +380,10 @@ func (h *NodeHandler) GetNodeSyslog(c fiber.Ctx, p *apischema.Params) error {
 
 	entries, total, err := pxClient.GetNodeSyslog(c.Context(), nodeName, start, limit, since, until, service)
 	if err != nil {
-		// Logged, not returned: the upstream string names internal paths and
+		// Kept out of the answer: the upstream string names internal paths and
 		// the Proxmox endpoint being called, and the caller has already been
 		// told which of their inputs could be at fault by the 400s above.
-		slog.Error("node syslog read failed", "cluster_id", clusterID, "node", nodeName, "error", err)
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get node syslog")
+		return InternalError(err, "Failed to get node syslog")
 	}
 	return RespondList(c, entries, int64(total))
 }
@@ -494,7 +493,7 @@ func (h *NodeHandler) journalFilterRefusal(c fiber.Ctx, clusterID uuid.UUID, nod
 		return nil
 	}
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to look up the node")
+		return InternalError(err, "Failed to look up the node")
 	}
 	if nodeKnownOlder(node.PveVersion, proxmox.CapNodeJournalFilters) {
 		return fiber.NewError(fiber.StatusBadRequest, strings.Join(sent, ", ")+

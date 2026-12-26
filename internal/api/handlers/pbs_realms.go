@@ -204,7 +204,7 @@ func (h *BackupHandler) pbsRealmPin(p *apischema.Params, pbsID uuid.UUID, fresh 
 	}
 	ok, err := pbsConfigTokenMatches(h.encryptionKey, pbsID, pbsCfgDomains, fresh, token)
 	if err != nil {
-		return "", fiber.NewError(fiber.StatusInternalServerError, "Failed to check the save token")
+		return "", InternalError(err, "Failed to check the save token")
 	}
 	if !ok {
 		return "", fiber.NewError(fiber.StatusConflict, pbsConfigChangedMessage)

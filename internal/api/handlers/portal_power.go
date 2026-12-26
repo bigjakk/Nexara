@@ -382,8 +382,7 @@ func portalRefusal(err error) error {
 func portalGuestFor(c fiber.Ctx, p portal.Permission) (portal.Access, db.Vm, error) {
 	a, ok := c.Locals(LocalsPortalAccess).(portal.Access)
 	if !ok {
-		slog.Error("portal power: the gate left no access in the request")
-		return portal.Access{}, db.Vm{}, fiber.NewError(fiber.StatusInternalServerError, "Portal access not resolved")
+		return portal.Access{}, db.Vm{}, InternalError(errPortalGateLeftNoAccess, "Portal access not resolved")
 	}
 	if err := a.Allow(p); err != nil {
 		return a, db.Vm{}, portalRefusal(err)
@@ -530,8 +529,7 @@ func portalAddressesUnavailable(c fiber.Ctx, reason string) error {
 func (h *PortalPowerHandler) Addresses(c fiber.Ctx, _ *apischema.Params) error {
 	a, ok := c.Locals(LocalsPortalAccess).(portal.Access)
 	if !ok {
-		slog.Error("portal addresses: the gate left no access in the request")
-		return fiber.NewError(fiber.StatusInternalServerError, "Portal access not resolved")
+		return InternalError(errPortalGateLeftNoAccess, "Portal access not resolved")
 	}
 	if err := a.Allow(portal.MachineRead); err != nil {
 		return portalRefusal(err)

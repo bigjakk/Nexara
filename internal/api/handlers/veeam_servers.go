@@ -156,7 +156,7 @@ func (h *VeeamHandler) Create(c fiber.Ctx, p *apischema.Params) error {
 
 	encrypted, err := crypto.Encrypt(password, h.encryptionKey)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to encrypt password")
+		return InternalError(err, "Failed to encrypt password")
 	}
 
 	server, err := h.queries.CreateVeeamServer(c.Context(), db.CreateVeeamServerParams{
@@ -172,7 +172,7 @@ func (h *VeeamHandler) Create(c fiber.Ctx, p *apischema.Params) error {
 		Enabled:           true,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to create Veeam server")
+		return InternalError(err, "Failed to create Veeam server")
 	}
 
 	h.audit(c, server, "veeam_server_created", nil)
@@ -197,7 +197,7 @@ func (h *VeeamHandler) List(c fiber.Ctx, _ *apischema.Params) error {
 
 	servers, err := h.queries.ListVeeamServers(c.Context())
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list Veeam servers")
+		return InternalError(err, "Failed to list Veeam servers")
 	}
 
 	resp := make([]veeamServerResponse, len(servers))
@@ -394,7 +394,7 @@ func (h *VeeamHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 
 			decrypted, derr := crypto.Decrypt(existing.PasswordEncrypted, h.encryptionKey)
 			if derr != nil {
-				return fiber.NewError(fiber.StatusInternalServerError, "Failed to decrypt stored password")
+				return InternalError(derr, "Failed to decrypt stored password")
 			}
 			password = decrypted
 		}
@@ -428,7 +428,7 @@ func (h *VeeamHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 		if suppliedPassword != "" {
 			encrypted, eerr := crypto.Encrypt(suppliedPassword, h.encryptionKey)
 			if eerr != nil {
-				return fiber.NewError(fiber.StatusInternalServerError, "Failed to encrypt password")
+				return InternalError(eerr, "Failed to encrypt password")
 			}
 			params.PasswordEncrypted = encrypted
 		}
@@ -436,7 +436,7 @@ func (h *VeeamHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 
 	server, err := h.queries.UpdateVeeamServer(c.Context(), params)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to update Veeam server")
+		return InternalError(err, "Failed to update Veeam server")
 	}
 
 	// What a later security review will want: whether the credential moved,
@@ -462,7 +462,7 @@ func (h *VeeamHandler) Delete(c fiber.Ctx, p *apischema.Params) error {
 	}
 
 	if err := h.queries.DeleteVeeamServer(c.Context(), existing.ID); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to delete Veeam server")
+		return InternalError(err, "Failed to delete Veeam server")
 	}
 
 	// After the delete, not before: audit_log has no foreign key to
@@ -487,7 +487,7 @@ func (h *VeeamHandler) Test(c fiber.Ctx, p *apischema.Params) error {
 
 	password, err := crypto.Decrypt(server.PasswordEncrypted, h.encryptionKey)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to decrypt stored password")
+		return InternalError(err, "Failed to decrypt stored password")
 	}
 
 	probe, err := h.probe(c.Context(), veeam.Config{
@@ -522,7 +522,7 @@ func (h *VeeamHandler) fetch(c fiber.Ctx, p *apischema.Params) (db.VeeamServer, 
 		if errors.Is(err, pgx.ErrNoRows) {
 			return db.VeeamServer{}, fiber.NewError(fiber.StatusNotFound, "Veeam server not found")
 		}
-		return db.VeeamServer{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to get Veeam server")
+		return db.VeeamServer{}, InternalError(err, "Failed to get Veeam server")
 	}
 	return server, nil
 }

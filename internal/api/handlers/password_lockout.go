@@ -168,8 +168,7 @@ func totpSetupNotChecked(step string, userID uuid.UUID, err error) error {
 		slog.Warn("two-factor setup: could not "+step+"; nothing was checked or set up", "user_id", userID, "error", err)
 		return fiber.NewError(fiber.StatusServiceUnavailable, totpSetupUnavailableMessage)
 	}
-	slog.Error("two-factor setup: failed to "+step+"; nothing was checked or set up", "user_id", userID, "error", err)
-	return fiber.NewError(fiber.StatusInternalServerError, totpSetupFailedMessage)
+	return InternalError(fmt.Errorf("two-factor setup: failed to %s: %w", step, err), totpSetupFailedMessage, "user_id", userID)
 }
 
 // lockoutAdmission is what counting an attempt decided. The zero value is the

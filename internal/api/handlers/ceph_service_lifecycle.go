@@ -40,7 +40,7 @@ func (h *CephHandler) lockMonTasks(c fiber.Ctx, clusterID uuid.UUID) (unlock fun
 	running, err := h.queries.ListRunningTaskHistoryByCluster(c.Context(), clusterID)
 	if err != nil {
 		mu.Unlock()
-		return nil, fiber.NewError(fiber.StatusInternalServerError, "Failed to check for a running monitor task")
+		return nil, InternalError(err, "Failed to check for a running monitor task")
 	}
 	for _, t := range running {
 		if (t.TaskType == "cephcreatemon" || t.TaskType == "cephdestroymon") && time.Since(t.StartedAt) < monTaskWindow {

@@ -159,7 +159,7 @@ func (h *NutHandler) ListCommandRuns(c fiber.Ctx, p *apischema.Params) error {
 	}
 	rows, err := h.queries.ListUpsCommands(c.Context(), db.ListUpsCommandsParams{UpsID: dev.ID, RowLimit: upsRunsListed})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list UPS command runs")
+		return InternalError(err, "Failed to list UPS command runs")
 	}
 	items := make([]upsRunResponse, 0, len(rows))
 	for _, r := range rows {
@@ -196,7 +196,7 @@ func writableVars(dev db.ListUpsDevicesRow) map[string]upscontrol.Var {
 func (h *NutHandler) requireNodesItPowers(c fiber.Ctx, ups uuid.UUID) error {
 	clusters, err := h.queries.ListUpsFedClusters(c.Context(), ups)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list what the UPS powers")
+		return InternalError(err, "Failed to list what the UPS powers")
 	}
 	if len(clusters) == 0 {
 		return requirePerm(c, "manage", "node")
@@ -214,7 +214,7 @@ func (h *NutHandler) requireNodesItPowers(c fiber.Ctx, ups uuid.UUID) error {
 func (h *NutHandler) dispatch(c fiber.Ctx, dev db.ListUpsDevicesRow, kind, name, arg string, previous pgtype.Text) error {
 	server, err := h.queries.GetNutServer(c.Context(), dev.ServerID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get NUT server")
+		return InternalError(err, "Failed to get NUT server")
 	}
 	if server.Username == "" || server.PasswordEncrypted == "" {
 		return c.Status(fiber.StatusConflict).JSON(fiber.Map{
@@ -224,7 +224,7 @@ func (h *NutHandler) dispatch(c fiber.Ctx, dev db.ListUpsDevicesRow, kind, name,
 	}
 	password, err := crypto.Decrypt(server.PasswordEncrypted, h.encryptionKey)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to decrypt stored password")
+		return InternalError(err, "Failed to decrypt stored password")
 	}
 	// A stop, such as cancelling a shutdown in progress, still goes out with
 	// every watch taken; it is sent untracked.
@@ -251,7 +251,7 @@ func (h *NutHandler) dispatch(c fiber.Ctx, dev db.ListUpsDevicesRow, kind, name,
 		UpsID: dev.ID, UserID: UserUUID(userID), Kind: kind, Name: name, Argument: arg, Previous: previous,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to record the command")
+		return InternalError(err, "Failed to record the command")
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Context()), upsDispatchTimeout)
 	var out upsSendOutcome

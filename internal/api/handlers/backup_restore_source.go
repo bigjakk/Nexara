@@ -63,7 +63,7 @@ func (h *BackupHandler) snapshotStorage(c fiber.Ctx, client *proxmox.Client, ser
 	}
 	servers, err := h.queries.ListPBSServers(c.Context())
 	if err != nil {
-		return "", "", fiber.NewError(fiber.StatusInternalServerError, "Failed to list PBS servers")
+		return "", "", InternalError(err, "Failed to list PBS servers")
 	}
 	return restoreStorage(cfgs, server, servers, datastore, ns, node)
 }

@@ -4,8 +4,6 @@ import (
 	"context"
 	"strings"
 
-	"github.com/gofiber/fiber/v3"
-
 	"github.com/bigjakk/nexara/internal/auditkey"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 )
@@ -87,7 +85,7 @@ func selectHAResource(ctx context.Context, r HistoryRequest) (HistorySelection, 
 		Vmids:     []int32{vmid},
 	})
 	if err != nil {
-		return HistorySelection{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to read the resource's history")
+		return HistorySelection{}, InternalError(err, "Failed to read the resource's history")
 	}
 	after, inclusive := guestHistoryCutoff(events)
 	sel.Guests = []HistoryGuest{{VMID: vmid, After: after, Inclusive: inclusive}}

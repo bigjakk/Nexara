@@ -3,6 +3,7 @@ package handlers
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -124,9 +125,13 @@ func compiledMirror(t *testing.T, props apischema.Properties) apischema.Properti
 func testErrorHandler(c fiber.Ctx, err error) error {
 	code := fiber.StatusInternalServerError
 	message := "Internal Server Error"
-	if e, ok := err.(*fiber.Error); ok {
+	var e *fiber.Error
+	if errors.As(err, &e) {
 		code = e.Code
 		message = e.Message
+	}
+	if code == fiber.StatusInternalServerError {
+		LogFailedRequest(c, err)
 	}
 	return c.Status(code).JSON(fiber.Map{
 		"error":   code,

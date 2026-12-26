@@ -289,7 +289,7 @@ func (h *ScheduleHandler) Create(c fiber.Ctx, p *apischema.Params) error {
 		NextRunAt:    nextRunAt,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to create schedule")
+		return InternalError(err, "Failed to create schedule")
 	}
 
 	details, _ := json.Marshal(map[string]string{
@@ -312,7 +312,7 @@ func (h *ScheduleHandler) List(c fiber.Ctx, p *apischema.Params) error {
 
 	tasks, err := h.queries.ListScheduledTasksByCluster(c.Context(), clusterID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list schedules")
+		return InternalError(err, "Failed to list schedules")
 	}
 
 	resp := make([]scheduleResponse, len(tasks))
@@ -356,7 +356,7 @@ func (h *ScheduleHandler) taskInCluster(c fiber.Ctx, taskID, clusterID uuid.UUID
 		if errors.Is(err, pgx.ErrNoRows) {
 			return db.ScheduledTask{}, fiber.NewError(fiber.StatusNotFound, "Schedule not found")
 		}
-		return db.ScheduledTask{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to get schedule")
+		return db.ScheduledTask{}, InternalError(err, "Failed to get schedule")
 	}
 	if task.ClusterID != clusterID {
 		return db.ScheduledTask{}, fiber.NewError(fiber.StatusNotFound, "Schedule not found")
@@ -421,7 +421,7 @@ func (h *ScheduleHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 		NextRunAt: nextRunAt,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to update schedule")
+		return InternalError(err, "Failed to update schedule")
 	}
 	if rows == 0 {
 		return fiber.NewError(fiber.StatusNotFound, "Schedule not found")
@@ -457,7 +457,7 @@ func (h *ScheduleHandler) Delete(c fiber.Ctx, p *apischema.Params) error {
 		ClusterID: clusterID,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to delete schedule")
+		return InternalError(err, "Failed to delete schedule")
 	}
 	if rows == 0 {
 		return fiber.NewError(fiber.StatusNotFound, "Schedule not found")

@@ -99,7 +99,7 @@ func pbsConfigSaveDigest(ctx context.Context, encryptionKey string, pbsID uuid.U
 	}
 	ok, err := pbsConfigTokenMatches(encryptionKey, pbsID, file, fresh, token)
 	if err != nil {
-		return "", fiber.NewError(fiber.StatusInternalServerError, "Failed to check the save token")
+		return "", InternalError(err, "Failed to check the save token")
 	}
 	if !ok {
 		return "", fiber.NewError(fiber.StatusConflict, pbsConfigChangedMessage)
@@ -112,7 +112,7 @@ func pbsConfigSaveDigest(ctx context.Context, encryptionKey string, pbsID uuid.U
 func readPBSConfigToken(encryptionKey string, pbsID uuid.UUID, file, digest string) (string, error) { //nolint:unused // callers arrive with CR1, CS1, CC4, CM1, CB1
 	token, err := pbsConfigToken(encryptionKey, pbsID, file, digest)
 	if err != nil {
-		return "", fiber.NewError(fiber.StatusInternalServerError, "Failed to build the save token")
+		return "", InternalError(err, "Failed to build the save token")
 	}
 	return token, nil
 }

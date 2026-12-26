@@ -149,7 +149,7 @@ func (h *PasswordSetupHandler) Reset(c fiber.Ctx, p *apischema.Params) error {
 	}
 	hashed, err := auth.HashPassword(password)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to process password")
+		return InternalError(err, "Failed to process password")
 	}
 
 	// Named, not defaulted: see auth.RevokeAllUserSessionsIn.
@@ -182,8 +182,7 @@ func (h *PasswordSetupHandler) Reset(c fiber.Ctx, p *apischema.Params) error {
 		return setupLookupFailed(err)
 	}
 	if err := tx.Commit(c.Context()); err != nil {
-		slog.Error("password reset: commit failed", "user_id", userID, "error", err)
-		return setupLookupFailed(err)
+		return setupCommitFailed("password reset", userID, err)
 	}
 	// Where the link was used from: the trace of a link read out of someone else's mailbox.
 	details, _ := json.Marshal(map[string]string{"ip": c.IP()})

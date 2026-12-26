@@ -368,7 +368,7 @@ func (h *NutHandler) Create(c fiber.Ctx, p *apischema.Params) error {
 	encrypted := ""
 	if t.password != "" {
 		if encrypted, err = crypto.Encrypt(t.password, h.encryptionKey); err != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to encrypt password")
+			return InternalError(err, "Failed to encrypt password")
 		}
 	}
 	server, err := h.queries.CreateNutServer(c.Context(), db.CreateNutServerParams{
@@ -390,7 +390,7 @@ func nutWriteError(err error, verb string) error {
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 		return fiber.NewError(fiber.StatusConflict, "A NUT server with that name already exists")
 	}
-	return fiber.NewError(fiber.StatusInternalServerError, "Failed to "+verb+" NUT server")
+	return InternalError(err, "Failed to "+verb+" NUT server")
 }
 
 // List handles GET /api/v1/nut-servers.
@@ -401,7 +401,7 @@ func (h *NutHandler) List(c fiber.Ctx, _ *apischema.Params) error {
 	}
 	servers, err := h.queries.ListNutServers(c.Context())
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list NUT servers")
+		return InternalError(err, "Failed to list NUT servers")
 	}
 	resp := make([]nutServerResponse, len(servers))
 	for i, s := range servers {
@@ -496,7 +496,7 @@ func (h *NutHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 	if password == "" && params.PasswordEncrypted != "" {
 		decrypted, derr := crypto.Decrypt(params.PasswordEncrypted, h.encryptionKey)
 		if derr != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to decrypt stored password")
+			return InternalError(derr, "Failed to decrypt stored password")
 		}
 		password = decrypted
 	}
@@ -541,7 +541,7 @@ func (h *NutHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 		if supplied != "" {
 			encrypted, eerr := crypto.Encrypt(supplied, h.encryptionKey)
 			if eerr != nil {
-				return fiber.NewError(fiber.StatusInternalServerError, "Failed to encrypt password")
+				return InternalError(eerr, "Failed to encrypt password")
 			}
 			params.PasswordEncrypted = encrypted
 		}
@@ -579,10 +579,10 @@ func (h *NutHandler) Delete(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 	if err := h.queries.DeleteUpsMetricsForServer(c.Context(), existing.ID); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to delete UPS readings")
+		return InternalError(err, "Failed to delete UPS readings")
 	}
 	if err := h.queries.DeleteNutServer(c.Context(), existing.ID); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to delete NUT server")
+		return InternalError(err, "Failed to delete NUT server")
 	}
 	h.audit(c, existing, "nut_server_deleted", nil)
 	h.changed(c)
@@ -598,7 +598,7 @@ func (h *NutHandler) Test(c fiber.Ctx, p *apischema.Params) error {
 	password := ""
 	if server.PasswordEncrypted != "" {
 		if password, err = crypto.Decrypt(server.PasswordEncrypted, h.encryptionKey); err != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to decrypt stored password")
+			return InternalError(err, "Failed to decrypt stored password")
 		}
 	}
 	probe, err := h.probe(c.Context(), nut.Config{
@@ -622,7 +622,7 @@ func (h *NutHandler) fetchServer(c fiber.Ctx, p *apischema.Params) (db.NutServer
 		if errors.Is(err, pgx.ErrNoRows) {
 			return db.NutServer{}, fiber.NewError(fiber.StatusNotFound, "NUT server not found")
 		}
-		return db.NutServer{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to get NUT server")
+		return db.NutServer{}, InternalError(err, "Failed to get NUT server")
 	}
 	return server, nil
 }

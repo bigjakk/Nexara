@@ -10,7 +10,8 @@
     "lint": "eslint -c eslint.config.js . --ext .ts,.tsx,.mts,.cts --report-unused-disable-directives --max-warnings 0",
     "format": "prettier --write \"src/**/*.{ts,tsx,css,json}\"",
     "test": "vitest run",
-    "test:changed": "vitest run --passWithNoTests --changed"
+    "test:changed": "vitest run --passWithNoTests --changed",
+    "decode-stack": "node scripts/decode-stack.mjs"
   },
   "dependencies": {
     "@fontsource-variable/archivo": "^5.3.0",

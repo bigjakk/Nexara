@@ -104,7 +104,7 @@ type permissionResponse struct {
 func (h *RBACHandler) ListRoles(c fiber.Ctx, _ *apischema.Params) error {
 	roles, err := h.queries.ListRoles(c.Context())
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list roles")
+		return InternalError(err, "Failed to list roles")
 	}
 
 	resp := make([]roleResponse, len(roles))
@@ -134,12 +134,12 @@ func (h *RBACHandler) GetRole(c fiber.Ctx, p *apischema.Params) error {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "Role not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get role")
+		return InternalError(err, "Failed to get role")
 	}
 
 	perms, err := h.queries.ListRolePermissions(c.Context(), id)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list role permissions")
+		return InternalError(err, "Failed to list role permissions")
 	}
 
 	permResp := make([]permissionResponse, len(perms))
@@ -178,7 +178,7 @@ func (h *RBACHandler) CreateRole(c fiber.Ctx, p *apischema.Params) error {
 		if isDuplicateKeyError(err) {
 			return fiber.NewError(fiber.StatusConflict, "Role name already exists")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to create role")
+		return InternalError(err, "Failed to create role")
 	}
 
 	for _, pid := range permissionIDs {
@@ -215,7 +215,7 @@ func (h *RBACHandler) UpdateRole(c fiber.Ctx, p *apischema.Params) error {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "Role not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get role")
+		return InternalError(err, "Failed to get role")
 	}
 
 	if existing.IsBuiltin {
@@ -248,7 +248,7 @@ func (h *RBACHandler) UpdateRole(c fiber.Ctx, p *apischema.Params) error {
 		if isDuplicateKeyError(err) {
 			return fiber.NewError(fiber.StatusConflict, "Role name already exists")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to update role")
+		return InternalError(err, "Failed to update role")
 	}
 
 	// p.Has, not len(permissionIDs): an EMPTY array is how a caller strips
@@ -257,7 +257,7 @@ func (h *RBACHandler) UpdateRole(c fiber.Ctx, p *apischema.Params) error {
 	// deliberate clear unexpressible.
 	if p.Has("permission_ids") {
 		if err := h.queries.SetRolePermissions(c.Context(), id); err != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to clear role permissions")
+			return InternalError(err, "Failed to clear role permissions")
 		}
 		for _, pid := range permissionIDs {
 			if err := h.queries.AddRolePermission(c.Context(), db.AddRolePermissionParams{
@@ -297,7 +297,7 @@ func (h *RBACHandler) DeleteRole(c fiber.Ctx, p *apischema.Params) error {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "Role not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get role")
+		return InternalError(err, "Failed to get role")
 	}
 
 	if role.IsBuiltin {
@@ -310,7 +310,7 @@ func (h *RBACHandler) DeleteRole(c fiber.Ctx, p *apischema.Params) error {
 	// foreign-key refusal, and the same answer.
 	users, err := h.queries.ListDirectoryConfigsUsingRole(c.Context(), id)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to check what uses the role")
+		return InternalError(err, "Failed to check what uses the role")
 	}
 	if len(users) > 0 {
 		return roleInUse(c, users)
@@ -325,7 +325,7 @@ func (h *RBACHandler) DeleteRole(c fiber.Ctx, p *apischema.Params) error {
 			users, _ = h.queries.ListDirectoryConfigsUsingRole(c.Context(), id)
 			return roleInUse(c, users)
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to delete role")
+		return InternalError(err, "Failed to delete role")
 	}
 
 	details, _ := json.Marshal(map[string]string{"role": role.Name})
@@ -354,7 +354,7 @@ func roleInUse(c fiber.Ctx, users []db.ListDirectoryConfigsUsingRoleRow) error {
 func (h *RBACHandler) ListPermissions(c fiber.Ctx, _ *apischema.Params) error {
 	perms, err := h.queries.ListPermissions(c.Context())
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list permissions")
+		return InternalError(err, "Failed to list permissions")
 	}
 
 	resp := make([]permissionResponse, len(perms))
@@ -393,7 +393,7 @@ func (h *RBACHandler) ListUserRoles(c fiber.Ctx, p *apischema.Params) error {
 
 	rows, err := h.queries.ListUserRoles(c.Context(), userID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list user roles")
+		return InternalError(err, "Failed to list user roles")
 	}
 
 	resp := make([]userRoleResponse, len(rows))
@@ -502,7 +502,7 @@ func (h *RBACHandler) AssignUserRole(c fiber.Ctx, p *apischema.Params) error {
 			if errors.Is(lookupErr, pgx.ErrNoRows) {
 				return fiber.NewError(fiber.StatusBadRequest, errScopeClusterMissing)
 			}
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to assign role")
+			return InternalError(lookupErr, "Failed to assign role")
 		}
 		scopeID = pgtype.UUID{Bytes: sid, Valid: true}
 	}
@@ -514,7 +514,7 @@ func (h *RBACHandler) AssignUserRole(c fiber.Ctx, p *apischema.Params) error {
 			if errors.As(err, &confirm) {
 				return renderConfirmRequired(c, err)
 			}
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to assign role")
+			return InternalError(err, "Failed to assign role")
 		}
 	}
 
@@ -533,7 +533,7 @@ func (h *RBACHandler) AssignUserRole(c fiber.Ctx, p *apischema.Params) error {
 		if errors.As(err, &pgErr) && pgErr.Code == pgerrcode.ForeignKeyViolation && pgErr.ConstraintName == scopeClusterKey {
 			return fiber.NewError(fiber.StatusBadRequest, errScopeClusterMissing)
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to assign role")
+		return InternalError(err, "Failed to assign role")
 	}
 
 	h.rbac.InvalidateUser(c.Context(), userID)
@@ -578,7 +578,7 @@ func (h *RBACHandler) RevokeUserRole(c fiber.Ctx, p *apischema.Params) error {
 		ID:     assignmentID,
 		UserID: userID,
 	}); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to revoke role")
+		return InternalError(err, "Failed to revoke role")
 	}
 
 	h.rbac.InvalidateUser(c.Context(), userID)
@@ -603,16 +603,16 @@ func (h *RBACHandler) MyPermissions(c fiber.Ctx, _ *apischema.Params) error {
 
 	perms, err := h.rbac.GetFlatPermissions(c.Context(), userID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get permissions")
+		return InternalError(err, "Failed to get permissions")
 	}
 	globalPerms, err := h.rbac.GetGlobalPermissions(c.Context(), userID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get permissions")
+		return InternalError(err, "Failed to get permissions")
 	}
 
 	roles, err := h.queries.ListUserRoles(c.Context(), userID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list roles")
+		return InternalError(err, "Failed to list roles")
 	}
 
 	roleResp := make([]userRoleResponse, len(roles))

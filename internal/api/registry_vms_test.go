@@ -1045,7 +1045,7 @@ func TestRegistryDomainCountsAreIndividuallyRight(t *testing.T) {
 	declared["registerSettingsEndpoints"] = reg.Len() - before
 
 	before = reg.Len()
-	registerSupportEndpoints(reg, s.supportHandler, true)
+	registerSupportEndpoints(reg, s.supportHandler, true, nil)
 	declared["registerSupportEndpoints"] = reg.Len() - before
 
 	before = reg.Len()

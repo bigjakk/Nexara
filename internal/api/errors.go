@@ -6,6 +6,8 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/valyala/fasthttp"
+
+	"github.com/bigjakk/nexara/internal/api/handlers"
 )
 
 // ErrorResponse is the standard error envelope returned by all API endpoints.
@@ -24,6 +26,10 @@ func errorHandler(c fiber.Ctx, err error) error {
 	if errors.As(err, &e) {
 		code = e.Code
 		message = e.Message
+	}
+	// A 500 is Nexara's own failure. One that a panic came to is logged with its stack.
+	if code == fiber.StatusInternalServerError && !errors.Is(err, errPanicked) {
+		handlers.LogFailedRequest(c, err)
 	}
 	slug := statusText(code)
 	// An error that names its own slug, so the SPA can tell one 409 from

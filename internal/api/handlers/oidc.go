@@ -296,13 +296,13 @@ func toOIDCConfigResponse(cfg db.OidcConfig) oidcConfigResponse {
 func (h *OIDCHandler) List(c fiber.Ctx, _ *apischema.Params) error {
 	configs, err := h.queries.ListOIDCConfigs(c.Context())
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list OIDC configs")
+		return InternalError(err, "Failed to list OIDC configs")
 	}
 
 	resp := make([]oidcConfigResponse, len(configs))
 	for i, cfg := range configs {
 		if resp[i], err = h.configResponse(c.Context(), cfg); err != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to list OIDC configs")
+			return InternalError(err, "Failed to list OIDC configs")
 		}
 	}
 
@@ -321,12 +321,12 @@ func (h *OIDCHandler) Get(c fiber.Ctx, p *apischema.Params) error {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "OIDC config not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get OIDC config")
+		return InternalError(err, "Failed to get OIDC config")
 	}
 
 	resp, err := h.configResponse(c.Context(), cfg)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get OIDC config")
+		return InternalError(err, "Failed to get OIDC config")
 	}
 	return c.JSON(resp)
 }
@@ -355,7 +355,7 @@ func (h *OIDCHandler) Create(c fiber.Ctx, p *apischema.Params) error {
 		var encErr error
 		encSecret, encErr = crypto.Encrypt(req.ClientSecret, h.encryptionKey)
 		if encErr != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to encrypt client secret")
+			return InternalError(encErr, "Failed to encrypt client secret")
 		}
 	}
 
@@ -395,7 +395,7 @@ func (h *OIDCHandler) Create(c fiber.Ctx, p *apischema.Params) error {
 		RelaxedStepUp:         req.RelaxedStepUp,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to create OIDC config")
+		return InternalError(err, "Failed to create OIDC config")
 	}
 
 	// The redirect URI is recorded on create for the same reason Update records
@@ -417,7 +417,7 @@ func (h *OIDCHandler) Create(c fiber.Ctx, p *apischema.Params) error {
 
 	resp, err := h.configResponse(c.Context(), cfg)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "The OIDC config was created; reading it back failed")
+		return InternalError(err, "The OIDC config was created; reading it back failed")
 	}
 	return c.Status(fiber.StatusCreated).JSON(resp)
 }
@@ -434,7 +434,7 @@ func (h *OIDCHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "OIDC config not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get OIDC config")
+		return InternalError(err, "Failed to get OIDC config")
 	}
 
 	req, err := oidcConfigFromParams(p)
@@ -491,7 +491,7 @@ func (h *OIDCHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 	if req.IssuerURL != existing.IssuerUrl && !req.AcknowledgeIssuerChange {
 		linked, err := h.queries.CountUsersLinkedToIssuer(c.Context(), existing.IssuerUrl)
 		if err != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to update OIDC config")
+			return InternalError(err, "Failed to update OIDC config")
 		}
 		if err := requireOIDCIssuerChangeAck(linked); err != nil {
 			return renderConfirmRequired(c, err)
@@ -503,7 +503,7 @@ func (h *OIDCHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 	if req.ClientSecret != "" {
 		encSecret, err = crypto.Encrypt(req.ClientSecret, h.encryptionKey)
 		if err != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to encrypt client secret")
+			return InternalError(err, "Failed to encrypt client secret")
 		}
 	}
 
@@ -550,7 +550,7 @@ func (h *OIDCHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 		CgnatGrandfathered:    grandfathered,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to update OIDC config")
+		return InternalError(err, "Failed to update OIDC config")
 	}
 
 	// Name a moved redirect_uri explicitly. Format validation cannot tell a
@@ -584,7 +584,7 @@ func (h *OIDCHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 
 	resp, err := h.configResponse(c.Context(), cfg)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "The OIDC config was updated; reading it back failed")
+		return InternalError(err, "The OIDC config was updated; reading it back failed")
 	}
 	return c.JSON(resp)
 }
@@ -597,7 +597,7 @@ func (h *OIDCHandler) Delete(c fiber.Ctx, p *apischema.Params) error {
 	}
 
 	if err := h.queries.DeleteOIDCConfig(c.Context(), id); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to delete OIDC config")
+		return InternalError(err, "Failed to delete OIDC config")
 	}
 
 	AuditLog(c, h.queries, h.eventPub, pgtype.UUID{}, "oidc", id.String(), "oidc_config_deleted", nil)
@@ -617,7 +617,7 @@ func (h *OIDCHandler) TestConnection(c fiber.Ctx, p *apischema.Params) error {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "OIDC config not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get OIDC config")
+		return InternalError(err, "Failed to get OIDC config")
 	}
 
 	// Re-check the issuer before making the request, with the stored confirmation:
@@ -720,31 +720,28 @@ func (h *OIDCHandler) Authorize(c fiber.Ctx, _ *apischema.Params) error {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fiber.NewError(fiber.StatusNotFound, "No enabled OIDC configuration")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to load OIDC config")
+		return InternalError(err, "Failed to load OIDC config")
 	}
 
 	oidcCfg, err := h.buildOIDCConfig(cfg)
 	if err != nil {
-		slog.Error("Failed to build OIDC config", "error", err)
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to initialize OIDC configuration")
+		return InternalError(err, "Failed to initialize OIDC configuration")
 	}
 
 	provider, err := h.openProvider(c.Context(), oidcCfg)
 	if err != nil {
-		slog.Error("OIDC provider init failed", "error", err)
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to initialize OIDC provider")
+		return InternalError(err, "Failed to initialize OIDC provider")
 	}
 
 	secure := oidcBindingSecure(cfg.RedirectUri)
 	secret, record, err := newBinding(secure)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to generate auth URL")
+		return InternalError(err, "Failed to generate auth URL")
 	}
 	authURL, state, err := provider.GenerateAuthURL(c.Context(), record)
 	if err != nil {
 		// A refused authorization endpoint lands here as well as a Redis failure.
-		slog.Error("OIDC authorize: could not generate the auth URL", "error", err)
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to generate auth URL")
+		return InternalError(err, "Failed to generate auth URL")
 	}
 	// The callback refuses a state this browser was not given (oidcStateBinding).
 	oidcStateBinding.at(oidcCallbackCookiePath(cfg.RedirectUri)).set(c, state, secret, secure)
@@ -951,12 +948,11 @@ func (h *OIDCHandler) StartStepUp(c fiber.Ctx, userID, sessionID uuid.UUID) (str
 		if errors.Is(err, pgx.ErrNoRows) {
 			return "", fiber.NewError(fiber.StatusNotFound, "No enabled OIDC configuration")
 		}
-		return "", fiber.NewError(fiber.StatusInternalServerError, "Failed to load OIDC config")
+		return "", InternalError(err, "Failed to load OIDC config")
 	}
 	oidcCfg, err := h.buildOIDCConfig(cfg)
 	if err != nil {
-		slog.Error("OIDC step-up: could not build the configuration", "error", err)
-		return "", fiber.NewError(fiber.StatusInternalServerError, "Failed to initialize OIDC configuration")
+		return "", InternalError(err, "Failed to initialize OIDC configuration")
 	}
 	provider, err := h.openProvider(c.Context(), oidcCfg)
 	if err != nil {
@@ -966,12 +962,11 @@ func (h *OIDCHandler) StartStepUp(c fiber.Ctx, userID, sessionID uuid.UUID) (str
 	secure := oidcBindingSecure(cfg.RedirectUri)
 	secret, record, err := newBinding(secure)
 	if err != nil {
-		return "", fiber.NewError(fiber.StatusInternalServerError, "Failed to generate auth URL")
+		return "", InternalError(err, "Failed to generate auth URL")
 	}
 	authURL, state, err := provider.GenerateStepUpURL(c.Context(), record, stepUpRecord(sessionID, userID), !cfg.RelaxedStepUp)
 	if err != nil {
-		slog.Error("OIDC step-up: could not generate the auth URL", "error", err)
-		return "", fiber.NewError(fiber.StatusInternalServerError, "Failed to generate auth URL")
+		return "", InternalError(err, "Failed to generate auth URL")
 	}
 	oidcStateBinding.at(oidcCallbackCookiePath(cfg.RedirectUri)).set(c, state, secret, secure)
 	return authURL, nil
@@ -1455,8 +1450,7 @@ func (h *OIDCHandler) FinishSignInAfterSecondFactor(c fiber.Ctx, userID uuid.UUI
 		return db.User{}, couldNotComplete
 	}
 	if err != nil {
-		slog.Error("oidc sign-in after the second factor: could not load the configuration", "user_id", userID, "error", err)
-		return db.User{}, fiber.NewError(fiber.StatusInternalServerError, oidcCouldNotCompleteMessage)
+		return db.User{}, InternalError(fmt.Errorf("load the configuration: %w", err), oidcCouldNotCompleteMessage, "user_id", userID)
 	}
 	if cfg.ID.String() != identity.ConfigID || cfg.IssuerUrl != identity.Issuer ||
 		cfg.UpdatedAt.Format(time.RFC3339Nano) != identity.ConfigUpdatedAt {
@@ -1465,7 +1459,7 @@ func (h *OIDCHandler) FinishSignInAfterSecondFactor(c fiber.Ctx, userID uuid.UUI
 	}
 	user, err := h.queries.GetUserByID(c.Context(), userID)
 	if err != nil {
-		return db.User{}, fiber.NewError(fiber.StatusInternalServerError, oidcCouldNotCompleteMessage)
+		return db.User{}, InternalError(err, oidcCouldNotCompleteMessage)
 	}
 	if !user.IsActive {
 		return db.User{}, fiber.NewError(fiber.StatusForbidden, "Account is disabled")
@@ -1481,8 +1475,7 @@ func (h *OIDCHandler) FinishSignInAfterSecondFactor(c fiber.Ctx, userID uuid.UUI
 		h.auditRefusedSignIn(c, acct.User, "identity_mismatch")
 		return db.User{}, fiber.NewError(fiber.StatusForbidden, oidcIdentityMismatchMessage)
 	case err != nil:
-		slog.Error("oidc sign-in after the second factor: could not resolve the identity", "user_id", userID, "error", err)
-		return db.User{}, fiber.NewError(fiber.StatusInternalServerError, oidcCouldNotCompleteMessage)
+		return db.User{}, InternalError(fmt.Errorf("resolve the identity: %w", err), oidcCouldNotCompleteMessage, "user_id", userID)
 	case !acct.Found || acct.User.ID != userID:
 		h.auditRefusedSignIn(c, user, "identity_mismatch")
 		return db.User{}, fiber.NewError(fiber.StatusForbidden, oidcIdentityMismatchMessage)
@@ -1492,8 +1485,7 @@ func (h *OIDCHandler) FinishSignInAfterSecondFactor(c fiber.Ctx, userID uuid.UUI
 		return db.User{}, fiber.NewError(fiber.StatusForbidden, oidcIdentityMismatchMessage)
 	}
 	if err != nil {
-		slog.Error("oidc sign-in after the second factor: could not finish it", "user_id", userID, "error", err)
-		return db.User{}, fiber.NewError(fiber.StatusInternalServerError, oidcCouldNotCompleteMessage)
+		return db.User{}, InternalError(fmt.Errorf("finish the sign-in: %w", err), oidcCouldNotCompleteMessage, "user_id", userID)
 	}
 	return finished, nil
 }

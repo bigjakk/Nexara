@@ -71,7 +71,7 @@ func (h *StorageHandler) PullOCI(c fiber.Ctx, p *apischema.Params) error {
 
 	node, err := h.queries.GetNode(c.Context(), pool.NodeID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get node for storage pool")
+		return InternalError(err, "Failed to get node for storage pool")
 	}
 
 	if !storageHasContent(pool.Content, "vztmpl") {
@@ -113,7 +113,7 @@ func (h *StorageHandler) DownloadURL(c fiber.Ctx, p *apischema.Params) error {
 
 	node, err := h.queries.GetNode(c.Context(), pool.NodeID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get node for storage pool")
+		return InternalError(err, "Failed to get node for storage pool")
 	}
 
 	// The schema's enum is StorageDownloadContents, so the hand-rolled
@@ -199,7 +199,7 @@ func (h *StorageHandler) ListStorageAppliances(c fiber.Ctx, p *apischema.Params)
 	}
 	node, err := h.queries.GetNode(c.Context(), pool.NodeID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get node for storage pool")
+		return InternalError(err, "Failed to get node for storage pool")
 	}
 	return respondAppliances(c, pxClient, node.Name)
 }
@@ -243,7 +243,7 @@ func (h *StorageHandler) DownloadAppliance(c fiber.Ctx, p *apischema.Params) err
 
 	node, err := h.queries.GetNode(c.Context(), pool.NodeID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get node for storage pool")
+		return InternalError(err, "Failed to get node for storage pool")
 	}
 
 	if !storageHasContent(pool.Content, "vztmpl") {

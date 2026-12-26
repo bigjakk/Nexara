@@ -3,7 +3,6 @@ package handlers
 import (
 	"context"
 
-	"github.com/gofiber/fiber/v3"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	db "github.com/bigjakk/nexara/internal/db/generated"
@@ -79,7 +78,7 @@ func selectGuest(ctx context.Context, r HistoryRequest) (HistorySelection, error
 		Vmids:     []int32{vmid},
 	})
 	if err != nil {
-		return HistorySelection{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to read the guest's history")
+		return HistorySelection{}, InternalError(err, "Failed to read the guest's history")
 	}
 	after, inclusive := guestHistoryCutoff(events)
 	return HistorySelection{Guests: []HistoryGuest{{VMID: vmid, After: after, Inclusive: inclusive}}}, nil

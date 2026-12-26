@@ -29,7 +29,7 @@ func (h *NutHandler) windowUps(c fiber.Ctx, p *apischema.Params) (db.GetUpsDevic
 	if errors.Is(err, pgx.ErrNoRows) {
 		return dev, fiber.NewError(fiber.StatusNotFound, "UPS not found")
 	} else if err != nil {
-		return dev, fiber.NewError(fiber.StatusInternalServerError, "Failed to look up the UPS")
+		return dev, InternalError(err, "Failed to look up the UPS")
 	}
 	return dev, nil
 }
@@ -76,7 +76,7 @@ func (h *NutHandler) ListUpsMaintenanceWindows(c fiber.Ctx, p *apischema.Params)
 		Offset: safeconv.Int32(int(p.Int("offset"))),
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list maintenance windows")
+		return InternalError(err, "Failed to list maintenance windows")
 	}
 	result := make([]maintenanceWindowResponse, len(windows))
 	for i, w := range windows {
@@ -104,7 +104,7 @@ func (h *NutHandler) CreateUpsMaintenanceWindow(c fiber.Ctx, p *apischema.Params
 		CreatedBy:   userID,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to create maintenance window")
+		return InternalError(err, "Failed to create maintenance window")
 	}
 	h.auditUpsWindow(c, dev, w, "ups_maintenance_window_created")
 	return c.Status(fiber.StatusCreated).JSON(toMaintenanceWindowResponse(w))
@@ -125,7 +125,7 @@ func (h *NutHandler) UpdateUpsMaintenanceWindow(c fiber.Ctx, p *apischema.Params
 		NodeID: existing.NodeID, // none: a UPS's window names no node
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to update maintenance window")
+		return InternalError(err, "Failed to update maintenance window")
 	}
 	h.auditUpsWindow(c, dev, w, "ups_maintenance_window_updated")
 	return c.JSON(toMaintenanceWindowResponse(w))
@@ -139,7 +139,7 @@ func (h *NutHandler) DeleteUpsMaintenanceWindow(c fiber.Ctx, p *apischema.Params
 		return err
 	}
 	if err := h.queries.DeleteMaintenanceWindow(c.Context(), existing.ID); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to delete maintenance window")
+		return InternalError(err, "Failed to delete maintenance window")
 	}
 	h.auditUpsWindow(c, dev, existing, "ups_maintenance_window_deleted")
 	return c.SendStatus(fiber.StatusNoContent)

@@ -27,6 +27,7 @@ import (
 	"github.com/bigjakk/nexara/internal/audit"
 	"github.com/bigjakk/nexara/internal/collector"
 	"github.com/bigjakk/nexara/internal/config"
+	"github.com/bigjakk/nexara/internal/crashlog"
 	"github.com/bigjakk/nexara/internal/db"
 	"github.com/bigjakk/nexara/internal/debug"
 	"github.com/bigjakk/nexara/internal/logfile"
@@ -67,7 +68,7 @@ func main() {
 			CrashOutput: true,
 		})
 	}
-	logger := slog.New(slog.NewJSONHandler(logfile.Tee(os.Stdout, logs.Server()), logOptions))
+	logger := slog.New(crashlog.WithStacks(slog.NewJSONHandler(logfile.Tee(os.Stdout, logs.Server()), logOptions)))
 	slog.SetDefault(logger)
 	// fatal ends the process. Its line is often the one a support bundle is read for,
 	// so it waits for the log file, which os.Exit would not.
@@ -150,6 +151,7 @@ func main() {
 	// but Close also handles paths where ctx might be reused.
 	defer application.Close()
 	application.Logs = logs
+	go application.Timings.Run(ctx)
 
 	// ---- API server (registers /api/v1/* and /healthz) ----
 	srv := api.New(application)
@@ -297,6 +299,7 @@ func main() {
 		}
 		fwdCancel()
 	}
+	application.Timings.Log()
 	logger.Info("Nexara stopped")
 	closeLogs(logs)
 }
@@ -564,7 +567,7 @@ func runWithLeaderRetry(ctx context.Context, pool *pgxpool.Pool, role string, lo
 func runCollector(ctx context.Context, cfg *config.Config, application *app.App, veeamTrigger, nutTrigger *collector.InventoryTrigger, logger *slog.Logger) {
 	defer func() {
 		if r := recover(); r != nil {
-			logger.Error("collector panic", "error", r)
+			logger.Error("collector panic", "panic", r)
 		}
 	}()
 
@@ -589,6 +592,7 @@ func runCollector(ctx context.Context, cfg *config.Config, application *app.App,
 	publisher := collector.NewPublisher(application.Redis, logger)
 	health := collector.NewHealthMonitor(queries, publisher, logger)
 	syncer.SetHealthMonitor(health)
+	syncer.SetTimings(application.Timings)
 
 	mc := collector.NewMetricCollector(application.Pool, publisher, logger)
 
@@ -1045,7 +1049,7 @@ func runCollector(ctx context.Context, cfg *config.Config, application *app.App,
 func runScheduler(ctx context.Context, cfg *config.Config, application *app.App, ldapSync func(context.Context), logger *slog.Logger) {
 	defer func() {
 		if r := recover(); r != nil {
-			logger.Error("scheduler panic", "error", r)
+			logger.Error("scheduler panic", "panic", r)
 		}
 	}()
 

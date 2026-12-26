@@ -320,7 +320,7 @@ func TestRefresh_AWriteThatFailsIsNotARefusalAndIssuesNothing(t *testing.T) {
 			name:  "the rotation fails",
 			tweak: func(s *raceStore) { s.rotateErr = bug },
 			want:  http.StatusInternalServerError, wantRolledBack: true,
-			wantLog: "refresh: rotate refresh token failed; answering 500",
+			wantLog: "refresh: rotate refresh token failed; leaving the cookie alone",
 		},
 		{
 			name:  "the rotation runs out of time",

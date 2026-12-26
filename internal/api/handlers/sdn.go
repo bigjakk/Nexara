@@ -674,7 +674,7 @@ func (h *NetworkHandler) SDNApplyImpact(c fiber.Ctx, p *apischema.Params) error 
 	}
 	nodes, err := h.queries.ListNodesByCluster(c.Context(), clusterID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list nodes")
+		return InternalError(err, "Failed to list nodes")
 	}
 
 	asked := make([]string, 0, len(nodes))

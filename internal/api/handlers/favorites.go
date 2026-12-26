@@ -144,7 +144,7 @@ func (h *FavoritesHandler) ListFavorites(c fiber.Ctx, _ *apischema.Params) error
 			AccessibleClusterIds: scope,
 		})
 		if listErr != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to list favorites")
+			return InternalError(listErr, "Failed to list favorites")
 		}
 		for _, r := range rows {
 			items = append(items, favoriteResponse{
@@ -168,7 +168,7 @@ func (h *FavoritesHandler) ListFavorites(c fiber.Ctx, _ *apischema.Params) error
 			AccessibleClusterIds: scope,
 		})
 		if listErr != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to list favorites")
+			return InternalError(listErr, "Failed to list favorites")
 		}
 		for _, r := range rows {
 			items = append(items, favoriteResponse{
@@ -195,7 +195,7 @@ func (h *FavoritesHandler) ListFavorites(c fiber.Ctx, _ *apischema.Params) error
 			AccessibleClusterIds: scope,
 		})
 		if listErr != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to list favorites")
+			return InternalError(listErr, "Failed to list favorites")
 		}
 		for _, r := range rows {
 			items = append(items, favoriteResponse{
@@ -353,7 +353,7 @@ func (h *FavoritesHandler) AddFavorite(c fiber.Ctx, p *apischema.Params) error {
 		Vmid:         target.VMID,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to look up favorite target")
+		return InternalError(err, "Failed to look up favorite target")
 	}
 	if !exists {
 		return fiber.NewError(fiber.StatusNotFound, "Not found")
@@ -369,7 +369,7 @@ func (h *FavoritesHandler) AddFavorite(c fiber.Ctx, p *apischema.Params) error {
 	// cap could be reached with an all-but-empty sidebar and no way to clear it.
 	count, err := h.queries.CountResolvableFavorites(c.Context(), userID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to count favorites")
+		return InternalError(err, "Failed to count favorites")
 	}
 	if count >= maxFavoritesPerUser {
 		return fiber.NewError(fiber.StatusBadRequest,
@@ -390,7 +390,7 @@ func (h *FavoritesHandler) AddFavorite(c fiber.Ctx, p *apischema.Params) error {
 		if errors.As(err, &pgErr) && pgErr.Code == pgerrcode.ForeignKeyViolation {
 			return fiber.NewError(fiber.StatusNotFound, "Cluster not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to add favorite")
+		return InternalError(err, "Failed to add favorite")
 	}
 
 	return c.JSON(fiber.Map{"message": "Favorite added"})
@@ -422,7 +422,7 @@ func (h *FavoritesHandler) RemoveFavorite(c fiber.Ctx, p *apischema.Params) erro
 		ResourceType: target.ResourceType,
 		ResourceRef:  target.Ref,
 	}); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to remove favorite")
+		return InternalError(err, "Failed to remove favorite")
 	}
 
 	return c.JSON(fiber.Map{"message": "Favorite removed"})

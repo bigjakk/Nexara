@@ -348,7 +348,7 @@ func (h *DRSHandler) UpdateConfig(c fiber.Ctx, p *apischema.Params) error {
 	}
 	weights, err := json.Marshal(p.Object("weights"))
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Request validation failed")
+		return InternalError(err, "Request validation failed")
 	}
 
 	// `enabled` is derived from `mode` — the user-facing config no longer
@@ -371,7 +371,7 @@ func (h *DRSHandler) UpdateConfig(c fiber.Ctx, p *apischema.Params) error {
 		BootHoldoffMinutes: optionalInt4(p.OptInt("boot_holdoff_minutes")),
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to update DRS config")
+		return InternalError(err, "Failed to update DRS config")
 	}
 
 	// The safety flags belong in the audit row. Turning exclude_veeam_workers
@@ -399,7 +399,7 @@ func (h *DRSHandler) ListRules(c fiber.Ctx, p *apischema.Params) error {
 
 	rules, err := h.queries.ListDRSRules(c.Context(), clusterID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list DRS rules")
+		return InternalError(err, "Failed to list DRS rules")
 	}
 
 	resp := make([]drsRuleResponse, len(rules))
@@ -446,7 +446,7 @@ func (h *DRSHandler) CreateRule(c fiber.Ctx, p *apischema.Params) error {
 		Enabled:   p.Bool("enabled"),
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to create DRS rule")
+		return InternalError(err, "Failed to create DRS rule")
 	}
 
 	details, _ := json.Marshal(map[string]interface{}{"rule_type": ruleType, "vm_ids": vmIDs, "node_names": nodeNames})
@@ -489,7 +489,7 @@ func (h *DRSHandler) DeleteRule(c fiber.Ctx, p *apischema.Params) error {
 		ClusterID: clusterID,
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to delete DRS rule")
+		return InternalError(err, "Failed to delete DRS rule")
 	}
 	if deleted == 0 {
 		return fiber.NewError(fiber.StatusNotFound, "DRS rule not found")
@@ -524,8 +524,7 @@ func (h *DRSHandler) TriggerEvaluate(c fiber.Ctx, p *apischema.Params) error {
 	// the response. Executing those moves is a different matter; see below.
 	result, err := h.engine.Evaluate(c.Context(), clusterID)
 	if err != nil {
-		slog.Error("DRS evaluate failed", "cluster_id", clusterID, "error", err)
-		return fiber.NewError(fiber.StatusInternalServerError, "DRS evaluation failed")
+		return InternalError(err, "DRS evaluation failed")
 	}
 
 	// If Proxmox's native CRS auto-rebalance suppressed automatic migrations,
@@ -572,8 +571,7 @@ func (h *DRSHandler) TriggerEvaluate(c fiber.Ctx, p *apischema.Params) error {
 		// The leader picks the request up on its next pass (worst case 60s),
 		// bypassing the evaluation interval for that one run.
 		if reqErr := h.queries.RequestDRSEvaluation(c.Context(), clusterID); reqErr != nil {
-			slog.Error("DRS manual trigger: failed to queue evaluation", "cluster_id", clusterID, "error", reqErr)
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to queue DRS evaluation")
+			return InternalError(reqErr, "Failed to queue DRS evaluation")
 		}
 		queued = true
 	} else {
@@ -708,7 +706,7 @@ func (h *DRSHandler) ListHistory(c fiber.Ctx, p *apischema.Params) error {
 		Limit: safeconv.Int32(int(p.Int("limit"))),
 	})
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list DRS history")
+		return InternalError(err, "Failed to list DRS history")
 	}
 
 	resp := make([]drsHistoryResponse, len(history))

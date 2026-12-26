@@ -107,11 +107,12 @@ nexara/
 ### Go
 
 - **Error handling:** wrap errors with context: `fmt.Errorf("doing X: %w", err)`
+- **Answering a 500:** a handler that fails on Nexara's side returns `InternalError(err, "Failed to …")`, not `fiber.NewError(500, …)`. The caller is told the message alone, and `err` goes to the server log as `cause`, on the one `a request failed` line `errorHandler` writes for the request, so the handler does not log it too. What the message leaves out goes into the cause (`fmt.Errorf`) or after the message as `slog` keys and values. Nothing logs a 502 or 503 for you.
 - **Naming:** unexported by default; only export what's needed by other packages
 - **Tests:** table-driven tests. Redis-backed code fakes Redis with `miniredis` (`github.com/alicebob/miniredis/v2`); DB-backed tests in `internal/db/` run against a real *throwaway* Postgres named by `NEXARA_TEST_DB_URL` — see [Database-backed tests](#database-backed-tests). There is no `testcontainers-go` in this repo.
 - **Imports:** standard library first, then third-party, then internal
 - **Linting:** `golangci-lint` with config at `.golangci.yml`
-- **Logging:** `log/slog`. Engines and services take a `*slog.Logger` in their constructors and narrow it with `logger.With("component", "…")`; request handlers log through `slog`'s default logger, which `cmd/nexara` sets at startup. Never log a secret, and keep `fmt.Println` to `cmd/`.
+- **Logging:** `log/slog`. Engines and services take a `*slog.Logger` in their constructors and narrow it with `logger.With("component", "…")`; request handlers log through `slog`'s default logger, which `cmd/nexara` sets at startup. Never log a secret, and keep `fmt.Println` to `cmd/`. A `recover()` logs what it caught as `"panic", r`: the logger adds the stack to that line.
 - **Work a handler starts in the background** runs on a context detached from the request, recovers its own panics, and marks its row failed when it dies, so the row does not read as running forever. Periodic work belongs in the scheduler instead ([Adding a Periodic Job](#adding-a-periodic-job)).
 - **Lint findings you will meet:** gosec G115 on an `int` to `int32` conversion at the sqlc boundary takes `safeconv.Int32`; errcheck wants every error handled or dropped explicitly with `_ =` and a comment (a `.Close()` call is exempt); bodyclose wants every `http.Response.Body` closed.
 
@@ -510,6 +511,18 @@ change was supposed to leave a grant intact, a successful read through a
 `privsep=0` token proves it — that token inherits its owner's privileges, so a
 revoked grant turns the same call into a 403.
 
+### Reading a Web UI Crash
+
+A page that crashed is a `the web UI crashed` line in the server log, and so in a support bundle's `nexara.log`. The scripts of a release are minified, so its stack names only their chunks. The same source always builds the same scripts, byte for byte, so the source maps are made again when they are needed:
+
+```bash
+git worktree add ../nexara-crash vX.Y.Z    # the version the bundle's about.txt names
+cd ../nexara-crash/frontend && npm ci
+npm run decode-stack < crash.txt           # the log line, or its stack alone
+```
+
+Each position comes back as a file, line and column of the source. One that stays as it was is from another version: a tab opened before an upgrade keeps running the old scripts.
+
 ### Linting
 
 ```bash
@@ -597,6 +610,7 @@ Several of those items are enforced mechanically: a violation fails `make test`,
 | `audit_cluster_guard_test.go`, `audit_identity_guard_test.go`, `detach_audit_guard_test.go` | an audit row names the resource's cluster and the identity its History finds it by, and a detach records what the slot held before it went |
 | `identity_secret_guard_test.go`, `credential_render_guard_test.go`, `metric_servers_audit_guard_test.go` | credentials stay out of audit details, and a type that holds a credential cannot print it through `%v`, a log attribute or `json.Marshal` |
 | `session_rotation_guard_test.go`, `auth_epoch_guard_test.go`, `password_lockout_guard_test.go` | refresh tokens rotate only through the conditional path, a revoke-all bumps the epoch first, and only the routes that check a password touch the lockout |
+| `internal_error_guard_test.go` | a 500 made where an error is in hand carries it to the server log through `InternalError`, and the handler does not log it a second time |
 | `missing_object_guard_test.go`, `ha_rule_delete_guard_test.go` | Proxmox's bare error for an object that is gone is mapped to 404 or 409, and an HA rule delete records what really happened |
 
 **Everywhere else**
@@ -606,6 +620,7 @@ Several of those items are enforced mechanically: a violation fails `make test`,
 | `internal/app/guard_test.go` | each domain-service constructor is called exactly once, from the composition root. Before `internal/app` existed each was called at two to four sites with differing dependencies, and the differences were silent bugs — a rolling orchestrator with a nil notification registry dropped job-failure notifications, per-request DRS engines raced the scheduler's leader lock |
 | `internal/proxmox/transport_guard_test.go`, `internal/veeam/transport_guard_test.go` | nothing in those packages builds its own `http.Transport`/`http.Client` — `buildHTTPClient` is the sole owner of the SSRF dial guard, TLS fingerprint pinning and redirect refusal. A second constructor silently forks that hardening, and the fork is the one talking to a user-supplied URL |
 | `internal/proxmox/upid_signature_guard_test.go`, `internal/proxmox/snapshot_name_guard_test.go` | a client method for a worker endpoint surfaces its UPID, and every snapshot create validates the name first |
+| `internal/crashlog/crashlog_test.go` | every `recover()` logs what it caught as `panic`, the attribute the logger adds the stack to |
 | `internal/rolling/ha_listing_guard_test.go` | an error from reading HA state is never discarded |
 | `internal/db/scope_sql_guard_test.go`, `internal/db/cve_scope_sql_guard_test.go`, `internal/db/drs_rule_scope_sql_guard_test.go` | scoped reads in `queries/*.sql` carry their exact cluster or scan scope clause |
 | `internal/db/session_insert_guard_test.go`, `internal/db/gated_upsert_guard_test.go` | every session insert is the conditional one, and the column lists of the inventory upserts agree |

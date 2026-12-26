@@ -54,6 +54,7 @@ import (
 	"github.com/bigjakk/nexara/internal/rolling"
 	"github.com/bigjakk/nexara/internal/scanner"
 	sshpkg "github.com/bigjakk/nexara/internal/ssh"
+	"github.com/bigjakk/nexara/internal/timings"
 	"github.com/bigjakk/nexara/internal/virtiowin"
 )
 
@@ -71,6 +72,7 @@ type App struct {
 	Redis       *redis.Client // nil when REDIS_URL is unset or unparseable
 	Logger      *slog.Logger
 	Logs        *logfile.Logs // set by main; nil when no log files are kept
+	Timings     *timings.Recorder
 	ShutdownCtx context.Context
 
 	// Infrastructure.
@@ -121,6 +123,7 @@ func New(shutdownCtx context.Context, cfg *config.Config, pool *pgxpool.Pool, rd
 		Pool:        pool,
 		Redis:       rdb,
 		Logger:      logger,
+		Timings:     timings.New(logger, pool),
 		ShutdownCtx: shutdownCtx,
 	}
 
