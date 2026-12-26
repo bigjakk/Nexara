@@ -16,6 +16,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
+	"golang.org/x/sync/errgroup"
 
 	"github.com/bigjakk/nexara/internal/audit"
 	"github.com/bigjakk/nexara/internal/auth"
@@ -50,7 +51,10 @@ const staleInventoryGrace = 5 * time.Minute
 // unchanged row is not written at all — the upserts below gate their DO UPDATE
 // on a content change OR this window — which is what keeps a sweep over static
 // hardware (PCI devices especially: hundreds of rows that change only when
-// someone physically opens the host) free of dirty tuples, WAL and fsync.
+// someone physically opens the host) free of dirty tuples, WAL and fsync. The
+// passes read a node's hardware less often than this (nodeDetailsEvery), so each
+// reading refreshes its rows, and the gate spares only one that comes early, as
+// after a restart.
 //
 // It MUST stay comfortably below staleInventoryGrace. The prune deletes any row
 // whose last_seen_at is older than the grace window, so a heartbeat at or near
@@ -59,6 +63,27 @@ const staleInventoryGrace = 5 * time.Minute
 // and rewrites every index entry. inventoryHeartbeatWithinGrace in
 // sync_inventory_test.go pins the relationship so the two can't drift apart.
 const inventoryHeartbeat = staleInventoryGrace / 3
+
+// nodesAtOnce is how many of a cluster's nodes a pass makes its slow reads of side by side
+// (syncSlowReads). Each is asked one thing at a time, but the one the API URL names also passes on
+// what the others are asked.
+const nodesAtOnce = 4
+
+// nodeDetailsEvery is how often a pass reads a node's details, which hardly change: its settings,
+// disks, network interfaces and PCI devices (syncNodeDetails). Just under two minutes, so that a
+// pass two minutes after the last is not a moment too early. Twice it stays below
+// staleInventoryGrace, so that a row one reading lacks is not pruned by it.
+const nodeDetailsEvery = 110 * time.Second
+
+// storageReadShare spaces a node's storage lists by what they cost it: a list that took t is read
+// again once this many t have passed (nodeDetailsEvery at most), and until then the passes leave
+// it out. Proxmox tries every enabled storage before it answers, so one whose server is gone holds
+// up each node's list by seconds, every time.
+const storageReadShare = 8
+
+// storageRetryWithin bounds that wait after a list that failed, so that a node's is tried several
+// times before DeleteStaleStoragePools drops the rows no list has refreshed.
+const storageRetryWithin = time.Minute
 
 // The nodeXxxRow types are the wire format for the batched inventory upserts:
 // each is marshalled to a JSON array and expanded back into rows by
@@ -151,6 +176,7 @@ func upsertInventoryBatch[T any](logger *slog.Logger, nodeName, kind string, row
 type SyncQueries interface {
 	ListActiveClusters(ctx context.Context) ([]db.Cluster, error)
 	UpsertNode(ctx context.Context, arg db.UpsertNodeParams) (db.Node, error)
+	UpdateNodeSettings(ctx context.Context, arg db.UpdateNodeSettingsParams) error
 	UpdateClusterPVEVersion(ctx context.Context, arg db.UpdateClusterPVEVersionParams) error
 	UpsertVM(ctx context.Context, arg db.UpsertVMParams) (db.Vm, error)
 	SetVMOSType(ctx context.Context, arg db.SetVMOSTypeParams) error
@@ -414,6 +440,7 @@ type Syncer struct {
 	cephAbsent                sync.Map                // cluster ID → cephAbsence: a walk that found no member running Ceph
 	cephClock                 func() time.Time        // nil is time.Now; tests set it
 	nodeAbsent                sync.Map                // cluster ID → map[string]bool: the nodes the last membership reading lacked (pruneRemovedNodes)
+	nodeTurns                 sync.Map                // node row ID → nodeTurns
 
 	// objectObserveInterval is OBJECT_OBSERVE_INTERVAL, which bounds how far
 	// back an observed change's explanation is looked for (observedLookback).
@@ -764,7 +791,10 @@ func (s *Syncer) SyncCluster(ctx context.Context, cluster db.Cluster) (*ClusterM
 	// The node rows as they stood before this pass writes any: what a node
 	// removal is planned against (pruneRemovedNodes).
 	knownNodes, knownErr := s.queries.ListNodesByCluster(ctx, cluster.ID)
-	notAnswering := map[string]bool{}
+	// One node after another, and its guests stored before the next is asked: of a guest that moves
+	// meanwhile the newer list is then the one that stays, and a node's counters are read at the same
+	// point of every pass. What takes long comes after, side by side.
+	var asked []*nodeCollectionResult
 	for _, node := range nodes {
 		nr, err := s.syncNode(ctx, client, cluster.ID, node, vmExtra, nodeHAState)
 		if err != nil {
@@ -788,20 +818,27 @@ func (s *Syncer) SyncCluster(ctx context.Context, cluster db.Cluster) (*ClusterM
 		if s.healthMonitor != nil {
 			s.healthMonitor.RecordSuccess(ctx, nr.Node)
 		}
-		if nr.NotAnswering {
-			s.logger.Warn("a node is not answering; this pass asks it nothing more",
-				"cluster_id", cluster.ID, "node", node.Node)
-			delete(askable, node.Node)
-			notAnswering[node.Node] = true
+		if nr.reads != nil {
+			asked = append(asked, nr)
 		}
 
 		result.NodeMetrics = append(result.NodeMetrics, nr.NodeMetric)
 		result.VMMetrics = append(result.VMMetrics, nr.VMMetrics...)
-		if nr.StorageAdded {
-			storageAdded = true
-		}
 		if nr.SyncOK {
 			syncedNodeIDs = append(syncedNodeIDs, nr.Node)
+		}
+	}
+	s.syncSlowReads(ctx, cluster.ID, asked)
+	notAnswering := map[string]bool{}
+	for _, nr := range asked {
+		if nr.reads.stopped() {
+			s.logger.Warn("a node is not answering; this pass asks it nothing more",
+				"cluster_id", cluster.ID, "node", nr.Name)
+			delete(askable, nr.Name)
+			notAnswering[nr.Name] = true
+		}
+		if nr.StorageAdded {
+			storageAdded = true
 		}
 	}
 
@@ -1106,8 +1143,8 @@ func (c *nodeClient) GetNodePCIDevices(ctx context.Context, node string) ([]prox
 	return nodeRead(ctx, c, func() ([]proxmox.NodePCIDevice, error) { return c.ProxmoxClient.GetNodePCIDevices(ctx, node) })
 }
 
-// syncNode syncs a single node and all its resources (VMs, containers, storage)
-// and returns collected metric snapshots.
+// syncNode syncs a single node and its guests and returns collected metric
+// snapshots. Its storage and details are syncSlowReads'.
 func (s *Syncer) syncNode(ctx context.Context, client ProxmoxClient, clusterID uuid.UUID, node proxmox.NodeListEntry, vmExtra map[int32]vmExtraFields, nodeHAState map[string]string) (*nodeCollectionResult, error) {
 	if node.Status == "offline" {
 		return s.syncListedNode(ctx, clusterID, node, nodeHAState)
@@ -1180,70 +1217,29 @@ func (s *Syncer) syncNode(ctx context.Context, client ProxmoxClient, clusterID u
 		cpuUsage = node.CPU
 	}
 
-	// Fetch DNS configuration.
-	var dnsServers, dnsSearch string
-	if dns, err := client.GetNodeDNS(ctx, node.Node); err != nil {
-		s.logger.Warn("failed to get node DNS", "node", node.Node, "error", err)
-	} else {
-		var servers []string
-		if dns.DNS1 != "" {
-			servers = append(servers, dns.DNS1)
-		}
-		if dns.DNS2 != "" {
-			servers = append(servers, dns.DNS2)
-		}
-		if dns.DNS3 != "" {
-			servers = append(servers, dns.DNS3)
-		}
-		dnsServers = strings.Join(servers, ", ")
-		dnsSearch = dns.Search
-	}
-
-	// Fetch timezone.
-	var timezone string
-	if t, err := client.GetNodeTime(ctx, node.Node); err != nil {
-		s.logger.Warn("failed to get node time", "node", node.Node, "error", err)
-	} else {
-		timezone = t.Timezone
-	}
-
-	// Fetch subscription status.
-	var subStatus, subLevel string
-	if sub, err := client.GetNodeSubscription(ctx, node.Node); err != nil {
-		s.logger.Warn("failed to get node subscription", "node", node.Node, "error", err)
-	} else {
-		subStatus = sub.Status
-		subLevel = sub.Level
-	}
-
 	dbNode, err := s.queries.UpsertNode(ctx, db.UpsertNodeParams{
-		ClusterID:          clusterID,
-		Name:               node.Node,
-		Status:             node.Status,
-		CpuCount:           cpuCount,
-		MemTotal:           memTotal,
-		DiskTotal:          diskTotal,
-		PveVersion:         pveVersion,
-		SslFingerprint:     node.SSLFingerprint,
-		Uptime:             node.Uptime,
-		CpuModel:           cpuModel,
-		CpuCores:           cpuCores,
-		CpuSockets:         cpuSockets,
-		CpuThreads:         cpuThreads,
-		CpuMhz:             cpuMhz,
-		KernelVersion:      kernelVersion,
-		SwapTotal:          swapTotal,
-		SwapUsed:           swapUsed,
-		SwapFree:           swapFree,
-		DnsServers:         dnsServers,
-		DnsSearch:          dnsSearch,
-		Timezone:           timezone,
-		SubscriptionStatus: subStatus,
-		SubscriptionLevel:  subLevel,
-		LoadAvg:            loadAvg,
-		IoWait:             ioWait,
-		HaState:            nodeHAState[node.Node],
-		RootfsUsed:         rootfsUsed,
+		ClusterID:      clusterID,
+		Name:           node.Node,
+		Status:         node.Status,
+		CpuCount:       cpuCount,
+		MemTotal:       memTotal,
+		DiskTotal:      diskTotal,
+		PveVersion:     pveVersion,
+		SslFingerprint: node.SSLFingerprint,
+		Uptime:         node.Uptime,
+		CpuModel:       cpuModel,
+		CpuCores:       cpuCores,
+		CpuSockets:     cpuSockets,
+		CpuThreads:     cpuThreads,
+		CpuMhz:         cpuMhz,
+		KernelVersion:  kernelVersion,
+		SwapTotal:      swapTotal,
+		SwapUsed:       swapUsed,
+		SwapFree:       swapFree,
+		LoadAvg:        loadAvg,
+		IoWait:         ioWait,
+		HaState:        nodeHAState[node.Node],
+		RootfsUsed:     rootfsUsed,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("upsert node %s: %w", node.Node, err)
@@ -1267,18 +1263,120 @@ func (s *Syncer) syncNode(ctx context.Context, client ProxmoxClient, clusterID u
 		)
 	}
 
-	// Sync storage pools (no metrics collected).
-	storageAdded, err := s.syncStorage(ctx, client, clusterID, dbNode.ID, node.Node)
-	if err != nil {
-		s.logger.Warn("failed to sync storage",
-			"node", node.Node,
-			"error", err,
-		)
+	// Sum VM/CT disk and network I/O into the node metric snapshot. The disk
+	// sums are unreported when a guest's disk counters are, or when a guest
+	// list failed and the sums miss its guests.
+	var nodeDiskRead, nodeDiskWrite, nodeNetIn, nodeNetOut int64
+	diskUnreported := vmErr != nil || ctErr != nil
+	allVMSnapshots := make([]vmMetricSnapshot, 0, len(vmSnapshots)+len(ctSnapshots))
+	allVMSnapshots = append(allVMSnapshots, vmSnapshots...)
+	allVMSnapshots = append(allVMSnapshots, ctSnapshots...)
+	for _, vm := range allVMSnapshots {
+		nodeDiskRead += vm.DiskRead
+		nodeDiskWrite += vm.DiskWrite
+		nodeNetIn += vm.NetIn
+		nodeNetOut += vm.NetOut
+		diskUnreported = diskUnreported || vm.DiskUnreported
+	}
+
+	return &nodeCollectionResult{
+		Node: dbNode.ID,
+		Name: node.Node,
+		NodeMetric: nodeMetricSnapshot{
+			NodeID:         dbNode.ID,
+			CPUUsage:       cpuUsage,
+			MemUsed:        memUsed,
+			MemTotal:       memTotal,
+			DiskRead:       nodeDiskRead,
+			DiskWrite:      nodeDiskWrite,
+			NetIn:          nodeNetIn,
+			NetOut:         nodeNetOut,
+			DiskUnreported: diskUnreported,
+		},
+		VMMetrics: allVMSnapshots,
+		SyncOK:    vmErr == nil && ctErr == nil,
+		reads:     reads,
+	}, nil
+}
+
+// syncSlowReads syncs each node's storage list and details, those that are due, nodesAtOnce nodes
+// side by side: a list that waits on a dead storage takes seconds, and must not hold up every node's.
+func (s *Syncer) syncSlowReads(ctx context.Context, clusterID uuid.UUID, nodes []*nodeCollectionResult) {
+	var g errgroup.Group
+	g.SetLimit(nodesAtOnce)
+	for _, n := range nodes {
+		g.Go(func() error {
+			// SyncAll's recover does not reach a goroutine of its own.
+			defer func() {
+				if r := recover(); r != nil {
+					s.logger.Error("sync of a node's storage and details panicked",
+						"cluster_id", clusterID, "node", n.Name, "panic", r)
+				}
+			}()
+			s.syncNodeSlowReads(ctx, clusterID, n)
+			return nil
+		})
+	}
+	_ = g.Wait()
+}
+
+// nodeTurns is when a pass next makes each of a node's slow reads. Zero, as for a node not read yet,
+// is due.
+type nodeTurns struct{ storage, details time.Time }
+
+// syncNodeSlowReads makes a node's slow reads that are due.
+func (s *Syncer) syncNodeSlowReads(ctx context.Context, clusterID uuid.UUID, n *nodeCollectionResult) {
+	last, _ := s.nodeTurns.Load(n.Node)
+	turns, _ := last.(nodeTurns)
+	defer func() { s.nodeTurns.Store(n.Node, turns) }() // deferred, so that a panic loses no turn
+	// Nothing is asked of a node that stopped answering, or by a pass out of time, and it stays due.
+	due := func(at time.Time) bool { return !time.Now().Before(at) && !n.reads.stopped() && ctx.Err() == nil }
+
+	if due(turns.storage) {
+		start := time.Now()
+		added, err := s.syncStorage(ctx, n.reads, clusterID, n.Node, n.Name)
+		wait := min(storageReadShare*time.Since(start), nodeDetailsEvery)
+		if err != nil {
+			s.logger.Warn("failed to sync storage", "node", n.Name, "error", err)
+			wait = min(wait, storageRetryWithin)
+		}
+		n.StorageAdded, turns.storage = added, start.Add(wait)
+	}
+	if due(turns.details) {
+		// Taken before the reads: a node that hangs in them must not stretch every pass.
+		turns.details = time.Now().Add(nodeDetailsEvery)
+		s.syncNodeDetails(ctx, n.reads, clusterID, n.Node, n.Name)
+	}
+}
+
+// syncNodeDetails syncs a node's settings (DNS, time zone and subscription), disks, network
+// interfaces and PCI devices. What a failed read would have refreshed stays as it is stored.
+func (s *Syncer) syncNodeDetails(ctx context.Context, client ProxmoxClient, clusterID, nodeID uuid.UUID, node string) {
+	settings := db.UpdateNodeSettingsParams{ClusterID: clusterID, Name: node}
+	if dns, err := client.GetNodeDNS(ctx, node); err != nil {
+		s.logger.Warn("failed to get node DNS", "node", node, "error", err)
+	} else {
+		settings.DnsServers = pgtype.Text{String: dns.Servers(), Valid: true}
+		settings.DnsSearch = pgtype.Text{String: dns.Search, Valid: true}
+	}
+	if t, err := client.GetNodeTime(ctx, node); err != nil {
+		s.logger.Warn("failed to get node time", "node", node, "error", err)
+	} else {
+		settings.Timezone = pgtype.Text{String: t.Timezone, Valid: true}
+	}
+	if sub, err := client.GetNodeSubscription(ctx, node); err != nil {
+		s.logger.Warn("failed to get node subscription", "node", node, "error", err)
+	} else {
+		settings.SubscriptionStatus = pgtype.Text{String: sub.Status, Valid: true}
+		settings.SubscriptionLevel = pgtype.Text{String: sub.Level, Valid: true}
+	}
+	if err := s.queries.UpdateNodeSettings(ctx, settings); err != nil {
+		s.logger.Warn("failed to store node settings", "node", node, "error", err)
 	}
 
 	// Sync physical disks.
-	if disks, err := client.GetNodeDisks(ctx, node.Node); err != nil {
-		s.logger.Warn("failed to sync node disks", "node", node.Node, "error", err)
+	if disks, err := client.GetNodeDisks(ctx, node); err != nil {
+		s.logger.Warn("failed to sync node disks", "node", node, "error", err)
 	} else {
 		rows := make([]nodeDiskRow, 0, len(disks))
 		for _, d := range disks {
@@ -1295,22 +1393,22 @@ func (s *Syncer) syncNode(ctx context.Context, client ProxmoxClient, clusterID u
 				Wwn:      d.WWN,
 			})
 		}
-		refreshed := upsertInventoryBatch(s.logger, node.Node, "node disks", rows, func(payload json.RawMessage) error {
+		refreshed := upsertInventoryBatch(s.logger, node, "node disks", rows, func(payload json.RawMessage) error {
 			return s.queries.UpsertNodeDisks(ctx, db.UpsertNodeDisksParams{
-				NodeID:           dbNode.ID,
+				NodeID:           nodeID,
 				ClusterID:        clusterID,
 				Disks:            payload,
 				HeartbeatSeconds: safeconv.Int32(int(inventoryHeartbeat.Seconds())),
 			})
 		})
 		if refreshed {
-			_ = s.queries.DeleteStaleNodeDisks(ctx, db.DeleteStaleNodeDisksParams{NodeID: dbNode.ID, GraceSeconds: int32(staleInventoryGrace.Seconds())})
+			_ = s.queries.DeleteStaleNodeDisks(ctx, db.DeleteStaleNodeDisksParams{NodeID: nodeID, GraceSeconds: int32(staleInventoryGrace.Seconds())})
 		}
 	}
 
 	// Sync network interfaces.
-	if ifaces, err := client.GetNetworkInterfaces(ctx, node.Node); err != nil {
-		s.logger.Warn("failed to sync network interfaces", "node", node.Node, "error", err)
+	if ifaces, err := client.GetNetworkInterfaces(ctx, node); err != nil {
+		s.logger.Warn("failed to sync network interfaces", "node", node, "error", err)
 	} else {
 		rows := make([]nodeNetworkInterfaceRow, 0, len(ifaces))
 		for _, iface := range ifaces {
@@ -1331,22 +1429,22 @@ func (s *Syncer) syncNode(ctx context.Context, client ProxmoxClient, clusterID u
 				Mtu: safeconv.Int32(int(iface.MTU)),
 			})
 		}
-		refreshed := upsertInventoryBatch(s.logger, node.Node, "network interfaces", rows, func(payload json.RawMessage) error {
+		refreshed := upsertInventoryBatch(s.logger, node, "network interfaces", rows, func(payload json.RawMessage) error {
 			return s.queries.UpsertNodeNetworkInterfaces(ctx, db.UpsertNodeNetworkInterfacesParams{
-				NodeID:           dbNode.ID,
+				NodeID:           nodeID,
 				ClusterID:        clusterID,
 				Interfaces:       payload,
 				HeartbeatSeconds: safeconv.Int32(int(inventoryHeartbeat.Seconds())),
 			})
 		})
 		if refreshed {
-			_ = s.queries.DeleteStaleNodeNetworkInterfaces(ctx, db.DeleteStaleNodeNetworkInterfacesParams{NodeID: dbNode.ID, GraceSeconds: int32(staleInventoryGrace.Seconds())})
+			_ = s.queries.DeleteStaleNodeNetworkInterfaces(ctx, db.DeleteStaleNodeNetworkInterfacesParams{NodeID: nodeID, GraceSeconds: int32(staleInventoryGrace.Seconds())})
 		}
 	}
 
 	// Sync PCI devices.
-	if devs, err := client.GetNodePCIDevices(ctx, node.Node); err != nil {
-		s.logger.Warn("failed to sync PCI devices", "node", node.Node, "error", err)
+	if devs, err := client.GetNodePCIDevices(ctx, node); err != nil {
+		s.logger.Warn("failed to sync PCI devices", "node", node, "error", err)
 	} else {
 		rows := make([]nodePCIDeviceRow, 0, len(devs))
 		for _, d := range devs {
@@ -1362,59 +1460,24 @@ func (s *Syncer) syncNode(ctx context.Context, client ProxmoxClient, clusterID u
 				SubsystemVendor: d.SubsystemVendor,
 			})
 		}
-		refreshed := upsertInventoryBatch(s.logger, node.Node, "PCI devices", rows, func(payload json.RawMessage) error {
+		refreshed := upsertInventoryBatch(s.logger, node, "PCI devices", rows, func(payload json.RawMessage) error {
 			return s.queries.UpsertNodePCIDevices(ctx, db.UpsertNodePCIDevicesParams{
-				NodeID:           dbNode.ID,
+				NodeID:           nodeID,
 				ClusterID:        clusterID,
 				Devices:          payload,
 				HeartbeatSeconds: safeconv.Int32(int(inventoryHeartbeat.Seconds())),
 			})
 		})
 		if refreshed {
-			_ = s.queries.DeleteStaleNodePCIDevices(ctx, db.DeleteStaleNodePCIDevicesParams{NodeID: dbNode.ID, GraceSeconds: int32(staleInventoryGrace.Seconds())})
+			_ = s.queries.DeleteStaleNodePCIDevices(ctx, db.DeleteStaleNodePCIDevicesParams{NodeID: nodeID, GraceSeconds: int32(staleInventoryGrace.Seconds())})
 		}
 	}
-
-	// Sum VM/CT disk and network I/O into the node metric snapshot. The disk
-	// sums are unreported when a guest's disk counters are, or when a guest
-	// list failed and the sums miss its guests.
-	var nodeDiskRead, nodeDiskWrite, nodeNetIn, nodeNetOut int64
-	diskUnreported := vmErr != nil || ctErr != nil
-	allVMSnapshots := make([]vmMetricSnapshot, 0, len(vmSnapshots)+len(ctSnapshots))
-	allVMSnapshots = append(allVMSnapshots, vmSnapshots...)
-	allVMSnapshots = append(allVMSnapshots, ctSnapshots...)
-	for _, vm := range allVMSnapshots {
-		nodeDiskRead += vm.DiskRead
-		nodeDiskWrite += vm.DiskWrite
-		nodeNetIn += vm.NetIn
-		nodeNetOut += vm.NetOut
-		diskUnreported = diskUnreported || vm.DiskUnreported
-	}
-
-	return &nodeCollectionResult{
-		Node: dbNode.ID,
-		NodeMetric: nodeMetricSnapshot{
-			NodeID:         dbNode.ID,
-			CPUUsage:       cpuUsage,
-			MemUsed:        memUsed,
-			MemTotal:       memTotal,
-			DiskRead:       nodeDiskRead,
-			DiskWrite:      nodeDiskWrite,
-			NetIn:          nodeNetIn,
-			NetOut:         nodeNetOut,
-			DiskUnreported: diskUnreported,
-		},
-		VMMetrics:    allVMSnapshots,
-		StorageAdded: storageAdded,
-		SyncOK:       vmErr == nil && ctErr == nil,
-		NotAnswering: reads.stopped(),
-	}, nil
 }
 
 // syncListedNode writes a node the listing reports offline from the listing
 // alone, as syncNode did when every call to the node failed, and asks it
-// nothing (proxmox.AskableNodes). Its guests and hardware are left as they are: only a
-// read of the node prunes them.
+// nothing (proxmox.AskableNodes). Its guests and details are left as they
+// are: only a read of the node changes them.
 func (s *Syncer) syncListedNode(ctx context.Context, clusterID uuid.UUID, node proxmox.NodeListEntry, nodeHAState map[string]string) (*nodeCollectionResult, error) {
 	dbNode, err := s.queries.UpsertNode(ctx, db.UpsertNodeParams{
 		ClusterID:      clusterID,
@@ -1432,6 +1495,7 @@ func (s *Syncer) syncListedNode(ctx context.Context, clusterID uuid.UUID, node p
 	}
 	return &nodeCollectionResult{
 		Node: dbNode.ID,
+		Name: node.Node,
 		NodeMetric: nodeMetricSnapshot{
 			NodeID:         dbNode.ID,
 			CPUUsage:       node.CPU,

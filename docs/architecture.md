@@ -402,7 +402,7 @@ Each loop except the resource sync runs one pass as soon as the role is acquired
 The metrics pass, for each active cluster: decrypt the API token, take a client from the cache, then
 
 1. list the nodes, the Proxmox VE version, `GET /cluster/resources` (HA state, pool membership, guest CPU, each guest's `uid` and lock) and the HA manager status;
-2. per node, its status, then its VMs, containers and storage, removing stale rows only for nodes whose listing completed;
+2. per node, one after another, its status, then its VMs and containers, removing stale rows only for nodes whose listing completed. Then, for up to four nodes side by side, what is slow to read or hardly changes (`syncSlowReads`): a node's storage list, though one that took *t* is not read again for 8*t* (two minutes at most), because Proxmox tries every enabled storage before it answers and a dead one holds it up; and every two minutes its settings (DNS, time zone, subscription), disks, network interfaces and PCI devices;
 3. node addresses and quorum, storage replication jobs and Ceph status, once per cluster;
 4. detect inventory changes, and publish one `inventory_change` at the end of the pass;
 5. ingest tasks (`syncTasks`) and reconcile running ones (`reconcileRunningTasks`);

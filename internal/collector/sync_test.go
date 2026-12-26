@@ -2,6 +2,7 @@ package collector
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -49,6 +50,8 @@ type mockQueries struct {
 	unreportedVMCalls             []db.UpdateUnreportedVMParams
 	pbsServers                    []db.PbsServer // ListActivePBSServers' answer
 	pbsSyncJobsFor                []uuid.UUID    // the server of each sync job written
+	slowReadsMu                   sync.Mutex     // guards the next two and deletedStoragePools: syncSlowReads writes them side by side
+	nodeSettings                  []db.UpdateNodeSettingsParams
 	upsertStorageCalls            []db.UpsertStoragePoolParams
 	storageUpsertInserts          bool        // UpsertStoragePool reports a new row
 	deletedStoragePools           []uuid.UUID // DeleteStoragePool calls
@@ -238,6 +241,13 @@ func (m *mockQueries) DeleteGuestSmbiosForVanishedGuests(_ context.Context, arg 
 	return 0, nil
 }
 
+func (m *mockQueries) UpdateNodeSettings(_ context.Context, arg db.UpdateNodeSettingsParams) error {
+	m.slowReadsMu.Lock()
+	defer m.slowReadsMu.Unlock()
+	m.nodeSettings = append(m.nodeSettings, arg)
+	return nil
+}
+
 func (m *mockQueries) UpsertNode(_ context.Context, arg db.UpsertNodeParams) (db.Node, error) {
 	m.upsertNodeCalls = append(m.upsertNodeCalls, arg)
 	key := arg.ClusterID.String() + ":" + arg.Name
@@ -339,6 +349,8 @@ func (m *mockQueries) SetVMConfigOSType(_ context.Context, arg db.SetVMConfigOST
 }
 
 func (m *mockQueries) UpsertStoragePool(_ context.Context, arg db.UpsertStoragePoolParams) (db.UpsertStoragePoolRow, error) {
+	m.slowReadsMu.Lock()
+	defer m.slowReadsMu.Unlock()
 	m.upsertStorageCalls = append(m.upsertStorageCalls, arg)
 	row := db.UpsertStoragePoolRow{
 		ID:        uuid.New(),
@@ -352,6 +364,8 @@ func (m *mockQueries) UpsertStoragePool(_ context.Context, arg db.UpsertStorageP
 }
 
 func (m *mockQueries) DeleteStoragePool(_ context.Context, id uuid.UUID) error {
+	m.slowReadsMu.Lock()
+	defer m.slowReadsMu.Unlock()
 	m.deletedStoragePools = append(m.deletedStoragePools, id)
 	return nil
 }
@@ -1132,6 +1146,8 @@ func TestSyncCluster_Success(t *testing.T) {
 	if len(mq.upsertStorageCalls) != 2 {
 		t.Fatalf("expected 2 storage upserts, got %d", len(mq.upsertStorageCalls))
 	}
+	// The two nodes' lists are read side by side, so their rows land in no order.
+	slices.SortFunc(mq.upsertStorageCalls, func(a, b db.UpsertStoragePoolParams) int { return cmp.Compare(a.Storage, b.Storage) })
 	if mq.upsertStorageCalls[0].Storage != "local" {
 		t.Errorf("storage[0] = %q, want %q", mq.upsertStorageCalls[0].Storage, "local")
 	}

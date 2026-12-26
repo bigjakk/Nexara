@@ -1,10 +1,10 @@
 -- name: UpsertNode :one
+-- What every pass reads of a node. Its settings are not among them (UpdateNodeSettings).
 INSERT INTO nodes (cluster_id, name, status, cpu_count, mem_total, disk_total, pve_version, ssl_fingerprint, uptime,
                    cpu_model, cpu_cores, cpu_sockets, cpu_threads, cpu_mhz, kernel_version,
-                   swap_total, swap_used, swap_free, dns_servers, dns_search, timezone,
-                   subscription_status, subscription_level, load_avg, io_wait, ha_state, rootfs_used, last_seen_at)
+                   swap_total, swap_used, swap_free, load_avg, io_wait, ha_state, rootfs_used, last_seen_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
-        $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, now())
+        $16, $17, $18, $19, $20, $21, $22, now())
 ON CONFLICT (cluster_id, name) DO UPDATE SET
     status = EXCLUDED.status,
     cpu_count = EXCLUDED.cpu_count,
@@ -22,17 +22,24 @@ ON CONFLICT (cluster_id, name) DO UPDATE SET
     swap_total = EXCLUDED.swap_total,
     swap_used = EXCLUDED.swap_used,
     swap_free = EXCLUDED.swap_free,
-    dns_servers = EXCLUDED.dns_servers,
-    dns_search = EXCLUDED.dns_search,
-    timezone = EXCLUDED.timezone,
-    subscription_status = EXCLUDED.subscription_status,
-    subscription_level = EXCLUDED.subscription_level,
     load_avg = EXCLUDED.load_avg,
     io_wait = EXCLUDED.io_wait,
     ha_state = EXCLUDED.ha_state,
     rootfs_used = EXCLUDED.rootfs_used,
     last_seen_at = now()
 RETURNING *;
+
+-- name: UpdateNodeSettings :exec
+-- What a node is set to, which hardly changes: the collector reads it now and then
+-- (nodeDetailsEvery), and the handler that changed one writes it at once. NULL keeps what is
+-- stored, so a read that failed blanks nothing.
+UPDATE nodes SET
+    dns_servers = COALESCE(sqlc.narg('dns_servers'), dns_servers),
+    dns_search = COALESCE(sqlc.narg('dns_search'), dns_search),
+    timezone = COALESCE(sqlc.narg('timezone'), timezone),
+    subscription_status = COALESCE(sqlc.narg('subscription_status'), subscription_status),
+    subscription_level = COALESCE(sqlc.narg('subscription_level'), subscription_level)
+WHERE cluster_id = @cluster_id AND name = @name;
 
 -- name: GetNode :one
 SELECT * FROM nodes WHERE id = $1;

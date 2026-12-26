@@ -4341,6 +4341,10 @@ type Querier interface {
 	UpdateMaintenanceWindow(ctx context.Context, arg UpdateMaintenanceWindowParams) (MaintenanceWindow, error)
 	UpdateMigrationJobProgress(ctx context.Context, arg UpdateMigrationJobProgressParams) error
 	UpdateNodeAddress(ctx context.Context, arg UpdateNodeAddressParams) error
+	// What a node is set to, which hardly changes: the collector reads it now and then
+	// (nodeDetailsEvery), and the handler that changed one writes it at once. NULL keeps what is
+	// stored, so a read that failed blanks nothing.
+	UpdateNodeSettings(ctx context.Context, arg UpdateNodeSettingsParams) error
 	// UpdateNodeStatusFast flips just the status column, and only when it actually
 	// differs — the fast resource-sync loop calls this per node every few seconds
 	// and uses the row count as its "changed" signal, so unchanged nodes must cost
@@ -4512,6 +4516,7 @@ type Querier interface {
 	// that simply does not know about the field should be able to clear it.
 	UpsertGuestToolsPolicy(ctx context.Context, arg UpsertGuestToolsPolicyParams) (GuestToolsPolicy, error)
 	UpsertKEVEntry(ctx context.Context, arg UpsertKEVEntryParams) error
+	// What every pass reads of a node. Its settings are not among them (UpdateNodeSettings).
 	UpsertNode(ctx context.Context, arg UpsertNodeParams) (Node, error)
 	// One statement — and therefore one transaction and at most one WAL flush —
 	// for a whole node's physical-disk inventory, instead of one implicit

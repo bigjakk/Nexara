@@ -935,9 +935,8 @@ export function useSetNodeDNS(clusterId: string, nodeName: string) {
 
 /**
  * Reads a node's timezone and clock from the node itself. The timezone the node
- * list carries is the collector's stored copy of it: empty when the collector's
- * last read of the node failed, and behind a change until its next sync. This
- * is what the node has now.
+ * list carries is a stored copy: the collector reads it every two minutes, so it
+ * can lag a change made in Proxmox. This is what the node has now.
  */
 export function useNodeTime(clusterId: string, nodeName: string) {
   return useQuery({

@@ -73,6 +73,7 @@ func memGuest(running, guestsOwn bool) *bool {
 // nodeCollectionResult holds all data collected from syncing a single node.
 type nodeCollectionResult struct {
 	Node         uuid.UUID
+	Name         string
 	NodeMetric   nodeMetricSnapshot
 	VMMetrics    []vmMetricSnapshot
 	StorageAdded bool
@@ -80,9 +81,9 @@ type nodeCollectionResult struct {
 	// for this node. Used to gate stale-VM pruning so a transient Proxmox
 	// API failure on one node doesn't briefly wipe its inventory.
 	SyncOK bool
-	// NotAnswering is true when the node stopped answering during the pass
-	// (nodeClient): the pass asks it nothing more.
-	NotAnswering bool
+	// reads is what the pass reads the node through; nil for a node listed
+	// offline, which it asks nothing.
+	reads *nodeClient
 }
 
 // cephClusterMetricSnapshot holds cluster-wide Ceph metrics.

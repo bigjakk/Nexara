@@ -69,14 +69,16 @@ func TestNodeClientStopsReadingAHungNode(t *testing.T) {
 
 // A pass reads a hung node once and asks it nothing more — not its other
 // reads, its tasks, Ceph or replication — and holds the task watermark back
-// as for a node that failed to list.
+// as for a node that failed to list. One that answers for its guests and hangs
+// after them (pve3) is given up on its second unanswered read.
 func TestSyncClusterAsksANodeThatStopsAnsweringNothingMore(t *testing.T) {
 	t.Parallel()
-	var hungReads atomic.Int32
+	var hungReads, lateReads atomic.Int32
 	now := time.Now()
 	srv := newTestServer(t, map[string]http.HandlerFunc{
 		"/api2/json/nodes": func(w http.ResponseWriter, _ *http.Request) {
-			jsonResponse(w, []proxmox.NodeListEntry{{Node: "pve1", Status: "online"}, {Node: "pve2", Status: "online"}})
+			jsonResponse(w, []proxmox.NodeListEntry{{Node: "pve1", Status: "online"}, {Node: "pve2", Status: "online"},
+				{Node: "pve3", Status: "online"}})
 		},
 		"/api2/json/nodes/pve1/status": func(w http.ResponseWriter, _ *http.Request) { jsonResponse(w, proxmox.NodeStatus{}) },
 		"/api2/json/nodes/pve1/qemu":   func(w http.ResponseWriter, _ *http.Request) { jsonResponse(w, []proxmox.VirtualMachine{}) },
@@ -97,6 +99,13 @@ func TestSyncClusterAsksANodeThatStopsAnsweringNothingMore(t *testing.T) {
 			hungReads.Add(1)
 			w.WriteHeader(596)
 		},
+		"/api2/json/nodes/pve3/status": func(w http.ResponseWriter, _ *http.Request) { jsonResponse(w, proxmox.NodeStatus{}) },
+		"/api2/json/nodes/pve3/qemu":   func(w http.ResponseWriter, _ *http.Request) { jsonResponse(w, []proxmox.VirtualMachine{}) },
+		"/api2/json/nodes/pve3/lxc":    func(w http.ResponseWriter, _ *http.Request) { jsonResponse(w, []proxmox.Container{}) },
+		"/api2/json/nodes/pve3/": func(w http.ResponseWriter, _ *http.Request) {
+			lateReads.Add(1)
+			w.WriteHeader(596)
+		},
 	})
 	defer srv.Close()
 	mq := newMockQueries()
@@ -105,6 +114,9 @@ func TestSyncClusterAsksANodeThatStopsAnsweringNothingMore(t *testing.T) {
 	}
 	if n := hungReads.Load(); n != 1 {
 		t.Errorf("the hung node was read %d times in the pass, want once", n)
+	}
+	if n := lateReads.Load(); n != 2 {
+		t.Errorf("the node that hung after its guests was read %d more times in the pass, want twice", n)
 	}
 	if len(mq.upsertTaskSyncCalls) != 0 {
 		t.Errorf("the task watermark advanced past a node not listed: %+v", mq.upsertTaskSyncCalls)

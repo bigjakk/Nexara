@@ -28,6 +28,10 @@ func TestInventoryHeartbeatWithinGrace(t *testing.T) {
 			"keep it at or below half the grace window so the two thresholds cannot meet at the boundary",
 			inventoryHeartbeat, staleInventoryGrace)
 	}
+	if 2*nodeDetailsEvery >= staleInventoryGrace {
+		t.Errorf("nodeDetailsEvery (%s): a row that one reading lacks is pruned by it, not by a later one that "+
+			"lacks it too, unless twice this is below staleInventoryGrace (%s)", nodeDetailsEvery, staleInventoryGrace)
+	}
 }
 
 // TestInventoryPayloadTagsMatchQueryColumns: the json tags of the row structs must match the

@@ -14,6 +14,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	db "github.com/bigjakk/nexara/internal/db/generated"
@@ -555,11 +556,26 @@ func (h *NodeHandler) SetNodeDNS(c fiber.Ctx, p *apischema.Params) error {
 	if err := pxClient.SetNodeDNS(c.Context(), nodeName, search, dns1, dns2, dns3); err != nil {
 		return mapProxmoxError(err)
 	}
+	h.storeNodeSettings(c.Context(), db.UpdateNodeSettingsParams{
+		ClusterID:  clusterID,
+		Name:       nodeName,
+		DnsServers: pgtype.Text{String: proxmox.NodeDNS{DNS1: dns1, DNS2: dns2, DNS3: dns3}.Servers(), Valid: true},
+		DnsSearch:  pgtype.Text{String: search, Valid: true},
+	})
 	details, _ := json.Marshal(map[string]string{
 		"search": search, "dns1": dns1, "dns2": dns2, "dns3": dns3,
 	})
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "node", nodeName, "set_dns", details)
 	return c.JSON(fiber.Map{"status": "ok"})
+}
+
+// storeNodeSettings writes a setting just saved on a node to its row, which the node pages show and
+// the collector otherwise refreshes only every two minutes. A failure costs that wait, no more.
+func (h *NodeHandler) storeNodeSettings(ctx context.Context, settings db.UpdateNodeSettingsParams) {
+	if err := h.queries.UpdateNodeSettings(ctx, settings); err != nil {
+		slog.Warn("could not store a saved node setting; the collector will", "cluster_id", settings.ClusterID,
+			"node", settings.Name, "error", err)
+	}
 }
 
 // GetNodeTime handles GET /api/v1/clusters/:cluster_id/nodes/:node_name/time.
@@ -598,6 +614,11 @@ func (h *NodeHandler) SetNodeTimezone(c fiber.Ctx, p *apischema.Params) error {
 	if err := pxClient.SetNodeTimezone(c.Context(), nodeName, timezone); err != nil {
 		return mapProxmoxError(err)
 	}
+	h.storeNodeSettings(c.Context(), db.UpdateNodeSettingsParams{
+		ClusterID: clusterID,
+		Name:      nodeName,
+		Timezone:  pgtype.Text{String: timezone, Valid: true},
+	})
 	details, _ := json.Marshal(map[string]string{"timezone": timezone})
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "node", nodeName, "set_timezone", details)
 	return c.JSON(fiber.Map{"status": "ok"})

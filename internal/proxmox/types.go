@@ -103,6 +103,11 @@ type NodeDNS struct {
 	DNS3   string `json:"dns3"`
 }
 
+// Servers is the servers that are set, comma-separated: how a node's row holds them.
+func (d NodeDNS) Servers() string {
+	return strings.Join(slices.DeleteFunc([]string{d.DNS1, d.DNS2, d.DNS3}, func(s string) bool { return s == "" }), ", ")
+}
+
 // NodeTime represents time configuration from GET /nodes/{node}/time.
 type NodeTime struct {
 	Timezone  string `json:"timezone"`

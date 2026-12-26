@@ -7,8 +7,10 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
+	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
@@ -179,5 +181,11 @@ func (h *NodeHandler) changeNodeSubscription(c fiber.Ctx, p *apischema.Params, a
 		// The write went through; the page reads the subscription again.
 		return c.JSON(nodeSubscriptionResponse{})
 	}
+	h.storeNodeSettings(c.Context(), db.UpdateNodeSettingsParams{
+		ClusterID:          clusterID,
+		Name:               nodeName,
+		SubscriptionStatus: pgtype.Text{String: sub.Status, Valid: true},
+		SubscriptionLevel:  pgtype.Text{String: sub.Level, Valid: true},
+	})
 	return c.JSON(nodeSubscriptionForRead(*sub))
 }
