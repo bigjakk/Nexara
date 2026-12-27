@@ -101,7 +101,7 @@ type alertRuleResponse struct {
 	CooldownSeconds int32           `json:"cooldown_seconds"`
 	EscalationChain json.RawMessage `json:"escalation_chain"`
 	MessageTemplate string          `json:"message_template"`
-	CreatedBy       uuid.UUID       `json:"created_by"`
+	CreatedBy       *uuid.UUID      `json:"created_by"`
 	CreatedAt       string          `json:"created_at"`
 	UpdatedAt       string          `json:"updated_at"`
 }
@@ -121,7 +121,7 @@ func toAlertRuleResponse(r db.AlertRule) alertRuleResponse {
 		CooldownSeconds: r.CooldownSeconds,
 		EscalationChain: r.EscalationChain,
 		MessageTemplate: r.MessageTemplate,
-		CreatedBy:       r.CreatedBy,
+		CreatedBy:       uuidPtr(r.CreatedBy),
 		CreatedAt:       r.CreatedAt.Format(time.RFC3339Nano),
 		UpdatedAt:       r.UpdatedAt.Format(time.RFC3339Nano),
 	}
@@ -238,10 +238,10 @@ type notificationChannelResponse struct {
 	Enabled     bool      `json:"enabled"`
 	// AllowPrivateAddress: the operator confirmed this channel's target on a
 	// private network address.
-	AllowPrivateAddress bool      `json:"allow_private_address"`
-	CreatedBy           uuid.UUID `json:"created_by"`
-	CreatedAt           string    `json:"created_at"`
-	UpdatedAt           string    `json:"updated_at"`
+	AllowPrivateAddress bool       `json:"allow_private_address"`
+	CreatedBy           *uuid.UUID `json:"created_by"`
+	CreatedAt           string     `json:"created_at"`
+	UpdatedAt           string     `json:"updated_at"`
 	// Summary is where an email channel sends from ({"host", "from"}, no credentials);
 	// the list route sets it, so staff choosing the portal's channel see the destination.
 	Summary map[string]string `json:"summary,omitempty"`
@@ -254,7 +254,7 @@ func toNotificationChannelResponse(ch db.NotificationChannel) notificationChanne
 		ChannelType:         ch.ChannelType,
 		Enabled:             ch.Enabled,
 		AllowPrivateAddress: ch.AllowPrivateAddress,
-		CreatedBy:           ch.CreatedBy,
+		CreatedBy:           uuidPtr(ch.CreatedBy),
 		CreatedAt:           ch.CreatedAt.Format(time.RFC3339Nano),
 		UpdatedAt:           ch.UpdatedAt.Format(time.RFC3339Nano),
 	}
@@ -263,15 +263,15 @@ func toNotificationChannelResponse(ch db.NotificationChannel) notificationChanne
 type maintenanceWindowResponse struct {
 	ID uuid.UUID `json:"id"`
 	// ClusterID is a cluster's window's; UpsID a UPS's (000137), one or the other.
-	ClusterID   string    `json:"cluster_id,omitempty"`
-	UpsID       string    `json:"ups_id,omitempty"`
-	NodeID      string    `json:"node_id,omitempty"`
-	Description string    `json:"description"`
-	StartsAt    string    `json:"starts_at"`
-	EndsAt      string    `json:"ends_at"`
-	CreatedBy   uuid.UUID `json:"created_by"`
-	CreatedAt   string    `json:"created_at"`
-	UpdatedAt   string    `json:"updated_at"`
+	ClusterID   string     `json:"cluster_id,omitempty"`
+	UpsID       string     `json:"ups_id,omitempty"`
+	NodeID      string     `json:"node_id,omitempty"`
+	Description string     `json:"description"`
+	StartsAt    string     `json:"starts_at"`
+	EndsAt      string     `json:"ends_at"`
+	CreatedBy   *uuid.UUID `json:"created_by"`
+	CreatedAt   string     `json:"created_at"`
+	UpdatedAt   string     `json:"updated_at"`
 }
 
 func toMaintenanceWindowResponse(w db.MaintenanceWindow) maintenanceWindowResponse {
@@ -280,7 +280,7 @@ func toMaintenanceWindowResponse(w db.MaintenanceWindow) maintenanceWindowRespon
 		Description: w.Description,
 		StartsAt:    w.StartsAt.Format(time.RFC3339Nano),
 		EndsAt:      w.EndsAt.Format(time.RFC3339Nano),
-		CreatedBy:   w.CreatedBy,
+		CreatedBy:   uuidPtr(w.CreatedBy),
 		CreatedAt:   w.CreatedAt.Format(time.RFC3339Nano),
 		UpdatedAt:   w.UpdatedAt.Format(time.RFC3339Nano),
 	}
@@ -1011,7 +1011,7 @@ func (h *AlertHandler) CreateRule(c fiber.Ctx) error {
 		UpsID:           scope.UpsID,
 		CooldownSeconds: cooldownSeconds,
 		EscalationChain: escalationChain,
-		CreatedBy:       userID,
+		CreatedBy:       UserUUID(userID),
 		MessageTemplate: messageTemplate,
 	})
 	if err != nil {
@@ -1633,7 +1633,7 @@ func (h *AlertHandler) CreateChannel(c fiber.Ctx, p *apischema.Params) error {
 		ChannelType:         p.String("channel_type"),
 		ConfigEncrypted:     encrypted,
 		Enabled:             p.Bool("enabled"),
-		CreatedBy:           userID,
+		CreatedBy:           UserUUID(userID),
 		AllowPrivateAddress: allowPrivate,
 	})
 	if err != nil {
@@ -1990,7 +1990,7 @@ func (h *AlertHandler) CreateMaintenanceWindow(c fiber.Ctx, p *apischema.Params)
 		Description: p.String("description"),
 		StartsAt:    startsAt,
 		EndsAt:      endsAt,
-		CreatedBy:   userID,
+		CreatedBy:   UserUUID(userID),
 	})
 	if err != nil {
 		return InternalError(err, "Failed to create maintenance window")

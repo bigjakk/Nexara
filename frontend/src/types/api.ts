@@ -461,7 +461,7 @@ export interface AlertRule {
   cooldown_seconds: number;
   escalation_chain: EscalationStep[];
   message_template: string;
-  created_by: string;
+  created_by: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -525,7 +525,7 @@ export interface NotificationChannel {
   allow_private_address: boolean;
   /** An email channel's mail server and sender, from the list route only; no credential. */
   summary?: { host: string; from: string };
-  created_by: string;
+  created_by: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -576,7 +576,7 @@ export interface MaintenanceWindow {
   description: string;
   starts_at: string;
   ends_at: string;
-  created_by: string;
+  created_by: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -641,9 +641,9 @@ export interface ReportSchedule {
   enabled: boolean;
   last_run_at?: string;
   next_run_at?: string;
-  created_by: string;
-  /** Whose grants each run reads under: the last person to save the schedule. */
-  run_as: string;
+  created_by: string | null;
+  /** Whose grants each run reads under: the last person to save the schedule; null once their account is deleted. */
+  run_as: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -657,7 +657,7 @@ export interface ReportRun {
   time_range_hours: number;
   parameters: ReportParameters;
   error_message?: string;
-  created_by: string;
+  created_by: string | null;
   started_at?: string;
   completed_at?: string;
   created_at: string;
@@ -981,7 +981,7 @@ export interface RollingUpdateJob {
   pause_reason: string;
   failure_reason: string;
   notify_channel_id?: string;
-  created_by: string;
+  created_by: string | null;
   started_at?: string;
   completed_at?: string;
   created_at: string;
@@ -1484,7 +1484,7 @@ export interface VMImportJob {
   failure_reason?: string;
   warnings: ImportWarning[];
   options: Record<string, unknown>;
-  created_by: string;
+  created_by: string | null;
   started_at?: string;
   completed_at?: string;
   created_at: string;

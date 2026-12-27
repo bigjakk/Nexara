@@ -703,4 +703,4 @@ DELETE FROM totp_recovery_codes
 
 Sign in, change the password on your **Profile** page (user menu, top right) so the temporary one is no longer in your `psql` history, and use **Sign out all devices** in the same menu if the old password may have leaked.
 
-Don't delete rows from `users` to get the first-run setup back. Alert rules, notification channels, reports, rolling update jobs and imports reference the user who created them, so the `DELETE` fails on an install that has any, and on one that has none it takes that user's task history and API keys with it.
+Don't delete rows from `users` to get the first-run setup back. The account's roles and API keys go with it, the report schedules it was the last to save stop until someone saves them again, and the alert rules, channels, reports, rolling updates and imports it created no longer name who made them.

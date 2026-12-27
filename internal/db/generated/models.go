@@ -67,7 +67,7 @@ type AlertRule struct {
 	NodeID          pgtype.UUID     `json:"node_id"`
 	CooldownSeconds int32           `json:"cooldown_seconds"`
 	EscalationChain json.RawMessage `json:"escalation_chain"`
-	CreatedBy       uuid.UUID       `json:"created_by"`
+	CreatedBy       pgtype.UUID     `json:"created_by"`
 	CreatedAt       time.Time       `json:"created_at"`
 	UpdatedAt       time.Time       `json:"updated_at"`
 	MessageTemplate string          `json:"message_template"`
@@ -640,7 +640,7 @@ type MaintenanceWindow struct {
 	Description string      `json:"description"`
 	StartsAt    time.Time   `json:"starts_at"`
 	EndsAt      time.Time   `json:"ends_at"`
-	CreatedBy   uuid.UUID   `json:"created_by"`
+	CreatedBy   pgtype.UUID `json:"created_by"`
 	CreatedAt   time.Time   `json:"created_at"`
 	UpdatedAt   time.Time   `json:"updated_at"`
 	// The UPS the window covers; NULL for a cluster's window, which names cluster_id instead
@@ -858,16 +858,16 @@ type NodeStatusChange struct {
 }
 
 type NotificationChannel struct {
-	ID                  uuid.UUID `json:"id"`
-	Name                string    `json:"name"`
-	ChannelType         string    `json:"channel_type"`
-	ConfigEncrypted     string    `json:"-"`
-	Enabled             bool      `json:"enabled"`
-	CreatedBy           uuid.UUID `json:"created_by"`
-	CreatedAt           time.Time `json:"created_at"`
-	UpdatedAt           time.Time `json:"updated_at"`
-	AllowPrivateAddress bool      `json:"allow_private_address"`
-	CgnatGrandfathered  bool      `json:"cgnat_grandfathered"`
+	ID                  uuid.UUID   `json:"id"`
+	Name                string      `json:"name"`
+	ChannelType         string      `json:"channel_type"`
+	ConfigEncrypted     string      `json:"-"`
+	Enabled             bool        `json:"enabled"`
+	CreatedBy           pgtype.UUID `json:"created_by"`
+	CreatedAt           time.Time   `json:"created_at"`
+	UpdatedAt           time.Time   `json:"updated_at"`
+	AllowPrivateAddress bool        `json:"allow_private_address"`
+	CgnatGrandfathered  bool        `json:"cgnat_grandfathered"`
 }
 
 type NotificationDlq struct {
@@ -1246,7 +1246,7 @@ type ReportRun struct {
 	ReportHtml     pgtype.Text        `json:"report_html"`
 	ReportCsv      pgtype.Text        `json:"report_csv"`
 	ErrorMessage   string             `json:"error_message"`
-	CreatedBy      uuid.UUID          `json:"created_by"`
+	CreatedBy      pgtype.UUID        `json:"created_by"`
 	StartedAt      pgtype.Timestamptz `json:"started_at"`
 	CompletedAt    pgtype.Timestamptz `json:"completed_at"`
 	CreatedAt      time.Time          `json:"created_at"`
@@ -1269,11 +1269,11 @@ type ReportSchedule struct {
 	Enabled         bool               `json:"enabled"`
 	LastRunAt       pgtype.Timestamptz `json:"last_run_at"`
 	NextRunAt       pgtype.Timestamptz `json:"next_run_at"`
-	CreatedBy       uuid.UUID          `json:"created_by"`
+	CreatedBy       pgtype.UUID        `json:"created_by"`
 	CreatedAt       time.Time          `json:"created_at"`
 	UpdatedAt       time.Time          `json:"updated_at"`
-	// The user whose grants each scheduled run reads under — the last person to save the schedule, never merely its creator. A run also refuses to start when this user is deactivated
-	RunAs uuid.UUID `json:"run_as"`
+	// The user whose grants each scheduled run reads under — the last person to save the schedule, never merely its creator. A run also refuses to start when this user is deactivated, or deleted (NULL)
+	RunAs pgtype.UUID `json:"run_as"`
 }
 
 type Role struct {
@@ -1299,7 +1299,7 @@ type RollingUpdateJob struct {
 	AutoRestoreGuests bool               `json:"auto_restore_guests"`
 	PackageExcludes   []string           `json:"package_excludes"`
 	FailureReason     string             `json:"failure_reason"`
-	CreatedBy         uuid.UUID          `json:"created_by"`
+	CreatedBy         pgtype.UUID        `json:"created_by"`
 	StartedAt         pgtype.Timestamptz `json:"started_at"`
 	CompletedAt       pgtype.Timestamptz `json:"completed_at"`
 	CreatedAt         time.Time          `json:"created_at"`
@@ -2069,7 +2069,7 @@ type VmImportJob struct {
 	FailureReason     string             `json:"failure_reason"`
 	WarningsJson      json.RawMessage    `json:"warnings_json"`
 	OptionsJson       json.RawMessage    `json:"options_json"`
-	CreatedBy         uuid.UUID          `json:"created_by"`
+	CreatedBy         pgtype.UUID        `json:"created_by"`
 	StartedAt         pgtype.Timestamptz `json:"started_at"`
 	CompletedAt       pgtype.Timestamptz `json:"completed_at"`
 	CreatedAt         time.Time          `json:"created_at"`

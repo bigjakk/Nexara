@@ -67,7 +67,7 @@ type rollingUpdateJobResponse struct {
 	WithLocalDisks    bool            `json:"with_local_disks"`
 	FailureReason     string          `json:"failure_reason"`
 	NotifyChannelID   string          `json:"notify_channel_id,omitempty"`
-	CreatedBy         string          `json:"created_by"`
+	CreatedBy         *uuid.UUID      `json:"created_by"`
 	StartedAt         string          `json:"started_at,omitempty"`
 	CompletedAt       string          `json:"completed_at,omitempty"`
 	CreatedAt         string          `json:"created_at"`
@@ -144,7 +144,7 @@ func toJobResponse(j db.RollingUpdateJob) rollingUpdateJobResponse {
 		CephNooutReason:   j.CephNooutReason,
 		PauseReason:       j.PauseReason,
 		FailureReason:     j.FailureReason,
-		CreatedBy:         j.CreatedBy.String(),
+		CreatedBy:         uuidPtr(j.CreatedBy),
 		CreatedAt:         j.CreatedAt.Format(time.RFC3339Nano),
 		UpdatedAt:         j.UpdatedAt.Format(time.RFC3339Nano),
 	}
@@ -449,7 +449,7 @@ func (h *RollingUpdateHandler) CreateJob(c fiber.Ctx, p *apischema.Params) error
 		CephWait:          cephWait,
 		CephNoout:         cephNoout,
 		CephPresent:       cephPresent,
-		CreatedBy:         userID,
+		CreatedBy:         UserUUID(userID),
 		NotifyChannelID:   notifyChannelID,
 	})
 	if err != nil {

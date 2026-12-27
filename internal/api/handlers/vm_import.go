@@ -605,7 +605,7 @@ func (h *VMImportHandler) StartVMImport(c fiber.Ctx, p *apischema.Params) error 
 		Name:              params.Name,
 		WarningsJson:      warnings,
 		OptionsJson:       options,
-		CreatedBy:         userID,
+		CreatedBy:         UserUUID(userID),
 	})
 	if err != nil {
 		return InternalError(err, "Failed to record import job")
@@ -1050,7 +1050,7 @@ type vmImportJobResponse struct {
 	FailureReason     string          `json:"failure_reason,omitempty"`
 	Warnings          json.RawMessage `json:"warnings"`
 	Options           json.RawMessage `json:"options"`
-	CreatedBy         string          `json:"created_by"`
+	CreatedBy         *uuid.UUID      `json:"created_by"`
 	StartedAt         string          `json:"started_at,omitempty"`
 	CompletedAt       string          `json:"completed_at,omitempty"`
 	CreatedAt         string          `json:"created_at"`
@@ -1081,7 +1081,7 @@ func toVMImportJobResponse(j db.VmImportJob) vmImportJobResponse {
 		FailureReason:     j.FailureReason,
 		Warnings:          warnings,
 		Options:           options,
-		CreatedBy:         j.CreatedBy.String(),
+		CreatedBy:         uuidPtr(j.CreatedBy),
 		StartedAt:         formatTimestamptz(j.StartedAt),
 		CompletedAt:       formatTimestamptz(j.CompletedAt),
 		CreatedAt:         j.CreatedAt.Format(time.RFC3339Nano),

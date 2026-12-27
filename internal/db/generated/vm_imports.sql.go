@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const cancelVMImportJob = `-- name: CancelVMImportJob :exec
@@ -164,7 +165,7 @@ type InsertVMImportJobParams struct {
 	Name              string          `json:"name"`
 	WarningsJson      json.RawMessage `json:"warnings_json"`
 	OptionsJson       json.RawMessage `json:"options_json"`
-	CreatedBy         uuid.UUID       `json:"created_by"`
+	CreatedBy         pgtype.UUID     `json:"created_by"`
 }
 
 func (q *Queries) InsertVMImportJob(ctx context.Context, arg InsertVMImportJobParams) (VmImportJob, error) {

@@ -101,7 +101,7 @@ func (h *NutHandler) CreateUpsMaintenanceWindow(c fiber.Ctx, p *apischema.Params
 		Description: p.String("description"),
 		StartsAt:    startsAt,
 		EndsAt:      endsAt,
-		CreatedBy:   userID,
+		CreatedBy:   UserUUID(userID),
 	})
 	if err != nil {
 		return InternalError(err, "Failed to create maintenance window")

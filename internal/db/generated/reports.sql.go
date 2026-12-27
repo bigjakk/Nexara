@@ -182,7 +182,7 @@ type InsertReportRunParams struct {
 	Status         string          `json:"status"`
 	TimeRangeHours int32           `json:"time_range_hours"`
 	Parameters     json.RawMessage `json:"parameters"`
-	CreatedBy      uuid.UUID       `json:"created_by"`
+	CreatedBy      pgtype.UUID     `json:"created_by"`
 }
 
 // Report Runs
@@ -238,8 +238,8 @@ type InsertReportScheduleParams struct {
 	Parameters      json.RawMessage    `json:"parameters"`
 	Enabled         bool               `json:"enabled"`
 	NextRunAt       pgtype.Timestamptz `json:"next_run_at"`
-	CreatedBy       uuid.UUID          `json:"created_by"`
-	RunAs           uuid.UUID          `json:"run_as"`
+	CreatedBy       pgtype.UUID        `json:"created_by"`
+	RunAs           pgtype.UUID        `json:"run_as"`
 }
 
 // Report Schedules
@@ -673,7 +673,7 @@ type UpdateReportScheduleParams struct {
 	Parameters      json.RawMessage    `json:"parameters"`
 	Enabled         bool               `json:"enabled"`
 	NextRunAt       pgtype.Timestamptz `json:"next_run_at"`
-	RunAs           uuid.UUID          `json:"run_as"`
+	RunAs           pgtype.UUID        `json:"run_as"`
 }
 
 // UpdateReportSchedule stamps run_as with the saver on EVERY update, not

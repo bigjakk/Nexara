@@ -1467,8 +1467,9 @@ func (s *Scheduler) generateScheduledReport(ctx context.Context, sched db.Report
 
 	// The run reads under the grants of whoever last saved the schedule
 	// (run_as), and only while that account is active: a deactivated user's
-	// grants must not keep producing reports on their behalf.
-	runAs, uErr := s.queries.GetUserByID(ctx, sched.RunAs)
+	// grants must not keep producing reports on their behalf. A deleted user
+	// leaves run_as NULL, which reads as the zero id: no user has it.
+	runAs, uErr := s.queries.GetUserByID(ctx, sched.RunAs.Bytes)
 	if uErr != nil || !runAs.IsActive {
 		_ = s.queries.UpdateReportRunFailed(ctx, db.UpdateReportRunFailedParams{
 			ID:           run.ID,
@@ -1483,7 +1484,7 @@ func (s *Scheduler) generateScheduledReport(ctx context.Context, sched db.Report
 		ClusterID:      sched.ClusterID,
 		TimeRangeHours: int(sched.TimeRangeHours),
 		Params:         params,
-		RequestedBy:    sched.RunAs,
+		RequestedBy:    runAs.ID,
 	})
 	if err != nil {
 		_ = s.queries.UpdateReportRunFailed(ctx, db.UpdateReportRunFailedParams{

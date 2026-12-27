@@ -425,7 +425,7 @@ type InsertRollingUpdateJobParams struct {
 	HaPolicy          string          `json:"ha_policy"`
 	HaWarnings        json.RawMessage `json:"ha_warnings"`
 	AutoUpgrade       bool            `json:"auto_upgrade"`
-	CreatedBy         uuid.UUID       `json:"created_by"`
+	CreatedBy         pgtype.UUID     `json:"created_by"`
 	NotifyChannelID   pgtype.UUID     `json:"notify_channel_id"`
 	DrainGuests       bool            `json:"drain_guests"`
 	CephWait          bool            `json:"ceph_wait"`

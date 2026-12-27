@@ -83,12 +83,12 @@ type reportScheduleResponse struct {
 	Enabled         bool            `json:"enabled"`
 	LastRunAt       *string         `json:"last_run_at,omitempty"`
 	NextRunAt       *string         `json:"next_run_at,omitempty"`
-	CreatedBy       uuid.UUID       `json:"created_by"`
+	CreatedBy       *uuid.UUID      `json:"created_by"`
 	// RunAs is the user whose grants each scheduled run reads under: the
-	// last person to save the schedule.
-	RunAs     uuid.UUID `json:"run_as"`
-	CreatedAt string    `json:"created_at"`
-	UpdatedAt string    `json:"updated_at"`
+	// last person to save the schedule, null once their account is deleted.
+	RunAs     *uuid.UUID `json:"run_as"`
+	CreatedAt string     `json:"created_at"`
+	UpdatedAt string     `json:"updated_at"`
 }
 
 type reportRunResponse struct {
@@ -100,7 +100,7 @@ type reportRunResponse struct {
 	TimeRangeHours int32           `json:"time_range_hours"`
 	Parameters     json.RawMessage `json:"parameters"`
 	ErrorMessage   string          `json:"error_message,omitempty"`
-	CreatedBy      uuid.UUID       `json:"created_by"`
+	CreatedBy      *uuid.UUID      `json:"created_by"`
 	StartedAt      *string         `json:"started_at,omitempty"`
 	CompletedAt    *string         `json:"completed_at,omitempty"`
 	CreatedAt      string          `json:"created_at"`
@@ -119,8 +119,8 @@ func toReportScheduleResponse(s db.ReportSchedule) reportScheduleResponse {
 		EmailRecipients: s.EmailRecipients,
 		Parameters:      s.Parameters,
 		Enabled:         s.Enabled,
-		CreatedBy:       s.CreatedBy,
-		RunAs:           s.RunAs,
+		CreatedBy:       uuidPtr(s.CreatedBy),
+		RunAs:           uuidPtr(s.RunAs),
 		CreatedAt:       s.CreatedAt.Format(time.RFC3339Nano),
 		UpdatedAt:       s.UpdatedAt.Format(time.RFC3339Nano),
 	}
@@ -151,7 +151,7 @@ func toRunResponse(r db.ReportRun) reportRunResponse {
 		TimeRangeHours: r.TimeRangeHours,
 		Parameters:     r.Parameters,
 		ErrorMessage:   r.ErrorMessage,
-		CreatedBy:      r.CreatedBy,
+		CreatedBy:      uuidPtr(r.CreatedBy),
 		CreatedAt:      r.CreatedAt.Format(time.RFC3339Nano),
 	}
 	if len(resp.Parameters) == 0 {
@@ -298,8 +298,8 @@ func (h *ReportHandler) CreateSchedule(c fiber.Ctx, p *apischema.Params) error {
 		Parameters:      paramsJSON,
 		Enabled:         enabled,
 		NextRunAt:       nextRunAt,
-		CreatedBy:       userID,
-		RunAs:           userID,
+		CreatedBy:       UserUUID(userID),
+		RunAs:           UserUUID(userID),
 	})
 	if err != nil {
 		return InternalError(err, "Failed to create schedule")
@@ -490,7 +490,7 @@ func (h *ReportHandler) UpdateSchedule(c fiber.Ctx, p *apischema.Params) error {
 		Parameters:      parameters,
 		Enabled:         enabled,
 		NextRunAt:       nextRunAt,
-		RunAs:           editorID,
+		RunAs:           UserUUID(editorID),
 	})
 	if err != nil {
 		return InternalError(err, "Failed to update schedule")
@@ -564,7 +564,7 @@ func (h *ReportHandler) GenerateReport(c fiber.Ctx, p *apischema.Params) error {
 		Status:         "running",
 		TimeRangeHours: safeconv.Int32(timeRangeHours),
 		Parameters:     paramsJSON,
-		CreatedBy:      userID,
+		CreatedBy:      UserUUID(userID),
 	})
 	if err != nil {
 		return InternalError(err, "Failed to create report run")

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	gen "github.com/bigjakk/nexara/internal/db/generated"
 )
@@ -80,7 +81,7 @@ func TestMigration102_InPlaceDefaultsPreserveDrainingBehaviour(t *testing.T) {
 		PackageExcludes: []string{},
 		HaPolicy:        "warn",
 		HaWarnings:      []byte(`[]`),
-		CreatedBy:       inPlaceUserID,
+		CreatedBy:       pgtype.UUID{Bytes: inPlaceUserID, Valid: true},
 		DrainGuests:     false,
 	})
 	if err != nil {

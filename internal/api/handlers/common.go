@@ -350,9 +350,10 @@ func requireCluster(ctx context.Context, queries *db.Queries, id uuid.UUID) erro
 	return nil
 }
 
-// UserUUID wraps a uuid.UUID into a non-null pgtype.UUID for audit_log.user_id.
-// The column is nullable (so audit rows can survive user deletion), but inserts
-// always carry the user who performed the action.
+// UserUUID wraps a uuid.UUID into a non-null pgtype.UUID for a column that names
+// a user: audit_log.user_id, created_by. Such a column is nullable (so the row
+// can survive user deletion), but inserts always carry the user who performed
+// the action.
 func UserUUID(id uuid.UUID) pgtype.UUID {
 	return pgtype.UUID{Bytes: id, Valid: true}
 }

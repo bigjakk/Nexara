@@ -727,7 +727,7 @@ type InsertAlertRuleParams struct {
 	VmVmid          pgtype.Int4     `json:"vm_vmid"`
 	CooldownSeconds int32           `json:"cooldown_seconds"`
 	EscalationChain json.RawMessage `json:"escalation_chain"`
-	CreatedBy       uuid.UUID       `json:"created_by"`
+	CreatedBy       pgtype.UUID     `json:"created_by"`
 	MessageTemplate string          `json:"message_template"`
 	UpsID           pgtype.UUID     `json:"ups_id"`
 }
@@ -794,7 +794,7 @@ type InsertMaintenanceWindowParams struct {
 	Description string      `json:"description"`
 	StartsAt    time.Time   `json:"starts_at"`
 	EndsAt      time.Time   `json:"ends_at"`
-	CreatedBy   uuid.UUID   `json:"created_by"`
+	CreatedBy   pgtype.UUID `json:"created_by"`
 }
 
 // Maintenance Windows
@@ -832,12 +832,12 @@ RETURNING id, name, channel_type, config_encrypted, enabled, created_by, created
 `
 
 type InsertNotificationChannelParams struct {
-	Name                string    `json:"name"`
-	ChannelType         string    `json:"channel_type"`
-	ConfigEncrypted     string    `json:"-"`
-	Enabled             bool      `json:"enabled"`
-	CreatedBy           uuid.UUID `json:"created_by"`
-	AllowPrivateAddress bool      `json:"allow_private_address"`
+	Name                string      `json:"name"`
+	ChannelType         string      `json:"channel_type"`
+	ConfigEncrypted     string      `json:"-"`
+	Enabled             bool        `json:"enabled"`
+	CreatedBy           pgtype.UUID `json:"created_by"`
+	AllowPrivateAddress bool        `json:"allow_private_address"`
 }
 
 // Notification Channels
@@ -877,7 +877,7 @@ type InsertUpsMaintenanceWindowParams struct {
 	Description string      `json:"description"`
 	StartsAt    time.Time   `json:"starts_at"`
 	EndsAt      time.Time   `json:"ends_at"`
-	CreatedBy   uuid.UUID   `json:"created_by"`
+	CreatedBy   pgtype.UUID `json:"created_by"`
 }
 
 // A UPS's window (000137) names the UPS and no cluster or node.
