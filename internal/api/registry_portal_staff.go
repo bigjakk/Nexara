@@ -143,8 +143,9 @@ func registerPortalStaffEndpoints(reg *Registry, h *handlers.PortalStaffHandler)
 		Method: fiber.MethodGet,
 		Path:   portalAdminScope + "/machines",
 		Description: "List the machines handed over through the portal, in the clusters where the caller holds " +
-			"manage:portal: guest, cluster, owner and the owner's status, the number of people, the machine's " +
-			"state, whether it is suspended and restore_attention_at (when a restore left it needing staff, else null).",
+			"manage:portal: guest, guest_id (the guest as /vms names it, null when none of its kind is on the VMID), " +
+			"cluster, owner and the owner's status, the number of people, the machine's state, whether it is " +
+			"suspended and restore_attention_at (when a restore left it needing staff, else null).",
 		Group: portalStaffGroup,
 		Permissions: Permissions{Advisory: &AdvisoryCheck{
 			Check: Check{Action: "manage", Resource: "portal", Scope: ScopeCluster},

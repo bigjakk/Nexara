@@ -286,7 +286,7 @@ func (q *Queries) InsertPortalMachine(ctx context.Context, arg InsertPortalMachi
 const listPortalAdminMachines = `-- name: ListPortalAdminMachines :many
 SELECT m.id, m.cluster_id, c.name AS cluster_name, m.vmid, m.guest_type, m.pve_uid, m.guest_first_seen,
        m.review_needed_at, m.suspended_at, m.display_name, m.restore_attention_at,
-       COALESCE(v.name, '')::text AS guest_name, v.uid AS guest_uid, v.created_at AS guest_created_at,
+       v.id AS guest_id, COALESCE(v.name, '')::text AS guest_name, v.uid AS guest_uid, v.created_at AS guest_created_at,
        v.type AS guest_row_type, COALESCE(v.lock_state, '')::text AS guest_lock,
        COALESCE(l.state, '')::text AS restore_state, COALESCE(l.outcome, '')::text AS restore_outcome,
        COALESCE(o.email, '')::text AS owner_email,
@@ -315,6 +315,7 @@ type ListPortalAdminMachinesRow struct {
 	SuspendedAt        pgtype.Timestamptz `json:"suspended_at"`
 	DisplayName        string             `json:"display_name"`
 	RestoreAttentionAt pgtype.Timestamptz `json:"restore_attention_at"`
+	GuestID            pgtype.UUID        `json:"guest_id"`
 	GuestName          string             `json:"guest_name"`
 	GuestUid           pgtype.Text        `json:"guest_uid"`
 	GuestCreatedAt     pgtype.Timestamptz `json:"guest_created_at"`
@@ -351,6 +352,7 @@ func (q *Queries) ListPortalAdminMachines(ctx context.Context, clusterIds []uuid
 			&i.SuspendedAt,
 			&i.DisplayName,
 			&i.RestoreAttentionAt,
+			&i.GuestID,
 			&i.GuestName,
 			&i.GuestUid,
 			&i.GuestCreatedAt,

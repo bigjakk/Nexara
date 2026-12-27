@@ -51,8 +51,9 @@ const machine = {
   cluster_id: "c1",
   cluster_name: "cluster01",
   vmid: 100,
+  guest_id: "g1",
   guest_name: "linux01",
-  kind: "qemu",
+  kind: "vm",
   owner_email: "alice@example.com",
   owner_status: "invited",
   people_count: 2,
@@ -124,6 +125,29 @@ describe("AdminPortalPage", () => {
     expect(within(row).getByText("Needs review")).toBeInTheDocument();
     expect(within(row).getByText("Suspended")).toBeInTheDocument();
     expect(within(row).getByText("Needs attention")).toBeInTheDocument();
+    expect(within(row).getByRole("link", { name: "linux01" })).toHaveAttribute(
+      "href",
+      "/inventory/vm/c1/g1",
+    );
+  });
+
+  it("detaches a guest from its row, once confirmed", async () => {
+    const api = stub();
+    const user = userEvent.setup();
+    renderWithProviders(<AdminPortalPage />);
+    await user.click(
+      await screen.findByRole("button", { name: "Detach linux01" }),
+    );
+    expect(api.writes()).toEqual([]);
+    const dialog = screen.getByRole("alertdialog", {
+      name: "Detach linux01 from the portal?",
+    });
+    await user.click(within(dialog).getByRole("button", { name: "Detach" }));
+    await waitFor(() => {
+      expect(api.writes()).toEqual([
+        "DELETE /api/v1/clusters/c1/guests/100/portal",
+      ]);
+    });
   });
 
   it("offers only enabled email channels, and saves the access settings", async () => {
@@ -486,6 +510,7 @@ describe("AdminPortalPage", () => {
                         ...machine,
                         id: "m2",
                         vmid: 101,
+                        guest_id: null,
                         guest_name: "linux02",
                         kind: "container",
                         state: "unavailable",
@@ -523,8 +548,10 @@ describe("AdminPortalPage", () => {
     );
     const user = userEvent.setup();
     renderWithProviders(<AdminPortalPage />);
-    // linux01, in review, has a page.
-    await user.click(await screen.findByRole("button", { name: /^Manage/ }));
+    // linux01, in review, has a page; linux02 has none to link to.
+    const manage = await screen.findByRole("button", { name: /^Manage/ });
+    expect(screen.queryByRole("link", { name: "linux02" })).toBeNull();
+    await user.click(manage);
     const dialog = screen.getByRole("dialog", { name: "linux02" });
     await user.click(
       await within(dialog).findByRole("button", { name: "Detach" }),

@@ -966,7 +966,7 @@ func TestPortalStaffGet(t *testing.T) {
 func TestPortalStaffMachinesList(t *testing.T) {
 	t.Parallel()
 	w := newStaffWorld()
-	other := uuid.New()
+	other, guest := uuid.New(), uuid.New()
 	w.machineRows = []db.ListPortalAdminMachinesRow{
 		{ID: uuid.New(), ClusterID: w.Cluster, ClusterName: "cluster01", Vmid: 100, GuestType: "qemu", PveUid: "uid-1", GuestFirstSeen: staffT0,
 			GuestName: "linux01", GuestUid: pgtype.Text{String: "uid-1", Valid: true}, GuestCreatedAt: pgtype.Timestamptz{Time: staffT0, Valid: true},
@@ -979,6 +979,8 @@ func TestPortalStaffMachinesList(t *testing.T) {
 		{ID: uuid.New(), ClusterID: w.Cluster, ClusterName: "cluster01", Vmid: 102, GuestType: "qemu", PveUid: "uid-3", GuestFirstSeen: staffT0,
 			DisplayName: "linux10", GuestName: "linux09", GuestRowType: pgtype.Text{String: "lxc", Valid: true}, OwnerEmail: "alice@example.com"},
 	}
+	w.machineRows[0].GuestID = pgtype.UUID{Bytes: guest, Valid: true}
+	w.machineRows[2].GuestID = pgtype.UUID{Bytes: uuid.New(), Valid: true}
 	w.machineRows[1].RestoreAttentionAt = pgtype.Timestamptz{Time: staffT0, Valid: true}
 	managePortal := auth.ScopedPermission{Action: "manage", Resource: "portal", ScopeType: "global"}
 	viewBoth := []auth.ScopedPermission{{Action: "view", Resource: "vm", ScopeType: "global"}, {Action: "view", Resource: "container", ScopeType: "global"}}
@@ -1025,9 +1027,9 @@ func TestPortalStaffMachinesList(t *testing.T) {
 		if tc.name == "global" && (body.Items[0]["owner_status"] != "invited" || body.Items[0]["guest_name"] != "linux01" || body.Items[1]["kind"] != "container" || body.Items[1]["guest_name"] != "linux02") {
 			t.Errorf("rows = %v", body.Items)
 		}
-		// The container is not that machine, and this caller may view only VMs: the stored name.
-		if tc.name == "view of the vm kind only" && body.Items[1]["guest_name"] != "linux10" {
-			t.Errorf("rows = %v, want the record's stored name for VMID 102", body.Items)
+		// The container is not that machine, and this caller may view only VMs: the stored name, no link.
+		if tc.name == "view of the vm kind only" && (body.Items[0]["guest_id"] != guest.String() || body.Items[1]["guest_id"] != nil || body.Items[1]["guest_name"] != "linux10") {
+			t.Errorf("rows = %v, want a link for VMID 100 alone and the record's stored name for 102", body.Items)
 		}
 	}
 }

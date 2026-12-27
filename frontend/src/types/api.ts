@@ -1724,6 +1724,8 @@ export interface PortalMachineRow {
   cluster_id: string;
   cluster_name: string;
   vmid: number;
+  /** The guest's page; null when no guest of the machine's kind is on the VMID. */
+  guest_id: string | null;
   guest_name: string;
   kind: string;
   owner_email: string;

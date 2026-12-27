@@ -1049,7 +1049,7 @@ Open **Admin > Portal**. It needs `manage:portal` installation-wide, which the b
 - **Backup defaults** — **Backups kept per machine** (3, 0 to 20, copied onto a machine at handover; 0 turns customer-made backups off) and **Customer backups at once per cluster** (2, 1 to 10, read at every backup). See [Customer-made backups](#customer-made-backups).
 
 New people can be invited only when both the address and a mail channel are set; the page says which is missing. 
-The page also lists **Handed-over guests**: guest, cluster, owner, status, people and state, for the clusters where you hold `manage:portal`, showing only the kinds of guest you may view there.
+The page also lists **Handed-over guests**: guest, cluster, owner, status, people and state, for the clusters where you hold `manage:portal`, showing only the kinds of guest you may view there. A guest's name opens its page, and **Detach** ends its handover from the list, after you confirm.
 
 ### Handing a Machine Over
 

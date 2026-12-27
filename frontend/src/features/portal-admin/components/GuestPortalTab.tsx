@@ -1055,7 +1055,7 @@ function HandedOver({
         onConfirm={() => {
           detach.mutate();
         }}
-        title={() => t("guest.detachTitle")}
+        title={() => t("guest.detachTitle", { guest: guestName })}
         description={() => t("guest.detachBody")}
         confirmLabel={t("guest.detach")}
       />

@@ -114,7 +114,7 @@ ORDER BY mu.created_at, mu.user_id;
 -- cluster; otherwise only those.
 SELECT m.id, m.cluster_id, c.name AS cluster_name, m.vmid, m.guest_type, m.pve_uid, m.guest_first_seen,
        m.review_needed_at, m.suspended_at, m.display_name, m.restore_attention_at,
-       COALESCE(v.name, '')::text AS guest_name, v.uid AS guest_uid, v.created_at AS guest_created_at,
+       v.id AS guest_id, COALESCE(v.name, '')::text AS guest_name, v.uid AS guest_uid, v.created_at AS guest_created_at,
        v.type AS guest_row_type, COALESCE(v.lock_state, '')::text AS guest_lock,
        COALESCE(l.state, '')::text AS restore_state, COALESCE(l.outcome, '')::text AS restore_outcome,
        COALESCE(o.email, '')::text AS owner_email,

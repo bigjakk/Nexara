@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router-dom";
 import { Loader2 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -28,6 +29,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
 import { QueryStateNotice } from "@/components/QueryStateNotice";
 import { WarningCallout } from "@/components/WarningCallout";
 import { PageHeader } from "@/components/page/PageHeader";
@@ -56,6 +58,7 @@ import {
   type ConfirmRequired,
 } from "@/lib/confirm-gate";
 import {
+  useDetachGuestPortal,
   usePortalMachines,
   usePortalSettings,
   useSendPortalTestMail,
@@ -612,6 +615,40 @@ function DefaultsSection({ settings }: { settings: PortalSettings }) {
 const nameOf = (m: PortalMachineRow) =>
   m.guest_name !== "" ? m.guest_name : String(m.vmid);
 
+function DetachButton({ machine }: { machine: PortalMachineRow }) {
+  const { t } = useTranslation("portal-admin");
+  const detach = useDetachGuestPortal(machine.cluster_id, machine.vmid);
+  const [pending, setPending] = useState<PortalMachineRow | null>(null);
+
+  return (
+    <>
+      <Button
+        variant="outline"
+        size="sm"
+        aria-label={t("page.detachFor", { guest: nameOf(machine) })}
+        disabled={detach.isPending}
+        onClick={() => {
+          setPending(machine);
+        }}
+      >
+        {t("guest.detach")}
+      </Button>
+      <ConfirmDeleteDialog
+        target={pending}
+        onClose={() => {
+          setPending(null);
+        }}
+        onConfirm={() => {
+          detach.mutate();
+        }}
+        title={(m) => t("guest.detachTitle", { guest: nameOf(m) })}
+        description={() => t("guest.detachBody")}
+        confirmLabel={t("guest.detach")}
+      />
+    </>
+  );
+}
+
 function MachinesTable() {
   const { t } = useTranslation("portal-admin");
   const query = usePortalMachines();
@@ -654,7 +691,16 @@ function MachinesTable() {
             {rows.map((m) => (
               <TableRow key={m.id}>
                 <TableCell className="font-medium">
-                  {nameOf(m)}
+                  {m.guest_id !== null ? (
+                    <Link
+                      to={`/inventory/${m.kind === "container" ? "ct" : "vm"}/${m.cluster_id}/${m.guest_id}`}
+                      className="hover:underline"
+                    >
+                      {nameOf(m)}
+                    </Link>
+                  ) : (
+                    nameOf(m)
+                  )}
                   <span className="ml-1.5 text-[12.5px] text-muted-foreground">
                     {m.vmid}
                   </span>
@@ -692,20 +738,23 @@ function MachinesTable() {
                     </Badge>
                   )}
                 </TableCell>
-                <TableCell className="text-right">
-                  {/* Its guest is not there, so neither is the page with its Portal tab. */}
-                  {m.state === "unavailable" && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      aria-label={t("page.manageFor", { guest: nameOf(m) })}
-                      onClick={() => {
-                        setManaged(m.id);
-                      }}
-                    >
-                      {t("page.manage")}
-                    </Button>
-                  )}
+                <TableCell>
+                  <div className="flex justify-end gap-2">
+                    {/* Its guest is not there, so neither is the page with its Portal tab. */}
+                    {m.state === "unavailable" && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        aria-label={t("page.manageFor", { guest: nameOf(m) })}
+                        onClick={() => {
+                          setManaged(m.id);
+                        }}
+                      >
+                        {t("page.manage")}
+                      </Button>
+                    )}
+                    <DetachButton machine={m} />
+                  </div>
                 </TableCell>
               </TableRow>
             ))}

@@ -1615,13 +1615,15 @@ type staffMachineRowJSON struct {
 	ClusterID   uuid.UUID `json:"cluster_id"`
 	ClusterName string    `json:"cluster_name"`
 	Vmid        int32     `json:"vmid"`
-	GuestName   string    `json:"guest_name"`
-	Kind        string    `json:"kind"`
-	OwnerEmail  string    `json:"owner_email"`
-	OwnerStatus string    `json:"owner_status"`
-	PeopleCount int64     `json:"people_count"`
-	State       string    `json:"state"`
-	Suspended   bool      `json:"suspended"`
+	// GuestID is the guest's page; null when no guest of the record's kind is on the VMID.
+	GuestID     *uuid.UUID `json:"guest_id"`
+	GuestName   string     `json:"guest_name"`
+	Kind        string     `json:"kind"`
+	OwnerEmail  string     `json:"owner_email"`
+	OwnerStatus string     `json:"owner_status"`
+	PeopleCount int64      `json:"people_count"`
+	State       string     `json:"state"`
+	Suspended   bool       `json:"suspended"`
 	// RestoreAttentionAt is when a restore left the machine needing staff; null when none does.
 	RestoreAttentionAt *string `json:"restore_attention_at"`
 }
@@ -1658,6 +1660,12 @@ func (h *PortalStaffHandler) Machines(c fiber.Ctx, _ *apischema.Params) error {
 			g = &portal.Guest{UID: r.GuestUid.String, CreatedAt: r.GuestCreatedAt.Time, Type: r.GuestRowType.String, Lock: r.GuestLock}
 		}
 		name := portalMachineName(r.GuestType, r.GuestRowType, r.GuestName, r.DisplayName)
+		// As with the name: view was checked on the record's kind, so a guest of the other is not named.
+		var guestID *uuid.UUID
+		if r.GuestID.Valid && r.GuestRowType.String == r.GuestType {
+			id := uuid.UUID(r.GuestID.Bytes)
+			guestID = &id
+		}
 		kind := "vm"
 		if r.GuestType == "lxc" {
 			kind = "container"
@@ -1669,7 +1677,7 @@ func (h *PortalStaffHandler) Machines(c fiber.Ctx, _ *apischema.Params) error {
 		}
 		items = append(items, staffMachineRowJSON{
 			RestoreAttentionAt: attentionAt,
-			ID:                 r.ID, ClusterID: r.ClusterID, ClusterName: r.ClusterName, Vmid: r.Vmid, GuestName: name, Kind: kind,
+			ID:                 r.ID, ClusterID: r.ClusterID, ClusterName: r.ClusterName, Vmid: r.Vmid, GuestID: guestID, GuestName: name, Kind: kind,
 			OwnerEmail: r.OwnerEmail, OwnerStatus: accountStatus(r.OwnerPending), PeopleCount: r.PeopleCount,
 			State: staffMachineState(identityOf(db.PortalMachine{PveUid: r.PveUid, GuestFirstSeen: r.GuestFirstSeen, GuestType: r.GuestType,
 				ReviewNeededAt: r.ReviewNeededAt, RestoreAttentionAt: r.RestoreAttentionAt},
