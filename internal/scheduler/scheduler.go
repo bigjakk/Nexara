@@ -462,6 +462,11 @@ func drsEvalInterval(cfg db.DrsConfig) time.Duration {
 	return defaultDRSEvalInterval
 }
 
+// drsTickSlack is how much earlier than its interval a cluster counts as due. The scheduler
+// ticks every minute, a fraction of a second early or late, and without it a tick that came early
+// left the evaluation to the next one, so a 60 s interval was often 120 s.
+const drsTickSlack = 5 * time.Second
+
 // drsShouldEvaluate decides whether a cluster is due. seen reports whether
 // lastEval came from the in-memory map (a cluster never evaluated by this
 // process always runs, which is what makes a new leader pick up the whole
@@ -477,7 +482,7 @@ func drsShouldEvaluate(cfg db.DrsConfig, lastEval time.Time, seen bool, now time
 	if !seen {
 		return true
 	}
-	return now.Sub(lastEval) >= drsEvalInterval(cfg)
+	return now.Sub(lastEval) >= drsEvalInterval(cfg)-drsTickSlack
 }
 
 // drsEvalRequestClearer is the one-method slice of db.Querier that

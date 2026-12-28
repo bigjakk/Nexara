@@ -41,7 +41,7 @@ func TestDRSShouldEvaluate(t *testing.T) {
 		{
 			name:     "inside the interval is throttled",
 			cfg:      db.DrsConfig{EvalIntervalSeconds: 300},
-			lastEval: now.Add(-100 * time.Second),
+			lastEval: now.Add(-240 * time.Second), // the tick before
 			seen:     true,
 			want:     false,
 		},
@@ -53,9 +53,9 @@ func TestDRSShouldEvaluate(t *testing.T) {
 			want:     true,
 		},
 		{
-			name:     "exactly at the interval runs",
-			cfg:      db.DrsConfig{EvalIntervalSeconds: 300},
-			lastEval: now.Add(-300 * time.Second),
+			name:     "a tick that comes a moment early runs, or every 60 s becomes 120",
+			cfg:      db.DrsConfig{EvalIntervalSeconds: 60},
+			lastEval: now.Add(-59 * time.Second),
 			seen:     true,
 			want:     true,
 		},
@@ -69,7 +69,7 @@ func TestDRSShouldEvaluate(t *testing.T) {
 		{
 			name:     "non-positive interval falls back to the default",
 			cfg:      db.DrsConfig{EvalIntervalSeconds: 0},
-			lastEval: now.Add(-299 * time.Second),
+			lastEval: now.Add(-240 * time.Second),
 			seen:     true,
 			want:     false,
 		},
