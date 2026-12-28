@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -390,6 +391,26 @@ func TestSendATLSStallIsNotNoAnswerInTime(t *testing.T) {
 	err = newTestClient(t, "https://"+ln.Addr().String()).doPost(ctx, "/nodes/pve-01/vzdump", url.Values{"vmid": {"100"}}, nil)
 	if !errors.Is(err, ErrConnectionFailed) || errors.Is(err, ErrNoAnswerInTime) {
 		t.Errorf("err = %v, want unreachable and not no-answer-in-time", err)
+	}
+}
+
+// Only a certificate the handshake refused is ErrCertificateRefused, not a redirect that quotes one.
+func TestSendTellsARefusedCertificate(t *testing.T) {
+	t.Parallel()
+	redirect := func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Location", "https://192.0.2.11/?tls: failed to verify certificate: x509: certificate signed by unknown authority")
+		w.WriteHeader(http.StatusFound)
+	}
+	untrusted, plain := httptest.NewUnstartedServer(http.HandlerFunc(redirect)), httptest.NewServer(http.HandlerFunc(redirect))
+	untrusted.Config.ErrorLog = log.New(io.Discard, "", 0) // the handshake it is refused
+	untrusted.StartTLS()
+	t.Cleanup(untrusted.Close)
+	t.Cleanup(plain.Close)
+	for url, want := range map[string]bool{untrusted.URL: true, plain.URL: false} {
+		_, err := newTestClient(t, url).GetNodes(context.Background())
+		if !errors.Is(err, ErrConnectionFailed) || errors.Is(err, ErrCertificateRefused) != want || !strings.Contains(err.Error(), "failed to verify certificate") {
+			t.Errorf("%s: %v, want a refused certificate = %v", url, err, want)
+		}
 	}
 }
 

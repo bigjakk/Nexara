@@ -2,7 +2,6 @@ package collector
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -384,7 +383,8 @@ func TestReportEndpointSubstitution(t *testing.T) {
 // a cluster with no pin. It is set and cleared by what the configured endpoint gives, and an outage
 // says nothing about it.
 func TestSyncClusterNotesARefusedCertificate(t *testing.T) {
-	refused := fmt.Errorf("%w: tls: failed to verify certificate: x509: certificate signed by unknown authority", proxmox.ErrConnectionFailed)
+	const words = "tls: failed to verify certificate: x509: certificate signed by unknown authority"
+	refused := fmt.Errorf("%w: %w: %s", proxmox.ErrConnectionFailed, proxmox.ErrCertificateRefused, words)
 	why := castore.Explain(refused)
 	for _, tt := range []struct {
 		name, stored string
@@ -394,8 +394,7 @@ func TestSyncClusterNotesARefusedCertificate(t *testing.T) {
 		{"refused", "", refused, []string{why}},
 		{"still refused", why, refused, nil},
 		{"unreachable while refused", why, proxmox.ErrConnectionFailed, nil},
-		{"an answer that quotes a refusal of the proxy's own", "",
-			errors.New("unexpected status 502: tls: failed to verify certificate: x509: certificate signed by unknown authority"), nil},
+		{"a redirect that quotes a refusal", "", fmt.Errorf("%w: refusing redirect to https://192.0.2.11/?%s", proxmox.ErrConnectionFailed, words), nil},
 		{"accepted again", why, nil, []string{""}},
 		{"accepted as before", "", nil, nil},
 	} {

@@ -1094,8 +1094,8 @@ func testClusterConnectivity(apiURL, tokenID, tokenSecret, tlsFingerprint string
 		} else if errors.Is(err, proxmox.ErrConnectionFailed) {
 			if strings.Contains(err.Error(), "fingerprint mismatch") {
 				msg = "TLS certificate has changed. The stored fingerprint no longer matches the server certificate. Please re-fetch the fingerprint."
-			} else {
-				msg = cmp.Or(castore.Explain(err), "Host unreachable or connection refused")
+			} else if msg = "Host unreachable or connection refused"; errors.Is(err, proxmox.ErrCertificateRefused) {
+				msg = cmp.Or(castore.Explain(err), msg)
 			}
 		}
 		return connectivityTestResult{Result: connectivityResult{Reachable: false, Message: msg}}

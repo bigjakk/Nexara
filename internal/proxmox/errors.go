@@ -25,6 +25,11 @@ var (
 	// ErrConnectionFailed alone. Set from net.Error.Timeout(), never from text.
 	ErrNoAnswerInTime = errors.New("no answer in time")
 
+	// ErrCertificateRefused rides alongside ErrConnectionFailed when the endpoint's
+	// certificate failed verification: its CA, its dates or its names. Set from the
+	// error's type, never from text: the peer can write a refusal's words into a redirect.
+	ErrCertificateRefused = errors.New("certificate refused")
+
 	// ErrInvalidResponse indicates the API returned an unparseable response.
 	ErrInvalidResponse = errors.New("invalid response")
 

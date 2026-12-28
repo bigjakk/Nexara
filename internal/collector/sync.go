@@ -2542,10 +2542,10 @@ func endpointFailureAction(err error, fallback string) string {
 // noteCertificate keeps clusters.certificate_error, the source of the "TLS certificate not
 // trusted" health issue, from what asking the configured endpoint gave: nothing else tells of a
 // refused certificate, as the other members keep the cluster's data flowing. An error of another
-// kind says nothing about the certificate, nor does an answer, whose text is the peer's. A pinned
+// kind says nothing about the certificate, whatever its text, which can be the peer's. A pinned
 // cluster has a check of its own (tls_fingerprint_changed).
 func (s *Syncer) noteCertificate(ctx context.Context, cluster db.Cluster, err error) {
-	if err != nil && !errors.Is(err, proxmox.ErrConnectionFailed) {
+	if err != nil && !errors.Is(err, proxmox.ErrCertificateRefused) {
 		return
 	}
 	why := castore.Explain(err)

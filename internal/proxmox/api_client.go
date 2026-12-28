@@ -687,7 +687,7 @@ func (a *apiClient) ServedFingerprint() string {
 
 // connectionFailed is a request that got no answer, as ErrConnectionFailed, and
 // ErrNoAnswerInTime too when it timed out after it was written (a write may
-// have gone through). net/http's text can carry what the peer chose — the
+// have gone through), or ErrCertificateRefused. net/http's text can carry what the peer chose — the
 // Location of a refused redirect, a malformed status line — so it is cleaned
 // like an answer's.
 func (a *apiClient) connectionFailed(err error, sent url.Values, written bool) error {
@@ -695,6 +695,9 @@ func (a *apiClient) connectionFailed(err error, sent url.Values, written bool) e
 		a.onUnreachable()
 	}
 	text := cleanErrorText(err.Error(), a.requestSecrets(sent))
+	if certificateRefused(err) {
+		return fmt.Errorf("%w: %w: %s", ErrConnectionFailed, ErrCertificateRefused, text)
+	}
 	var netErr net.Error
 	// A reused connection whose flush wrote nothing is retried on a new dial: that dial's failure
 	// was written, as net/http counts it, and never sent.
