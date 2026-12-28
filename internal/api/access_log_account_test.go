@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"log/slog"
 	"os"
 	"os/exec"
 	"regexp"
@@ -11,6 +12,8 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
+
+	"github.com/bigjakk/nexara/internal/loglevel"
 )
 
 // TestAccessLogNamesTheAccount: two accounts behind one address are told apart only by the
@@ -91,7 +94,7 @@ func TestAccessLogLinesAreWholeAndDated(t *testing.T) {
 }
 
 // TestAccessLogLeavesOutPassingHealthChecks: the container asks every 10 seconds, so only a
-// failing check is logged, unless LOG_LEVEL is debug.
+// failing check is logged, unless debug is.
 func TestAccessLogLeavesOutPassingHealthChecks(t *testing.T) {
 	if os.Getenv(accessLogChildEnv) == "1" {
 		s := newAssembledServer(t)
@@ -103,7 +106,7 @@ func TestAccessLogLeavesOutPassingHealthChecks(t *testing.T) {
 		s.db = nil                                   // so the check passes
 		get("/healthz", "health-check-passing-0001")
 		get(pathPrefix+"version", "health-check-another-0001")
-		s.config.LogLevel = "debug"
+		s.logLevel = loglevel.New(slog.LevelDebug)
 		get("/healthz", "health-check-verbose-0001")
 		return
 	}

@@ -21,6 +21,8 @@ const logs: SupportLogs = {
   kept: true,
   retention_seconds: 0,
   nearly_full: false,
+  level: "info",
+  verbose_until: null,
   server_log: { size_bytes: 1024, since, problem: "" },
   access_log: { size_bytes: 0, since: null, problem: "" },
 };
@@ -159,5 +161,45 @@ describe("LogsPage", () => {
     for (const sentence of sentences) {
       expect((await screen.findAllByText(sentence)).length).toBeGreaterThan(0);
     }
+  });
+
+  it("turns verbose logging on for the time picked, says until when, and off", async () => {
+    const on = { ...logs, verbose_until: "2099-01-05T13:00:00Z" };
+    vi.mocked(apiClient.put).mockImplementation(() => {
+      vi.mocked(apiClient.get).mockResolvedValue(on);
+      return Promise.resolve({});
+    });
+    vi.mocked(apiClient.delete).mockImplementation(() => {
+      vi.mocked(apiClient.get).mockResolvedValue(logs);
+      return Promise.resolve();
+    });
+    const user = setupUser();
+    renderWithProviders(<LogsPage />);
+    await user.click(
+      await screen.findByRole("combobox", { name: "Turn it on for" }),
+    );
+    await user.click(screen.getByRole("option", { name: "1 hour" }));
+    await user.click(screen.getByRole("button", { name: "Turn on" }));
+    expect(await screen.findByText(/^On until .*2099/)).toBeInTheDocument();
+    expect(apiClient.put).toHaveBeenCalledWith(
+      "/api/v1/support/verbose-logging",
+      { duration: "1h" },
+    );
+    await user.click(screen.getByRole("button", { name: "Turn off" }));
+    expect(
+      await screen.findByRole("button", { name: "Turn on" }),
+    ).toBeInTheDocument();
+    expect(apiClient.delete).toHaveBeenCalledWith(
+      "/api/v1/support/verbose-logging",
+    );
+  });
+
+  it("offers no switch where LOG_LEVEL logs everything already", async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({ ...logs, level: "debug" });
+    renderWithProviders(<LogsPage />);
+    expect(
+      await screen.findByText("Always on, because LOG_LEVEL is debug."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Turn on" })).toBeNull();
   });
 });

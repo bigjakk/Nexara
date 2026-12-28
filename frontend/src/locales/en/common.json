@@ -124,6 +124,8 @@
     "oidc_login": "Signed in with SSO",
     "trusted_ca_imported": "Trusted CA imported",
     "trusted_ca_removed": "Trusted CA removed",
+    "verbose_logging_on": "Verbose logging turned on",
+    "verbose_logging_off": "Verbose logging turned off",
     "snapshot_create": "Take snapshot",
     "snapshot_delete": "Delete snapshot",
     "migrate_created": "Migration created",

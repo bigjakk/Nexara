@@ -97,11 +97,11 @@ func (s *Server) timeRequests(c fiber.Ctx) error {
 	return err
 }
 
-// skipAccessLine leaves a passing health check out of the access log unless LOG_LEVEL is debug:
+// skipAccessLine leaves a passing health check out of the access log unless debug is logged:
 // the container's own, every 10 seconds, was most of the log. One answered with an error is always logged.
 func (s *Server) skipAccessLine(c fiber.Ctx) bool {
 	return c.Route().Path == "/healthz" && c.Response().StatusCode() < fiber.StatusBadRequest &&
-		s.config.SlogLevel() > slog.LevelDebug
+		s.logLevel.Level() > slog.LevelDebug
 }
 
 func (s *Server) setupMiddleware() {

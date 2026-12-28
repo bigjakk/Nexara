@@ -20,6 +20,7 @@ import (
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/events"
+	"github.com/bigjakk/nexara/internal/loglevel"
 	"github.com/bigjakk/nexara/internal/portal"
 )
 
@@ -161,6 +162,8 @@ var reservedGlobalSettings = map[string]settingOwner{
 	// unreserved, a manage:settings holder could write an unvalidated value
 	// through the generic PUT and every Proxmox node would fetch from it.
 	virtioWinMirrorSettingKey: {Endpoint: "/api/v1/virtio-win/mirror", Action: "manage", Resource: "settings"},
+	// Not a secret, but its own endpoint bounds how long it stays on.
+	loglevel.SettingKey: {Endpoint: "/api/v1/support/verbose-logging", Action: "manage", Resource: "settings"},
 	// The self-service portal's settings. Phase 2 builds the endpoint; until then
 	// nothing writes them through the API, and the generic routes refuse them.
 	portal.KeyEnabled:      portalSettingsOwner,

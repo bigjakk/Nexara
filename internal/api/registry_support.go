@@ -67,11 +67,37 @@ func registerSupportEndpoints(reg *Registry, h *handlers.SupportHandler, mints b
 			"access log each: size_bytes, since (when the oldest file was begun, null when there is none) and " +
 			"problem (why it is not being written, empty while it is). retention_seconds is LOG_RETENTION, 0 when every " +
 			"line is kept; kept is false when it says to keep no files; nearly_full says that the volume is, so the " +
-			"oldest files are removed.",
+			"oldest files are removed. level is LOG_LEVEL, and verbose_until when verbose logging ends, null while it is off.",
 		Group:       "Support",
 		Permissions: globalCheck("manage", "settings"),
 		Parameters:  apischema.Properties{},
 		Handler:     h.GetLogs,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPut,
+		Path:   pathPrefix + "support/verbose-logging",
+		Description: "Turn on verbose logging for a while, without a restart: Nexara logs as with LOG_LEVEL=debug until " +
+			"verbose_until, which it answers, and then as before. Turning it on again sets a new end. Every replica " +
+			"follows within a minute. Audited.",
+		Group:       "Support",
+		Permissions: globalCheck("manage", "settings"),
+		Parameters: apischema.Properties{
+			"duration": {
+				Type: apischema.String, Source: apischema.SourceBody, Enum: handlers.VerboseDurationKeys(),
+				Typetext:    "<" + strings.Join(handlers.VerboseDurationKeys(), "|") + ">",
+				Description: "How long it stays on.",
+			},
+		},
+		Handler: h.TurnOnVerbose,
+	})
+	reg.Register(Endpoint{
+		Method:      fiber.MethodDelete,
+		Path:        pathPrefix + "support/verbose-logging",
+		Description: "Turn off verbose logging before its time. Every replica follows within a minute. Audited.",
+		Group:       "Support",
+		Permissions: globalCheck("manage", "settings"),
+		Parameters:  apischema.Properties{},
+		Handler:     h.TurnOffVerbose,
 	})
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,

@@ -146,7 +146,20 @@
     "reachProblem": "The {{log}} is not being written: {{problem}}",
     "reachUnknown": "Could not read how far back the {{log}} goes.",
     "warning": "Secrets are masked, but hosts, guests, IP addresses and account emails are not. Read it before you share it publicly.",
-    "download": "Download"
+    "download": "Download",
+    "verbose": "Verbose logging",
+    "verboseAbout": "Also logs the small steps behind what Nexara does, such as what each DRS evaluation looked at. Turn it on, wait for the problem to happen again, then download the logs. It writes far more, so it turns itself off.",
+    "verboseFor": "Turn it on for",
+    "verboseDurations": {
+      "15m": "15 minutes",
+      "1h": "1 hour",
+      "24h": "24 hours"
+    },
+    "verboseOn": "Turn on",
+    "verboseOff": "Turn off",
+    "verboseUntil": "On until {{date}}",
+    "verboseReplicas": "If you run several copies of Nexara, the others follow within a minute.",
+    "verboseAlways": "Always on, because LOG_LEVEL is debug."
   },
   "trustedCAs": {
     "title": "Trusted CAs",

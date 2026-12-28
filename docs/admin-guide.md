@@ -3402,9 +3402,21 @@ Nexara checks the certificate of a server it connects to against the public cert
 **Admin > Logs** hands out Nexara's own logs. Nexara writes them to its data volume as well as to the container's output, so they outlive the container, which every upgrade replaces.
 
 - **Server log** — what Nexara itself logs, as much as [`LOG_LEVEL`](installation.md#configuration-reference) asks for: its errors, why each request failed (the `cause` of an `a request failed` line, which is an error for a failure of its own, and a warning when Proxmox, PBS or the database did not answer, or refused Nexara's token; a page left open leaves one such line every ten minutes), where in its code a crash was, a page of the web UI that crashed for anyone signed in, and [how long its work takes](#timings)
-- **Access log** — one line for each HTTP request. The health checks that passed are left out unless `LOG_LEVEL` is `debug`
+- **Access log** — one line for each HTTP request. The health checks that passed are left out unless [verbose logging](#verbose-logging) is on
 
 The page shows how far back each goes, and how much room it takes. **Nexara sends none of it anywhere**, and no usage data either: a crash in someone's browser is told to your Nexara alone, and a support bundle goes where you send it.
+
+### Verbose Logging
+
+**Verbose logging** on the same page also logs the small steps behind what Nexara does, such as each sync and what each DRS evaluation looked at, and has the access log list the health checks that passed. Use it to find out why something happens, or does not:
+
+1. Pick how long, 15 minutes, 1 hour or 24 hours, and click **Turn on**. It needs no restart.
+2. Wait for the problem to happen again. What happened before is not in the log in more detail.
+3. Download the [support bundle](#downloading-a-support-bundle), and read `nexara.log` in it. Each verbose line says `"level":"DEBUG"`.
+
+It turns itself off, because it writes hundreds of times as much, which is kept as long as the rest; **Turn off** ends it sooner. With several replicas, the others follow within a minute. A restart does not end it. Turning it on or off needs `manage:settings` and is in the audit log.
+
+To have it on from the first moment of a start, or for good, set [`LOG_LEVEL`](installation.md#configuration-reference) to `debug` instead.
 
 ### How Long Logs Are Kept
 

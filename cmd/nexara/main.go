@@ -31,6 +31,7 @@ import (
 	"github.com/bigjakk/nexara/internal/db"
 	"github.com/bigjakk/nexara/internal/debug"
 	"github.com/bigjakk/nexara/internal/logfile"
+	"github.com/bigjakk/nexara/internal/loglevel"
 	"github.com/bigjakk/nexara/internal/migration"
 	"github.com/bigjakk/nexara/internal/portal"
 	"github.com/bigjakk/nexara/internal/portalmove"
@@ -59,7 +60,8 @@ func main() {
 
 	// Everything logged goes to stdout, and to files on the data volume that outlive
 	// the container (Admin > Logs). What goes wrong with those is told on stdout alone.
-	logOptions := &slog.HandlerOptions{Level: cfg.SlogLevel()}
+	level := loglevel.New(cfg.SlogLevel())
+	logOptions := &slog.HandlerOptions{Level: level}
 	var logs *logfile.Logs
 	if keep, keepFor, _ := cfg.LogFiles(); keep { // config.Load has refused a bad value
 		logs = logfile.Open(filepath.Join(cfg.DataDir, "logs"), logfile.Options{
@@ -151,6 +153,8 @@ func main() {
 	// but Close also handles paths where ctx might be reused.
 	defer application.Close()
 	application.Logs = logs
+	application.LogLevel = level
+	level.Follow(ctx, application.Queries, logger)
 	go application.Timings.Run(ctx)
 
 	// ---- API server (registers /api/v1/* and /healthz) ----

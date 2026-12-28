@@ -28,6 +28,7 @@ import (
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/events"
 	"github.com/bigjakk/nexara/internal/logfile"
+	"github.com/bigjakk/nexara/internal/loglevel"
 	"github.com/bigjakk/nexara/internal/redact"
 	"github.com/bigjakk/nexara/internal/timings"
 )
@@ -57,6 +58,7 @@ type SupportDeps struct {
 	EventPub *events.Publisher
 	Config   *config.Config
 	Logs     *logfile.Logs // nil when no log files are kept
+	Level    *loglevel.Level
 	Timings  *timings.Recorder
 	Build    SupportBuild
 }
@@ -95,14 +97,57 @@ func describeLog(l *logfile.Log) supportLog {
 
 // GetLogs handles GET /api/v1/support/logs.
 func (h *SupportHandler) GetLogs(c fiber.Ctx, _ *apischema.Params) error {
+	// Another replica may have been told, and the page must not say otherwise for a minute.
+	if err := h.Level.Load(c.Context(), h.Queries); err != nil {
+		slog.Warn("whether verbose logging is on could not be read; it stays as it is", "error", err)
+	}
+	var verboseUntil *time.Time
+	if until := h.Level.VerboseUntil(); !until.IsZero() {
+		verboseUntil = &until
+	}
 	_, keepFor, _ := h.Config.LogFiles() // config.Load has refused a bad value
 	return c.JSON(struct {
 		Kept             bool       `json:"kept"`              // false when LOG_RETENTION is 0
 		RetentionSeconds int64      `json:"retention_seconds"` // 0 when every line is kept
 		NearlyFull       bool       `json:"nearly_full"`       // the volume is, so the oldest files go
+		Level            string     `json:"level"`             // LOG_LEVEL
+		VerboseUntil     *time.Time `json:"verbose_until"`     // null while verbose logging is off
 		ServerLog        supportLog `json:"server_log"`
 		AccessLog        supportLog `json:"access_log"`
-	}{h.Logs != nil, int64(keepFor.Seconds()), h.Logs.NearlyFull(), describeLog(h.Logs.Server()), describeLog(h.Logs.Access())})
+	}{h.Logs != nil, int64(keepFor.Seconds()), h.Logs.NearlyFull(),
+		strings.ToLower(h.Level.Base().String()), verboseUntil, describeLog(h.Logs.Server()), describeLog(h.Logs.Access())})
+}
+
+// verboseFor is how long verbose logging can be turned on for. It writes hundreds of times as
+// much, so a day is the most.
+var verboseFor = map[string]time.Duration{"15m": 15 * time.Minute, "1h": time.Hour, "24h": 24 * time.Hour}
+
+// VerboseDurationKeys returns the accepted durations, sorted, for the route's schema.
+func VerboseDurationKeys() []string { return slices.Sorted(maps.Keys(verboseFor)) }
+
+// TurnOnVerbose handles PUT /api/v1/support/verbose-logging.
+func (h *SupportHandler) TurnOnVerbose(c fiber.Ctx, p *apischema.Params) error {
+	duration := p.String("duration")
+	until, err := h.Level.TurnOn(c.Context(), h.Queries, verboseFor[duration])
+	if err != nil {
+		return InternalError(err, "Failed to turn on verbose logging")
+	}
+	h.auditVerbose(c, "verbose_logging_on", map[string]any{"duration": duration, "until": until})
+	return c.JSON(fiber.Map{"verbose_until": until})
+}
+
+// TurnOffVerbose handles DELETE /api/v1/support/verbose-logging.
+func (h *SupportHandler) TurnOffVerbose(c fiber.Ctx, _ *apischema.Params) error {
+	if err := h.Level.TurnOff(c.Context(), h.Queries); err != nil {
+		return InternalError(err, "Failed to turn off verbose logging")
+	}
+	h.auditVerbose(c, "verbose_logging_off", map[string]any{})
+	return c.SendStatus(fiber.StatusNoContent)
+}
+
+func (h *SupportHandler) auditVerbose(c fiber.Ctx, action string, details map[string]any) {
+	raw, _ := json.Marshal(details) // a string and a time: cannot fail
+	AuditLog(c, h.Queries, h.EventPub, pgtype.UUID{}, settingResourceType, loglevel.SettingKey, action, raw)
 }
 
 // ReportUICrash handles POST /api/v1/support/ui-crashes. What it logs came from a browser, so
@@ -309,7 +354,11 @@ func (h *SupportHandler) aboutFile(now time.Time, covers string, files []support
 	row("Version", fmt.Sprintf("%s (commit %s, built %s)", h.Build.Version, h.Build.Commit, h.Build.BuildTime))
 	row("Go", runtime.Version()+" "+runtime.GOOS+"/"+runtime.GOARCH)
 	row("Running since", h.started.UTC().Format(time.RFC3339))
-	row("Log level", h.Config.SlogLevel().String())
+	level := h.Level.Base().String()
+	if until := h.Level.VerboseUntil(); !until.IsZero() {
+		level += ", and verbose until " + until.Format(time.RFC3339)
+	}
+	row("Log level", level)
 	row("", "")
 	for _, f := range files {
 		row(f.name, f.about)

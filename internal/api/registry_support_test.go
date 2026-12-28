@@ -12,12 +12,14 @@ import (
 )
 
 // supportRouteCount is how many endpoints registerSupportEndpoints declares.
-const supportRouteCount = 4
+const supportRouteCount = 6
 
 // supportRoutesOutsideTheClusterCheckShape records why none of the routes is a cluster's.
 var supportRoutesOutsideTheClusterCheckShape = map[string]string{
-	"POST /api/v1/support/ui-crashes": "the server log is the install's, and the web UI may crash on any page",
-	"GET /api/v1/support/logs":        "the log files are the install's, not one cluster's",
+	"POST /api/v1/support/ui-crashes":        "the server log is the install's, and the web UI may crash on any page",
+	"GET /api/v1/support/logs":               "the log files are the install's, not one cluster's",
+	"PUT /api/v1/support/verbose-logging":    "the log level is the install's, not one cluster's",
+	"DELETE /api/v1/support/verbose-logging": "the log level is the install's, not one cluster's",
 	"GET /api/v1/support/bundle": "AllOf, install-wide: a bundle holds every cluster's tasks, nodes and connections, " +
 		"so it needs each permission that shows them",
 	"POST /api/v1/support/bundle": "AllOf, as the GET: it mints the ticket for the same bundle",

@@ -47,6 +47,7 @@ import (
 	"github.com/bigjakk/nexara/internal/events"
 	"github.com/bigjakk/nexara/internal/guesttools"
 	"github.com/bigjakk/nexara/internal/logfile"
+	"github.com/bigjakk/nexara/internal/loglevel"
 	"github.com/bigjakk/nexara/internal/nodememory"
 	"github.com/bigjakk/nexara/internal/notifications"
 	"github.com/bigjakk/nexara/internal/portalbackup"
@@ -72,7 +73,8 @@ type App struct {
 	Queries     *db.Queries   // nil iff Pool is nil
 	Redis       *redis.Client // nil when REDIS_URL is unset or unparseable
 	Logger      *slog.Logger
-	Logs        *logfile.Logs // set by main; nil when no log files are kept
+	Logs        *logfile.Logs   // set by main; nil when no log files are kept
+	LogLevel    *loglevel.Level // set by main; the API server makes its own from Cfg when nil
 	Timings     *timings.Recorder
 	ShutdownCtx context.Context
 

@@ -22,9 +22,12 @@ import { formatBytes, formatExactDateTime } from "@/lib/format";
 import {
   SUPPORT_RANGES,
   useDownloadSupportBundle,
+  useSetVerboseLogging,
   useSupportLogs,
+  VERBOSE_DURATIONS,
   type SupportLogs,
   type SupportRange,
+  type VerboseDuration,
 } from "../api/support-queries";
 import { AdminNav } from "../components/AdminNav";
 
@@ -144,7 +147,84 @@ export function LogsPage() {
             </Button>
           </SettingsFooter>
         </SettingsSection>
+        {logs.data !== undefined && <VerboseLogging logs={logs.data} />}
       </div>
     </div>
+  );
+}
+
+/** Logs everything for a while, without a restart. */
+function VerboseLogging({ logs }: { logs: SupportLogs }) {
+  const { t } = useTranslation("admin");
+  const set = useSetVerboseLogging();
+  const [duration, setDuration] = useState<VerboseDuration>("15m");
+  const until = logs.verbose_until;
+
+  const row = () => {
+    if (until === null && logs.level === "debug") {
+      return (
+        <SettingRow label={t("logsPage.verboseAlways")}>{null}</SettingRow>
+      );
+    }
+    if (until !== null) {
+      return (
+        <SettingRow
+          label={t("logsPage.verboseUntil", {
+            date: formatExactDateTime(until),
+          })}
+          description={t("logsPage.verboseReplicas")}
+        >
+          <Button
+            variant="outline"
+            disabled={set.isPending}
+            onClick={() => {
+              set.mutate(null);
+            }}
+          >
+            {set.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+            {t("logsPage.verboseOff")}
+          </Button>
+        </SettingRow>
+      );
+    }
+    return (
+      <SettingRow label={t("logsPage.verboseFor")} htmlFor="verbose-duration">
+        <Select
+          value={duration}
+          onValueChange={(v) => {
+            setDuration(v as VerboseDuration);
+          }}
+        >
+          <SelectTrigger id="verbose-duration" className="w-full sm:w-40">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {VERBOSE_DURATIONS.map((d) => (
+              <SelectItem key={d} value={d}>
+                {t(`logsPage.verboseDurations.${d}`)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Button
+          disabled={set.isPending}
+          onClick={() => {
+            set.mutate(duration);
+          }}
+        >
+          {set.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+          {t("logsPage.verboseOn")}
+        </Button>
+      </SettingRow>
+    );
+  };
+
+  return (
+    <SettingsSection
+      title={t("logsPage.verbose")}
+      description={t("logsPage.verboseAbout")}
+    >
+      {row()}
+    </SettingsSection>
   );
 }

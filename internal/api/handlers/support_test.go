@@ -28,6 +28,7 @@ import (
 	"github.com/bigjakk/nexara/internal/crypto"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/logfile"
+	"github.com/bigjakk/nexara/internal/loglevel"
 	"github.com/bigjakk/nexara/internal/proxmox"
 	"github.com/bigjakk/nexara/internal/timings"
 )
@@ -97,7 +98,7 @@ func supportApp(t *testing.T, logs *logfile.Logs) (*fiber.App, *auditRowsDBTX, *
 	}}
 	times := timings.New(slog.New(slog.NewJSONHandler(logfile.Tee(io.Discard, logs.Server()), nil)), nil)
 	times.Pass("cluster sync", "cluster01", time.Second, false)
-	h := NewSupportHandler(SupportDeps{Queries: db.New(dbtx), Logs: logs, Timings: times, Build: SupportBuild{Version: "v9.9.9"},
+	h := NewSupportHandler(SupportDeps{Queries: db.New(dbtx), Logs: logs, Level: loglevel.New(slog.LevelDebug), Timings: times, Build: SupportBuild{Version: "v9.9.9"},
 		Config: &config.Config{LogLevel: "debug", JWTSecret: "hunter2-hunter2", EncryptionKey: key, DatabaseURL: "postgres://nexara:hunter2@db/nexara"}})
 	cache := proxmox.NewClientCache(supportCacheRows{up.ID: up, down.ID: down}, key, nil, slog.New(slog.DiscardHandler))
 	t.Cleanup(cache.Close)
@@ -285,5 +286,62 @@ func TestSupportBundleCutShortIsAFailedDownload(t *testing.T) {
 	defer func() { _ = resp.Body.Close() }()
 	if body, err := io.ReadAll(resp.Body); err == nil {
 		t.Errorf("read %d bytes and a clean end, want an error", len(body))
+	}
+}
+
+// TestVerboseLogging turns it on and off over HTTP: the level follows at once, the page says until
+// when, another replica's change shows on the next look, and both changes are audited.
+func TestVerboseLogging(t *testing.T) {
+	t.Parallel()
+	dbtx := &auditRowsDBTX{execOK: map[string]bool{"InsertAuditLog": true, "DeleteSetting": true},
+		rowFor: map[string]any{"UpsertSetting": db.Setting{}}}
+	level := loglevel.New(slog.LevelInfo)
+	h := NewSupportHandler(SupportDeps{Queries: db.New(dbtx), Level: level, Config: &config.Config{LogRetention: "all"}})
+	app := fiber.New()
+	app.Use(func(c fiber.Ctx) error {
+		c.Locals("user_id", supportCaller)
+		return c.Next()
+	})
+	app.Get("/logs", withRequestParams(t, apischema.Properties{}, nil, h.GetLogs))
+	app.Put("/verbose", withRequestParams(t, apischema.Properties{"duration": {Type: apischema.String, Source: apischema.SourceBody, Enum: VerboseDurationKeys(), Description: "x"}}, nil, h.TurnOnVerbose))
+	app.Delete("/verbose", withRequestParams(t, apischema.Properties{}, nil, h.TurnOffVerbose))
+	ask := func(method, target, body string, want int) string {
+		t.Helper()
+		req := httptest.NewRequest(method, target, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		out, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode != want {
+			t.Fatalf("%s %s = %d %s, want %d", method, target, resp.StatusCode, out, want)
+		}
+		return string(out)
+	}
+
+	ask(http.MethodPut, "/verbose", `{"duration":"15m"}`, http.StatusOK)
+	until := level.VerboseUntil()
+	if left := time.Until(until); level.Level() != slog.LevelDebug || left < 14*time.Minute || left > 15*time.Minute {
+		t.Errorf("level %v for another %v, want debug for 15 minutes", level.Level(), left)
+	}
+	stored, _ := json.Marshal(until)
+	dbtx.rowFor["GetSetting"] = db.Setting{Value: stored}
+	if got := ask(http.MethodGet, "/logs", "", http.StatusOK); !strings.Contains(got, `"level":"info","verbose_until":`+string(stored)) {
+		t.Errorf("the page is told %s, want until %s", got, stored)
+	}
+	ask(http.MethodDelete, "/verbose", "", http.StatusNoContent)
+	if level.Level() != slog.LevelInfo {
+		t.Errorf("level %v after it was turned off, want info", level.Level())
+	}
+	// The setting is still there: another replica has turned it on again.
+	ask(http.MethodGet, "/logs", "", http.StatusOK)
+	if level.Level() != slog.LevelDebug {
+		t.Error("a look at the page did not follow what another replica stored")
+	}
+	audits := dbtx.execsOf("InsertAuditLog")
+	if len(audits) != 2 || audits[0][4] != "verbose_logging_on" || audits[1][4] != "verbose_logging_off" {
+		t.Errorf("audit rows = %+v, want it turned on, then off", audits)
 	}
 }
