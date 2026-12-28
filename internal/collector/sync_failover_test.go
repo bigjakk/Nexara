@@ -2,6 +2,7 @@ package collector
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -393,6 +394,8 @@ func TestSyncClusterNotesARefusedCertificate(t *testing.T) {
 		{"refused", "", refused, []string{why}},
 		{"still refused", why, refused, nil},
 		{"unreachable while refused", why, proxmox.ErrConnectionFailed, nil},
+		{"an answer that quotes a refusal of the proxy's own", "",
+			errors.New("unexpected status 502: tls: failed to verify certificate: x509: certificate signed by unknown authority"), nil},
 		{"accepted again", why, nil, []string{""}},
 		{"accepted as before", "", nil, nil},
 	} {

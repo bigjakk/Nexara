@@ -2,6 +2,8 @@ package castore
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"net/http"
@@ -40,6 +42,8 @@ func TestParse(t *testing.T) {
 		{"a bundle", root.PEM() + inter.PEM(), "", []string{"root01", "inter01"}},
 		{"a server's self-signed certificate", self.PEM(), "", []string{"nas01"}},
 		{"a server's certificate beside its CA", inter.PEM() + leaf.PEM(), `"dc01" is not a CA certificate`, nil},
+		{"a server's certificate with an empty subject", castoretest.New(t, "", inter, time.Hour, "dc02.example.com").PEM(),
+			`"dc02.example.com" is not a CA certificate`, nil},
 		{"an expired CA", expired.PEM(), `"old01" expired on`, nil},
 		// Go would let it sign for any host, though it is no CA by its own word.
 		{"a version 1 certificate", version1, `"nas01" is an X.509 version 1 certificate`, nil},
@@ -130,5 +134,18 @@ func TestLoadKeepsThePool(t *testing.T) {
 	pems, failure = nil, errors.New("down")
 	if err := load(); err == nil || Roots() != before {
 		t.Errorf("a failed read answered %v and must keep the pool", err)
+	}
+}
+
+// A refusal that has no words of its own carries Go's reason, however the client wraps it: not
+// every caller logs it.
+func TestExplain_AnyOtherRefusalNamesItsReason(t *testing.T) {
+	t.Parallel()
+	refused := &tls.CertificateVerificationError{Err: x509.CertificateInvalidError{Reason: x509.IncompatibleUsage}}
+	const want = "Nexara cannot verify the server's certificate (x509: certificate specifies an incompatible key usage)."
+	for _, err := range []error{refused, fmt.Errorf("TLS handshake failed (%v)", refused)} { // the second is go-ldap's StartTLS
+		if got := Explain(err); got != want {
+			t.Errorf("Explain(%v) = %q, want %q", err, got, want)
+		}
 	}
 }

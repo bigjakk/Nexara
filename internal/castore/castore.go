@@ -9,6 +9,7 @@ package castore
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
@@ -167,12 +168,17 @@ func Parse(text string, now time.Time) (certs []*x509.Certificate, problem strin
 // IsCA is whether c may vouch for other certificates; false for a server's self-signed one.
 func IsCA(c *x509.Certificate) bool { return c.BasicConstraintsValid && c.IsCA }
 
-// Name is what to call a certificate: its common name, or the whole subject when it has none.
+// Name is what to call a certificate: its common name, or the whole subject when it has none, or
+// the first name it is for when that is empty too, as Active Directory can issue a domain
+// controller's.
 func Name(c *x509.Certificate) string {
-	if c.Subject.CommonName != "" {
-		return c.Subject.CommonName
+	if name := cmp.Or(c.Subject.CommonName, c.Subject.String()); name != "" {
+		return name
 	}
-	return c.Subject.String()
+	if len(c.DNSNames) > 0 {
+		return c.DNSNames[0]
+	}
+	return "a certificate with no name"
 }
 
 // Fingerprint is a certificate's SHA-256 as Proxmox and openssl write it, AA:BB:….
@@ -201,8 +207,10 @@ func Explain(err error) string {
 		strings.Contains(text, "x509: certificate relies on legacy Common Name"),
 		strings.Contains(text, "x509: cannot validate certificate for"):
 		return "The server's certificate does not list the host in the URL among its subject alternative names. Use a name it lists."
-	case strings.Contains(text, "tls: failed to verify certificate"):
-		return "Nexara cannot verify the server's certificate. The server log has the reason."
+	}
+	if _, why, refused := strings.Cut(text, "tls: failed to verify certificate: "); refused {
+		// In Go's words, as not every caller logs them. go-ldap puts them in brackets.
+		return fmt.Sprintf("Nexara cannot verify the server's certificate (%s).", strings.TrimSuffix(why, ")"))
 	}
 	return ""
 }
