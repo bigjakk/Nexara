@@ -36,8 +36,8 @@ func oidcConfigMirror() apischema.Properties {
 // TestOIDCConfigWrites_AskToConfirmAPrivateIssuer: an issuer on a private address is
 // refused with the notification channels' 422 and its address until confirmed; the
 // confirmation is stored and audited, kept by an edit that leaves the issuer alone and
-// asked again for a new one, and the test of a stored, unconfirmed one answers the same
-// 422. Loopback and a zoned address are refused confirmed or not. A new issuer while
+// asked again for a new one, and the test of an unconfirmed one, stored or not, answers the
+// same 422. Loopback and a zoned address are refused confirmed or not. A new issuer while
 // accounts are linked to the old one asks to confirm the change, with their count.
 func TestOIDCConfigWrites_AskToConfirmAPrivateIssuer(t *testing.T) {
 	t.Parallel()
@@ -55,6 +55,8 @@ func TestOIDCConfigWrites_AskToConfirmAPrivateIssuer(t *testing.T) {
 	// issuer stays; a write that keeps it is the only one that leaves it set.
 	legacy := &db.OidcConfig{ID: uuid.New(), IssuerUrl: "https://100.64.0.9/realms/main", CgnatGrandfathered: true,
 		RedirectUri: "https://nexara.example.com/api/v1/auth/oidc/callback"}
+	// Port 99999 passes the address rule and cannot be dialled: a 200 says the rule let it through.
+	undialled := &db.OidcConfig{ID: uuid.New(), IssuerUrl: "https://10.0.0.5:99999/realms/main", AllowPrivateAddress: true}
 	keepsCGNAT := map[string]bool{"update from before v1.18.0, issuer kept": true}
 	for _, tc := range []struct {
 		name, method, path, body string
@@ -73,6 +75,13 @@ func TestOIDCConfigWrites_AskToConfirmAPrivateIssuer(t *testing.T) {
 		{"update, a new private issuer", http.MethodPut, "/oidc/configs/" + confirmed.ID.String(), body("https://10.0.0.6/realms/main", false), confirmed, 422, false, "10.0.0.6", 0},
 		{"test, not confirmed", http.MethodPost, "/oidc/configs/" + confirmed.ID.String() + "/test", "",
 			&db.OidcConfig{ID: confirmed.ID, IssuerUrl: confirmed.IssuerUrl}, 422, false, "10.0.0.5", 0},
+		{"probe, a new configuration", http.MethodPost, "/oidc/configs/probe", `{"issuer_url":"https://10.0.0.5/realms/main"}`, nil, 422, false, "10.0.0.5", 0},
+		{"probe, a new issuer for a confirmed configuration", http.MethodPost, "/oidc/configs/probe",
+			`{"issuer_url":"https://10.0.0.6/realms/main","config_id":"` + confirmed.ID.String() + `"}`, confirmed, 422, false, "10.0.0.6", 0},
+		{"probe, confirmed for the test", http.MethodPost, "/oidc/configs/probe",
+			`{"issuer_url":"` + undialled.IssuerUrl + `","allow_private_address":true}`, nil, 200, false, "", 0},
+		{"probe, the issuer the configuration confirmed", http.MethodPost, "/oidc/configs/probe",
+			`{"issuer_url":"` + undialled.IssuerUrl + `","config_id":"` + undialled.ID.String() + `"}`, undialled, 200, false, "", 0},
 		{"update, a new issuer with accounts linked to the old", http.MethodPut, "/oidc/configs/" + confirmed.ID.String(),
 			body("https://10.0.0.6/realms/main", true), confirmed, 422, false, "", 2},
 		{"update, a new issuer with linked accounts, confirmed", http.MethodPut, "/oidc/configs/" + confirmed.ID.String(),
@@ -98,6 +107,8 @@ func TestOIDCConfigWrites_AskToConfirmAPrivateIssuer(t *testing.T) {
 			app.Use(func(c fiber.Ctx) error { c.Locals("user_id", uuid.New()); return c.Next() })
 			app.Post("/oidc/configs", withRequestParams(t, oidcConfigMirror(), nil, a.oidc.Create))
 			app.Put("/oidc/configs/:id", withRequestParams(t, oidcConfigMirror(), []string{"id"}, a.oidc.Update))
+			app.Post("/oidc/configs/probe", withRequestParams(t, apischema.Properties{"issuer_url": {Type: apischema.String},
+				"config_id": {Type: apischema.String, Optional: true}, "allow_private_address": {Type: apischema.Boolean, Optional: true}}, nil, a.oidc.Probe))
 			app.Post("/oidc/configs/:id/test", withRequestParams(t, apischema.Properties{
 				"id": {Type: apischema.String, Format: "uuid", Source: apischema.SourcePath}}, []string{"id"}, a.oidc.TestConnection))
 			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
@@ -124,7 +135,7 @@ func TestOIDCConfigWrites_AskToConfirmAPrivateIssuer(t *testing.T) {
 				t.Errorf("answer %s, want oidc_issuer_change_confirm_required with linked_accounts %d", raw, tc.linked)
 			}
 			wrote := len(store.named("CreateOIDCConfig"))+len(store.named("UpdateOIDCConfig")) > 0
-			if want := tc.status < 300; wrote != want {
+			if want := tc.status < 300 && !strings.HasSuffix(tc.path, "/probe"); wrote != want {
 				t.Errorf("the configuration was written: %v, answering %d", wrote, tc.status)
 			}
 			if wrote && store.oidcConfig.AllowPrivateAddress != tc.allowStored {

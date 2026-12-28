@@ -24,16 +24,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  KeyRound,
-  Plus,
-  Trash2,
-  Plug,
-  Loader2,
-  CheckCircle2,
-  XCircle,
-} from "lucide-react";
+import { KeyRound, Plus, Trash2, Plug, Loader2 } from "lucide-react";
 import { AdminNav } from "../components/AdminNav";
+import { ConnectionTestResult } from "../components/ConnectionTestResult";
 import { ConfirmRequiredWarning } from "@/components/ConfirmRequiredWarning";
 import { PrivateAddressWarning } from "@/components/PrivateAddressWarning";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
@@ -77,15 +70,14 @@ import {
   useResetAllSSOLinks,
 } from "../api/oidc-queries";
 import { useRoles } from "../api/rbac-queries";
-import type { OIDCConfig, OIDCConfigRequest } from "@/types/api";
+import type {
+  OIDCConfig,
+  OIDCConfigRequest,
+  OIDCTestResponse,
+} from "@/types/api";
 
 type ProviderPreset =
-  | "keycloak"
-  | "authentik"
-  | "azure"
-  | "google"
-  | "okta"
-  | "custom";
+  "keycloak" | "authentik" | "azure" | "google" | "okta" | "custom";
 
 const presets: Record<
   ProviderPreset,
@@ -218,9 +210,11 @@ export function OIDCPage() {
   const [isNew, setIsNew] = useState(false);
   const [providerPreset, setProviderPreset] =
     useState<ProviderPreset>("custom");
-  const [testResult, setTestResult] = useState<{
-    success: boolean;
-    message: string;
+  // The last test's answer, or the prompt it was refused with, and the issuer it was about.
+  const [tested, setTested] = useState<{
+    issuer: string;
+    result?: OIDCTestResponse;
+    confirm?: ConfirmRequired;
   } | null>(null);
 
   // Group mapping rows
@@ -286,7 +280,7 @@ export function OIDCPage() {
   // when the form switches configs: left mounted, its button would submit
   // whichever config is open now with an acknowledgement given for another.
   const clearFeedback = () => {
-    setTestResult(null);
+    setTested(null);
     setRedirectWarning(null);
     setSaveError(null);
   };
@@ -424,25 +418,46 @@ export function OIDCPage() {
     save(NO_ACKS);
   };
 
-  const handleTest = () => {
-    if (!editingId) return;
-    setTestResult(null);
-    settle(testConnection.mutateAsync(editingId), {
-      action: t("oidcPage.testingAction", {
-        name: activeConfig?.name ?? form.name,
+  // The issuer in the form, saved or not, is all the test asks about. Its answer is shown only while
+  // the form still names that issuer, so it never reads as one about a later edit.
+  const shownTest = tested?.issuer === form.issuer_url ? tested : null;
+  const handleTest = (allowPrivateAddress = false) => {
+    const about = { issuer: form.issuer_url };
+    setTested(null);
+    settle(
+      testConnection.mutateAsync({
+        issuer_url: form.issuer_url,
+        ...(editingId ? { config_id: editingId } : {}),
+        ...(allowPrivateAddress ? { allow_private_address: true } : {}),
       }),
-      onSuccess: (result) => {
-        setTestResult(result);
+      {
+        action: t("oidcPage.testingAction", {
+          name: activeConfig?.name ?? form.name,
+        }),
+        onSuccess: (result) => {
+          setTested({ ...about, result });
+        },
+        onError: (err) => {
+          const confirm = confirmRequiredFromError(
+            err,
+            [PRIVATE_ADDRESS],
+            saveTarget,
+          );
+          setTested(
+            confirm != null
+              ? { ...about, confirm }
+              : {
+                  ...about,
+                  result: {
+                    success: false,
+                    message:
+                      describeError(err) || t("authConfig.requestFailed"),
+                  },
+                },
+          );
+        },
       },
-      onError: (err) => {
-        // The server's words: for an issuer that now resolves to a private
-        // address the configuration has not confirmed, they say how to confirm it.
-        setTestResult({
-          success: false,
-          message: describeError(err) || t("authConfig.requestFailed"),
-        });
-      },
-    });
+    );
   };
 
   const showForm = isNew || editingId;
@@ -667,6 +682,42 @@ export function OIDCPage() {
                   }}
                   placeholder="https://auth.example.com/realms/main"
                 />
+              </SettingRow>
+              <SettingRow
+                label={t("oidcPage.discoveryEndpoint")}
+                description={t("oidcPage.discoveryEndpointDescription")}
+              >
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    handleTest();
+                  }}
+                  disabled={testConnection.isPending || form.issuer_url === ""}
+                >
+                  {testConnection.isPending ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Plug className="h-4 w-4" />
+                  )}
+                  {t("oidcPage.testDiscoveryEndpoint")}
+                </Button>
+                {shownTest?.result && (
+                  <ConnectionTestResult result={shownTest.result} />
+                )}
+                {shownTest?.confirm && (
+                  <PrivateAddressWarning
+                    ip={confirmDetailString(shownTest.confirm, "ip") ?? ""}
+                    url={form.issuer_url}
+                    privateOnly
+                    onConfirm={() => {
+                      handleTest(true);
+                    }}
+                    onCancel={() => {
+                      setTested(null);
+                    }}
+                    pending={testConnection.isPending}
+                  />
+                )}
               </SettingRow>
               <SettingRow label={t("clientId")} htmlFor="oidc-client-id">
                 <Input
@@ -967,48 +1018,6 @@ export function OIDCPage() {
                 </Select>
               </SettingRow>
             </SettingsSection>
-
-            {/* Test connection: the saved configuration, not the edits above */}
-            {!isNew && editingId && (
-              <SettingsSection
-                title={t("authConfig.testConnection")}
-                description={t("authConfig.testConnectionDescription")}
-              >
-                <SettingRow
-                  label={t("oidcPage.discoveryEndpoint")}
-                  description={t("oidcPage.discoveryEndpointDescription")}
-                >
-                  <Button
-                    variant="outline"
-                    onClick={handleTest}
-                    disabled={testConnection.isPending}
-                  >
-                    {testConnection.isPending ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Plug className="h-4 w-4" />
-                    )}
-                    {t("oidcPage.testDiscoveryEndpoint")}
-                  </Button>
-                </SettingRow>
-                {testResult && (
-                  <div className="flex items-start gap-2 pt-3.5 text-sm">
-                    {testResult.success ? (
-                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-500" />
-                    ) : (
-                      <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
-                    )}
-                    <span
-                      className={
-                        testResult.success ? undefined : "text-destructive"
-                      }
-                    >
-                      {testResult.message}
-                    </span>
-                  </div>
-                )}
-              </SettingsSection>
-            )}
 
             {redirectWarning != null &&
               redirectWarning.target === saveTarget &&

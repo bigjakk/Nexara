@@ -11,12 +11,12 @@ import (
 	"github.com/bigjakk/nexara/internal/api/apischema"
 )
 
-// oidcRouteCount is how many endpoints registerOIDCEndpoints declares: the six
-// admin CRUD routes plus /auth/oidc/authorize. The eighth OIDCHandler route,
+// oidcRouteCount is how many endpoints registerOIDCEndpoints declares: the seven
+// admin routes plus /auth/oidc/authorize. The ninth OIDCHandler route,
 // the provider CALLBACK, stays legacy — see TestOIDCCallbackIsStillLegacy. See
 // vmRouteCount in registry_vms_test.go for why the registry total is a sum of
 // per-domain constants.
-const oidcRouteCount = 7
+const oidcRouteCount = 8
 
 const testOIDCConfigID = "f6a7b8c9-0000-4000-8000-000000000077"
 
@@ -27,13 +27,15 @@ const testOIDCConfigID = "f6a7b8c9-0000-4000-8000-000000000077"
 // The six admin routes each made exactly one static, unconditional
 // requirePerm(c, "manage", "user") call. Authorize made NONE and was mounted
 // without authRequired, so it is listed with an empty permission: it is the
-// Public route, and listing it is what makes this tally cover all 7.
+// Public route, and listing it is what makes this tally cover all of them. The
+// probe came later, declared.
 var oidcLegacyPermissions = map[string]string{
 	"GET /api/v1/oidc/configs":           "manage:user",
 	"POST /api/v1/oidc/configs":          "manage:user",
 	"GET /api/v1/oidc/configs/:id":       "manage:user",
 	"PUT /api/v1/oidc/configs/:id":       "manage:user",
 	"DELETE /api/v1/oidc/configs/:id":    "manage:user",
+	"POST /api/v1/oidc/configs/probe":    "manage:user",
 	"POST /api/v1/oidc/configs/:id/test": "manage:user",
 	"GET /api/v1/auth/oidc/authorize":    "",
 }
@@ -47,6 +49,7 @@ var oidcRoutesOutsideTheClusterCheckShape = map[string]string{
 	"GET /api/v1/oidc/configs/:id":       "a provider config is instance-wide; the path names no cluster",
 	"PUT /api/v1/oidc/configs/:id":       "a provider config is instance-wide; the path names no cluster",
 	"DELETE /api/v1/oidc/configs/:id":    "a provider config is instance-wide; the path names no cluster",
+	"POST /api/v1/oidc/configs/probe":    "a provider config is instance-wide; the path names no cluster",
 	"POST /api/v1/oidc/configs/:id/test": "a provider config is instance-wide; the path names no cluster",
 	"GET /api/v1/auth/oidc/authorize":    "Public: it runs before any identity exists, so there is nothing to scope",
 }

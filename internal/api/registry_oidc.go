@@ -30,11 +30,22 @@ var oidcConfigIDParam = apischema.Property{
 	Description: "OIDC configuration identifier.",
 }
 
-// registerOIDCEndpoints declares 7 of OIDCHandler's 8 routes: the six admin
-// CRUD routes, each a global manage:user Check, and the anonymous /authorize
+// oidcIssuerParam is the issuer of both writes and of the probe.
+var oidcIssuerParam = apischema.Property{
+	Type:      apischema.String,
+	MinLength: apischema.Ptr(1),
+	MaxLength: apischema.Ptr(512),
+	Typetext:  "<https url>",
+	Description: "Provider issuer URL, https. Its host is RESOLVED (checkOIDCIssuer), an SSRF check no " +
+		"parameter schema could make: a private address needs allow_private_address, and a loopback, " +
+		"link-local, unspecified or zoned one is refused.",
+}
+
+// registerOIDCEndpoints declares 8 of OIDCHandler's 9 routes: the seven admin
+// routes, each a global manage:user Check, and the anonymous /authorize
 // that starts the redirect flow.
 //
-// The EIGHTH — GET /api/v1/auth/oidc/callback — is deliberately left in
+// The NINTH — GET /api/v1/auth/oidc/callback — is deliberately left in
 // router.go, and it is the first route in this migration blocked by something
 // other than a parameter type. See registerOIDCEndpoints' sibling note in
 // router.go and TestOIDCCallbackIsStillLegacy: its query string is composed by
@@ -113,6 +124,28 @@ func registerOIDCEndpoints(reg *Registry, h *handlers.OIDCHandler) {
 	})
 	reg.Register(Endpoint{
 		Method: fiber.MethodPost,
+		Path:   oidcConfigScope + "/probe",
+		Description: "Test an issuer that is not saved, answered as POST /oidc/configs/:id/test is. It reads the " +
+			"provider's public discovery document and sends no secret. An issuer on a private address answers 422 " +
+			"private_address_confirm_required until allow_private_address is sent; config_id names the " +
+			"configuration being edited, whose own confirmation counts while the issuer is the stored one. Stores nothing.",
+		Group:       "Authentication",
+		Permissions: globalCheck("manage", "user"),
+		Parameters: apischema.Properties{
+			"issuer_url": oidcIssuerParam,
+			"config_id": {
+				Type:        apischema.String,
+				Optional:    true,
+				Format:      "uuid",
+				Typetext:    "<uuid>",
+				Description: "The stored configuration being edited; left out for a new one.",
+			},
+			"allow_private_address": optFlag("Confirm an issuer that resolves to a private address, for this test only."),
+		},
+		Handler: h.Probe,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPost,
 		Path:   oidcConfigScope + "/:id/test",
 		Description: "Fetch the provider's discovery document through the SSRF-safe client and report " +
 			"whether it answered, as success and message. It fails when the document does not parse or its " +
@@ -165,15 +198,7 @@ func oidcConfigParams(extra apischema.Properties) apischema.Properties {
 			Description: "Whether this provider participates in login. Only ONE config is used at a " +
 				"time; the login path reads the enabled one.",
 		},
-		"issuer_url": {
-			Type:      apischema.String,
-			MinLength: apischema.Ptr(1),
-			MaxLength: apischema.Ptr(512),
-			Typetext:  "<https url>",
-			Description: "Provider issuer URL, https. Its host is RESOLVED (checkOIDCIssuer), an SSRF check no " +
-				"parameter schema could make: a private address needs allow_private_address, and a loopback, " +
-				"link-local, unspecified or zoned one is refused.",
-		},
+		"issuer_url": oidcIssuerParam,
 		"client_id": {
 			Type:        apischema.String,
 			MinLength:   apischema.Ptr(1),

@@ -216,7 +216,6 @@
     "defaultRole": "Default role",
     "defaultRoleDescription": "Given to someone who is in no mapped group.",
     "testConnection": "Test connection",
-    "testConnectionDescription": "Tries the configuration as it is saved. Edits above are not tested until they are saved.",
     "requestFailed": "Request failed"
   },
   "ldapPage": {
@@ -361,7 +360,7 @@
     "mappingGroupLabel": "Group of mapping {{index}}",
     "groupPlaceholder": "IdP group name",
     "discoveryEndpoint": "Discovery endpoint",
-    "discoveryEndpointDescription": "Asks the issuer for its OpenID configuration.",
+    "discoveryEndpointDescription": "Asks the issuer on this page, saved or not, for its OpenID configuration.",
     "testDiscoveryEndpoint": "Test discovery endpoint",
     "cleartextCallbackTitle": "Callback is not encrypted",
     "cleartextCallbackMessage": "{{message}} This is fine for a self-hosted lab with no TLS — confirm to continue, or go back and use an https callback.",

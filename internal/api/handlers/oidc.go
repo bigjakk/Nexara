@@ -32,11 +32,11 @@ import (
 	"github.com/bigjakk/nexara/internal/notifications"
 )
 
-// Seven of the 8 routes are declared in internal/api/registry_oidc.go, which
-// states their permission — a global manage:user Check on the six admin ones,
+// Eight of the 9 routes are declared in internal/api/registry_oidc.go, which
+// states their permission — a global manage:user Check on the seven admin ones,
 // Public on /authorize — and their parameters.
 //
-// Callback is the EIGHTH and stays legacy in router.go: its query string is
+// Callback is the NINTH and stays legacy in router.go: its query string is
 // composed by the identity provider, and the registry answers an undeclared key
 // with a 400. See registerOIDCEndpoints' doc comment.
 //
@@ -447,12 +447,9 @@ func (h *OIDCHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 	// issuer stays the same, so that editing anything else does not ask again; a new
 	// issuer is decided anew. So is the carrier-grade NAT a configuration from before
 	// v1.18.0 keeps (000157): kept with its issuer, never given to a new one.
-	sameIssuer := req.IssuerURL == existing.IssuerUrl
-	grandfathered := existing.CgnatGrandfathered && sameIssuer
-	allowPrivate, err := checkOIDCIssuer(c.Context(), req.IssuerURL, notifications.Allowance{
-		Private: req.AllowPrivateAddress || existing.AllowPrivateAddress && sameIssuer,
-		CGNAT:   grandfathered,
-	}, oidcIssuerResubmit)
+	allow := allowanceForIssuer(existing, req.IssuerURL, req.AllowPrivateAddress)
+	grandfathered := allow.CGNAT
+	allowPrivate, err := checkOIDCIssuer(c.Context(), req.IssuerURL, allow, oidcIssuerResubmit)
 	if err != nil {
 		return renderAddressPolicyError(c, err)
 	}
@@ -620,11 +617,35 @@ func (h *OIDCHandler) TestConnection(c fiber.Ctx, p *apischema.Params) error {
 		}
 		return InternalError(err, "Failed to get OIDC config")
 	}
+	return testOIDCIssuer(c, cfg.IssuerUrl, issuerAllowance(cfg), oidcIssuerSaveToConfirm)
+}
 
-	// Re-check the issuer before making the request, with the stored confirmation:
-	// an unconfirmed private address is the 422 a save answers, which the test cannot
-	// confirm itself; any other refusal is reported as the test's result.
-	if _, err := checkOIDCIssuer(c.Context(), cfg.IssuerUrl, issuerAllowance(cfg), oidcIssuerSaveToConfirm); err != nil {
+// Probe handles POST /api/v1/oidc/configs/probe: a test of the issuer in the form, saved or not. The
+// test reads the provider's public discovery document and sends no secret, so the issuer and its
+// address confirmation, judged as a save judges them, are all it takes.
+func (h *OIDCHandler) Probe(c fiber.Ctx, p *apischema.Params) error {
+	issuer := p.String("issuer_url")
+	var stored db.OidcConfig
+	if raw := p.String("config_id"); raw != "" {
+		id, err := parseParamUUID(raw)
+		if err != nil {
+			return err
+		}
+		stored, err = h.queries.GetOIDCConfig(c.Context(), id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return fiber.NewError(fiber.StatusNotFound, "OIDC config not found")
+		}
+		if err != nil {
+			return InternalError(err, "Failed to get OIDC config")
+		}
+	}
+	return testOIDCIssuer(c, issuer, allowanceForIssuer(stored, issuer, p.Bool("allow_private_address")), oidcIssuerResubmit)
+}
+
+// testOIDCIssuer checks issuer and reads its discovery document. An unconfirmed private address is
+// the 422 a save answers, with todo as the way out; any other refusal is the test's result.
+func testOIDCIssuer(c fiber.Ctx, issuer string, allow notifications.Allowance, todo string) error {
+	if _, err := checkOIDCIssuer(c.Context(), issuer, allow, todo); err != nil {
 		var pErr *addressPolicyError
 		if errors.As(err, &pErr) && !pErr.HardReject {
 			return renderAddressPolicyError(c, err)
@@ -637,11 +658,11 @@ func (h *OIDCHandler) TestConnection(c fiber.Ctx, p *apischema.Params) error {
 
 	// Try to fetch the OIDC discovery document using the address-checked client,
 	// which checks the address again at the dial.
-	discoveryURL := strings.TrimRight(cfg.IssuerUrl, "/") + "/.well-known/openid-configuration"
-	client := notifications.SafeHTTPClientAllowing(10*time.Second, issuerAllowance(cfg))
+	discoveryURL := strings.TrimRight(issuer, "/") + "/.well-known/openid-configuration"
+	client := notifications.SafeHTTPClientAllowing(10*time.Second, allow)
 	resp, err := client.Get(discoveryURL) //nolint:gosec // URL comes from admin-configured issuer
 	if err != nil {
-		slog.Error("OIDC test connection failed", "config_id", id, "error", err)
+		slog.Error("OIDC test connection failed", "issuer_url", auditSafe(issuer), "error", err)
 		message := castore.Explain(err)
 		if message == "" {
 			message = "Failed to reach OIDC discovery endpoint. Check the issuer URL and network connectivity."
@@ -661,7 +682,7 @@ func (h *OIDCHandler) TestConnection(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		doc = nil // judged as no OpenID configuration
 	}
-	return c.JSON(judgeOIDCDiscovery(doc, cfg.IssuerUrl))
+	return c.JSON(judgeOIDCDiscovery(doc, issuer))
 }
 
 // oidcDiscoveryMaxBytes bounds the discovery document the test reads; one larger is
@@ -1636,6 +1657,17 @@ func issuerAllowance(cfg db.OidcConfig) notifications.Allowance {
 	return notifications.Allowance{Private: cfg.AllowPrivateAddress, CGNAT: cfg.CgnatGrandfathered}
 }
 
+// allowanceForIssuer is issuerAllowance for a save or a test of issuer in cfg's place: what cfg
+// holds counts only while its issuer stays, and confirmed is the caller's own confirmation.
+func allowanceForIssuer(cfg db.OidcConfig, issuer string, confirmed bool) notifications.Allowance {
+	var allow notifications.Allowance
+	if issuer == cfg.IssuerUrl {
+		allow = issuerAllowance(cfg)
+	}
+	allow.Private = allow.Private || confirmed
+	return allow
+}
+
 // confirmOIDCIssuerChange is the code the admin page keys on to warn that moving the
 // issuer leaves the accounts linked under the old one refused.
 const confirmOIDCIssuerChange = "oidc_issuer_change_confirm_required"
@@ -1772,7 +1804,7 @@ func validateOIDCRedirectURI(rawURL string) error {
 }
 
 // What a refusal of an unconfirmed private issuer tells the caller to do: a save
-// resends with the confirmation; a test of the stored configuration cannot give one.
+// or a test of the form resends with the confirmation; a test of the stored configuration cannot.
 const (
 	oidcIssuerResubmit      = "Re-submit with allow_private_address=true to confirm it for this configuration."
 	oidcIssuerSaveToConfirm = "Save the configuration with its private address confirmed, then test it."

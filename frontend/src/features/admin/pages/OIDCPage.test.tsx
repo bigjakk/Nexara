@@ -236,6 +236,44 @@ describe("an OIDC configuration save that settles", () => {
     );
   });
 
+  it("tests the issuer in the form before it is saved, asking about a private address, and drops the answer on an edit", async () => {
+    const user = userEvent.setup();
+    mockedPost.mockRejectedValueOnce(
+      new ApiClientError(422, {
+        error: "private_address_confirm_required",
+        message: "The issuer URL resolves to 10.0.0.6.",
+        details: { ip: "10.0.0.6" },
+      }),
+    );
+    mockedPost.mockResolvedValueOnce({ success: true, message: "Reachable." });
+    renderPage();
+    await openEdit(user);
+    const issuer = screen.getByLabelText("Issuer URL");
+    await user.clear(issuer);
+    await user.type(issuer, "https://10.0.0.6/realms/main");
+    await user.click(
+      screen.getByRole("button", { name: "Test discovery endpoint" }),
+    );
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Continue with private address",
+      }),
+    );
+    expect(await screen.findByText("Reachable.")).toBeVisible();
+    const sent = {
+      issuer_url: "https://10.0.0.6/realms/main",
+      config_id: "oidc-01",
+    };
+    expect(mockedPost.mock.calls).toEqual([
+      ["/api/v1/oidc/configs/probe", sent],
+      ["/api/v1/oidc/configs/probe", { ...sent, allow_private_address: true }],
+    ]);
+    expect(mockedPut).not.toHaveBeenCalled();
+
+    await user.type(issuer, "2");
+    expect(screen.queryByText("Reachable.")).not.toBeInTheDocument();
+  });
+
   it("saves the relaxed 2FA confirmation the operator turns on", async () => {
     const user = userEvent.setup();
     renderPage();

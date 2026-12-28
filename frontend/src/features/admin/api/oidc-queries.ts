@@ -96,12 +96,19 @@ export function useResetAllSSOLinks() {
   });
 }
 
+/** A test of the issuer in the form, saved or not. */
 export function useTestOIDCConnection() {
   return useMutation({
     ...errorsHandledLocally,
-    mutationFn: (id: string) =>
+    mutationFn: (body: {
+      issuer_url: string;
+      /** The configuration being edited: it may have confirmed a private address. */
+      config_id?: string;
+      allow_private_address?: boolean;
+    }) =>
       apiClient.post<OIDCTestResponse>(
-        apiPath`/api/v1/oidc/configs/${id}/test`,
+        apiPath`/api/v1/oidc/configs/probe`,
+        body,
       ),
   });
 }

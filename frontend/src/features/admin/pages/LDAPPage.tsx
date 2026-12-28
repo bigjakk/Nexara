@@ -24,17 +24,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  BookUser,
-  Plus,
-  Trash2,
-  RefreshCw,
-  Plug,
-  Loader2,
-  CheckCircle2,
-  XCircle,
-} from "lucide-react";
+import { BookUser, Plus, Trash2, RefreshCw, Plug, Loader2 } from "lucide-react";
 import { AdminNav } from "../components/AdminNav";
+import { ConnectionTestResult } from "../components/ConnectionTestResult";
 import {
   useLDAPConfigs,
   useCreateLDAPConfig,
@@ -798,25 +790,7 @@ export function LDAPPage() {
                   {t("common:test")}
                 </Button>
                 {shownTest?.result && (
-                  <div
-                    role="status"
-                    className="flex w-full items-start gap-2 text-sm"
-                  >
-                    {shownTest.result.success ? (
-                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-500" />
-                    ) : (
-                      <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
-                    )}
-                    <span
-                      className={
-                        shownTest.result.success
-                          ? undefined
-                          : "text-destructive"
-                      }
-                    >
-                      {shownTest.result.message}
-                    </span>
-                  </div>
+                  <ConnectionTestResult result={shownTest.result} />
                 )}
                 {shownTest?.confirm && (
                   <TransportWarning
