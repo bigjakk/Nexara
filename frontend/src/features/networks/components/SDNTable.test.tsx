@@ -121,6 +121,8 @@ describe("SDNTable — what a role is offered", () => {
         }),
       );
       const dialog = await screen.findByRole("dialog");
+      // The form, and Save with it, shows once the subnet has been read.
+      await within(dialog).findByLabelText("Gateway (optional)");
       expect(
         within(dialog).queryByRole("button", { name: "Save" }) !== null,
       ).toBe(manage);
