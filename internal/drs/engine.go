@@ -244,7 +244,7 @@ func (e *Engine) Evaluate(ctx context.Context, clusterID uuid.UUID) (*EvalResult
 			e.logger.Warn("DRS: could not read cluster options for native-CRS coexistence check",
 				"cluster_id", clusterID, "error", optErr)
 		} else if drsBlockedByNativeCRS(cfg.Mode, opts) {
-			e.logger.Info("DRS: suppressing automatic migrations — Proxmox native CRS auto-rebalance is enabled",
+			e.logger.Debug("DRS: suppressing automatic migrations — Proxmox native CRS auto-rebalance is enabled",
 				"cluster_id", clusterID)
 			return &EvalResult{
 				BlockedByNativeCRS: true,
@@ -333,7 +333,7 @@ func (e *Engine) Evaluate(ctx context.Context, clusterID uuid.UUID) (*EvalResult
 			continue
 		}
 		if _, skip := unhealthy[n.Node]; skip {
-			e.logger.Info("DRS skipping node in HA maintenance/shutdown",
+			e.logger.Debug("DRS skipping node in HA maintenance/shutdown",
 				"cluster_id", clusterID,
 				"node", n.Node,
 			)
@@ -435,19 +435,19 @@ func (e *Engine) Evaluate(ctx context.Context, clusterID uuid.UUID) (*EvalResult
 
 	result.HeldNodes = bootHeldNodes(nodeEntries, cfg.BootHoldoffMinutes)
 	for _, h := range result.HeldNodes {
-		e.logger.Info("DRS leaving a node alone after its boot",
+		e.logger.Debug("DRS leaving a node alone after its boot",
 			"cluster_id", clusterID, "node", h.Node,
 			"uptime_seconds", h.UptimeSeconds, "holdoff_seconds", h.HoldoffSeconds)
 	}
 
 	if imbalance <= cfg.ImbalanceThreshold {
-		e.logger.Info("cluster balanced", "cluster_id", clusterID,
+		e.logger.Debug("cluster balanced", "cluster_id", clusterID,
 			"imbalance", fmt.Sprintf("%.4f", imbalance),
 			"threshold", cfg.ImbalanceThreshold)
 		return result, nil
 	}
 
-	e.logger.Info("cluster imbalanced, planning migrations",
+	e.logger.Debug("cluster imbalanced, planning migrations",
 		"cluster_id", clusterID,
 		"imbalance", fmt.Sprintf("%.4f", imbalance),
 		"threshold", cfg.ImbalanceThreshold)
@@ -476,7 +476,7 @@ func (e *Engine) Evaluate(ctx context.Context, clusterID uuid.UUID) (*EvalResult
 	result.LocalDiskVMIDs = e.pinLocalDiskGuests(ctx, client, clusterID, nodeWorkloads)
 	versions := client.NodeVersions(ctx, slices.Sorted(maps.Keys(nodeEntries)))
 	if rule, refused := identityRule(versions, nodeWorkloads); rule != nil {
-		e.logger.Info("DRS keeping guests off nodes that would drop their identity",
+		e.logger.Debug("DRS keeping guests off nodes that would drop their identity",
 			"cluster_id", clusterID, "nodes", refused)
 		rules = append(rules, *rule)
 		result.IdentityRefusedNodes = refused
@@ -761,7 +761,7 @@ func unhealthyHANodes(ctx context.Context, client *proxmox.Client, logger *slog.
 	}
 
 	for node := range skip {
-		logger.Info("DRS marking node unhealthy from HA LRM state",
+		logger.Debug("DRS marking node unhealthy from HA LRM state",
 			"cluster_id", clusterID,
 			"node", node,
 		)
@@ -956,7 +956,7 @@ func (e *Engine) importHARulesPVE9(ctx context.Context, client *proxmox.Client, 
 			}
 			for _, group := range splitByFailback(vmIDs, failbacks) {
 				targets := haDRSTargets(entry, online, cluster, group.failback)
-				e.logger.Info("HA node-affinity rule", "rule", entry.Rule, "vmids", group.vmids,
+				e.logger.Debug("HA node-affinity rule", "rule", entry.Rule, "vmids", group.vmids,
 					"affinity", entry.Affinity, "failback", group.failback, "targets", targets)
 				rules = append(rules, Rule{
 					Type:      RuleTypePin,
@@ -968,14 +968,14 @@ func (e *Engine) importHARulesPVE9(ctx context.Context, client *proxmox.Client, 
 
 		case "resource-affinity":
 			if entry.Affinity == "negative" {
-				e.logger.Info("HA resource-affinity rule (anti-affinity)", "rule", entry.Rule, "vmids", vmIDs)
+				e.logger.Debug("HA resource-affinity rule (anti-affinity)", "rule", entry.Rule, "vmids", vmIDs)
 				rules = append(rules, Rule{
 					Type:    RuleTypeAntiAffinity,
 					VMIDs:   vmIDs,
 					Enabled: true,
 				})
 			} else {
-				e.logger.Info("HA resource-affinity rule (affinity)", "rule", entry.Rule, "vmids", vmIDs)
+				e.logger.Debug("HA resource-affinity rule (affinity)", "rule", entry.Rule, "vmids", vmIDs)
 				rules = append(rules, Rule{
 					Type:    RuleTypeAffinity,
 					VMIDs:   vmIDs,
@@ -1040,7 +1040,7 @@ func (e *Engine) importHARulesLegacy(ctx context.Context, client *proxmox.Client
 		failback := g.NoFailback == 0 && (res.Failback == nil || *res.Failback != 0)
 		targets := haDRSTargets(proxmox.HARuleEntry{Nodes: g.Nodes, Strict: g.Restricted}, online, cluster, failback)
 
-		e.logger.Info("HA group placement", "vmid", vmid, "group", res.Group,
+		e.logger.Debug("HA group placement", "vmid", vmid, "group", res.Group,
 			"restricted", g.Restricted == 1, "failback", failback, "targets", targets)
 
 		rules = append(rules, Rule{
@@ -1076,7 +1076,7 @@ func (e *Engine) pinAutoRebalanceOff(ctx context.Context, client *proxmox.Client
 			if !off[w.VMID] || w.Pinned {
 				continue
 			}
-			e.logger.Info("DRS leaving a guest in place: its HA resource opts out of automatic rebalancing",
+			e.logger.Debug("DRS leaving a guest in place: its HA resource opts out of automatic rebalancing",
 				"cluster_id", clusterID, "vmid", w.VMID, "node", node)
 			workloads[i].Pinned = true
 			pinned = append(pinned, w.VMID)
@@ -1224,7 +1224,7 @@ func (e *Engine) pinVeeamInfrastructure(ctx context.Context, clusterID uuid.UUID
 			if !isVeeam || w.Pinned {
 				continue
 			}
-			e.logger.Info("DRS pinning a guest that belongs to Veeam",
+			e.logger.Debug("DRS pinning a guest that belongs to Veeam",
 				"cluster_id", clusterID, "vmid", w.VMID, "node", node,
 				"name", w.Name, "role", role)
 			workloads[i].Pinned = true
@@ -1246,7 +1246,7 @@ func (e *Engine) detectPassthrough(ctx context.Context, client *proxmox.Client, 
 				continue
 			}
 			if hasPassthrough(config) {
-				e.logger.Info("skipping VM with hardware passthrough",
+				e.logger.Debug("skipping VM with hardware passthrough",
 					"vmid", w.VMID, "node", node, "name", w.Name)
 				workloads[i].Pinned = true
 			}

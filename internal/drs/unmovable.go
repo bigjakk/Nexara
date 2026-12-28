@@ -56,7 +56,7 @@ func (e *Engine) pinBackedOffGuests(ctx context.Context, clusterID uuid.UUID, no
 			if !backedOff || w.Pinned {
 				continue
 			}
-			e.logger.Info("DRS leaving a guest in place after failed migrations",
+			e.logger.Debug("DRS leaving a guest in place after failed migrations",
 				"cluster_id", clusterID, "vmid", w.VMID, "node", node, "retry_at", at)
 			workloads[i].Pinned = true
 		}
@@ -100,7 +100,7 @@ func (e *Engine) pinBusyGuests(ctx context.Context, client *proxmox.Client, clus
 			if w.Pinned || (w.Lock == "" && task == "" && !unlisted[node]) {
 				continue
 			}
-			e.logger.Info("DRS leaving a busy guest in place",
+			e.logger.Debug("DRS leaving a busy guest in place",
 				"cluster_id", clusterID, "vmid", w.VMID, "node", node, "lock", w.Lock, "task", task)
 			workloads[i].Pinned = true
 		}
@@ -159,7 +159,7 @@ func (e *Engine) pinLocalDiskGuests(ctx context.Context, client *proxmox.Client,
 		if managed[f.w.VMID] {
 			continue
 		}
-		e.logger.Info("DRS leaving a VM with local disks in place",
+		e.logger.Debug("DRS leaving a VM with local disks in place",
 			"cluster_id", clusterID, "vmid", f.w.VMID, "node", f.node)
 		f.w.Pinned = true
 		pinned = append(pinned, f.w.VMID)

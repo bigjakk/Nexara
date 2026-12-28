@@ -1,6 +1,7 @@
 package drs
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"log/slog"
@@ -325,6 +326,8 @@ func TestEvaluate_StopsOnAnUnreadableHARuleListing(t *testing.T) {
 func TestEvaluate_CompletesWhenEveryListingReads(t *testing.T) {
 	handlers := evaluateHandlers()
 	e, q, hit := newEvaluateEngine(t, handlers)
+	var log bytes.Buffer
+	e.logger = slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
 	result, err := e.Evaluate(context.Background(), uuid.New())
 	if err != nil {
@@ -346,6 +349,10 @@ func TestEvaluate_CompletesWhenEveryListingReads(t *testing.T) {
 	}
 	if result.Imbalance <= evalThreshold {
 		t.Errorf("imbalance = %v, want above the %v threshold so the planner is reached", result.Imbalance, evalThreshold)
+	}
+	// It runs every minute or so, and what it reads was most of the server log.
+	if !strings.Contains(log.String(), "cluster imbalanced") || strings.Contains(log.String(), "level=INFO") {
+		t.Errorf("an evaluation says what it reads at debug, and nothing at info:\n%s", log.String())
 	}
 	assertOnlyReadEndpoints(t, hit, handlers)
 }

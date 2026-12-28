@@ -424,7 +424,7 @@ func (s *Scheduler) runClusterDRS(ctx context.Context, cfg db.DrsConfig, now tim
 	s.clearDRSEvalRequest(ctx, cfg)
 
 	if result != nil && result.BlockedByNativeCRS {
-		s.logger.Info("DRS skipped: Proxmox native CRS auto-rebalance is active",
+		s.logger.Debug("DRS skipped: Proxmox native CRS auto-rebalance is active",
 			"cluster_id", cfg.ClusterID)
 		return
 	}

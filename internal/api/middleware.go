@@ -97,6 +97,13 @@ func (s *Server) timeRequests(c fiber.Ctx) error {
 	return err
 }
 
+// skipAccessLine leaves a passing health check out of the access log unless LOG_LEVEL is debug:
+// the container's own, every 10 seconds, was most of the log. One answered with an error is always logged.
+func (s *Server) skipAccessLine(c fiber.Ctx) bool {
+	return c.Route().Path == "/healthz" && c.Response().StatusCode() < fiber.StatusBadRequest &&
+		s.config.SlogLevel() > slog.LevelDebug
+}
+
 func (s *Server) setupMiddleware() {
 	s.app.Use(s.timeRequests)
 	s.app.Use(recoverPanics())
@@ -151,6 +158,7 @@ func (s *Server) setupMiddleware() {
 	// DisableColors keeps a line whole: Fiber strips the colours for a stdout that is no
 	// terminal by writing the line in pieces, and two requests' pieces used to mix.
 	s.app.Use(logger.New(logger.Config{
+		Skip:          s.skipAccessLine,
 		Stream:        logfile.Tee(os.Stdout, s.logs.Access()),
 		DisableColors: true,
 		TimeFormat:    logfile.AccessTime,

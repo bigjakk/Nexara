@@ -40,7 +40,9 @@ services:
       # restored rows; a fresh key leaves every cluster unusable.
       JWT_SECRET: ${JWT_SECRET}
       ENCRYPTION_KEY: ${ENCRYPTION_KEY}
-      LOG_LEVEL: ${LOG_LEVEL:-info}
+      # Not from .env: DRS logs its evaluations only at debug, and the procedure checks
+      # for its lines to prove that no second DRS engine runs.
+      LOG_LEVEL: debug
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
       WS_ALLOWED_ORIGINS: ${WS_ALLOWED_ORIGINS:-}
     volumes:

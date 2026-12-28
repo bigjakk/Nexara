@@ -89,3 +89,35 @@ func TestAccessLogLinesAreWholeAndDated(t *testing.T) {
 		t.Errorf("%d whole, dated lines for %d requests; output starts:\n%.2000s", n, clients*each, out)
 	}
 }
+
+// TestAccessLogLeavesOutPassingHealthChecks: the container asks every 10 seconds, so only a
+// failing check is logged, unless LOG_LEVEL is debug.
+func TestAccessLogLeavesOutPassingHealthChecks(t *testing.T) {
+	if os.Getenv(accessLogChildEnv) == "1" {
+		s := newAssembledServer(t)
+		get := func(target, id string) {
+			req, _ := wireRequest{method: fiber.MethodGet, target: target, lines: []string{"X-Request-ID: " + id}}.build(t)
+			serveThroughApp(s, req)
+		}
+		get("/healthz", "health-check-failing-0001") // no database answers here
+		s.db = nil                                   // so the check passes
+		get("/healthz", "health-check-passing-0001")
+		get(pathPrefix+"version", "health-check-another-0001")
+		s.config.LogLevel = "debug"
+		get("/healthz", "health-check-verbose-0001")
+		return
+	}
+
+	t.Parallel() // the parent only waits for the child process
+	child := exec.Command(os.Args[0], "-test.run=^TestAccessLogLeavesOutPassingHealthChecks$", "-test.count=1")
+	child.Env = append(os.Environ(), accessLogChildEnv+"=1")
+	out, err := child.Output()
+	if err != nil {
+		t.Fatalf("the child run failed: %v\n%s", err, out)
+	}
+	for id, want := range map[string]bool{"failing": true, "passing": false, "another": true, "verbose": true} {
+		if got := bytes.Contains(out, []byte("| health-check-"+id+"-0001 |")); got != want {
+			t.Errorf("the %s request logged = %v, want %v:\n%s", id, got, want, out)
+		}
+	}
+}

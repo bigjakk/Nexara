@@ -3402,13 +3402,13 @@ Nexara checks the certificate of a server it connects to against the public cert
 **Admin > Logs** hands out Nexara's own logs. Nexara writes them to its data volume as well as to the container's output, so they outlive the container, which every upgrade replaces.
 
 - **Server log** — what Nexara itself logs, as much as [`LOG_LEVEL`](installation.md#configuration-reference) asks for: its errors, why each request failed (the `cause` of an `a request failed` line, which is an error for a failure of its own, and a warning when Proxmox, PBS or the database did not answer, or refused Nexara's token; a page left open leaves one such line every ten minutes), where in its code a crash was, a page of the web UI that crashed for anyone signed in, and [how long its work takes](#timings)
-- **Access log** — one line for each HTTP request
+- **Access log** — one line for each HTTP request. The health checks that passed are left out unless `LOG_LEVEL` is `debug`
 
 The page shows how far back each goes, and how much room it takes. **Nexara sends none of it anywhere**, and no usage data either: a crash in someone's browser is told to your Nexara alone, and a support bundle goes where you send it.
 
 ### How Long Logs Are Kept
 
-Nexara keeps everything it logs, and compresses older files. To delete lines after a time, set [`LOG_RETENTION`](installation.md#configuration-reference) to a duration, such as `2160h` for 90 days, and restart Nexara. A file goes once its last line is that old, and holds a day of lines at most, so a line can stay a day longer. As a guide, a lab of two clusters writes about 60 MB of server log and 1 GB of access log a year, compressed; the access log grows with use, as every open page makes requests.
+Nexara keeps everything it logs, and compresses older files. To delete lines after a time, set [`LOG_RETENTION`](installation.md#configuration-reference) to a duration, such as `2160h` for 90 days, and restart Nexara. A file goes once its last line is that old, and holds a day of lines at most, so a line can stay a day longer. As a guide, a lab writes under 10 MB of server log and 70 to 400 MB of access log a year, compressed; the access log grows with use, as every open page makes requests.
 
 **A nearly full data volume is the one exception.** The logs can share a disk with the database, which stops when the disk is full. So when the volume has less than 1 GB free (or less than a tenth, on one under 10 GB), Nexara removes as many of the oldest log files as it takes to get back there. The newest 50 MB of each log always stay. The page says so while it lasts, and the log keeps a line saying up to when it was removed.
 
