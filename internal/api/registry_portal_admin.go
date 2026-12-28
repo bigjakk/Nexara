@@ -60,11 +60,21 @@ func registerPortalAdminEndpoints(reg *Registry, h *handlers.PortalAdminHandler)
 	reg.Register(Endpoint{
 		Method: fiber.MethodPost,
 		Path:   portalAdminScope + "/settings/test-mail",
-		Description: "Send a fixed test email to the caller's own address through the chosen channel. 409 " +
+		Description: "Send a fixed test email to the caller's own address (sent_to) through the mail channel, the one invites use. 409 " +
 			"invites_not_set_up when no usable email channel is chosen; 502 send_failed, with a fixed message, " +
 			"when the mail server refuses it.",
 		Group:       "Portal administration",
 		Permissions: globalCheck("manage", "portal"),
 		Handler:     h.TestMail,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPost,
+		Path:   portalAdminScope + "/settings/test-notice",
+		Description: "Send a fixed test notice through the staff channel, whose name is sent_to. 409 " +
+			"staff_channel_not_set_up when none is chosen or it is disabled or deleted; 502 send_failed, with the " +
+			"failure's class and nothing the target said, when it is not delivered.",
+		Group:       "Portal administration",
+		Permissions: globalCheck("manage", "portal"),
+		Handler:     h.TestNotice,
 	})
 }

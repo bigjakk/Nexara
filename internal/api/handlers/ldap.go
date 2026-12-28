@@ -62,10 +62,19 @@ type LDAPHandler struct {
 	lastScheduled map[uuid.UUID]time.Time
 }
 
-// ldapDirectory is the part of *auth.LDAPClient that Sync asks.
+// ldapDirectory is the part of *auth.LDAPClient that Sync and the tests of a connection ask.
 type ldapDirectory interface {
+	TestConnection() error
 	SearchUser(username string) (*auth.LDAPUser, error)
 	SearchUserByEntryID(id string) (*auth.LDAPUser, error)
+}
+
+// directoryOf is the directory cfg names: directory's when a test set it.
+func (h *LDAPHandler) directoryOf(cfg auth.LDAPConfig) ldapDirectory {
+	if h.directory != nil {
+		return h.directory(cfg)
+	}
+	return auth.NewLDAPClient(cfg)
 }
 
 // ldapSignInSession is the part of *auth.LDAPSession a sign-in asks: the search for
@@ -154,13 +163,13 @@ func ldapConfigFromParams(p *apischema.Params) (ldapConfigRequest, error) {
 		BindDN:               p.String("bind_dn"),
 		BindPassword:         p.String("bind_password"),
 		SearchBaseDN:         p.String("search_base_dn"),
-		UserFilter:           p.String("user_filter"),
-		UsernameAttribute:    p.String("username_attribute"),
-		EmailAttribute:       p.String("email_attribute"),
-		DisplayNameAttribute: p.String("display_name_attribute"),
+		UserFilter:           withDefault(p.String("user_filter"), "(|(uid={{username}})(mail={{username}}))"),
+		UsernameAttribute:    withDefault(p.String("username_attribute"), "uid"),
+		EmailAttribute:       withDefault(p.String("email_attribute"), "mail"),
+		DisplayNameAttribute: withDefault(p.String("display_name_attribute"), "cn"),
 		GroupSearchBaseDN:    p.String("group_search_base_dn"),
-		GroupFilter:          p.String("group_filter"),
-		GroupAttribute:       p.String("group_attribute"),
+		GroupFilter:          withDefault(p.String("group_filter"), "(member={{userDN}})"),
+		GroupAttribute:       withDefault(p.String("group_attribute"), "cn"),
 		GroupRoleMapping:     mapping,
 		DefaultRoleID:        p.String("default_role_id"),
 		// The schema bounds this at math.MaxInt32, so the clamp can never
@@ -327,13 +336,13 @@ func (h *LDAPHandler) Create(c fiber.Ctx, p *apischema.Params) error {
 		BindDn:                req.BindDN,
 		BindPasswordEncrypted: encPassword,
 		SearchBaseDn:          req.SearchBaseDN,
-		UserFilter:            withDefault(req.UserFilter, "(|(uid={{username}})(mail={{username}}))"),
-		UsernameAttribute:     withDefault(req.UsernameAttribute, "uid"),
-		EmailAttribute:        withDefault(req.EmailAttribute, "mail"),
-		DisplayNameAttribute:  withDefault(req.DisplayNameAttribute, "cn"),
+		UserFilter:            req.UserFilter,
+		UsernameAttribute:     req.UsernameAttribute,
+		EmailAttribute:        req.EmailAttribute,
+		DisplayNameAttribute:  req.DisplayNameAttribute,
 		GroupSearchBaseDn:     req.GroupSearchBaseDN,
-		GroupFilter:           withDefault(req.GroupFilter, "(member={{userDN}})"),
-		GroupAttribute:        withDefault(req.GroupAttribute, "cn"),
+		GroupFilter:           req.GroupFilter,
+		GroupAttribute:        req.GroupAttribute,
 		GroupRoleMapping:      mappingJSON,
 		DefaultRoleID:         defaultRoleID,
 		SyncIntervalMinutes:   syncInterval,
@@ -356,6 +365,22 @@ func (h *LDAPHandler) Create(c fiber.Ctx, p *apischema.Params) error {
 	AuditLog(c, h.queries, h.eventPub, pgtype.UUID{}, "ldap", cfg.ID.String(), "ldap_config_created", details)
 
 	return c.Status(fiber.StatusCreated).JSON(toLDAPConfigResponse(cfg))
+}
+
+// refuseCredentialRedirect answers a save or a test that would send cfg's stored bind password to
+// another address. Audited, because this is the one request that is unambiguously an
+// attempt to point a stored credential somewhere new. Refusing it
+// silently would make an enumeration of this path invisible.
+func (h *LDAPHandler) refuseCredentialRedirect(c fiber.Ctx, cfg db.LdapConfig, attempted string) error {
+	details, _ := json.Marshal(map[string]any{
+		// Truncated: nothing bounds the length of a URL a caller can
+		// submit, and audit_log.details is readable by every Viewer.
+		"attempted_server_url": auditSafe(attempted),
+		"previous_server_url":  auditSafe(cfg.ServerUrl),
+	})
+	AuditLog(c, h.queries, h.eventPub, pgtype.UUID{}, "ldap", cfg.ID.String(),
+		"ldap_credential_redirect_refused", details)
+	return errCredentialRedirect("server URL", "bind password")
 }
 
 // Update handles PUT /api/v1/ldap/configs/:id.
@@ -406,18 +431,7 @@ func (h *LDAPHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 	// scheduled sync, or user login. A config that binds anonymously has no
 	// stored password and is not blocked from moving.
 	if credentialRedirected(req.ServerURL, existing.ServerUrl, existing.BindPasswordEncrypted, req.BindPassword) {
-		// Audited, because this is the one request that is unambiguously an
-		// attempt to point a stored credential somewhere new. Refusing it
-		// silently would make an enumeration of this path invisible.
-		redirectDetails, _ := json.Marshal(map[string]any{
-			// Truncated: nothing bounds the length of a URL a caller can
-			// submit, and audit_log.details is readable by every Viewer.
-			"attempted_server_url": auditSafe(req.ServerURL),
-			"previous_server_url":  auditSafe(existing.ServerUrl),
-		})
-		AuditLog(c, h.queries, h.eventPub, pgtype.UUID{}, "ldap", id.String(),
-			"ldap_credential_redirect_refused", redirectDetails)
-		return errCredentialRedirect("server URL", "bind password")
+		return h.refuseCredentialRedirect(c, existing, req.ServerURL)
 	}
 
 	// If password is provided, encrypt it; otherwise keep existing
@@ -448,13 +462,13 @@ func (h *LDAPHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 		BindDn:                req.BindDN,
 		BindPasswordEncrypted: encPassword,
 		SearchBaseDn:          req.SearchBaseDN,
-		UserFilter:            withDefault(req.UserFilter, "(|(uid={{username}})(mail={{username}}))"),
-		UsernameAttribute:     withDefault(req.UsernameAttribute, "uid"),
-		EmailAttribute:        withDefault(req.EmailAttribute, "mail"),
-		DisplayNameAttribute:  withDefault(req.DisplayNameAttribute, "cn"),
+		UserFilter:            req.UserFilter,
+		UsernameAttribute:     req.UsernameAttribute,
+		EmailAttribute:        req.EmailAttribute,
+		DisplayNameAttribute:  req.DisplayNameAttribute,
 		GroupSearchBaseDn:     req.GroupSearchBaseDN,
-		GroupFilter:           withDefault(req.GroupFilter, "(member={{userDN}})"),
-		GroupAttribute:        withDefault(req.GroupAttribute, "cn"),
+		GroupFilter:           req.GroupFilter,
+		GroupAttribute:        req.GroupAttribute,
 		GroupRoleMapping:      mappingJSON,
 		DefaultRoleID:         defaultRoleID,
 		SyncIntervalMinutes:   syncInterval,
@@ -522,11 +536,89 @@ func (h *LDAPHandler) TestConnection(c fiber.Ctx, p *apischema.Params) error {
 		return c.JSON(testConnectionResponse{Success: false, Message: err.Error()})
 	}
 
-	client := auth.NewLDAPClient(ldapCfg)
+	return h.testDirectory(c, ldapCfg, p.String("test_username"))
+}
+
+// Probe handles POST /api/v1/ldap/configs/probe: a test of the settings in the form, saved or not.
+// It takes a save's body and passes a save's checks, so it reaches nothing a save and its test
+// would not: the stored bind password, used when none is typed, goes only to the address it was
+// saved for, and a connection weaker than the stored one is confirmed first.
+func (h *LDAPHandler) Probe(c fiber.Ctx, p *apischema.Params) error {
+	req, err := ldapConfigFromParams(p)
+	if err != nil {
+		return err
+	}
+	if err := validateLDAPServerURL(req.ServerURL); err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	if err := validateLDAPFilters(req.UserFilter, req.GroupFilter); err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+
+	var stored db.LdapConfig
+	wasProtected := true // a new directory is judged on its own, as in Create
+	if raw := p.String("config_id"); raw != "" {
+		id, err := parseParamUUID(raw)
+		if err != nil {
+			return err
+		}
+		stored, err = h.queries.GetLDAPConfig(c.Context(), id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return fiber.NewError(fiber.StatusNotFound, "LDAP config not found")
+		}
+		if err != nil {
+			return InternalError(err, "Failed to get LDAP config")
+		}
+		wasProtected = ldapTransportProtected(stored.ServerUrl, stored.StartTls)
+	}
+	if err := requireLDAPTransportAck(
+		wasProtected, ldapTransportProtected(req.ServerURL, req.StartTLS),
+		stored.SkipTlsVerify, req.SkipTLSVerify,
+		req.AcknowledgeInsecureTLS); err != nil {
+		return renderConfirmRequired(c, err)
+	}
+	if credentialRedirected(req.ServerURL, stored.ServerUrl, stored.BindPasswordEncrypted, req.BindPassword) {
+		return h.refuseCredentialRedirect(c, stored, req.ServerURL)
+	}
+	password := req.BindPassword
+	if password == "" && stored.BindPasswordEncrypted != "" {
+		if password, err = crypto.Decrypt(stored.BindPasswordEncrypted, h.encryptionKey); err != nil {
+			return InternalError(err, "Failed to decrypt the bind password")
+		}
+		// The stored password is used on settings nobody saved, perhaps over a weaker connection: the
+		// save this stands in for would have left a row. Neither the filter nor the name searched for
+		// is in it, as every Viewer reads the log.
+		details, _ := json.Marshal(map[string]any{
+			"name":      stored.Name,
+			"transport": ldapTransportLabel(req.ServerURL, req.StartTLS, req.SkipTLSVerify),
+		})
+		AuditLog(c, h.queries, h.eventPub, pgtype.UUID{}, "ldap", stored.ID.String(), "ldap_config_tested", details)
+	}
+	return h.testDirectory(c, auth.LDAPConfig{
+		ServerURL:            req.ServerURL,
+		StartTLS:             req.StartTLS,
+		SkipTLSVerify:        req.SkipTLSVerify,
+		BindDN:               req.BindDN,
+		BindPassword:         password,
+		SearchBaseDN:         req.SearchBaseDN,
+		UserFilter:           req.UserFilter,
+		UsernameAttribute:    req.UsernameAttribute,
+		EmailAttribute:       req.EmailAttribute,
+		DisplayNameAttribute: req.DisplayNameAttribute,
+		GroupSearchBaseDN:    req.GroupSearchBaseDN,
+		GroupFilter:          req.GroupFilter,
+		GroupAttribute:       req.GroupAttribute,
+	}, p.String("test_username"))
+}
+
+// testDirectory connects, binds and, for a testUsername, searches. A failure is a 200 with success
+// false and its class; the log has the rest.
+func (h *LDAPHandler) testDirectory(c fiber.Ctx, cfg auth.LDAPConfig, testUsername string) error {
+	client := h.directoryOf(cfg)
 
 	// Test basic connectivity and bind
 	if err := client.TestConnection(); err != nil {
-		slog.Error("LDAP test connection failed", "config_id", id, "error", err)
+		slog.Error("LDAP test connection failed", "server_url", auditSafe(cfg.ServerURL), "error", err)
 		return c.JSON(testConnectionResponse{
 			Success: false,
 			Message: classifyLDAPError(err),
@@ -534,12 +626,15 @@ func (h *LDAPHandler) TestConnection(c fiber.Ctx, p *apischema.Params) error {
 	}
 
 	msg := "Connection and bind successful"
+	if cfg.BindDN == "" {
+		msg = "Connected. No bind DN is set, so no password was tried"
+	}
 
 	// If a test username was provided, try to search for it.
-	if testUsername := p.String("test_username"); testUsername != "" {
+	if testUsername != "" {
 		user, err := client.SearchUser(testUsername)
 		if err != nil {
-			slog.Error("LDAP test user search failed", "config_id", id, "username", testUsername, "error", err)
+			slog.Error("LDAP test user search failed", "server_url", auditSafe(cfg.ServerURL), "username", testUsername, "error", err)
 			return c.JSON(testConnectionResponse{
 				Success: false,
 				Message: classifyLDAPError(err),
@@ -616,8 +711,8 @@ func (h *LDAPHandler) Sync(c fiber.Ctx, p *apischema.Params) error {
 			"details": fiber.Map{"users_missing": res.missing, "users_skipped": res.skipped, "acknowledge_field": "acknowledge_missing"},
 		})
 	case errors.Is(err, auth.ErrLDAPConnection), errors.Is(err, auth.ErrLDAPBindCredentials):
-		return fiber.NewError(fiber.StatusBadGateway, "The directory could not be searched, so the sync stopped and nobody was deactivated by it. "+
-			classifyLDAPError(err))
+		return withCause(err, fiber.NewError(fiber.StatusBadGateway, "The directory could not be searched, so the sync stopped and nobody was deactivated by it. "+
+			classifyLDAPError(err)))
 	case errors.Is(err, auth.ErrLDAPFilterInvalid):
 		return fiber.NewError(fiber.StatusUnprocessableEntity, "The sync did not run, so nobody was deactivated by it: "+
 			strings.TrimPrefix(err.Error(), "ldap: ")+". Correct the filter in the directory settings and save them.")
@@ -857,10 +952,7 @@ func (h *LDAPHandler) syncConfig(ctx context.Context, id uuid.UUID, ackMissing i
 	if err := auth.ValidateFilters(cfg.UserFilter, cfg.GroupFilter); err != nil {
 		return res, err
 	}
-	var client ldapDirectory = auth.NewLDAPClient(ldapCfg)
-	if h.directory != nil {
-		client = h.directory(ldapCfg)
-	}
+	client := h.directoryOf(ldapCfg)
 
 	ldapUsers, err := h.queries.ListLDAPUsers(ctx, cfg.ID)
 	if err != nil {
@@ -1289,7 +1381,7 @@ func (h *LDAPHandler) RunScheduledSync(ctx context.Context) {
 	failure := ""
 	if err != nil {
 		failure = ldapFailureClass(err)
-		slog.Warn("LDAP sync: the scheduled sync stopped", "config_id", cfg.ID, "reason", failure)
+		slog.Warn("LDAP sync: the scheduled sync stopped", "config_id", cfg.ID, "reason", failure, "error", err)
 	}
 	actx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()

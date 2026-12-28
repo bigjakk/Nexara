@@ -14,6 +14,9 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
+	"github.com/bigjakk/nexara/internal/auth"
+	"github.com/bigjakk/nexara/internal/crypto"
+	db "github.com/bigjakk/nexara/internal/db/generated"
 )
 
 // newLDAPTestApp mounts the LDAP routes with a nil queries handle.
@@ -264,5 +267,70 @@ func TestLDAPCreate_AFilterThatDoesNotCompileIsRefusedNamingIt(t *testing.T) {
 	status, raw := doLDAPRequest(t, app, http.MethodPost, "/ldap/configs", "admin", body)
 	if status != http.StatusBadRequest || !strings.Contains(raw, "user_filter") {
 		t.Errorf("status %d, body %s; want 400 naming user_filter", status, raw)
+	}
+}
+
+// TestLDAPProbe: a test of unsaved settings uses what was sent, and sends the stored bind password
+// only where a save would let it go: to the address it was saved for, over no weaker a connection
+// unless that is confirmed, and never for a configuration the request does not name. What is left
+// out gets a save's defaults.
+func TestLDAPProbe(t *testing.T) {
+	t.Parallel()
+	stored, err := crypto.Encrypt("stored-secret", testEncryptionKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const saved, moved = "ldaps://dc.example.com:636", "ldaps://dc.example.com:3269"
+	id := uuid.New()
+	for _, tc := range []struct {
+		name, body string
+		status     int
+		want       string // in the answer
+		password   string // what reached the directory, when anything did
+		audited    int    // redirect refusals
+	}{
+		{"the stored password goes to the address it was saved for", `"config_id":"` + id.String() + `","server_url":"` + saved + `"`, 200, `"success":true`, "stored-secret", 0},
+		{"a typed password goes to a new address", `"config_id":"` + id.String() + `","server_url":"` + moved + `","bind_password":"typed"`, 200, `"success":true`, "typed", 0},
+		{"the stored password never does", `"config_id":"` + id.String() + `","server_url":"` + moved + `"`, 400, "re-entering the bind password", "", 1},
+		{"a weaker connection is confirmed first", `"config_id":"` + id.String() + `","server_url":"` + saved + `","skip_tls_verify":true`, 422, confirmInsecureLDAPTransport, "", 0},
+		{"and tried once it is", `"config_id":"` + id.String() + `","server_url":"` + saved + `","skip_tls_verify":true,"acknowledge_insecure_tls":true`, 200, `"success":true`, "stored-secret", 0},
+		{"a new directory borrows no stored password", `"server_url":"` + saved + `"`, 200, `"success":true`, "", 0},
+		{"a filter that does not compile", `"server_url":"` + saved + `","user_filter":"(uid={{username}}"`, 400, "user_filter", "", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			store := newEpochStore()
+			store.ldapConfig = &db.LdapConfig{ID: id, ServerUrl: saved, BindPasswordEncrypted: stored}
+			a := newEpochApp(t, store, epochOptions{})
+			var dialled *auth.LDAPConfig
+			h := &LDAPHandler{queries: a.users.queries, encryptionKey: testEncryptionKey, directory: func(cfg auth.LDAPConfig) ldapDirectory {
+				dialled = &cfg
+				return fakeDirectory{}
+			}}
+			mirror := ldapCreateMirror(t)
+			mirror["search_base_dn"] = apischema.Property{Type: apischema.String, Optional: true}
+			mirror["config_id"] = apischema.Property{Type: apischema.String, Optional: true, Format: "uuid"}
+			mirror["test_username"] = apischema.Property{Type: apischema.String, Optional: true}
+			app := fiber.New(fiber.Config{ErrorHandler: testErrorHandler})
+			app.Use(func(c fiber.Ctx) error {
+				c.Locals("user_id", uuid.New())
+				return c.Next()
+			})
+			app.Post("/ldap/configs/probe", withRequestParams(t, mirror, nil, h.Probe))
+
+			status, body := doLDAPRequest(t, app, http.MethodPost, "/ldap/configs/probe", "", "{"+tc.body+"}")
+			if status != tc.status || !strings.Contains(body, tc.want) {
+				t.Errorf("answered %d %s, want %d with %q", status, body, tc.status, tc.want)
+			}
+			if (dialled != nil) != (tc.status == 200) || dialled != nil && (dialled.BindPassword != tc.password || dialled.UsernameAttribute != "uid" || dialled.UserFilter == "") {
+				t.Errorf("the directory was asked with %+v, want password %q, the default search and only after a 200", dialled, tc.password)
+			}
+			if rows, _ := auditOf(a, "ldap_credential_redirect_refused"); len(rows) != tc.audited {
+				t.Errorf("%d redirect refusals audited, want %d", len(rows), tc.audited)
+			}
+			if rows, _ := auditOf(a, "ldap_config_tested"); (len(rows) == 1) != (tc.password == "stored-secret") {
+				t.Errorf("%d tests audited, want one exactly when the stored password was used", len(rows))
+			}
+		})
 	}
 }

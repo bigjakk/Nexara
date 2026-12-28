@@ -15,7 +15,7 @@ import (
 // ALL 7 of LDAPHandler's routes; nothing in this domain was left legacy. See
 // vmRouteCount in registry_vms_test.go for why the registry total is a sum of
 // per-domain constants.
-const ldapRouteCount = 7
+const ldapRouteCount = 8
 
 const testLDAPConfigID = "e5f6a7b8-0000-4000-8000-000000000066"
 
@@ -24,13 +24,14 @@ const testLDAPConfigID = "e5f6a7b8-0000-4000-8000-000000000066"
 // `git show HEAD:internal/api/handlers/ldap.go` at commit 357be6f.
 //
 // All seven made exactly one static, unconditional requirePerm(c, "manage",
-// "user") call as their first statement: 7 in, 7 out, none kept.
+// "user") call as their first statement: 7 in, 7 out, none kept. The probe came later, declared.
 var ldapLegacyPermissions = map[string]string{
 	"GET /api/v1/ldap/configs":           "manage:user",
 	"POST /api/v1/ldap/configs":          "manage:user",
 	"GET /api/v1/ldap/configs/:id":       "manage:user",
 	"PUT /api/v1/ldap/configs/:id":       "manage:user",
 	"DELETE /api/v1/ldap/configs/:id":    "manage:user",
+	"POST /api/v1/ldap/configs/probe":    "manage:user",
 	"POST /api/v1/ldap/configs/:id/test": "manage:user",
 	"POST /api/v1/ldap/configs/:id/sync": "manage:user",
 }
@@ -44,6 +45,7 @@ var ldapRoutesOutsideTheClusterCheckShape = map[string]string{
 	"GET /api/v1/ldap/configs/:id":       "a directory config is instance-wide; the path names no cluster",
 	"PUT /api/v1/ldap/configs/:id":       "a directory config is instance-wide; the path names no cluster",
 	"DELETE /api/v1/ldap/configs/:id":    "a directory config is instance-wide; the path names no cluster",
+	"POST /api/v1/ldap/configs/probe":    "a directory config is instance-wide; the path names no cluster",
 	"POST /api/v1/ldap/configs/:id/test": "a directory config is instance-wide; the path names no cluster",
 	"POST /api/v1/ldap/configs/:id/sync": "a directory config is instance-wide; the path names no cluster",
 }
@@ -447,5 +449,17 @@ func TestEveryLDAPEndpointIsDocumented(t *testing.T) {
 		if e.Group != "Authentication" {
 			t.Errorf("%s declares group %q, want %q", key, e.Group, "Authentication")
 		}
+	}
+}
+
+// TestLDAPProbeNeedsNoSearchBase: the form sends an empty search base until it is filled in, and a
+// connection can be tested before that.
+func TestLDAPProbeNeedsNoSearchBase(t *testing.T) {
+	cap := &capture{}
+	app := newRegistryApp(t, noAuth(), probeLDAPEndpoint(t, fiber.MethodPost, ldapConfigScope+"/probe", cap))
+	status, _ := send(t, app, jsonRequest(fiber.MethodPost, ldapConfigScope+"/probe",
+		`{"server_url":"ldaps://ldap.example.com:636","search_base_dn":""}`))
+	if !cap.called {
+		t.Errorf("an empty search base answered %d before the handler", status)
 	}
 }

@@ -25,6 +25,7 @@ import (
 	"github.com/bigjakk/nexara/internal/events"
 	"github.com/bigjakk/nexara/internal/logfile"
 	"github.com/bigjakk/nexara/internal/loglevel"
+	"github.com/bigjakk/nexara/internal/notifications"
 	"github.com/bigjakk/nexara/internal/portal"
 	"github.com/bigjakk/nexara/internal/portalmove"
 	"github.com/bigjakk/nexara/internal/proxmox"
@@ -581,11 +582,13 @@ func (s *Server) registerSettingsAndKeys(d *serverDeps) {
 			s.portalRestoreHandler = handlers.NewPortalRestoreHandler(d.pool, d.queries, d.encryptionKey, d.eventPub)
 		}
 		// The test email needs the channel's decryption key; without one it answers 409.
+		// The staff channel's test answers 503.
 		var mailer portal.Mailer
+		var registry *notifications.Registry
 		if d.hasCrypto() {
-			mailer = &portal.SMTPMailer{Q: d.queries, EncryptionKey: d.encryptionKey}
+			mailer, registry = &portal.SMTPMailer{Q: d.queries, EncryptionKey: d.encryptionKey}, d.app.NotifyRegistry
 		}
-		s.portalAdminHandler = handlers.NewPortalAdminHandler(d.pool, d.queries, d.eventPub, mailer)
+		s.portalAdminHandler = handlers.NewPortalAdminHandler(d.pool, d.queries, d.eventPub, mailer, registry, d.encryptionKey)
 		s.portalStaffHandler = handlers.NewPortalStaffHandler(d.pool, d.queries, d.eventPub, mailer, d.encryptionKey)
 		s.portalConsoleHandler = handlers.NewPortalConsoleHandler(d.queries, d.jwt, d.eventPub)
 		s.portalPeopleHandler = handlers.NewPortalPeopleHandler(d.pool, d.queries, d.eventPub, mailer)

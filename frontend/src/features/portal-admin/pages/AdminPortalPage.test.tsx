@@ -567,35 +567,56 @@ describe("AdminPortalPage", () => {
     expect(screen.queryByText("linux02")).toBeNull();
   });
 
-  // 409 and 502 are the two answers the test mail has besides success.
+  // Each channel has its own test, which says where it went or why it did not, and which waits for
+  // Save while another channel is picked.
   it.each([
-    [200, { sent: true }, "A test email was sent to your address."],
     [
-      409,
-      { error: "invites_not_set_up", message: "x" },
-      "mail channel must be set",
+      "Mail channel",
+      "Send a test email",
+      "test-mail",
+      200,
+      { sent: true, sent_to: "alice@example.com" },
+      /^Sent to alice@example\.com\./,
     ],
-    [502, { error: "send_failed", message: "x" }, "could not be sent"],
-  ])("a test email answered %i is reported", async (status, body, sentence) => {
-    stubApi(
-      {
-        [SETTINGS]: { ...settings, enabled: true },
-        "/api/v1/notification-channels": listOf([]),
-        "/api/v1/portal-admin/machines": listOf([]),
-      },
-      {
-        [`POST ${SETTINGS}/test-mail`]: () =>
-          new Response(JSON.stringify(body), {
-            status,
-            headers: { "Content-Type": "application/json" },
-          }),
-      },
-    );
-    const user = userEvent.setup();
-    renderWithProviders(<AdminPortalPage />);
-    await user.click(
-      await screen.findByRole("button", { name: "Send a test email" }),
-    );
-    expect(await screen.findByText(new RegExp(sentence))).toBeInTheDocument();
-  });
+    [
+      "Tell staff through",
+      "Send a test notice",
+      "test-notice",
+      200,
+      { sent: true, sent_to: "email-a" },
+      /^Sent through email-a\./,
+    ],
+    [
+      "Tell staff through",
+      "Send a test notice",
+      "test-notice",
+      502,
+      { error: "send_failed", message: "Not delivered: timed out" },
+      /timed out/,
+    ],
+  ])(
+    "%s: %s answered on %s with %i is reported",
+    async (label, button, path, status, body, sentence) => {
+      const api = stub(
+        {
+          [`POST ${SETTINGS}/${path}`]: () =>
+            new Response(JSON.stringify(body), {
+              status,
+              headers: { "Content-Type": "application/json" },
+            }),
+        },
+        { mail_channel_id: "a", staff_channel_id: "a" },
+      );
+      const user = userEvent.setup();
+      renderWithProviders(<AdminPortalPage />);
+      await user.click(await screen.findByRole("button", { name: button }));
+      expect(await screen.findByText(sentence)).toBeInTheDocument();
+      expect(api.writes()).toEqual([`POST ${SETTINGS}/${path}`]);
+
+      await user.click(screen.getByLabelText(label));
+      await user.click(screen.getByRole("option", { name: "None" }));
+      expect(screen.getByRole("button", { name: button })).toBeDisabled();
+      expect(screen.queryByText(sentence)).not.toBeInTheDocument();
+    },
+  );
 });

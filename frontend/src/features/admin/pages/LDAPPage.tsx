@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, type ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -42,15 +42,22 @@ import {
   useDeleteLDAPConfig,
   useTestLDAPConnection,
   useSyncLDAP,
+  type LDAPProbeRequest,
 } from "../api/ldap-queries";
 import { useRoles } from "../api/rbac-queries";
-import type { LDAPConfig, LDAPConfigRequest } from "@/types/api";
+import type {
+  LDAPConfig,
+  LDAPConfigRequest,
+  LDAPTestResponse,
+} from "@/types/api";
+import { ldapPortMismatch } from "../lib/ldap-port";
 import {
   confirmRequiredFromError,
   confirmDetailString,
   type ConfirmRequired,
 } from "@/lib/confirm-gate";
 import { ConfirmRequiredWarning } from "@/components/ConfirmRequiredWarning";
+import { WarningCallout } from "@/components/WarningCallout";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { describeError } from "@/lib/api-error";
 import { DateTime } from "@/components/DateTime";
@@ -176,9 +183,11 @@ export function LDAPPage() {
   const [isNew, setIsNew] = useState(false);
   const [directoryType, setDirectoryType] = useState<DirectoryType>("openldap");
   const [testUsername, setTestUsername] = useState("");
-  const [testResult, setTestResult] = useState<{
-    success: boolean;
-    message: string;
+  // The last test's answer, or the prompt it was refused with, and the form it was about.
+  const [tested, setTested] = useState<{
+    form: string;
+    result?: LDAPTestResponse;
+    confirm?: ConfirmRequired;
   } | null>(null);
   const [syncResult, setSyncResult] = useState<string | null>(null);
   // A sync the mass-miss rule stopped, which the operator can repeat on purpose.
@@ -236,7 +245,7 @@ export function LDAPPage() {
   // would submit whichever config is open now, carrying an acknowledgement the
   // operator gave for a different directory.
   const clearFeedback = () => {
-    setTestResult(null);
+    setTested(null);
     setSyncResult(null);
     setSyncWarning(null);
     setTransportWarning(null);
@@ -272,6 +281,19 @@ export function LDAPPage() {
     }
     return mapping;
   };
+
+  const portMismatch = ldapPortMismatch(form.server_url);
+
+  // What Test sends: the form as it stands, saved or not. An answer is shown only while the form
+  // still says what was tested, so it never reads as one about a later edit.
+  const probe: LDAPProbeRequest = {
+    ...form,
+    group_role_mapping: buildMappingFromRows(),
+    ...(editingId ? { config_id: editingId } : {}),
+    ...(testUsername ? { test_username: testUsername } : {}),
+  };
+  const testedForm = JSON.stringify(probe);
+  const shownTest = tested?.form === testedForm ? tested : null;
 
   // Which config a save belongs to, so a mutation that settles after the
   // operator has switched configs cannot leave its prompt on a different one.
@@ -351,29 +373,42 @@ export function LDAPPage() {
     save(false);
   };
 
-  const handleTest = () => {
-    if (!editingId) return;
-    setTestResult(null);
-    const testPayload: { id: string; test_username?: string } = {
-      id: editingId,
-    };
-    if (testUsername) {
-      testPayload.test_username = testUsername;
-    }
-    settle(testConnection.mutateAsync(testPayload), {
-      action: t("ldapPage.testingAction", {
-        name: activeConfig?.name ?? form.name,
+  const handleTest = (acknowledgeInsecureTLS = false) => {
+    const about = { form: testedForm };
+    setTested(null);
+    settle(
+      testConnection.mutateAsync({
+        ...probe,
+        ...(acknowledgeInsecureTLS ? { acknowledge_insecure_tls: true } : {}),
       }),
-      onSuccess: (result) => {
-        setTestResult(result);
+      {
+        action: t("ldapPage.testingAction", {
+          name: activeConfig?.name ?? form.name,
+        }),
+        onSuccess: (result) => {
+          setTested({ ...about, result });
+        },
+        onError: (err) => {
+          const confirm = confirmRequiredFromError(
+            err,
+            [INSECURE_LDAP_TRANSPORT],
+            saveTarget,
+          );
+          setTested(
+            confirm != null
+              ? { ...about, confirm }
+              : {
+                  ...about,
+                  result: {
+                    success: false,
+                    message:
+                      describeError(err) || t("authConfig.requestFailed"),
+                  },
+                },
+          );
+        },
       },
-      onError: (err) => {
-        setTestResult({
-          success: false,
-          message: describeError(err) || t("authConfig.requestFailed"),
-        });
-      },
-    });
+    );
   };
 
   const handleSync = (acknowledgeMissing?: number) => {
@@ -659,6 +694,11 @@ export function LDAPPage() {
                   }}
                   placeholder="ldap://ldap.example.com:389"
                 />
+                {portMismatch !== null && (
+                  <WarningCallout className="w-full">
+                    {t("ldapPage.portMismatch", { ...portMismatch })}
+                  </WarningCallout>
+                )}
               </SettingRow>
               <SettingRow
                 label={t("startTLS")}
@@ -729,6 +769,68 @@ export function LDAPPage() {
                   }
                   required={addressChanged}
                 />
+              </SettingRow>
+              <SettingRow
+                label={t("authConfig.testConnection")}
+                description={t("ldapPage.testConnectionDescription")}
+              >
+                <Input
+                  className="min-w-0 flex-1"
+                  aria-label={t("ldapPage.testUsername")}
+                  value={testUsername}
+                  onChange={(e) => {
+                    setTestUsername(e.target.value);
+                  }}
+                  placeholder={t("testUsernamePlaceholder")}
+                />
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    handleTest();
+                  }}
+                  disabled={testConnection.isPending || form.server_url === ""}
+                >
+                  {testConnection.isPending ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Plug className="h-4 w-4" />
+                  )}
+                  {t("common:test")}
+                </Button>
+                {shownTest?.result && (
+                  <div
+                    role="status"
+                    className="flex w-full items-start gap-2 text-sm"
+                  >
+                    {shownTest.result.success ? (
+                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-500" />
+                    ) : (
+                      <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+                    )}
+                    <span
+                      className={
+                        shownTest.result.success
+                          ? undefined
+                          : "text-destructive"
+                      }
+                    >
+                      {shownTest.result.message}
+                    </span>
+                  </div>
+                )}
+                {shownTest?.confirm && (
+                  <TransportWarning
+                    warning={shownTest.confirm}
+                    confirmLabel={t("ldapPage.testAnyway")}
+                    onConfirm={() => {
+                      handleTest(true);
+                    }}
+                    onCancel={() => {
+                      setTested(null);
+                    }}
+                    pending={testConnection.isPending}
+                  />
+                )}
               </SettingRow>
             </SettingsSection>
 
@@ -1003,7 +1105,9 @@ export function LDAPPage() {
                     const minutes = parseInt(e.target.value, 10);
                     setForm({
                       ...form,
-                      sync_interval_minutes: Number.isNaN(minutes) ? 60 : minutes,
+                      sync_interval_minutes: Number.isNaN(minutes)
+                        ? 60
+                        : minutes,
                     });
                   }}
                 />
@@ -1056,70 +1160,10 @@ export function LDAPPage() {
               )}
             </SettingsSection>
 
-            {/* Test connection: the saved configuration, not the edits above */}
-            {!isNew && editingId && (
-              <SettingsSection
-                title={t("authConfig.testConnection")}
-                description={t("authConfig.testConnectionDescription")}
-              >
-                <SettingRow
-                  label={t("ldapPage.testUsername")}
-                  description={t("ldapPage.optional")}
-                  htmlFor="ldap-test-username"
-                >
-                  <Input
-                    id="ldap-test-username"
-                    className="min-w-0 flex-1"
-                    value={testUsername}
-                    onChange={(e) => {
-                      setTestUsername(e.target.value);
-                    }}
-                    placeholder={t("testUsernamePlaceholder")}
-                  />
-                  <Button
-                    variant="outline"
-                    onClick={handleTest}
-                    disabled={testConnection.isPending}
-                  >
-                    {testConnection.isPending ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Plug className="h-4 w-4" />
-                    )}
-                    {t("common:test")}
-                  </Button>
-                </SettingRow>
-                {testResult && (
-                  <div className="flex items-start gap-2 pt-3.5 text-sm">
-                    {testResult.success ? (
-                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-500" />
-                    ) : (
-                      <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
-                    )}
-                    <span
-                      className={
-                        testResult.success ? undefined : "text-destructive"
-                      }
-                    >
-                      {testResult.message}
-                    </span>
-                  </div>
-                )}
-              </SettingsSection>
-            )}
-
             {transportWarning != null &&
               transportWarning.target === saveTarget && (
-                <ConfirmRequiredWarning
-                  title={
-                    confirmDetailString(transportWarning, "transport_kind") ===
-                    "cleartext"
-                      ? t("ldapPage.cleartextTitle")
-                      : t("ldapPage.unverifiedTitle")
-                  }
-                  message={t("ldapPage.transportMessage", {
-                    message: transportWarning.message,
-                  })}
+                <TransportWarning
+                  warning={transportWarning}
                   confirmLabel={
                     confirmDetailString(transportWarning, "transport_kind") ===
                     "cleartext"
@@ -1154,5 +1198,27 @@ export function LDAPPage() {
         )}
       </div>
     </div>
+  );
+}
+
+/** The prompt of a save or a test over a connection weaker than the stored one. */
+function TransportWarning({
+  warning,
+  ...prompt
+}: { warning: ConfirmRequired } & Omit<
+  ComponentProps<typeof ConfirmRequiredWarning>,
+  "title" | "message"
+>) {
+  const { t } = useTranslation("admin");
+  return (
+    <ConfirmRequiredWarning
+      title={
+        confirmDetailString(warning, "transport_kind") === "cleartext"
+          ? t("ldapPage.cleartextTitle")
+          : t("ldapPage.unverifiedTitle")
+      }
+      message={t("ldapPage.transportMessage", { message: warning.message })}
+      {...prompt}
+    />
   );
 }

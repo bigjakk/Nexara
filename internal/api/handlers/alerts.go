@@ -1816,6 +1816,31 @@ func (h *AlertHandler) DeleteChannel(c fiber.Ctx, p *apischema.Params) error {
 	return c.SendStatus(fiber.StatusNoContent)
 }
 
+// sendTestNotification sends payload through ch once and at once: no rate limit, retry or dead
+// letter, whoever pressed Test sees the answer. failure is the class of a send that failed, which
+// says nothing the target said (FailureClass); err is a send that never started.
+func sendTestNotification(ctx context.Context, registry *notifications.Registry, encryptionKey string, ch db.NotificationChannel, payload notifications.AlertPayload) (failure string, err error) {
+	if registry == nil {
+		return "", fiber.NewError(fiber.StatusServiceUnavailable, "Notification dispatchers not available")
+	}
+	dispatcher, ok := registry.Get(ch.ChannelType)
+	if !ok {
+		return "", fiber.NewError(fiber.StatusBadRequest, fmt.Sprintf("No dispatcher for channel type: %s", ch.ChannelType))
+	}
+	configJSON, err := crypto.Decrypt(ch.ConfigEncrypted, encryptionKey)
+	if err != nil {
+		return "", InternalError(err, "Failed to decrypt channel config")
+	}
+	config := json.RawMessage(configJSON)
+	if err := dispatcher.Send(notifications.ChannelContext(ctx, ch), config, payload); err != nil {
+		// The log gets the detail, its secrets cut out.
+		slog.Warn("notification channel test failed",
+			"channel_id", ch.ID, "channel_type", ch.ChannelType, "reason", notifications.FailureReason(err, config))
+		return notifications.FailureClass(err, config), nil
+	}
+	return "", nil
+}
+
 // TestChannel sends a test notification through a channel.
 func (h *AlertHandler) TestChannel(c fiber.Ctx, p *apischema.Params) error {
 	id, err := parseParamUUID(p.String("id"))
@@ -1828,21 +1853,7 @@ func (h *AlertHandler) TestChannel(c fiber.Ctx, p *apischema.Params) error {
 		return fiber.NewError(fiber.StatusNotFound, "Channel not found")
 	}
 
-	if h.registry == nil {
-		return fiber.NewError(fiber.StatusServiceUnavailable, "Notification dispatchers not available")
-	}
-
-	dispatcher, ok := h.registry.Get(ch.ChannelType)
-	if !ok {
-		return fiber.NewError(fiber.StatusBadRequest, fmt.Sprintf("No dispatcher for channel type: %s", ch.ChannelType))
-	}
-
-	configJSON, err := crypto.Decrypt(ch.ConfigEncrypted, h.encryptionKey)
-	if err != nil {
-		return InternalError(err, "Failed to decrypt channel config")
-	}
-
-	payload := notifications.AlertPayload{
+	failure, err := sendTestNotification(c.Context(), h.registry, h.encryptionKey, ch, notifications.AlertPayload{
 		RuleName:        "Test Alert Rule",
 		RuleID:          "00000000-0000-0000-0000-000000000000",
 		Severity:        "warning",
@@ -1857,19 +1868,15 @@ func (h *AlertHandler) TestChannel(c fiber.Ctx, p *apischema.Params) error {
 		Message:         "This is a test notification from Nexara.",
 		FiredAt:         time.Now().UTC().Format(time.RFC3339Nano),
 		EscalationLevel: 0,
+	})
+	if err != nil {
+		return err
 	}
-
-	if err := dispatcher.Send(notifications.ChannelContext(c.Context(), ch), json.RawMessage(configJSON), payload); err != nil {
-		// The caller gets the failure's class, nothing the target said
-		// (FailureClass); the log the detail, its secrets cut out.
-		reason := notifications.FailureClass(err, json.RawMessage(configJSON))
-		slog.Warn("notification channel test failed",
-			"channel_id", id, "channel_type", ch.ChannelType,
-			"reason", notifications.FailureReason(err, json.RawMessage(configJSON)))
+	if failure != "" {
 		h.eventPub.ClusterEvent(c.Context(), "", events.KindAlertFired, "notification_channel", id.String(), "test_failed")
 		return c.Status(fiber.StatusBadGateway).JSON(fiber.Map{
 			"success": false,
-			"message": "The test notification was not delivered: " + reason,
+			"message": "The test notification was not delivered: " + failure,
 		})
 	}
 

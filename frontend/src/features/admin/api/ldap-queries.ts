@@ -85,21 +85,20 @@ export function useDeleteLDAPConfig() {
   });
 }
 
+/** A test of the settings in the form, saved or not. */
+export interface LDAPProbeRequest extends LDAPConfigRequest {
+  /** The configuration being edited: its stored bind password is used when none is typed. */
+  config_id?: string;
+  test_username?: string;
+}
+
 export function useTestLDAPConnection() {
   return useMutation({
     ...errorsHandledLocally,
-    mutationFn: ({
-      id,
-      test_username,
-    }: {
-      id: string;
-      test_username?: string;
-    }) =>
+    mutationFn: (body: LDAPProbeRequest) =>
       apiClient.post<LDAPTestResponse>(
-        apiPath`/api/v1/ldap/configs/${id}/test`,
-        {
-          test_username,
-        },
+        apiPath`/api/v1/ldap/configs/probe`,
+        body,
       ),
   });
 }

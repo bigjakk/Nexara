@@ -818,7 +818,7 @@ func TestAlertReads_HideUPSAlertsWithoutViewUps(t *testing.T) {
 	}
 }
 
-// failingDispatcher fails every send with err.
+// failingDispatcher answers every send with err.
 type failingDispatcher struct{ err error }
 
 func (failingDispatcher) Type() string { return "webhook" }

@@ -1,9 +1,11 @@
 package handlers
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -102,6 +104,8 @@ type fakeDirectory struct {
 	// entries, when set, is the entry each name finds; any other name finds nobody.
 	entries map[string]auth.LDAPUser
 }
+
+func (d fakeDirectory) TestConnection() error { return nil }
 
 func (d fakeDirectory) SearchUser(name string) (*auth.LDAPUser, error) {
 	if d.panic {
@@ -274,6 +278,23 @@ func TestScheduledSyncRoutine(t *testing.T) {
 				t.Errorf("routine = %t, want %t", got, tt.want)
 			}
 		})
+	}
+}
+
+// The log line of a scheduled sync that stopped carries the error itself: its class alone,
+// connection_failed, covers a wrong port, a refused certificate and a host that is down.
+// Not parallel: the logger is process-wide.
+func TestLDAPSync_TheLogSaysWhyAScheduledSyncStopped(t *testing.T) {
+	var logs bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	store := newEpochStore(db.User{ID: uuid.New(), Email: "alice@example.com", IsActive: true, AuthSource: "ldap"})
+	store.ldapConfig = &db.LdapConfig{ID: uuid.New(), Enabled: true, SyncIntervalMinutes: 60, UserFilter: mailFilter, EmailAttribute: "mail"}
+	_, h, _ := ldapSyncApp(t, store, &fakeDirectory{err: fmt.Errorf("%w: connection reset by peer", auth.ErrLDAPConnection)})
+	h.RunScheduledSync(context.Background())
+	if !strings.Contains(logs.String(), "reason=connection_failed") || !strings.Contains(logs.String(), "connection reset by peer") {
+		t.Errorf("the log says %q, want the class and the error", logs.String())
 	}
 }
 

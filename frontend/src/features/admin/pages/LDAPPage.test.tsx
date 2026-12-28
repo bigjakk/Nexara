@@ -422,6 +422,62 @@ describe("an LDAP configuration save that settles", () => {
   );
 });
 
+describe("Test", () => {
+  const PROBE_URL = "/api/v1/ldap/configs/probe";
+
+  // It once tested the saved address while the form showed another, and passed.
+  it("tests the form before it is saved, and drops the answer when the form changes", async () => {
+    const user = userEvent.setup();
+    mockedPost.mockResolvedValueOnce({ success: true, message: "Bound." });
+    renderPage();
+    await openEdit(user);
+    const url = screen.getByLabelText("Server URL");
+    await user.clear(url);
+    await user.type(url, "ldaps://ldap.example.com:389");
+    expect(
+      screen.getByText("ldaps:// normally uses port 636, not 389."),
+    ).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "Test" }));
+    expect(await screen.findByText("Bound.")).toBeVisible();
+    expect(mockedPost).toHaveBeenCalledWith(
+      PROBE_URL,
+      expect.objectContaining({
+        config_id: "ldap-01",
+        server_url: "ldaps://ldap.example.com:389",
+      }),
+    );
+    expect(mockedPut).not.toHaveBeenCalled();
+
+    await user.type(url, "0");
+    expect(screen.queryByText("Bound.")).not.toBeInTheDocument();
+  });
+
+  it("tests a new directory over a weaker connection once that is confirmed", async () => {
+    const user = userEvent.setup();
+    mockedPost.mockRejectedValueOnce(transportRefusal());
+    mockedPost.mockResolvedValueOnce({ success: true, message: "Bound." });
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "Add configuration" }),
+    );
+    await user.type(
+      await screen.findByLabelText("Server URL"),
+      "ldap://ldap.example.com:389",
+    );
+    await user.click(screen.getByRole("button", { name: "Test" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Test anyway" }),
+    );
+    expect(await screen.findByText("Bound.")).toBeVisible();
+    expect(mockedPost.mock.calls[0]?.[1]).not.toHaveProperty("config_id");
+    expect(mockedPost.mock.calls[1]).toEqual([
+      PROBE_URL,
+      expect.objectContaining({ acknowledge_insecure_tls: true }),
+    ]);
+  });
+});
+
 describe("a Sync Now the mass-miss rule stopped", () => {
   // The rule's 422 becomes a confirm naming the count, and only the confirm
   // repeats the sync, carrying that count as its acknowledgement.

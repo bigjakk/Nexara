@@ -61,7 +61,7 @@ import {
   useDetachGuestPortal,
   usePortalMachines,
   usePortalSettings,
-  useSendPortalTestMail,
+  useSendPortalTest,
   useUpdatePortalSettings,
 } from "../api/portal-admin-queries";
 
@@ -102,7 +102,6 @@ export function AdminPortalPage() {
 function AccessSection({ settings }: { settings: PortalSettings }) {
   const { t } = useTranslation("portal-admin");
   const update = useUpdatePortalSettings();
-  const testMail = useSendPortalTestMail();
   const settle = useSaveOutcome();
   const channels = useNotificationChannels();
   const emailChannels =
@@ -130,7 +129,6 @@ function AccessSection({ settings }: { settings: PortalSettings }) {
   const [error, setError] = useState<unknown>(null);
   const [saved, setSaved] = useState(false);
   const [insecure, setInsecure] = useState<ConfirmRequired | null>(null);
-  const [testResult, setTestResult] = useState<string | null>(null);
 
   const dirty =
     enabled !== settings.enabled ||
@@ -199,22 +197,6 @@ function AccessSection({ settings }: { settings: PortalSettings }) {
   };
 
   const fields = fieldErrorsOf(error);
-  const sendTest = () => {
-    setTestResult(null);
-    settle(testMail.mutateAsync(), {
-      action: "Sending the test email",
-      onSuccess: () => {
-        setTestResult(t("page.testMailSent"));
-      },
-      onError: (e) => {
-        setTestResult(
-          e instanceof ApiClientError && e.body.error === "invites_not_set_up"
-            ? t("notSetUp")
-            : t("page.testMailFailed"),
-        );
-      },
-    });
-  };
 
   return (
     <SettingsSection title={t("page.access")}>
@@ -298,6 +280,11 @@ function AccessSection({ settings }: { settings: PortalSettings }) {
           </SelectContent>
         </Select>
         <FieldError message={fields["mail_channel_id"]} />
+        <ChannelTest
+          key={loaded.mail}
+          kind="mail"
+          held={channel !== loaded.mail}
+        />
       </SettingRow>
       <SettingRow
         label={t("page.staffChannel")}
@@ -321,6 +308,11 @@ function AccessSection({ settings }: { settings: PortalSettings }) {
         {nobodyTold && (
           <WarningCallout>{t("page.staffChannelNone")}</WarningCallout>
         )}
+        <ChannelTest
+          key={loaded.staff}
+          kind="notice"
+          held={staff !== loaded.staff || nobodyTold}
+        />
       </SettingRow>
       <SettingsFooter>
         {error !== null && Object.keys(fields).length === 0 && (
@@ -333,19 +325,6 @@ function AccessSection({ settings }: { settings: PortalSettings }) {
             {t("page.saved")}
           </span>
         )}
-        {testResult !== null && (
-          <span role="status" className="text-sm text-muted-foreground">
-            {testResult}
-          </span>
-        )}
-        {/* The test goes by the saved settings, so unsaved edits hold it. */}
-        <Button
-          variant="outline"
-          onClick={sendTest}
-          disabled={dirty || testMail.isPending}
-        >
-          {t("page.testMail")}
-        </Button>
         <Button
           onClick={() => {
             save();
@@ -359,6 +338,59 @@ function AccessSection({ settings }: { settings: PortalSettings }) {
         </Button>
       </SettingsFooter>
     </SettingsSection>
+  );
+}
+
+/**
+ * The test of one channel, beside the channel it tests: the mail channel's goes to the caller's own
+ * address, the staff channel's is a notice as staff would get it. It goes by the saved channel, so
+ * another choice holds it and hides what the last test said.
+ */
+function ChannelTest({
+  kind,
+  held,
+}: {
+  kind: "mail" | "notice";
+  held: boolean;
+}) {
+  const { t } = useTranslation("portal-admin");
+  const test = useSendPortalTest(kind);
+  const settle = useSaveOutcome();
+  const [result, setResult] = useState<string | null>(null);
+
+  const send = () => {
+    setResult(null);
+    settle(test.mutateAsync(), {
+      action:
+        kind === "mail" ? "Sending the test email" : "Sending the test notice",
+      onSuccess: ({ sent_to }) => {
+        setResult(
+          kind === "mail"
+            ? t("page.testMailSent", { address: sent_to })
+            : t("page.testNoticeSent", { channel: sent_to }),
+        );
+      },
+      onError: (e) => {
+        setResult(describeError(e) || t("common:requestFailed"));
+      },
+    });
+  };
+
+  return (
+    <>
+      <Button
+        variant="outline"
+        onClick={send}
+        disabled={held || test.isPending}
+      >
+        {t(kind === "mail" ? "page.testMail" : "page.testNotice")}
+      </Button>
+      {result !== null && !held && (
+        <span role="status" className="w-full text-sm text-muted-foreground">
+          {result}
+        </span>
+      )}
+    </>
   );
 }
 

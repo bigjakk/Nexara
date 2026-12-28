@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -21,6 +22,7 @@ import (
 	"github.com/bigjakk/nexara/internal/auth"
 	"github.com/bigjakk/nexara/internal/crypto"
 	db "github.com/bigjakk/nexara/internal/db/generated"
+	"github.com/bigjakk/nexara/internal/notifications"
 	"github.com/bigjakk/nexara/internal/portal"
 )
 
@@ -455,13 +457,52 @@ func TestPortalSettings(t *testing.T) {
 			t.Errorf("without a channel = %d %v, want 409 invites_not_set_up", status, body)
 		}
 		put(a, `{"mail_channel_id":"`+chanID.String()+`"}`)
-		if status, body := send(); status != http.StatusOK || body["sent"] != true || len(a.mail.to) != 1 || a.mail.to[0] != caller.Email {
+		if status, body := send(); status != http.StatusOK || body["sent"] != true || body["sent_to"] != caller.Email || len(a.mail.to) != 1 || a.mail.to[0] != caller.Email {
 			t.Errorf("with a channel = %d %v to %v, want 200 sent to the caller", status, body, a.mail.to)
 		}
 		a.mail.err = errTestSMTP
 		status, body := send()
 		if status != http.StatusBadGateway || body["error"] != "send_failed" || messageOf(body) != portalTestMailFailed || strings.Contains(messageOf(body), errTestSMTP.Error()) {
 			t.Errorf("a failing server = %d %v, want 502 with the fixed message", status, body)
+		}
+	})
+
+	t.Run("the test notice goes through the staff channel, not the mail channel", func(t *testing.T) {
+		t.Parallel()
+		config, err := crypto.Encrypt(`{"url":"https://hooks.example.com/PROBE-SECRET"}`, testEncryptionKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a := newApp(t)
+		hookID := uuid.New()
+		hook := db.NotificationChannel{ID: hookID, Name: "hook01", Enabled: true, ChannelType: "webhook", ConfigEncrypted: config}
+		a.store.putChannel(hookID, hook)
+		reg := notifications.NewRegistry()
+		a.portalAdmin.registry, a.portalAdmin.encryptionKey = reg, testEncryptionKey
+		send := func(answer error) (int, map[string]any) {
+			reg.Register(failingDispatcher{err: answer})
+			resp := a.send(t, http.MethodPost, "/portal-admin/settings/test-notice", "", map[string]string{"X-Test-Acting-User": uuid.NewString()}, 20*time.Second)
+			return resp.StatusCode, decodeObject(t, resp)
+		}
+		put(a, `{"mail_channel_id":"`+chanID.String()+`"}`)
+		if status, body := send(nil); status != http.StatusConflict || body["error"] != "staff_channel_not_set_up" {
+			t.Errorf("with only a mail channel = %d %v, want 409 staff_channel_not_set_up", status, body)
+		}
+		put(a, `{"staff_channel_id":"`+hookID.String()+`"}`)
+		if status, body := send(nil); status != http.StatusOK || body["sent_to"] != "hook01" || len(a.mail.to) != 0 {
+			t.Errorf("with a staff channel = %d %v, mail to %v; want 200 through hook01 alone", status, body, a.mail.to)
+		}
+		status, body := send(errors.New("dial https://hooks.example.com/PROBE-SECRET: refused"))
+		if status != http.StatusBadGateway || body["error"] != "send_failed" || strings.Contains(messageOf(body), "PROBE-SECRET") {
+			t.Errorf("a failing channel = %d %v, want 502 and nothing the target said", status, body)
+		}
+		hook.Enabled = false
+		a.store.putChannel(hookID, hook)
+		if status, _ := send(nil); status != http.StatusConflict {
+			t.Errorf("a channel since disabled = %d, want 409", status)
+		}
+		if rows, _ := auditOf(a, "portal_test_notice"); len(rows) != 1 {
+			t.Errorf("%d portal_test_notice rows, want the one that was sent", len(rows))
 		}
 	})
 }

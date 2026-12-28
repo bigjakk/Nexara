@@ -23,7 +23,7 @@ var ldapConfigIDParam = apischema.Property{
 	Description: "LDAP configuration identifier.",
 }
 
-// registerLDAPEndpoints declares all 7 of LDAPHandler's routes.
+// registerLDAPEndpoints declares all 8 of LDAPHandler's routes.
 //
 // Every one is a plain global Check on manage:user, which is the domain's own
 // shape rather than a simplification: a directory configuration decides who may
@@ -101,6 +101,19 @@ func registerLDAPEndpoints(reg *Registry, h *handlers.LDAPHandler) {
 	})
 	reg.Register(Endpoint{
 		Method: fiber.MethodPost,
+		Path:   ldapConfigScope + "/probe",
+		Description: "Test directory settings that are not saved: the body of a save, answered as " +
+			"POST /ldap/configs/:id/test is. config_id names the configuration being edited, whose stored bind password is used when " +
+			"bind_password is left out; with another server_url that is refused, as on a save, and a weaker " +
+			"connection than the stored one asks for acknowledge_insecure_tls. Stores nothing; a test that uses the " +
+			"stored password is audited as ldap_config_tested.",
+		Group:       "Authentication",
+		Permissions: globalCheck("manage", "user"),
+		Parameters:  ldapProbeParams(),
+		Handler:     h.Probe,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPost,
 		Path:   ldapConfigScope + "/:id/test",
 		Description: "Test a stored LDAP configuration: connect, bind, and — when test_username is given " +
 			"— search for that user and report their groups. Answers 200 with success=false rather than " +
@@ -109,9 +122,8 @@ func registerLDAPEndpoints(reg *Registry, h *handlers.LDAPHandler) {
 		Group:       "Authentication",
 		Permissions: globalCheck("manage", "user"),
 		Parameters: apischema.Properties{
-			"id": ldapConfigIDParam,
-			"test_username": optString(256, "<string>",
-				"Optional directory username to look up, so the search base and user filter are exercised too."),
+			"id":            ldapConfigIDParam,
+			"test_username": ldapTestUsernameParam,
 		},
 		Handler: h.TestConnection,
 	})
@@ -159,6 +171,28 @@ func registerLDAPEndpoints(reg *Registry, h *handlers.LDAPHandler) {
 		},
 		Handler: h.Sync,
 	})
+}
+
+var ldapTestUsernameParam = optString(256, "<string>",
+	"Optional directory username to look up, so the search base and user filter are exercised too.")
+
+// ldapProbeParams is a save's body and what a test adds. The search base may be missing: the
+// connection can be tested before the search is filled in.
+func ldapProbeParams() apischema.Properties {
+	params := ldapConfigParams(apischema.Properties{
+		"config_id": {
+			Type:        apischema.String,
+			Optional:    true,
+			Format:      "uuid",
+			Typetext:    "<uuid>",
+			Description: "The stored configuration being edited; left out for a new one.",
+		},
+		"test_username": ldapTestUsernameParam,
+	})
+	base := params["search_base_dn"]
+	base.Optional, base.MinLength = true, nil
+	params["search_base_dn"] = base
+	return params
 }
 
 // ldapConfigParams is the body both writes share — one struct in the handler,

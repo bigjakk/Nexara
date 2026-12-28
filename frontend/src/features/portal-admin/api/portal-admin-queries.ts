@@ -250,12 +250,13 @@ export function useUpdatePortalSettings() {
   });
 }
 
-export function useSendPortalTestMail() {
+/** Tests the saved mail channel, or the saved staff channel. */
+export function useSendPortalTest(kind: "mail" | "notice") {
   return useMutation({
     ...errorsHandledLocally,
     mutationFn: () =>
-      apiClient.post<{ sent: boolean }>(
-        apiPath`/api/v1/portal-admin/settings/test-mail`,
+      apiClient.post<{ sent: boolean; sent_to: string }>(
+        apiPath`/api/v1/portal-admin/settings/${`test-${kind}`}`,
       ),
   });
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/events"
+	"github.com/bigjakk/nexara/internal/notifications"
 	"github.com/bigjakk/nexara/internal/portal"
 )
 
@@ -31,12 +32,15 @@ type PortalAdminHandler struct {
 	queries  *db.Queries
 	eventPub *events.Publisher
 	mailer   portal.Mailer // nil: no encryption key, so no way to read a channel
+	// registry and encryptionKey send the test notice through the staff channel.
+	registry      *notifications.Registry
+	encryptionKey string
 }
 
 // NewPortalAdminHandler creates the handler. pool begins the settings
-// transaction; mailer sends the test email.
-func NewPortalAdminHandler(pool *pgxpool.Pool, queries *db.Queries, eventPub *events.Publisher, mailer portal.Mailer) *PortalAdminHandler {
-	h := &PortalAdminHandler{queries: queries, eventPub: eventPub, mailer: mailer}
+// transaction; mailer sends the test email, registry the test notice.
+func NewPortalAdminHandler(pool *pgxpool.Pool, queries *db.Queries, eventPub *events.Publisher, mailer portal.Mailer, registry *notifications.Registry, encryptionKey string) *PortalAdminHandler {
+	h := &PortalAdminHandler{queries: queries, eventPub: eventPub, mailer: mailer, registry: registry, encryptionKey: encryptionKey}
 	if pool != nil { // a nil *pgxpool.Pool in the interface would not compare equal to nil
 		h.pool = pool
 	}
@@ -427,7 +431,44 @@ func (h *PortalAdminHandler) TestMail(c fiber.Ctx, _ *apischema.Params) error {
 	}
 	details, _ := json.Marshal(map[string]any{})
 	AuditLog(c, h.queries, h.eventPub, pgtype.UUID{}, settingResourceType, "portal", "portal_test_mail", details)
-	return c.JSON(fiber.Map{"sent": true})
+	return c.JSON(fiber.Map{"sent": true, "sent_to": user.Email})
+}
+
+// TestNotice handles POST /api/v1/portal-admin/settings/test-notice: a fixed notice through the
+// staff channel, drawn as the ones a machine that needs staff sends (internal/portalnotice).
+func (h *PortalAdminHandler) TestNotice(c fiber.Ctx, _ *apischema.Params) error {
+	id, err := portal.StaffChannel(c.Context(), h.queries)
+	if err != nil {
+		return InternalError(err, "Failed to read the portal settings")
+	}
+	ch, err := h.queries.GetNotificationChannel(c.Context(), id)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return InternalError(err, "Failed to read the staff channel")
+	}
+	if err != nil || !ch.Enabled {
+		return c.Status(fiber.StatusConflict).JSON(fiber.Map{
+			"error": "staff_channel_not_set_up", "message": "No enabled channel is chosen under Tell staff through, so nobody is told.",
+		})
+	}
+	failure, err := sendTestNotification(c.Context(), h.registry, h.encryptionKey, ch, notifications.AlertPayload{
+		RuleName:     "Portal: test notice",
+		Severity:     "warning",
+		State:        "fired",
+		Metric:       "portal_test",
+		ResourceName: "Nexara",
+		Message:      "This is a test. Nexara tells you here when a customer's machine needs you.",
+		FiredAt:      time.Now().UTC().Format(time.RFC3339Nano),
+		DedupKey:     "nexara-portal-test",
+	})
+	if err != nil {
+		return err
+	}
+	if failure != "" {
+		return c.Status(fiber.StatusBadGateway).JSON(fiber.Map{"error": "send_failed", "message": "The test notice was not delivered: " + failure})
+	}
+	details, _ := json.Marshal(map[string]any{"channel": ch.Name})
+	AuditLog(c, h.queries, h.eventPub, pgtype.UUID{}, settingResourceType, "portal", "portal_test_notice", details)
+	return c.JSON(fiber.Map{"sent": true, "sent_to": ch.Name})
 }
 
 // portalInvitesNotSetUp is the 409 for a mail the install cannot send yet.

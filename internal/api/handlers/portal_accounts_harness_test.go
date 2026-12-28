@@ -427,6 +427,7 @@ func (a *epochApp) mountPortalAccounts(t *testing.T, app *fiber.App, rdb *redis.
 	app.Put("/notification-channels/:id", withRequestParams(t, updateParam, []string{"id"}, alerts.UpdateChannel))
 	app.Delete("/notification-channels/:id", withRequestParams(t, chanParam, []string{"id"}, alerts.DeleteChannel))
 	app.Post("/portal-admin/settings/test-mail", withRequestParams(t, apischema.Properties{}, nil, a.portalAdmin.TestMail))
+	app.Post("/portal-admin/settings/test-notice", withRequestParams(t, apischema.Properties{}, nil, a.portalAdmin.TestNotice))
 	app.Post("/rbac/users/:user_id/roles", withRequestParams(t, apischema.Properties{
 		"user_id":                    {Type: apischema.String, Format: "uuid", Source: apischema.SourcePath},
 		"role_id":                    {Type: apischema.String, Format: "uuid"},
