@@ -71,11 +71,11 @@ curl -fsSL https://raw.githubusercontent.com/bigjakk/Nexara/master/scripts/insta
 
 ```bash
 git clone https://github.com/bigjakk/Nexara.git && cd Nexara
-cp .env.example .env        # edit POSTGRES_PASSWORD at minimum
+cp .env.example .env && chmod 600 .env   # then edit POSTGRES_PASSWORD at minimum
 docker compose up -d
 ```
 
-Once `docker compose ps` shows Nexara healthy (about 15 seconds), open **http://localhost** and create your admin account. That's it.
+Once `docker compose ps` shows Nexara healthy (about 15 seconds), open **http://localhost** (from another machine, the host's address) and create your admin account. That's it.
 
 ### Connecting your first cluster
 
@@ -303,8 +303,8 @@ See [`.env.example`](.env.example) and the [Installation Guide](docs/installatio
 
 Nexara serves the UI, the API and its WebSockets on one port, so a proxy needs a single route. Behind one:
 
-- Set `TRUSTED_PROXIES` to the proxy's IP or CIDR, or every client shares the proxy's rate-limit bucket.
-- Forward WebSocket upgrades with a long read timeout, and allow unbuffered uploads as large as your biggest ISO.
+- Set `TRUSTED_PROXIES` to the proxy's IP or CIDR as Nexara sees it ([not `127.0.0.1`](docs/installation.md#client-addresses) for one on the Docker host), or every client shares the proxy's rate-limit bucket.
+- Forward WebSocket upgrades over HTTP/1.1 with a long read timeout, and allow unbuffered uploads as large as your biggest ISO.
 - Pass `/api/` paths through exactly as sent: no trailing-slash stripping or redirects, and no rewrite that changes the path.
 - Terminating TLS at the proxy: set `SECURE_COOKIES=always` and `WS_ALLOWED_ORIGINS=https://nexara.example.com`, and send HSTS from the proxy.
 

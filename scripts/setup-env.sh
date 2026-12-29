@@ -40,6 +40,7 @@ fi
 
 # Copy template
 cp "$EXAMPLE_FILE" "$ENV_FILE"
+chmod 600 "$ENV_FILE"  # before the secrets go in
 
 # Generate secrets
 JWT_SECRET=$(openssl rand -base64 32)

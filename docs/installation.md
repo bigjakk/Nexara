@@ -50,6 +50,7 @@ cd Nexara
 
 ```bash
 cp .env.example .env
+chmod 600 .env   # it will hold the database password
 ```
 
 Set a database password:
@@ -156,7 +157,7 @@ All configuration is via environment variables.
 | `PUID` | No | `1000` | User ID for the container process and data directory |
 | `PGID` | No | `1000` | Group ID for the container process and data directory |
 | `DATA_DIR` | No | Docker volumes | To the compose file: a host path that relocates **all** persistent state (PostgreSQL, Redis, app data) from named volumes to `db/`/`redis/`/`data/` subdirectories (e.g. an NFS mount). It is not forwarded: inside the container Nexara keeps its files (`.secrets.json` and `logs/`) in `/data/nexara`, the directory `DATA_DIR` names when you run the binary directly |
-| `TRUSTED_PROXIES` | **Yes for production behind a reverse proxy** | empty | Comma-separated IPs/CIDRs whose `X-Forwarded-For` is honored. Without it the rate limiters can't tell clients apart behind nginx/Traefik/Caddy. Examples: `127.0.0.1`, `10.0.0.0/8,172.16.0.0/12`. The proxy must append the client's bare IP address to the header, as nginx, Traefik and Caddy do; if it appends anything else (an address with a port, `unknown`), every client is counted as the proxy and they share one rate-limit bucket. Leave empty when Nexara is exposed directly. |
+| `TRUSTED_PROXIES` | **Yes for production behind a reverse proxy** | empty | Comma-separated IPs/CIDRs whose `X-Forwarded-For` is honored. Without it the rate limiters can't tell clients apart behind nginx/Traefik/Caddy. A proxy on the Docker host is not `127.0.0.1` here: see [Client addresses](#client-addresses). The proxy must append the client's bare IP address to the header, as nginx, Traefik and Caddy do; if it appends anything else (an address with a port, `unknown`), every client is counted as the proxy and they share one rate-limit bucket. Leave empty when Nexara is exposed directly. |
 | `PROXY_HEADER` | No | `X-Forwarded-For` | Header consulted for the client IP when the remote is on `TRUSTED_PROXIES`. Override only for non-standard upstreams. |
 | `WS_ALLOWED_ORIGINS` | **Recommended for production** | empty (allow all) | Comma-separated exact `Origin` values accepted on WebSocket upgrades (`/ws`, `/ws/console`, `/ws/vnc`, `/ws/portal`), e.g. `https://nexara.example.com`. Empty or `*` keeps the permissive default (fine for labs, warned at startup). |
 | `SECURE_COOKIES` | No | `auto` | `Secure` attribute on the refresh-token cookie: `auto` (set when the request is detected as HTTPS), `always` (recommended behind a TLS-terminating proxy), `never` (intentional plain-HTTP lab only). |
@@ -188,6 +189,7 @@ server {
         proxy_set_header X-Forwarded-Proto $scheme;
 
         # WebSocket support
+        proxy_http_version 1.1;    # the default only from nginx 1.29.7
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
         proxy_read_timeout 86400s;
@@ -231,12 +233,22 @@ Without the published port, `curl http://localhost/healthz` on the host no longe
 ### Uploads and connections
 
 - Set the proxy's maximum body size as large as your biggest ISO upload (Nexara streams uploads and sets no limit of its own), and turn request buffering off so the proxy streams them instead of spooling them to its own disk first.
-- Forward the WebSocket `Upgrade` headers, and give WebSocket connections a long read timeout.
+- Forward the WebSocket `Upgrade` headers over HTTP/1.1, and give WebSocket connections a long read timeout. A page that stays on **Reconnecting** means they do not get through.
 - Nexara closes a kept-alive connection after 3 minutes without a request. If you raise the proxy's idle timeout for its connections to Nexara, keep it under that; the nginx, Traefik and Caddy defaults (60 s, 90 s, 2 min) all are.
 
 ### Client addresses
 
-Set `TRUSTED_PROXIES` to the proxy's IP or CIDR (e.g. `127.0.0.1` or `10.0.0.0/8`). Without it every request appears to come from the proxy, so the per-IP auth, refresh and general rate limiters count every client as one and throttle them together. If the proxy uses a non-standard header, also set `PROXY_HEADER`.
+Set `TRUSTED_PROXIES` to the proxy's address as Nexara sees it, an IP or CIDR:
+
+| Where the proxy runs | `TRUSTED_PROXIES` |
+|---|---|
+| On the Docker host, connecting to `127.0.0.1` like the Nginx example, or in a container on Nexara's network | `172.16.0.0/12` |
+| On another machine, or on the Docker host but connecting to the host's own IP | That IP |
+| On the same host, with the Nexara binary run directly, outside Docker | `127.0.0.1` |
+
+A connection the Docker host makes to `127.0.0.1` reaches Nexara from the Docker network's gateway, such as `172.18.0.1`, so `127.0.0.1` never matches there. `172.16.0.0/12` is where Docker puts its networks by default. If your own network uses addresses in that range, give only the subnet that `docker network inspect nexara_default` shows, or a client with such an address could forge the one Nexara records. With a proxy on the host, also [bind the port to loopback](#publishing-only-the-proxy), so that no other machine reaches Nexara past the proxy.
+
+Without `TRUSTED_PROXIES` every request appears to come from the proxy, so the per-IP auth, refresh and general rate limiters count every client as one and throttle them together. If the proxy uses a non-standard header, also set `PROXY_HEADER`.
 
 ### Paths
 
@@ -267,14 +279,15 @@ With TLS terminated at the proxy, Nexara sees plain HTTP:
 
 ### 1. Create Your Admin Account
 
-Open `http://localhost` (or your configured domain) in a browser. On first run, you'll be redirected to the registration page. The first user created automatically receives the **Admin** role.
+Open `http://localhost` in a browser on the host itself, or `http://` and the host's address (or your configured domain) from another machine. On first run, you'll be redirected to the registration page. The first user created automatically receives the **Admin** role.
 
 ### 2. Add a Proxmox Cluster
 
 1. From the dashboard, click **Add cluster**
 2. Enter a display name and the API URL: `https://your-proxmox-host:8006`
-3. Click **Connect**. If the host uses a self-signed certificate, verify the
-   fingerprint that appears and accept it
+3. Click **Connect**. If the address is on a private network, as most are, click
+   **Continue with private address**. If the host uses a self-signed certificate,
+   verify the fingerprint that appears and accept it
 4. Choose how Nexara gets its credential:
    - **Create a token for me** (default) — enter a privileged Proxmox login
      (e.g. `root@pam`) and its password. Nexara signs in once, creates a
