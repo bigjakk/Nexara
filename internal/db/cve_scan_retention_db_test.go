@@ -11,6 +11,35 @@ import (
 	gen "github.com/bigjakk/nexara/internal/db/generated"
 )
 
+// The posture counts the nodes the latest completed scan has a message for: those it failed on
+// and those it read only in part. Not parallel: it shares the migrated test database.
+func TestClusterSecuritySummaryCountsIncompleteNodes(t *testing.T) {
+	env := setupMigration(t)
+	defer env.Cleanup()
+	migrateUp(t, env.Migrate)
+	cluster := uuid.MustParse("c7e50000-0000-4000-8000-000000000003")
+	defer func() {
+		_, _ = env.Pool.Exec(context.Background(), `DELETE FROM clusters WHERE id = $1`, cluster)
+	}()
+	if _, err := env.Pool.Exec(env.Ctx, `WITH c AS (
+			INSERT INTO clusters (id, name, api_url, token_id, token_secret_encrypted)
+			VALUES ($1, 'cluster01', 'https://192.0.2.10:8006', 'tok', 'enc') RETURNING id),
+		s AS (
+			INSERT INTO cve_scans (cluster_id, status, created_at)
+			SELECT c.id, 'completed', v.at FROM c, (VALUES (now()), (now() - interval '1 day')) v(at)
+			RETURNING id, created_at)
+		INSERT INTO cve_scan_nodes (scan_id, node_id, node_name, status, error_message)
+		SELECT s.id, gen_random_uuid(), v.name, v.status, v.message
+		FROM s, (VALUES ('pve-01', 'completed', NULL), ('pve-02', 'completed', 'read in part'), ('pve-03', 'failed', 'no route')) v(name, status, message)`,
+		cluster); err != nil {
+		t.Fatal(err)
+	}
+	got, err := gen.New(env.Pool).GetClusterSecuritySummary(env.Ctx, cluster)
+	if err != nil || got.IncompleteNodes != 2 {
+		t.Errorf("%d incomplete nodes (%v), want 2", got.IncompleteNodes, err)
+	}
+}
+
 // A cluster keeps its newest scans and loses the rest, but never its latest
 // completed scan, without which the posture card reads "no scans" and 100, nor
 // one the scanner is still writing. Not parallel: it shares the migrated test

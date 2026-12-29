@@ -2,8 +2,10 @@ package scanner
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"reflect"
 	"testing"
 	"time"
@@ -18,6 +20,7 @@ func TestMatchUpdates(t *testing.T) {
 	libssl3 := proxmox.AptUpdate{Package: "libssl3", Origin: "Debian", OldVersion: "3.0.1-1", NewVersion: "3.0.2-1"}
 	cases := []struct {
 		name       string
+		noTracker  bool           // no copy of the tracker, and none can be fetched
 		changelogs fakeChangelogs // a package with none fails its fetch
 		updates    []proxmox.AptUpdate
 		want       []string // "package cve severity fixed in"
@@ -68,6 +71,17 @@ func TestMatchUpdates(t *testing.T) {
 			changelogs: fakeChangelogs{"linux-libc-dev=6.1.119-1": "linux (6.1.119-1) bookworm-security; urgency=high\n\n  * New upstream stable update.\n"},
 			updates:    []proxmox.AptUpdate{{Package: "linux-libc-dev", Origin: "Debian", Priority: "optional", OldVersion: "6.1.115-1", NewVersion: "6.1.119-1"}},
 		},
+		// Without the tracker most CVEs are missing, which read as fewer vulnerabilities
+		// until the node said so. With nothing pending there is nothing to miss.
+		{
+			name:       "a tracker that cannot be read is on the node",
+			noTracker:  true,
+			changelogs: fakeChangelogs{"libssl3=3.0.2-1": "openssl (3.0.2-1) bookworm-security; urgency=high\n\n  * Security fix.\n"},
+			updates:    []proxmox.AptUpdate{libssl3, {Package: "libbar1", Origin: "Proxmox", OldVersion: "2.0-1", NewVersion: "2.0-2"}},
+			want:       []string{`libssl3 SEC-libssl3 medium fixed in "3.0.2-1"`},
+			wantNote:   trackerGapNote + ". Changelog unavailable for 1 of 2 packages (libbar1); their CVEs may be incomplete",
+		},
+		{name: "nor is it needed with nothing pending", noTracker: true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -78,6 +92,12 @@ func TestMatchUpdates(t *testing.T) {
 				"foo":     {"CVE-2026-0002": {Releases: map[string]debianRelease{"bookworm": {Status: "resolved", FixedVersion: "1.0-2", Urgency: "high"}}}},
 			}
 			e.cveClient.trackerLoadedAt = time.Now()
+			if tc.noTracker {
+				e.cveClient.trackerData = nil
+				e.cveClient.httpClient = &http.Client{Transport: roundTrip(func() (*http.Response, error) {
+					return nil, errors.New("no route")
+				})}
+			}
 			e.cveClient.sourcesByRelease["bookworm"] = releaseSources{
 				sources: map[string]string{"libssl3": "openssl"}, checked: time.Now(), ok: true,
 			}

@@ -2793,7 +2793,7 @@ Each cluster is scanned automatically on its own interval — **every 24 hours**
 ### Security Posture
 
 The **Posture** panel shows:
-- **Posture score** — overall security rating (0-100), with **Nodes scanned**; the summary under the page's title gives the vulnerabilities found
+- **Posture score** — overall security rating (0-100), with **Nodes scanned**, which says how many of them the scan read only in part or failed on; the summary under the page's title gives the vulnerabilities found
 - **Critical**, **High**, **Medium**, **Low** and, when there are any, **Unknown** — vulnerability counts by severity
 
 Below it, **What to do** counts the latest scan's CVEs by SSVC band: **Act** and **Attend**, the bands described under [CVE Notifications](#cve-notifications), then **Track\*** and **Track**.
@@ -2890,7 +2890,7 @@ Nexara keeps each cluster's 20 newest scans, the number **Scan history** lists, 
 
 **The package changelog read.** Proxmox serves a changelog only to a token with `Sys.Modify` on the node, which `PVEAdmin` does not hold (see [API Token Requirements](#api-token-requirements)). Without it Nexara still scans, from the tracker alone. The scan stays **completed**, and the node's row in **Node results** reads `Changelog unavailable for N of M packages` and names up to five. CVEs only a changelog names, such as a Proxmox kernel's, are then missing, and a package is matched to the tracker under its own name instead of its source's.
 
-**Outbound access.** The Nexara server needs HTTPS to `security-tracker.debian.org` (the CVE data and the package-to-source list), `api.first.org` (EPSS) and `www.cisa.gov` (KEV), as well as to the Proxmox API. Without the tracker every security update shows as `SEC-<package>`. A failed EPSS or KEV lookup leaves a CVE without that signal rather than failing the scan, so its score is lower than it should be.
+**Outbound access.** The Nexara server needs HTTPS to `security-tracker.debian.org` (the CVE data and the package-to-source list), `api.first.org` (EPSS) and `www.cisa.gov` (KEV), as well as to the Proxmox API. Without the tracker every security update shows as `SEC-<package>` and the CVEs only the tracker names are missing: the node's row in **Node results** reads `The Debian Security Tracker could not be read`, and the reason is in Nexara's log. A copy up to 48 hours old is used first, without a message. A failed EPSS or KEV lookup leaves a CVE without that signal rather than failing the scan, so its score is lower than it should be.
 
 **A scan stuck running.** A scan that is still running or pending two hours after it started is marked **failed** with the message `scan abandoned (interrupted by restart or stuck >2h)`. The scheduler's minute check does this, after which a new scan can start.
 

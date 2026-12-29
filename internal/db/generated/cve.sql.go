@@ -170,6 +170,9 @@ SELECT
     s.track_count,
     s.total_nodes,
     s.scanned_nodes,
+    -- Nodes with a message: the scan failed on them, or could not read everything it needed.
+    (SELECT count(*) FROM cve_scan_nodes n
+     WHERE n.scan_id = s.id AND n.error_message IS NOT NULL)::int AS incomplete_nodes,
     s.started_at,
     s.completed_at
 FROM cve_scans s
@@ -179,23 +182,24 @@ LIMIT 1
 `
 
 type GetClusterSecuritySummaryRow struct {
-	ScanID         uuid.UUID          `json:"scan_id"`
-	Status         string             `json:"status"`
-	TotalVulns     int32              `json:"total_vulns"`
-	CriticalCount  int32              `json:"critical_count"`
-	HighCount      int32              `json:"high_count"`
-	MediumCount    int32              `json:"medium_count"`
-	LowCount       int32              `json:"low_count"`
-	UnknownCount   int32              `json:"unknown_count"`
-	KevCount       int32              `json:"kev_count"`
-	ActCount       int32              `json:"act_count"`
-	AttendCount    int32              `json:"attend_count"`
-	TrackStarCount int32              `json:"track_star_count"`
-	TrackCount     int32              `json:"track_count"`
-	TotalNodes     int32              `json:"total_nodes"`
-	ScannedNodes   int32              `json:"scanned_nodes"`
-	StartedAt      time.Time          `json:"started_at"`
-	CompletedAt    pgtype.Timestamptz `json:"completed_at"`
+	ScanID          uuid.UUID          `json:"scan_id"`
+	Status          string             `json:"status"`
+	TotalVulns      int32              `json:"total_vulns"`
+	CriticalCount   int32              `json:"critical_count"`
+	HighCount       int32              `json:"high_count"`
+	MediumCount     int32              `json:"medium_count"`
+	LowCount        int32              `json:"low_count"`
+	UnknownCount    int32              `json:"unknown_count"`
+	KevCount        int32              `json:"kev_count"`
+	ActCount        int32              `json:"act_count"`
+	AttendCount     int32              `json:"attend_count"`
+	TrackStarCount  int32              `json:"track_star_count"`
+	TrackCount      int32              `json:"track_count"`
+	TotalNodes      int32              `json:"total_nodes"`
+	ScannedNodes    int32              `json:"scanned_nodes"`
+	IncompleteNodes int32              `json:"incomplete_nodes"`
+	StartedAt       time.Time          `json:"started_at"`
+	CompletedAt     pgtype.Timestamptz `json:"completed_at"`
 }
 
 func (q *Queries) GetClusterSecuritySummary(ctx context.Context, clusterID uuid.UUID) (GetClusterSecuritySummaryRow, error) {
@@ -217,6 +221,7 @@ func (q *Queries) GetClusterSecuritySummary(ctx context.Context, clusterID uuid.
 		&i.TrackCount,
 		&i.TotalNodes,
 		&i.ScannedNodes,
+		&i.IncompleteNodes,
 		&i.StartedAt,
 		&i.CompletedAt,
 	)

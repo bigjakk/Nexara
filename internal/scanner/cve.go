@@ -296,7 +296,8 @@ func (e *Engine) runScan(ctx context.Context, clusterID, scanID uuid.UUID, nodes
 			VulnsFound:    nodeVulns,
 			PostureScore:  pgtype.Float4{Float32: postureScore, Valid: true},
 			// The scan history shows it beside the node, which still reads
-			// completed: the tracker lookup ran, on less than it should have.
+			// completed: the scan ran, on less than it should have. The posture
+			// counts these nodes (GetClusterSecuritySummary).
 			ErrorMessage: pgtype.Text{String: gapNote, Valid: gapNote != ""},
 			ScannedAt:    pgtype.Timestamptz{Time: now, Valid: true},
 		})
@@ -391,10 +392,19 @@ func aptUpdateInfos(updates []proxmox.AptUpdate) []AptUpdateInfo {
 	return infos
 }
 
+// trackerGapNote is a scan node's message when the Debian tracker could not be
+// read: the CVEs only it knows, and the severities it gives, are missing. The reason
+// is in the log, as it can name the resolver or proxy the server uses.
+const trackerGapNote = "The Debian Security Tracker could not be read; CVEs may be missing from this result"
+
 // matchUpdates finds the vulnerabilities among one node's pending updates and
-// returns them with the node's note, "" unless some changelogs could not be
-// read. release is the node's Debian codename, "" when unknown.
+// returns them with the node's note, "" unless the tracker or some changelogs
+// could not be read. release is the node's Debian codename, "" when unknown.
 func (e *Engine) matchUpdates(ctx context.Context, node, release string, updates []AptUpdateInfo, changelogs *changelogFetcher) (vulns []VulnResult, note string) {
+	if len(updates) == 0 {
+		return nil, "" // nothing to look up, so a feed that cannot be read misses nothing
+	}
+
 	// The tracker is keyed by source package: from its own binary list, else
 	// from each update's changelog. The changelog fetches are cached, so the
 	// augmentation below re-reads them for free.
@@ -412,6 +422,10 @@ func (e *Engine) matchUpdates(ctx context.Context, node, release string, updates
 		e.logger.Warn("CVE lookup failed, using update data only", "node", node, "error", err)
 		// Fall back to treating all security updates as vulns
 		vulns = securityUpdatesToVulns(updates)
+		if note != "" {
+			note = ". " + note
+		}
+		note = trackerGapNote + note
 	}
 
 	// Augment with CVEs extracted from each pending package's own

@@ -23,4 +23,12 @@ describe("PosturePanel", () => {
     expect(screen.queryByText("Posture score")).not.toBeInTheDocument();
     expect(screen.queryByText("100")).not.toBeInTheDocument();
   });
+
+  it("says how many nodes the scan read only in part", () => {
+    renderWithProviders(
+      <PosturePanel posture={posture({ incomplete_nodes: 2 })} canScan />,
+    );
+
+    expect(screen.getByText("2 incomplete")).toBeInTheDocument();
+  });
 });

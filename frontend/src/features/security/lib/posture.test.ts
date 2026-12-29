@@ -26,6 +26,12 @@ describe("postureSummary", () => {
       want: "3 of 3 nodes scanned, no known vulnerabilities",
     },
     {
+      // Nothing found on a node the scan could not read in full is no all-clear.
+      what: "says some of the nodes were read only in part",
+      given: posture({ incomplete_nodes: 2 }),
+      want: "3 of 3 nodes scanned, 2 incomplete, no known vulnerabilities",
+    },
+    {
       what: "counts the findings and names the worst of them",
       given: posture({
         total_nodes: 1,

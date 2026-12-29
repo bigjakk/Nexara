@@ -145,6 +145,9 @@ SELECT
     s.track_count,
     s.total_nodes,
     s.scanned_nodes,
+    -- Nodes with a message: the scan failed on them, or could not read everything it needed.
+    (SELECT count(*) FROM cve_scan_nodes n
+     WHERE n.scan_id = s.id AND n.error_message IS NOT NULL)::int AS incomplete_nodes,
     s.started_at,
     s.completed_at
 FROM cve_scans s

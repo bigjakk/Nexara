@@ -38,6 +38,7 @@ export function PosturePanel({
 
   const scannedAt = posture.completed_at ?? posture.started_at;
   const partial = posture.scanned_nodes < posture.total_nodes;
+  const incomplete = posture.incomplete_nodes > 0;
 
   return (
     <Panel
@@ -59,8 +60,14 @@ export function PosturePanel({
         <Stat
           label="Nodes scanned"
           value={`${String(posture.scanned_nodes)} of ${String(posture.total_nodes)}`}
-          sub={partial ? "the rest were not reached" : undefined}
-          tone={partial ? "warn" : "default"}
+          sub={
+            incomplete
+              ? `${String(posture.incomplete_nodes)} incomplete`
+              : partial
+                ? "the rest were not reached"
+                : undefined
+          }
+          tone={partial || incomplete ? "warn" : "default"}
         />
         <Stat
           label="Critical"

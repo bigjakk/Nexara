@@ -216,6 +216,7 @@ func (g *Generator) generatePatchStatus(ctx context.Context, gc genCtx, data *Re
 	cats := make([]string, 0, len(scanNodes))
 	vals := make([]float64, 0, len(scanNodes))
 	nodeOfScanNode := make(map[uuid.UUID]string, len(scanNodes))
+	var incomplete []string
 	for _, n := range scanNodes {
 		nodeOfScanNode[n.ID] = n.NodeName
 		posture := 0.0
@@ -225,9 +226,15 @@ func (g *Generator) generatePatchStatus(ctx context.Context, gc genCtx, data *Re
 		rows = append(rows, []Cell{strong(n.NodeName), num(n.VulnsFound), num(fmt.Sprintf("%.0f", posture)), statusPill(n.Status)})
 		cats = append(cats, n.NodeName)
 		vals = append(vals, float64(n.VulnsFound))
+		if n.ErrorMessage.Valid { // the scan failed on it, or could not read everything it needed
+			incomplete = append(incomplete, n.NodeName)
+		}
 		if posture > 0 && posture < 50 {
 			data.addFinding(SevWarning, fmt.Sprintf("%s has a posture score of %.0f", n.NodeName, posture), "out of 100.", "Per-node breakdown")
 		}
+	}
+	if len(incomplete) > 0 {
+		data.addFinding(SevWarning, fmt.Sprintf("The scan was incomplete on %s:", plural(len(incomplete), "node", "nodes")), nameList(incomplete, 5)+". Vulnerabilities may be missing; the Security page's scan history says why.", "Per-node breakdown")
 	}
 	kevRows := make([][]Cell, 0, len(kev))
 	for _, v := range kev {

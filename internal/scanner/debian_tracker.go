@@ -21,7 +21,10 @@ import (
 const (
 	debianTrackerURL = "https://security-tracker.debian.org/tracker/data/json"
 	cacheTTL         = 24 * time.Hour
-	maxTrackerSize   = 100 * 1024 * 1024 // 100 MB cap on the JSON dump
+
+	// maxTrackerSize bounds the JSON, unpacked, against an endless answer. It leaves the feed
+	// room to grow: a fixed 100 MiB held until the feed, 105 MB in 2026-12, outgrew it.
+	maxTrackerSize = 512 << 20
 )
 
 // CVEInfo holds enriched CVE data from the Debian security tracker.
@@ -53,6 +56,7 @@ type CVEClient struct {
 	trackerIdle     *time.Timer   // lets trackerData go
 	cacheTTL        time.Duration // overridable for tests
 	feedURL         string        // overridable for tests
+	maxSize         int64         // overridable for tests
 
 	// Per release, which source each binary is built from (binarySources).
 	sourcesMu        sync.Mutex
@@ -91,6 +95,7 @@ func NewCVEClient(queries *db.Queries, httpClient *http.Client, logger *slog.Log
 		logger:           logger,
 		cacheTTL:         cacheTTL,
 		feedURL:          debianTrackerURL,
+		maxSize:          maxTrackerSize,
 		sourcesByRelease: make(map[string]releaseSources),
 		debsecanURL:      debsecanReleaseURL,
 	}
@@ -416,12 +421,12 @@ func (c *CVEClient) fetchTracker(ctx context.Context) ([]byte, error) {
 		return nil, err
 	}
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxTrackerSize+1))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, c.maxSize+1))
 	if err != nil {
 		return nil, fmt.Errorf("read body: %w", err)
 	}
-	if int64(len(body)) > maxTrackerSize {
-		return nil, fmt.Errorf("tracker body exceeds %d bytes", maxTrackerSize)
+	if int64(len(body)) > c.maxSize {
+		return nil, fmt.Errorf("tracker body exceeds %d bytes", c.maxSize)
 	}
 
 	return body, nil

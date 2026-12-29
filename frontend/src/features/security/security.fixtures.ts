@@ -23,6 +23,7 @@ export function posture(over: Partial<SecurityPosture> = {}): SecurityPosture {
     track_count: 0,
     total_nodes: 3,
     scanned_nodes: 3,
+    incomplete_nodes: 0,
     posture_score: 100,
     started_at: "2026-01-05T00:00:00Z",
     ...over,

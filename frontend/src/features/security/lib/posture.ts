@@ -29,10 +29,14 @@ export function postureSummary(
 ): string {
   if (posture === undefined) return t("summaryPurpose");
   if (!hasScans(posture)) return t("summaryNoScans");
-  const nodes = t("summaryNodes", {
+  const scanned = t("summaryNodes", {
     count: posture.total_nodes,
     scanned: posture.scanned_nodes,
   });
+  const nodes =
+    posture.incomplete_nodes > 0
+      ? `${scanned}, ${t("summaryIncomplete", { count: posture.incomplete_nodes })}`
+      : scanned;
   if (posture.total_vulns === 0) return `${nodes}, ${t("summaryClean")}`;
   const worst = [
     ...(posture.critical_count > 0

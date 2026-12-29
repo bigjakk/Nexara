@@ -114,6 +114,7 @@
   "summaryNoScans": "No vulnerability scan has run for this cluster yet",
   "summaryNodes_one": "{{scanned}} of {{count}} node scanned",
   "summaryNodes_other": "{{scanned}} of {{count}} nodes scanned",
+  "summaryIncomplete": "{{count}} incomplete",
   "summaryClean": "no known vulnerabilities",
   "summaryVulns_one": "{{count}} known vulnerability",
   "summaryVulns_other": "{{count}} known vulnerabilities",

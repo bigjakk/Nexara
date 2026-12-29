@@ -586,6 +586,8 @@ func TestSecurityPostureTellsNoScanFromAFailedRead(t *testing.T) {
 		body   string
 	}{
 		{"no completed scan", nil, fiber.StatusOK, `"status":"no_scans"`},
+		{"a scan that read two nodes in part", map[string]any{"GetClusterSecuritySummary": db.GetClusterSecuritySummaryRow{Status: "completed", IncompleteNodes: 2}},
+			fiber.StatusOK, `"incomplete_nodes":2`},
 		{"the read failed", map[string]any{"GetClusterSecuritySummary": errors.New("connection reset")},
 			fiber.StatusInternalServerError, "Failed to get security posture"},
 	} {

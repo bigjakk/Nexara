@@ -262,33 +262,34 @@ func TestCVEClientSnapshot_RedirectRejected(t *testing.T) {
 	}
 }
 
-// TestCVEClientSnapshot_BodyTooLargeRejected ensures the size cap is
-// enforced — defends against memory exhaustion if the upstream returns
-// something huge.
-func TestCVEClientSnapshot_BodyTooLargeRejected(t *testing.T) {
+type zeros struct{}
+
+func (zeros) Read(p []byte) (int, error) { clear(p); return len(p), nil }
+
+// The limit is there against an endless answer. At 100 MiB it refused the feed itself once that
+// had grown to 105,051,718 bytes, in 2026-12, and every scan went without it.
+func TestCVEClientFetchTracker_SizeLimit(t *testing.T) {
 	t.Parallel()
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		// Stream more than maxTrackerSize bytes of zeros. Tests would
-		// take seconds to allocate the full 100 MB; we set the client's
-		// upper bound separately and assert the limit triggers.
-		buf := make([]byte, 1<<20) // 1 MB
-		for i := 0; i < 102; i++ {
-			if _, err := w.Write(buf); err != nil {
-				return
-			}
+	for _, tt := range []struct {
+		name    string
+		size    int64
+		maxSize int64 // 0 leaves the client's own
+		refused bool
+	}{
+		{name: "the feed of 2026-12", size: 105_051_718},
+		{name: "at the limit", size: 1000, maxSize: 1000},
+		{name: "over the limit", size: 1001, maxSize: 1000, refused: true},
+	} {
+		c := NewCVEClient(nil, &http.Client{Transport: roundTrip(func() (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(io.LimitReader(zeros{}, tt.size))}, nil
+		})}, slog.New(slog.DiscardHandler))
+		if tt.maxSize != 0 {
+			c.maxSize = tt.maxSize
 		}
-	}))
-	t.Cleanup(srv.Close)
-
-	c := NewCVEClient(nil, netguard.NewHTTPClient(60*time.Second), slog.New(slog.NewTextHandler(io.Discard, nil)))
-	c.feedURL = srv.URL
-	c.cacheTTL = time.Hour
-
-	_, err := c.snapshot(context.Background())
-	if err == nil {
-		t.Fatal("expected oversized body to fail")
+		body, err := c.fetchTracker(t.Context())
+		if (err != nil) != tt.refused || !tt.refused && int64(len(body)) != tt.size {
+			t.Errorf("%s: read %d bytes, error %v", tt.name, len(body), err)
+		}
 	}
 }
 

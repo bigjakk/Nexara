@@ -38,6 +38,7 @@ type fakeQuerier struct {
 	memInv    []db.ListNodeMemoryInventoryByClusterRow
 	listings  []db.PveBackupListing
 	repos     []db.VeeamRepository
+	scanNodes []db.CveScanNode
 }
 
 var (
@@ -86,6 +87,15 @@ func (f *fakeQuerier) GetVMRightsizingStats(context.Context, db.GetVMRightsizing
 }
 func (f *fakeQuerier) ListNodeMemoryInventoryByCluster(context.Context, uuid.UUID) ([]db.ListNodeMemoryInventoryByClusterRow, error) {
 	return f.memInv, nil
+}
+func (f *fakeQuerier) GetLatestCVEScan(context.Context, uuid.UUID) (db.CveScan, error) {
+	return db.CveScan{Status: "completed", CreatedAt: testNow}, nil
+}
+func (f *fakeQuerier) ListCVEScanNodes(context.Context, uuid.UUID) ([]db.CveScanNode, error) {
+	return f.scanNodes, nil
+}
+func (f *fakeQuerier) ListCVEScanVulnsKEV(context.Context, uuid.UUID) ([]db.CveScanVuln, error) {
+	return nil, nil
 }
 func (f *fakeQuerier) ListPBSServers(context.Context) ([]db.PbsServer, error) {
 	return []db.PbsServer{{ID: testPBS, Name: "pbs01"}}, nil
@@ -597,4 +607,16 @@ func TestGenerate_FindsAPBSDatastoreThroughTheInventory(t *testing.T) {
 		}
 	}
 	t.Error("no Providers consulted line")
+}
+
+// A scan that read a node only in part finds fewer vulnerabilities, so the report names the node.
+func TestPatchStatus_NamesTheNodesScannedInPart(t *testing.T) {
+	t.Parallel()
+	data := generate(t, &fakeQuerier{cluster: db.Cluster{ID: testCluster, Name: "cluster01"}, scanNodes: []db.CveScanNode{
+		{NodeName: "pve-01", Status: "completed"},
+		{NodeName: "pve-02", Status: "completed", ErrorMessage: pgtype.Text{String: "read in part", Valid: true}},
+	}}, TypePatchStatus)
+	if len(data.Findings) != 1 || data.Findings[0].Lead != "The scan was incomplete on 1 node:" || !strings.HasPrefix(data.Findings[0].Text, "pve-02. ") {
+		t.Errorf("findings = %+v, want one naming pve-02 alone", data.Findings)
+	}
 }

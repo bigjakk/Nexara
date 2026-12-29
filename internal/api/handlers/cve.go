@@ -202,9 +202,11 @@ type securityPostureResponse struct {
 	TrackCount     int32     `json:"track_count"`
 	TotalNodes     int32     `json:"total_nodes"`
 	ScannedNodes   int32     `json:"scanned_nodes"`
-	PostureScore   float32   `json:"posture_score"`
-	StartedAt      string    `json:"started_at"`
-	CompletedAt    string    `json:"completed_at,omitempty"`
+	// IncompleteNodes counts the nodes the scan failed on or read only in part.
+	IncompleteNodes int32   `json:"incomplete_nodes"`
+	PostureScore    float32 `json:"posture_score"`
+	StartedAt       string  `json:"started_at"`
+	CompletedAt     string  `json:"completed_at,omitempty"`
 }
 
 // CVESeverities is the ?severity= vocabulary
@@ -500,23 +502,24 @@ func (h *CVEHandler) GetSecurityPosture(c fiber.Ctx, p *apischema.Params) error 
 	score := scanner.ComputePostureScore(summary.CriticalCount, summary.HighCount, summary.MediumCount, summary.LowCount, unknown)
 
 	resp := securityPostureResponse{
-		ScanID:         summary.ScanID,
-		Status:         summary.Status,
-		TotalVulns:     summary.TotalVulns,
-		CriticalCount:  summary.CriticalCount,
-		HighCount:      summary.HighCount,
-		MediumCount:    summary.MediumCount,
-		LowCount:       summary.LowCount,
-		KEVCount:       summary.KevCount,
-		UnknownCount:   unknown,
-		ActCount:       summary.ActCount,
-		AttendCount:    summary.AttendCount,
-		TrackStarCount: summary.TrackStarCount,
-		TrackCount:     summary.TrackCount,
-		TotalNodes:     summary.TotalNodes,
-		ScannedNodes:   summary.ScannedNodes,
-		PostureScore:   score,
-		StartedAt:      summary.StartedAt.Format(time.RFC3339Nano),
+		ScanID:          summary.ScanID,
+		Status:          summary.Status,
+		TotalVulns:      summary.TotalVulns,
+		CriticalCount:   summary.CriticalCount,
+		HighCount:       summary.HighCount,
+		MediumCount:     summary.MediumCount,
+		LowCount:        summary.LowCount,
+		KEVCount:        summary.KevCount,
+		UnknownCount:    unknown,
+		ActCount:        summary.ActCount,
+		AttendCount:     summary.AttendCount,
+		TrackStarCount:  summary.TrackStarCount,
+		TrackCount:      summary.TrackCount,
+		TotalNodes:      summary.TotalNodes,
+		ScannedNodes:    summary.ScannedNodes,
+		IncompleteNodes: summary.IncompleteNodes,
+		PostureScore:    score,
+		StartedAt:       summary.StartedAt.Format(time.RFC3339Nano),
 	}
 	if summary.CompletedAt.Valid {
 		resp.CompletedAt = summary.CompletedAt.Time.Format(time.RFC3339Nano)

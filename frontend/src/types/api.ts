@@ -411,6 +411,8 @@ export interface SecurityPosture {
   track_count: number;
   total_nodes: number;
   scanned_nodes: number;
+  /** Nodes the scan failed on or read only in part. */
+  incomplete_nodes: number;
   posture_score: number;
   started_at: string;
   completed_at?: string;
