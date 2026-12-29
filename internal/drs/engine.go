@@ -612,35 +612,32 @@ func collectNodeWorkloads(ctx context.Context, client *proxmox.Client, node stri
 // CPU and memory are derived from the workloads placed on the node (not node-level metrics)
 // so that the planner's move simulation produces accurate score changes.
 func ScoreNode(node proxmox.NodeListEntry, workloads []Workload, weights Weights) NodeScore {
-	var cpuLoad float64
+	totalCPU, totalMem := workloadTotals(workloads)
+	return scoreTotals(node, totalCPU, totalMem, weights)
+}
+
+// workloadTotals sums the CPUs in use and the memory in use, in bytes.
+func workloadTotals(workloads []Workload) (cpu float64, mem int64) {
+	for _, w := range workloads {
+		cpu += w.CPUUsage * float64(w.CPUs)
+		mem += w.Mem
+	}
+	return cpu, mem
+}
+
+// scoreTotals is ScoreNode for a node whose guests' totals are known, which lets
+// the planner try a move without rebuilding either node's guest list.
+func scoreTotals(node proxmox.NodeListEntry, totalCPU float64, totalMem int64, weights Weights) NodeScore {
+	var cpuLoad, memLoad float64
 	if node.MaxCPU > 0 {
-		var totalCPU float64
-		for _, w := range workloads {
-			totalCPU += w.CPUUsage * float64(w.CPUs)
-		}
-		cpuLoad = totalCPU / float64(node.MaxCPU)
-		if cpuLoad > 1.0 {
-			cpuLoad = 1.0
-		}
+		cpuLoad = min(totalCPU/float64(node.MaxCPU), 1.0)
 	}
-
-	var memLoad float64
 	if node.MaxMem > 0 {
-		var totalMem int64
-		for _, w := range workloads {
-			totalMem += w.Mem
-		}
-		memLoad = float64(totalMem) / float64(node.MaxMem)
-		if memLoad > 1.0 {
-			memLoad = 1.0
-		}
+		memLoad = min(float64(totalMem)/float64(node.MaxMem), 1.0)
 	}
-
-	score := weights.CPU*cpuLoad + weights.Memory*memLoad
-
 	return NodeScore{
 		Node:    node.Node,
-		Score:   score,
+		Score:   weights.CPU*cpuLoad + weights.Memory*memLoad,
 		CPULoad: cpuLoad,
 		MemLoad: memLoad,
 	}

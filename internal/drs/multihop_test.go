@@ -17,19 +17,24 @@ func TestPlanCollapsesMultiHopForSameVM(t *testing.T) {
 	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
 
 	nodeEntries := map[string]proxmox.NodeListEntry{
-		"n1": {Node: "n1", Status: "online", MaxCPU: 32, MaxMem: 64e9},
-		"n2": {Node: "n2", Status: "online", MaxCPU: 32, MaxMem: 16e9},
-		"n3": {Node: "n3", Status: "online", MaxCPU: 16, MaxMem: 16e9},
-		"n4": {Node: "n4", Status: "online", MaxCPU: 4, MaxMem: 8e9},
+		"n0": {Node: "n0", Status: "online", MaxCPU: 32, MaxMem: 64e9},
+		"n1": {Node: "n1", Status: "online", MaxCPU: 16, MaxMem: 32e9},
+		"n2": {Node: "n2", Status: "online", MaxCPU: 16, MaxMem: 128e9},
+		"n3": {Node: "n3", Status: "online", MaxCPU: 16, MaxMem: 64e9},
+		"n4": {Node: "n4", Status: "online", MaxCPU: 8, MaxMem: 32e9},
 	}
 	build := func() map[string][]Workload {
 		return map[string][]Workload{
+			"n1": {
+				{VMID: 101, Type: "qemu", Node: "n1", CPUUsage: 0.9, CPUs: 4, Mem: 17e9, MaxMem: 17e9},
+				{VMID: 103, Type: "qemu", Node: "n1", CPUUsage: 0.2, CPUs: 4, Mem: 16e9, MaxMem: 16e9},
+				{VMID: 104, Type: "qemu", Node: "n1", CPUUsage: 0.4, CPUs: 4, Mem: 14e9, MaxMem: 14e9},
+			},
 			"n3": {
-				{VMID: 1000, Type: "qemu", Node: "n3", CPUUsage: 0.4, CPUs: 8, Mem: 10e9, MaxMem: 32e9},
-				{VMID: 1001, Type: "qemu", Node: "n3", CPUUsage: 0.7, CPUs: 4, Mem: 3.5e9, MaxMem: 16e9},
+				{VMID: 100, Type: "qemu", Node: "n3", CPUs: 4, Mem: 12e9, MaxMem: 12e9},
 			},
 			"n4": {
-				{VMID: 1002, Type: "qemu", Node: "n4", CPUUsage: 0.85, CPUs: 3, Mem: 2.3e9, MaxMem: 8e9},
+				{VMID: 102, Type: "qemu", Node: "n4", CPUUsage: 0.2, CPUs: 4, Mem: 3e9, MaxMem: 3e9},
 			},
 		}
 	}

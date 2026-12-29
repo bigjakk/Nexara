@@ -172,6 +172,39 @@ func TestPlanProducesMigrations(t *testing.T) {
 	}
 }
 
+// TestPlanTakesTheMoveThatHelpsMost: guest 101, full to its own limit but small,
+// used to be tried first and moved for a sliver, so 102 had to move as well. One
+// move of 102 is enough.
+func TestPlanTakesTheMoveThatHelpsMost(t *testing.T) {
+	t.Parallel()
+	weights := DefaultWeights()
+	nodeEntries := map[string]proxmox.NodeListEntry{
+		"node1": {Node: "node1", Status: "online", MaxCPU: 8, MaxMem: 64e9},
+		"node2": {Node: "node2", Status: "online", MaxCPU: 8, MaxMem: 64e9},
+	}
+	nodeWorkloads := map[string][]Workload{
+		"node1": {
+			{VMID: 101, Type: "qemu", Node: "node1", CPUs: 1, Mem: 1e9, MaxMem: 1e9},
+			{VMID: 102, Type: "qemu", Node: "node1", CPUs: 4, Mem: 16e9, MaxMem: 32e9},
+			{VMID: 103, Type: "qemu", Node: "node1", CPUs: 4, Mem: 16e9, MaxMem: 64e9},
+		},
+		"node2": {},
+	}
+	scores := make(map[string]NodeScore)
+	for name, n := range nodeEntries {
+		scores[name] = ScoreNode(n, nodeWorkloads[name], weights)
+	}
+
+	recs := Plan(scores, nodeWorkloads, nodeEntries, nil, weights, 0.25, slog.New(slog.DiscardHandler))
+
+	if len(recs) != 1 || recs[0].VMID != 102 || recs[0].TargetNode != "node2" {
+		t.Fatalf("want one move, 102 to node2, got %+v", recs)
+	}
+	if recs[0].ScoreAfter > 0.25 {
+		t.Errorf("the move leaves the imbalance at %.3f, above the threshold", recs[0].ScoreAfter)
+	}
+}
+
 func TestPlanRejectsSingleVMThrashing(t *testing.T) {
 	weights := DefaultWeights()
 
@@ -213,11 +246,68 @@ func TestPlanRejectsSingleVMThrashing(t *testing.T) {
 		t.Fatalf("moving the VM to node2 gains %g; pick node sizes whose rounding gain is in (0, %g)", gain, minImprovement)
 	}
 
-	recommendations := Plan(scores, nodeWorkloads, nodeEntries, nil, weights, 0.25, slog.Default())
+	// Not through Plan, whose own minimum would hide a missing margin here.
+	if move, _, ok := bestMove(scores, nodeWorkloads, nodeEntries, nil, weights, slog.Default()); ok {
+		t.Errorf("expected no move for a single VM on 3 nodes, got %+v", move)
+	}
+}
 
-	if len(recommendations) != 0 {
-		t.Errorf("expected no recommendations for single VM on 3 nodes, got %d: %+v",
-			len(recommendations), recommendations)
+// TestPlanNeedsAWorthwhileGain: three guests cannot even out four nodes, and with
+// unequal nodes there is always a move worth a sliver. The minimum is the plan's,
+// though: where every move is worth less than it, a plan of many still goes ahead.
+func TestPlanNeedsAWorthwhileGain(t *testing.T) {
+	t.Parallel()
+	weights := DefaultWeights()
+	guests := func(node string, firstID, n int, mem int64) []Workload {
+		wl := make([]Workload, n)
+		for i := range wl {
+			wl[i] = Workload{VMID: firstID + i, Type: "qemu", Node: node, CPUs: 1, Mem: mem, MaxMem: mem}
+		}
+		return wl
+	}
+	for _, tc := range []struct {
+		name      string
+		maxMem    map[string]int64
+		workloads map[string][]Workload
+		threshold float64
+		wantMoves bool
+	}{
+		{
+			name:   "a sliver on a small cluster",
+			maxMem: map[string]int64{"node1": 17e9, "node2": 16e9, "node3": 16e9, "node4": 16e9},
+			workloads: map[string][]Workload{
+				"node1": guests("node1", 101, 1, 4e9), "node2": guests("node2", 102, 1, 4e9), "node3": guests("node3", 103, 1, 4e9),
+			},
+			threshold: 0.25,
+		},
+		{
+			name:   "many small moves on a big cluster",
+			maxMem: map[string]int64{"node1": 512e9, "node2": 512e9},
+			workloads: map[string][]Workload{
+				"node1": guests("node1", 1000, 240, 1e9), "node2": guests("node2", 2000, 160, 1e9),
+			},
+			threshold: 0.15,
+			wantMoves: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			entries := make(map[string]proxmox.NodeListEntry)
+			scores := make(map[string]NodeScore)
+			for name, mem := range tc.maxMem {
+				entries[name] = proxmox.NodeListEntry{Node: name, Status: "online", MaxCPU: 8, MaxMem: mem}
+				scores[name] = ScoreNode(entries[name], tc.workloads[name], weights)
+			}
+			quiet := slog.New(slog.DiscardHandler)
+
+			move, _, ok := bestMove(scores, tc.workloads, entries, nil, weights, quiet)
+			if !ok || move.ExpectedImprovement >= minPlanGain {
+				t.Fatalf("the fixture's best move must gain something under %g, got %+v, %v", minPlanGain, move, ok)
+			}
+			if recs := Plan(scores, tc.workloads, entries, nil, weights, tc.threshold, quiet); (len(recs) > 0) != tc.wantMoves {
+				t.Errorf("planned %d moves, want any: %v", len(recs), tc.wantMoves)
+			}
+		})
 	}
 }
 

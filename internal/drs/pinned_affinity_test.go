@@ -77,11 +77,11 @@ func TestPlanRespectsAntiAffinityWithPinnedPartner(t *testing.T) {
 		"pve-01": {
 			{VMID: 122, Type: "qemu", Node: "pve-01", CPUUsage: 0.1, CPUs: 2, Mem: 1e9, MaxMem: 4e9, Pinned: true},
 		},
-		// pve-02: the hot node. 119 is the biggest workload (tried first), with a
-		// movable bystander to absorb the rebalance.
+		// pve-02: the hot node. 119 to pve-01 would help most, so only the rule
+		// stops it, with a movable bystander to absorb the rebalance.
 		"pve-02": {
-			{VMID: 119, Type: "qemu", Node: "pve-02", CPUUsage: 0.6, CPUs: 8, Mem: 11e9, MaxMem: 12e9},
-			{VMID: 200, Type: "qemu", Node: "pve-02", CPUUsage: 0.4, CPUs: 4, Mem: 4e9, MaxMem: 8e9},
+			{VMID: 119, Type: "qemu", Node: "pve-02", CPUUsage: 0.4, CPUs: 4, Mem: 4e9, MaxMem: 8e9},
+			{VMID: 200, Type: "qemu", Node: "pve-02", CPUUsage: 0.6, CPUs: 8, Mem: 11e9, MaxMem: 12e9},
 		},
 		"pve-03": {
 			{VMID: 203, Type: "qemu", Node: "pve-03", CPUUsage: 0.3, CPUs: 4, Mem: 5e9, MaxMem: 8e9},

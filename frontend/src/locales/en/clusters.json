@@ -162,7 +162,7 @@
     "cpu": "CPU",
     "mem": "Mem",
     "loadVarianceImbalanceIsWithin": "Load variance ({{imbalance}}) is within the configured threshold ({{threshold}}). No migrations needed.",
-    "loadVarianceImbalanceExceedsThe": "Load variance ({{imbalance}}) exceeds the threshold ({{threshold}}), but no single VM migration would improve the balance. This typically happens when nodes have very few VMs or when workloads are too large relative to the load difference: moving any one VM would overshoot and make things worse.",
+    "loadVarianceImbalanceExceedsThe": "Load variance ({{imbalance}}) exceeds the threshold ({{threshold}}), but the migrations DRS could plan would lower it by less than one percentage point, so it plans none. This is typical when the nodes have very few VMs, or when moving any one of them would overshoot.",
     "recommendedMigrations": "Recommended migrations",
     "automaticModeAnEvaluationHas": "Automatic mode: an evaluation has been queued. The scheduler re-plans against live cluster state on its next pass (usually within a minute) and executes what it finds then, so the moves below are the plan as of now and may differ. Results appear in DRS history.",
     "fromTo": "{{from}} → {{to}}"

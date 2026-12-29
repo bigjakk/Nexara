@@ -155,13 +155,16 @@ describe("EvaluateButton failed evaluation", () => {
 
     await user.click(button);
     expect(screen.getByText(/Imbalanced/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/would lower it by less than one/i),
+    ).toBeInTheDocument();
 
     await user.click(button);
     expect(screen.getByText(/read HA status: 500/i)).toBeInTheDocument();
     // The stale imbalance must not be re-asserted as a fresh finding.
     expect(screen.queryByText(/Imbalanced/i)).not.toBeInTheDocument();
     expect(
-      screen.queryByText(/no single VM migration would improve the balance/i),
+      screen.queryByText(/would lower it by less than one/i),
     ).not.toBeInTheDocument();
     expect(screen.queryByText(/Cluster Balanced/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Node Load Scores/i)).not.toBeInTheDocument();
@@ -174,7 +177,7 @@ describe("EvaluateButton boot hold-off", () => {
   });
 
   // A node in its hold-off is why no move was planned: say so instead of the
-  // generic "no single VM migration would improve the balance".
+  // generic "would lower it by less than one".
   it("names a held node in place of the no-moves explanation", async () => {
     mockEvaluation({
       blocked: false,
@@ -200,7 +203,7 @@ describe("EvaluateButton boot hold-off", () => {
       ),
     ).toBeInTheDocument();
     expect(
-      screen.queryByText(/no single VM migration would improve the balance/i),
+      screen.queryByText(/would lower it by less than one/i),
     ).not.toBeInTheDocument();
   });
 });
@@ -231,7 +234,7 @@ describe("EvaluateButton, VMs with local disks", () => {
       ),
     ).toBeInTheDocument();
     expect(
-      screen.queryByText(/no single VM migration would improve the balance/i),
+      screen.queryByText(/would lower it by less than one/i),
     ).not.toBeInTheDocument();
   });
 });
