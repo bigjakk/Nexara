@@ -938,7 +938,7 @@ func (o *Orchestrator) resumeDrain(ctx context.Context, client *proxmox.Client, 
 		o.recordGuestTask(ctx, job, node.NodeName, guest, upid, "migrate", target, true)
 
 		o.logger.Info("resume drain: migrating guest",
-			"vmid", guest.VMID, "type", guest.Type, "from", node.NodeName, "to", target)
+			"vmid", guest.VMID, "type", guest.Type, "from", node.NodeName, "to", target, "upid", upid)
 
 		status := o.waitForTask(ctx, client, node.NodeName, upid)
 		if status == "interrupted" {
@@ -1584,7 +1584,7 @@ func (o *Orchestrator) advanceHealthCheck(ctx context.Context, client *proxmox.C
 
 		o.logger.Info("restoring guest to node",
 			"vmid", guest.VMID, "type", guest.Type,
-			"from", currentNode, "to", node.NodeName)
+			"from", currentNode, "to", node.NodeName, "upid", upid)
 
 		status := o.waitForTask(ctx, client, currentNode, upid)
 		if status == "interrupted" {

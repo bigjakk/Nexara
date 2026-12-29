@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -59,6 +60,32 @@ func TestParse(t *testing.T) {
 		}
 		if fmt.Sprint(names) != fmt.Sprint(tt.want) || !strings.Contains(problem, tt.problem) || (problem == "") != (tt.problem == "") {
 			t.Errorf("%s: %v, %q; want %v, %q", tt.name, names, problem, tt.want, tt.problem)
+		}
+	}
+}
+
+// The CAs a start finds are no change, and reading them as one buried the real ones. Not
+// parallel: the trusted CAs and the default logger are the process's.
+func TestSetSaysChangedOnlyOfAChange(t *testing.T) {
+	was := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(was); Set(nil) })
+	var out strings.Builder
+	slog.SetDefault(slog.New(slog.NewTextHandler(&out, nil)))
+	Set(nil)
+	loaded.Store(false)
+	root, more := castoretest.New(t, "root01", nil, time.Hour).Cert, castoretest.New(t, "root02", nil, time.Hour).Cert
+	for _, step := range []struct {
+		certs []*x509.Certificate
+		want  string
+	}{
+		{[]*x509.Certificate{root}, "certificates loaded\" imported=1"},
+		{[]*x509.Certificate{root}, ""},
+		{[]*x509.Certificate{root, more}, "certificates changed\" imported=2"},
+	} {
+		out.Reset()
+		Set(step.certs)
+		if got := out.String(); (got == "") != (step.want == "") || !strings.Contains(got, step.want) {
+			t.Errorf("setting %d: the log has %q, want %q", len(step.certs), got, step.want)
 		}
 	}
 }

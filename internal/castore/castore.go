@@ -32,6 +32,8 @@ const refreshEvery = time.Minute
 
 var (
 	roots atomic.Pointer[x509.CertPool]
+	// loaded is whether the CAs were set before: the first time, at the start, is no change.
+	loaded atomic.Bool
 	// loading keeps a slower, older read from replacing a newer one's result.
 	loading sync.Mutex
 )
@@ -54,11 +56,15 @@ func Set(certs []*x509.Certificate) {
 			pool.AddCert(c)
 		}
 	}
+	msg := "trusted CA certificates changed"
+	if !loaded.Swap(true) {
+		msg = "trusted CA certificates loaded"
+	}
 	if cur := roots.Load(); cur == nil && pool == nil || cur != nil && pool != nil && cur.Equal(pool) {
 		return
 	}
 	roots.Store(pool)
-	slog.Info("trusted CA certificates changed", "imported", len(certs))
+	slog.Info(msg, "imported", len(certs))
 }
 
 // Load makes the certificates list answers, each in PEM, the imported CAs. On an error the ones

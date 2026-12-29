@@ -303,6 +303,9 @@ func TestLogFailedRequest_Elsewhere(t *testing.T) {
 	unreachable := func(port int) error {
 		return fmt.Errorf("get node: %w: Get https://192.0.2.6:8006/api2/json/x?url=hunter2: dial from port %d: refused", proxmox.ErrConnectionFailed, port)
 	}
+	noCeph := func(text string) error {
+		return mapProxmoxError(&proxmox.APIError{StatusCode: 500, Message: `{"message":"` + text + `"}`})
+	}
 	path := "/" + uuid.NewString()
 	for _, step := range []struct {
 		name, method, path string
@@ -318,6 +321,9 @@ func TestLogFailedRequest_Elsewhere(t *testing.T) {
 		{"Proxmox refusing the token", http.MethodGet, path + "/acl", mapProxmoxError(fmt.Errorf("%w: needs Sys.Audit", proxmox.ErrForbidden)), `status=403 request_id="" error="Proxmox API: forbidden: needs Sys.Audit" cause=`},
 		{"no error in hand", http.MethodGet, path + "/none", fiber.NewError(fiber.StatusServiceUnavailable, "Not running"), `status=503 request_id="" error="Not running"`},
 		{"an answer", http.MethodGet, path + "/missing", mapProxmoxError(proxmox.ErrNotFound), ""},
+		{"a cluster without Ceph", http.MethodGet, path + "/ceph", noCeph("binary not installed: /usr/bin/ceph-mon"), ""},
+		{"a cluster whose Ceph was never set up", http.MethodGet, path + "/ceph", noCeph("pveceph configuration not initialized - missing '/etc/pve/ceph.conf'"), ""},
+		{"a write to a cluster without Ceph", http.MethodPost, path + "/ceph", noCeph("binary not installed: /usr/bin/ceph-mon"), "binary not installed"},
 	} {
 		logged := captureSlog(t)
 		app := fiber.New(fiber.Config{ErrorHandler: testErrorHandler})

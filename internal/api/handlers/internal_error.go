@@ -10,6 +10,7 @@ import (
 	"github.com/gofiber/fiber/v3/middleware/requestid"
 
 	"github.com/bigjakk/nexara/internal/logonce"
+	"github.com/bigjakk/nexara/internal/proxmox"
 	"github.com/bigjakk/nexara/internal/redact"
 )
 
@@ -47,14 +48,19 @@ var failedReads = logonce.New(10*time.Minute, 1000)
 
 // LogFailedRequest writes the line a failed request has in the server log: an error for a 500,
 // which is Nexara's own failure, and a warning for one that failed elsewhere, for a read that
-// keeps failing one now and then. "error" is what the caller was told, and "cause" why, where the
-// answer has one. Any other status is an answer, and has a line only when it was given a cause.
+// keeps failing one now and then. A read told that the cluster has no Ceph has none. "error" is
+// what the caller was told, and "cause" why, where the answer has one. Any other status is an
+// answer, and has a line only when it was given a cause.
 func LogFailedRequest(c fiber.Ctx, status int, err error) {
 	write := slog.Warn
 	switch status {
 	case fiber.StatusInternalServerError:
 		write = slog.Error
 	case fiber.StatusBadGateway, fiber.StatusServiceUnavailable, fiber.StatusGatewayTimeout:
+		// Proxmox answers so when nothing is wrong, and the page of every cluster asks.
+		if c.Method() == fiber.MethodGet && (proxmox.IsCephNotInstalled(err) || proxmox.IsCephNotInitialized(err)) {
+			return
+		}
 	default:
 		if !errors.As(err, new(*causedError)) {
 			return
